@@ -1,0 +1,60 @@
+# Security
+
+The factory runs agents with a shell on your Mac, on instructions that come from GitHub
+issues. This page lists what keeps that safe, from the strongest layer to the weakest, and
+where the limits are.
+
+## Layers, strongest first
+
+1. **GitHub branch protection and read-only credentials.** Require pull requests on the
+   main branch and block force pushes. Production access, if any, uses identities that can
+   only read ([read-only tools](read-only-tools.md)). These hold even if every layer below
+   fails.
+2. **Deterministic checks after every round**, run by the runner, not the agent: protected
+   paths, diff size, no edits to existing or locked tests, gates, and `prove-test.sh`. A
+   fresh verifier session reviews the diff without the author's story.
+   ([How it works](how-it-works.md#the-work-check-verify-loop))
+3. **Unattended permission mode with an allowlist** (`dontAsk`). Agents can edit files,
+   commit, run the package manager, tests and read-only git commands. They cannot
+   `git push`, use `gh`, `git merge`, `git rebase`, `git worktree` or `git switch`, run
+   `curl`, `wget` or `sudo`, or use the web fetch and search tools. The verifier cannot edit
+   or commit at all.
+4. **A role-aware `PreToolUse` hook** (`hooks/guard.sh`): blocks protected paths, edits to
+   existing tests, writes outside the worktree, and per role the investigator's writes to
+   product code and the fixer's edits to the locked regression test. The hook is a second
+   layer; the checks in 2 are what count.
+
+## Who can make the factory work
+
+- **Only issues by `ALLOWED_AUTHORS` run.** The author and the last editor of the body must
+  both be listed (default: your `gh` account). Otherwise the runner refuses and writes
+  nothing back.
+- **What you approved is what runs.** The spec and plan, or the bug report, are pinned by a
+  SHA-256 hash in the issue. Any later edit makes the hash mismatch and the issue is handed
+  back.
+- **Approvals are checked.** A root cause counts as approved only if someone in
+  `ALLOWED_AUTHORS` put `factory:ready-to-implement` back after the investigation. Only
+  their comments reach the fixer.
+- **The factory never merges.** The result is always a draft PR.
+
+## What leaves your machine
+
+- Issues, labels, comments, the branch and the draft PR, plus optionally the claim commit
+  and the feature's spec and plan ([what reaches GitHub](configuration.md#what-reaches-github)).
+- Everything the runner posts is scrubbed of AWS keys, GitHub, Slack and API tokens, JWTs,
+  bearer tokens, private keys, `password=...` values and emails. The filter works by
+  patterns: a safety net, not a guarantee. For truly sensitive data, rely on narrow
+  credentials and a private repository.
+- With read-only tools configured, the runner refuses to start on a public repository
+  unless `ALLOW_TOOLS_ON_PUBLIC_REPO=true`.
+- Logs, transcripts and the hub stay on your machine.
+
+## Limits
+
+- Agents can still run `node` and the package manager, which can reach the network (for
+  example `npm install`). The allowlist limits what they are told they may do; it is not a
+  sandbox. Run the factory only on repositories and issues you trust.
+- Text in issues, comments and logs is treated as data, and the prompts say so, but prompt
+  instructions are not a security boundary. The author checks are.
+- Each bug takes at least three Claude sessions (investigate, fix, verify), all on your
+  Claude plan's usage. Background sessions in parallel use it proportionally faster.
