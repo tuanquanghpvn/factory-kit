@@ -60,21 +60,23 @@ done
 case "$GATE" in fast|full) ;; *) die "--gate must be fast or full" ;; esac
 case "$EXECUTION" in subagent-driven|native) ;; *) die "--execution must be subagent-driven or native" ;; esac
 
-ROOT="$(git rev-parse --show-toplevel)"
-[ -n "$BASE" ] || BASE="$(default_base_branch)"
+ROOT="$(main_root)"
 
-# Where the document lands in the PR when SPEC_IN_PR=true. Files you keep out
-# of git (outside the repo, under .git/, or in LOCAL_DOCS_DIR) go to the
-# superpowers default location; files inside the repo keep their own path.
+# Where the document lands in the PR when SPEC_IN_PR=true. Files kept out of
+# git (outside the repo, under .git/, or anywhere in the kit, e.g.
+# .factory/local/docs) go to the superpowers default location; files inside
+# the repo keep their own path.
 pr_path() { # abs default-dir
   local root_real; root_real="$(cd "$ROOT" && pwd -P)"
   case "$1" in
-    "$root_real"/.git/*|"$root_real/$LOCAL_DOCS_DIR"/*) printf '%s/%s\n' "$2" "$(basename "$1")" ;;
+    "$root_real"/.git/*|"$FACTORY_KIT_DIR"/*) printf '%s/%s\n' "$2" "$(basename "$1")" ;;
     "$root_real"/*) printf '%s\n' "${1#"$root_real"/}" ;;
     *)              printf '%s/%s\n' "$2" "$(basename "$1")" ;;
   esac
 }
 SPEC_ABS="$(abs_existing "$SPEC" "$ROOT")"; PLAN_ABS="$(abs_existing "$PLAN" "$ROOT")"
+cd "$ROOT"   # git and gh must act on the served repository, not on the kit clone
+[ -n "$BASE" ] || BASE="$(default_base_branch)"
 SPEC_REL="$(pr_path "$SPEC_ABS" docs/superpowers/specs)"
 PLAN_REL="$(pr_path "$PLAN_ABS" docs/superpowers/plans)"
 

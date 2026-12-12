@@ -1,7 +1,7 @@
 ---
 name: factory-feature
 description: Use after superpowers:writing-plans, when the human wants the approved spec and plan built unattended by the local factory. Packages them as a factory-ready GitHub feature issue. Not for bugs (use factory-bug).
-allowed-tools: Bash(factory-feature:*), Bash(.factory/bin/factory-feature:*), Bash(command -v:*), Bash(ls:*), Bash(git status:*), Bash(git rev-parse:*), Read, Glob
+allowed-tools: Bash(.factory/bin/factory-feature:*), Bash(ls:*), Bash(git status:*), Bash(git rev-parse:*), Read, Glob
 ---
 
 # Factory: feature issue
@@ -12,13 +12,11 @@ the factory runner can build unattended.
 Use this only after the human approved both the design (`superpowers:brainstorming`) and
 the plan (`superpowers:writing-plans`). If either is not approved yet, say so and stop.
 
-**Which command:** `factory-feature` if `command -v factory-feature` finds it (global
-install), otherwise `.factory/bin/factory-feature` (installed in the repo). The same goes
-for `factory-run` below.
+**Where the commands are:** `.factory/bin/` at the root of the current repository. If `.factory/bin` does not exist, the factory is not installed here: tell the human to run `git clone https://github.com/tuanquanghpvn/factory-template.git .factory && .factory/install.sh` in the repository root, and stop.
 
 1. **Find the two files.** Use the paths the human gave, if any. Otherwise look, newest
    first, in `docs/superpowers/specs/` and `docs/superpowers/plans/`, then in the
-   local-only folders `.factory-docs/specs/` and `.factory-docs/plans/`. Show both paths.
+   local-only folders `.factory/local/docs/specs/` and `.factory/local/docs/plans/`. Show both paths.
 
 2. **Draft the handoff fields**, then show them to the human in one message:
    - `title`: short and imperative, what a reviewer sees in the PR list. The PR gets a
@@ -38,10 +36,10 @@ for `factory-run` below.
 
 4. **Create the issue:**
    ```bash
-   factory-feature --spec <spec> --plan <plan> --title "<title>" \
+   .factory/bin/factory-feature --spec <spec> --plan <plan> --title "<title>" \
      --done-when "<done_when>" --gate <gate> --execution <execution> [--no-test] [--hold]
    ```
    Add `--hold` if the human wants the issue created but not queued yet.
 
-5. **Report** the issue URL, and that `factory-run <number>` (or a bare `factory-run`)
+5. **Report** the issue URL, and that `.factory/bin/factory-run <number>` (or a bare `.factory/bin/factory-run`)
    will pick it up. Do not start implementing in this session.

@@ -13,11 +13,19 @@ vào [superpowers](https://github.com/obra/superpowers) mà bạn đang dùng.
 - **Merge luôn là việc của bạn.**
 
 Factory không có server, không chạy trên cloud, không có orchestrator riêng. Hàng đợi là
-GitHub Issues và labels, nơi làm việc là `git worktree`, còn agent là `claude -p`. Mặc định
-**không file nào của factory nằm trong repo dự án**.
+GitHub Issues và labels, nơi làm việc là `git worktree`, còn agent là `claude -p`.
 
-> **Bắt đầu nhanh:** muốn thêm factory vào một repo đang có mà không commit gì, làm theo
-> [mục 9](#9-thêm-factory-vào-một-repo-có-sẵn-giữ-ở-local).
+**Mọi thứ nằm ở một chỗ: `.factory/` trong repo của bạn.** Đó là bản clone của repo này,
+cộng với thư mục `.factory/local/` chứa toàn bộ dữ liệu trên máy (config, quyền đọc, log,
+worktree, tài liệu local). Factory không ghi gì vào `.git/` của repo.
+
+```bash
+cd /path/to/your-repo
+git clone https://github.com/tuanquanghpvn/factory-template.git .factory
+.factory/install.sh
+```
+
+> **Hướng dẫn chi tiết:** [mục 9](#9-thêm-factory-vào-một-repo-có-sẵn).
 
 ---
 
@@ -30,8 +38,8 @@ GitHub Issues và labels, nơi làm việc là `git worktree`, còn agent là `c
 5. [Luồng bug, điều tra rồi mới sửa](#5-luồng-bug-điều-tra-rồi-mới-sửa)
 6. [Vòng làm → kiểm tra → verify](#6-vòng-làm--kiểm-tra--verify)
 7. [Quyền đọc MCP và CLI, setup một lần](#7-quyền-đọc-mcp-và-cli-setup-một-lần)
-8. [Giữ mọi thứ ở local](#8-giữ-mọi-thứ-ở-local)
-9. [Thêm factory vào một repo có sẵn, giữ ở local](#9-thêm-factory-vào-một-repo-có-sẵn-giữ-ở-local)
+8. [Mọi thứ nằm trong `.factory/`](#8-mọi-thứ-nằm-trong-factory)
+9. [Thêm factory vào một repo có sẵn](#9-thêm-factory-vào-một-repo-có-sẵn)
 10. [Dùng hằng ngày](#10-dùng-hằng-ngày)
 11. [Cấu hình](#11-cấu-hình)
 12. [Khi issue bị trả về](#12-khi-issue-bị-trả-về)
@@ -97,25 +105,30 @@ khác hẳn để verify. Bug được chia hai pha, với một điểm dừng 
 
 ## 2. Các lệnh và skill
 
-| Bạn muốn | Trong Claude Code (skill) | Ở terminal |
+| Bạn muốn | Trong Claude Code (skill) | Ở terminal, từ gốc repo |
 |---|---|---|
-| Đưa feature đã có spec + plan vào hàng đợi | `/factory-feature` | `factory-feature` |
-| Đưa một bug vào hàng đợi | `/factory-bug` | `factory-bug` |
-| Chạy issue tiếp theo, hoặc một issue cụ thể | | `factory-run [N]` |
-| Xem cái gì đang chờ bạn | `/factory-status` | `factory-status` |
-| Cấp quyền đọc MCP/CLI cho mọi phiên (một lần) | `/factory-setup` | `factory-tools` |
-| Chuẩn bị một repo (một lần) | | `factory-init --labels` |
-| Gỡ claim của một issue để chạy lại | | `factory-release N` |
+| Đưa feature đã có spec + plan vào hàng đợi | `/factory-feature` | `.factory/bin/factory-feature` |
+| Đưa một bug vào hàng đợi | `/factory-bug` | `.factory/bin/factory-bug` |
+| Chạy issue tiếp theo, hoặc một issue cụ thể | | `.factory/bin/factory-run [N]` |
+| Xem cái gì đang chờ bạn | `/factory-status` | `.factory/bin/factory-status` |
+| Cấp quyền đọc MCP/CLI cho mọi phiên (một lần) | `/factory-setup` | `.factory/bin/factory-tools` |
+| Cài đặt hoặc cài lại (một lần, chạy lại được) | | `.factory/install.sh` |
+| Gỡ claim của một issue để chạy lại | | `.factory/bin/factory-release N` |
 
-`/factory-feature`, `/factory-bug`, `/factory-status` và `/factory-setup` là **skill**.
-Bạn gọi chúng bằng slash command. Claude cũng có thể tự đề nghị dùng khi thấy hợp, ví dụ
+Gõ lệnh dài quá thì thêm alias, ví dụ `alias fr=.factory/bin/factory-run` trong `~/.zshrc`.
+
+`/factory-feature`, `/factory-bug`, `/factory-status` và `/factory-setup` là **skill**,
+được `install.sh` copy vào `~/.claude/skills/`. Đây là nơi duy nhất ngoài repo mà installer
+ghi vào: Claude Code chỉ tìm skill ở đó hoặc ở `.claude/skills/` của repo. Skill luôn gọi
+`.factory/bin/…` của repo bạn đang mở, nên một bản dùng chung được cho mọi repo. Bạn gọi
+chúng bằng slash command. Claude cũng có thể tự đề nghị dùng khi thấy hợp, ví dụ
 gợi ý `/factory-feature` ngay sau khi xong `writing-plans`. Skill nào cũng hỏi bạn duyệt
 trước khi tạo issue hay ghi cấu hình.
 
 | Loại | Nhánh | Worktree | Tiêu đề PR |
 |---|---|---|---|
-| Feature | `factory/feat-N` | `.worktrees/feat-N` | `feat: …` |
-| Bug | `factory/fix-N` | `.worktrees/fix-N` | `fix: …` |
+| Feature | `factory/feat-N` | `.factory/local/worktrees/feat-N` | `feat: …` |
+| Bug | `factory/fix-N` | `.factory/local/worktrees/fix-N` | `fix: …` |
 
 ---
 
@@ -187,7 +200,7 @@ sequenceDiagram
     end
     R->>GH: đọc issue (body, tác giả, người sửa cuối)
     R->>R: kiểm tra handoff, hash spec + plan
-    R->>G: worktree .worktrees/feat-N từ base
+    R->>G: worktree .factory/local/worktrees/feat-N từ base
     R->>R: cài deps, baseline gates
     opt REMOTE_CLAIM=true
         R->>G: push nhánh factory/feat-N, không force
@@ -256,7 +269,7 @@ flowchart TD
 Agent chạy `superpowers:systematic-debugging` Phase 1 đến 3, cộng bước 1 của Phase 4 (viết
 test fail). Agent **không được sửa code sản phẩm**: hook chặn ngay khi ghi file, và runner
 kiểm tra lại diff sau đó. Nếu cần chèn log để điều tra, agent làm trong file test hoặc trong
-`.factory-context/scratch/` (đã ignore).
+`.factory-context/scratch/` (thư mục tự ignore chính nó).
 
 Kết quả gồm hai thứ:
 - **Một test hồi quy mới, đã commit.** Nó tái hiện đúng triệu chứng trong báo cáo.
@@ -285,8 +298,8 @@ và cần thêm dữ liệu gì.
 - **Muốn định hướng cách sửa:** comment trên issue. Mọi comment của người trong
   `ALLOWED_AUTHORS` viết sau báo cáo sẽ được chuyển cho agent sửa lỗi, với mức ưu tiên cao
   hơn báo cáo. Comment của người khác bị bỏ qua.
-- **Đồng ý:** gắn lại label `factory:ready-to-implement`, rồi chạy `factory-run N`.
-- **Không đồng ý:** đóng issue, hoặc `factory-release N --to info`.
+- **Đồng ý:** gắn lại label `factory:ready-to-implement`, rồi chạy `.factory/bin/factory-run N`.
+- **Không đồng ý:** đóng issue, hoặc `.factory/bin/factory-release N --to info`.
 
 Muốn bỏ qua điểm dừng này cho mọi bug, đặt `BUG_FIX_REVIEW=auto`. PR khi đó sẽ ghi rõ root
 cause chưa được người duyệt.
@@ -380,7 +393,7 @@ investigator, fixer, verifier) đều nhận được.
 ```mermaid
 flowchart LR
     S["/factory-setup<br/>trong Claude Code"] --> P["Đề xuất công cụ chỉ đọc<br/>bạn duyệt"]
-    P --> T["factory-tools<br/>ghi .git/factory/tools.json"]
+    P --> T["factory-tools<br/>ghi .factory/local/tools.json"]
     T --> R["factory-run, mỗi lần chạy"]
     R --> PF{"Preflight<br/>ví dụ aws sts get-caller-identity"}
     PF -->|"lỗi"| STOP["Dừng trước khi nhận issue"]
@@ -391,16 +404,16 @@ flowchart LR
 1. Xem các MCP server bạn đang có và các CLI mà repo dùng.
 2. Đề xuất **chỉ những thứ đọc**: MCP tool ghi đúng tên (`mcp__sentry__get_issue_details`),
    lệnh CLI dạng tiền tố hẹp (`aws logs filter-log-events`, `aws logs tail`).
-3. Chờ bạn duyệt, rồi ghi lại bằng `factory-tools`.
+3. Chờ bạn duyệt, rồi ghi lại bằng `factory-tools` vào `.factory/local/tools.json`.
 
 Có thể làm tay:
 
 ```bash
-factory-tools add-mcp mcp__sentry__get_issue_details mcp__sentry__search_events
-factory-tools add-cli "aws logs filter-log-events" "aws logs tail"
-factory-tools set-env AWS_PROFILE=factory-readonly
-factory-tools add-preflight "aws sts get-caller-identity"
-factory-tools check && factory-tools show
+.factory/bin/factory-tools add-mcp mcp__sentry__get_issue_details mcp__sentry__search_events
+.factory/bin/factory-tools add-cli "aws logs filter-log-events" "aws logs tail"
+.factory/bin/factory-tools set-env AWS_PROFILE=factory-readonly
+.factory/bin/factory-tools add-preflight "aws sts get-caller-identity"
+.factory/bin/factory-tools check && .factory/bin/factory-tools show
 ```
 
 **Các lớp an toàn:**
@@ -420,16 +433,22 @@ repo đó.
 
 ---
 
-## 8. Giữ mọi thứ ở local
+## 8. Mọi thứ nằm trong `.factory/`
 
 ```mermaid
 flowchart LR
-    subgraph LOCAL["Chỉ trên máy bạn, không bao giờ commit hay push"]
-        KIT["~/factory-template<br/>kit/ + skills/"]
-        BIN["~/.local/bin/factory-*<br/>~/.claude/skills/factory-*<br/>(symlink tới kit)"]
-        ST[".git/factory/<br/>local.conf, tools.json<br/>prompts/, settings/ override<br/>bugs/ trạng thái điều tra<br/>runs/ log"]
-        DOCS[".factory-docs/<br/>specs, plans, bugs<br/>(ignore qua .git/info/exclude)"]
-        WTS[".worktrees/feat-N, fix-N<br/>.factory-context/"]
+    subgraph REPO["Repo của bạn"]
+        subgraph KIT[".factory/  (git clone của factory-template)"]
+            CODE["bin/ lib/ hooks/ prompts/<br/>settings/ skills/ defaults.conf<br/>cập nhật bằng git -C .factory pull"]
+            subgraph LOCAL[".factory/local/  (kit tự ignore, không bao giờ commit)"]
+                CFG["config.conf, tools.json"]
+                OVR["prompts/, settings/ override"]
+                DATA["runs/ log<br/>bugs/ trạng thái điều tra"]
+                WTS["worktrees/feat-N, fix-N"]
+                DOCS["docs/specs, plans, bugs"]
+            end
+        end
+        IGN[".gitignore hoặc .git/info/exclude<br/>một dòng: /.factory/<br/>(bạn chọn lúc cài)"]
     end
 
     subgraph REMOTE["GitHub"]
@@ -439,83 +458,94 @@ flowchart LR
         D2["Commit spec + plan trong PR"]
     end
 
-    KIT --- BIN
     DOCS -.->|"nội dung nằm trong body issue"| I2
-    ST --> WTS
     WTS -->|"code thay đổi"| B2
     WTS -.->|"chỉ khi REMOTE_CLAIM=true"| C2
     WTS -.->|"chỉ khi SPEC_IN_PR=true, feature"| D2
 ```
 
-### Ba chế độ cài đặt
+**Đọc sơ đồ này thế nào.** Repo của bạn chỉ có thêm một thư mục là `.factory/`, cộng với một
+dòng ignore do bạn chọn. Bên trong `.factory/` có hai phần:
 
-| | `./install.sh` (global, **mặc định**) | `--repo PATH --untracked` | `--repo PATH` |
-|---|---|---|---|
-| Kit nằm ở | thư mục bạn clone, ví dụ `~/factory-template` | `<repo>/.factory/` | `<repo>/.factory/` |
-| File trong repo | **không có** | có, nhưng bị ignore | có, để commit |
-| `git status` sau khi cài | sạch | sạch | thấy file mới |
-| Lệnh | `factory-run` (qua PATH) | `.factory/bin/factory-run` | `.factory/bin/factory-run` |
-| Cập nhật kit | `git pull` một lần cho mọi repo | copy lại | copy lại + commit |
-| Hợp với | dùng một mình, nhiều repo | muốn sửa kit riêng cho repo đó | cả team dùng chung |
+- **Phần code của kit** (`bin/`, `prompts/`…): giống hệt repo `factory-template`, cập nhật
+  bằng `git -C .factory pull`. Bạn không sửa trực tiếp ở đây.
+- **`.factory/local/`**: mọi thứ của riêng máy bạn. Repo `factory-template` có sẵn
+  `.gitignore` ignore `local/`, nên dữ liệu này không bao giờ làm bẩn bản clone, và
+  `git pull` luôn sạch.
 
-Runner luôn chạy scripts, prompts và hook từ **kit trên máy bạn**, không chạy từ worktree.
-Vì vậy factory hoạt động ngay cả khi repo không hề biết đến nó, và agent trong worktree
-không sửa được luật đang áp lên chính nó.
+Factory **không ghi gì vào `.git/`** của repo, trừ khi lúc cài bạn chọn ignore `.factory/`
+bằng `.git/info/exclude`. Thư mục `.factory-context/` trong mỗi worktree có một
+`.gitignore` chứa `*`, nên nó tự ẩn khỏi git mà không cần luật ignore nào khác.
+
+| Thứ | Nằm ở |
+|---|---|
+| Config của bạn cho repo này | `.factory/local/config.conf` |
+| Quyền đọc MCP/CLI | `.factory/local/tools.json` |
+| Log mỗi lần chạy | `.factory/local/runs/<run-id>/` |
+| Trạng thái điều tra bug (giữa hai pha) | `.factory/local/bugs/N/` |
+| Worktree | `.factory/local/worktrees/feat-N`, `fix-N` |
+| Spec, plan, báo cáo lỗi không muốn commit | `.factory/local/docs/specs`, `plans`, `bugs` |
+| Prompt và quyền sửa riêng cho repo này | `.factory/local/prompts/`, `.factory/local/settings/` |
 
 ### Hai tuỳ chọn quyết định cái gì lên GitHub
 
 | Tuỳ chọn | `true` (mặc định) | `false` |
 |---|---|---|
-| `SPEC_IN_PR` | Spec và plan của feature được commit vào PR | Spec và plan không vào git. Agent đọc chúng từ `.factory-context/` (đã ignore) |
+| `SPEC_IN_PR` | Spec và plan của feature được commit vào PR | Spec và plan không vào git. Agent đọc chúng từ `.factory-context/` |
 | `REMOTE_CLAIM` | Push commit claim rỗng trước, chặn việc hai máy cùng build | Chỉ khoá bằng nhánh local. Không push gì cho tới khi mở draft PR |
 
 Với bug, báo cáo lỗi và root cause **không bao giờ được commit**. Chúng nằm trên issue và
 trong body PR.
 
-### Tài liệu chỉ để ở local: `.factory-docs/`
+### Tài liệu chỉ để ở local
 
-Claude Code không cho agent ghi vào bên trong `.git/`. Vì vậy thư mục cho spec, plan và báo
-cáo lỗi muốn giữ ngoài git là `.factory-docs/` ở gốc repo. `factory-init` tạo thư mục này
-và ignore nó qua `.git/info/exclude`.
+- `/factory-bug` lưu báo cáo lỗi vào `.factory/local/docs/bugs/`.
+- Với superpowers, dặn Claude khi brainstorm: *"Lưu design vào `.factory/local/docs/specs/`
+  và plan vào `.factory/local/docs/plans/`, không commit."* `/factory-feature` tự tìm ở đó.
+  Khi `SPEC_IN_PR=true`, hai file này được đặt vào PR ở `docs/superpowers/specs|plans/`.
 
-- `/factory-bug` lưu báo cáo lỗi vào `.factory-docs/bugs/`.
-- Với superpowers, dặn Claude khi brainstorm: *"Lưu design vào `.factory-docs/specs/` và
-  plan vào `.factory-docs/plans/`, không commit."* `/factory-feature` tự tìm ở đó.
+### Tuỳ biến cho repo này
 
-### Tuỳ biến cho từng repo mà không commit gì
-
-Đặt một file cùng tên vào `.git/factory/` để thay bản trong kit cho riêng repo đó:
+Đặt một file cùng tên vào `.factory/local/` để thay bản trong kit:
 
 ```
-.git/factory/local.conf                 # cấu hình
-.git/factory/tools.json                 # quyền đọc MCP/CLI (do factory-tools ghi)
-.git/factory/prompts/feature-implement.md   # quy ước riêng cho implementer
-.git/factory/prompts/bug-investigate.md     # gợi ý điều tra riêng của repo
-.git/factory/prompts/verify-bug.md          # tiêu chí review bug riêng
-.git/factory/settings/implementer.json      # nới allowlist, ví dụ thêm Bash(make:*)
+.factory/local/prompts/feature-implement.md   # quy ước riêng cho implementer
+.factory/local/prompts/bug-investigate.md     # gợi ý điều tra riêng của repo
+.factory/local/prompts/verify-bug.md          # tiêu chí review bug riêng
+.factory/local/settings/implementer.json      # nới allowlist, ví dụ thêm Bash(make:*)
 ```
 
 ### Thứ tự nạp cấu hình
 
 ```mermaid
 flowchart LR
-    A["Mặc định<br/>trong code"] --> B["kit/local.conf<br/>mọi repo"]
-    B --> C["repo/.factory/local.conf<br/>nếu team commit"]
-    C --> D[".git/factory/local.conf<br/>cá nhân, repo này"]
-    D --> E["Biến môi trường<br/>FACTORY_CLAUDE_BIN"]
-    E --> F(["Giá trị cuối"])
+    A["Mặc định<br/>trong code"] --> B[".factory/defaults.conf<br/>đi kèm kit, đừng sửa"]
+    B --> C[".factory/local/config.conf<br/>của bạn, repo này"]
+    C --> D["Biến môi trường<br/>FACTORY_CLAUDE_BIN"]
+    D --> E(["Giá trị cuối"])
 ```
+
+### Chia sẻ cho cả team
+
+Nếu muốn mọi người trong team dùng cùng một phiên bản factory, thêm nó làm submodule thay vì
+clone thường:
+
+```bash
+git submodule add https://github.com/tuanquanghpvn/factory-template.git .factory
+.factory/install.sh --no-ignore
+```
+
+Dữ liệu trong `.factory/local/` vẫn của riêng từng máy, vì repo kit tự ignore nó.
 
 ---
 
-## 9. Thêm factory vào một repo có sẵn, giữ ở local
+## 9. Thêm factory vào một repo có sẵn
 
-Hướng dẫn liền mạch cho trường hợp phổ biến nhất: bạn đã có một repo, muốn dùng factory,
-nhưng **không commit file nào của factory**. Mỗi bước có lệnh để tự kiểm tra.
+Mỗi bước có lệnh để tự kiểm tra kết quả.
 
 ```mermaid
 flowchart LR
-    A["9.1 Cài kit<br/>một lần trên máy"] --> B["9.2 factory-init<br/>trong repo"]
+    A["9.1 Clone vào<br/>.factory"] --> B["9.2 .factory/install.sh<br/>chọn cách ignore"]
     B --> C["9.3 Gates<br/>ra GREEN"]
     C --> D["9.4 Chọn mức<br/>giữ local"]
     D --> E["9.5 Quyền đọc<br/>MCP/CLI, tuỳ chọn"]
@@ -523,61 +553,60 @@ flowchart LR
     F --> G["9.7 Chạy thử"]
 ```
 
-### 9.1 Cài kit một lần trên máy
+### 9.1 Clone kit vào `.factory`
 
 Cần có `git`, `gh` (đã `gh auth login`), `jq`, `node`, `perl` (có sẵn trên macOS), Claude
 Code CLI đã đăng nhập, và plugin superpowers bật ở **user scope**.
 
 ```bash
 brew install gh jq
-git clone https://github.com/tuanquanghpvn/factory-template.git ~/factory-template
-cd ~/factory-template
-./install.sh --dry-run        # xem trước sẽ tạo những symlink nào
-./install.sh                  # ~/.local/bin/factory-* và ~/.claude/skills/factory-*
+cd /path/to/your-repo
+git status                    # nên sạch trước khi bắt đầu
+git clone https://github.com/tuanquanghpvn/factory-template.git .factory
 ```
+
+### 9.2 Chạy `.factory/install.sh`
+
+Installer hỏi ba câu:
+
+**1. Repo nên ignore `.factory/` thế nào?**
+
+| Lựa chọn | Làm gì | Khi nào chọn |
+|---|---|---|
+| `1` — `.gitignore` (**mặc định**) | Thêm `/.factory/` vào `.gitignore` | Bạn chấp nhận commit một dòng vào `.gitignore` |
+| `2` — `.git/info/exclude` | Chỉ ignore trên máy này | Không muốn thay đổi bất kỳ file nào trong repo |
+| `3` — để nguyên | `.factory/` hiện là untracked | Bạn sẽ dùng submodule (mục 8) |
+
+**2. Cài skill vào `~/.claude/skills/`?** (mặc định có)
+
+**3. Tạo các label `factory:*` trên GitHub?** (mặc định có, chỉ cần một lần cho mỗi repo
+GitHub)
+
+Muốn trả lời trước, ví dụ khi viết script: `--gitignore | --exclude | --no-ignore`,
+`--no-skills`, `--labels | --no-labels`, `--yes`.
+
+Installer tạo `.factory/local/` cùng `config.conf` (mọi dòng comment sẵn). Chạy lại an
+toàn: config và dữ liệu của bạn được giữ nguyên.
 
 Kiểm tra:
 
 ```bash
-command -v factory-run        # phải ra ~/.local/bin/factory-run
-ls -l ~/.claude/skills/ | grep factory
+git status                    # chỉ thấy .gitignore nếu chọn 1; sạch nếu chọn 2
+git -C .factory status        # luôn sạch: kit tự ignore local/
+ls ~/.claude/skills | grep factory
 ```
 
-Nếu `command -v` không ra gì, thêm `export PATH="$HOME/.local/bin:$PATH"` vào `~/.zshrc`
-rồi mở terminal mới.
-
-### 9.2 Chuẩn bị repo bằng `factory-init`
-
-```bash
-cd /path/to/your-repo
-git status                    # nên sạch trước khi bắt đầu
-factory-init --labels
-```
-
-| Tạo ra | Ở đâu | Có bị commit không |
-|---|---|---|
-| Config cá nhân (mọi dòng comment sẵn) | `.git/factory/local.conf` | Không, nằm trong `.git/` |
-| Thư mục log, override, trạng thái bug | `.git/factory/` | Không |
-| Thư mục tài liệu local | `.factory-docs/specs`, `plans`, `bugs` | Không, bị ignore |
-| Luật ignore `/.worktrees/`, `/.factory-context/`, `/.factory-docs/` | `.git/info/exclude` | Không |
-| 9 label `factory:*` | Trên GitHub | Không phải file |
-
-```bash
-git status                    # vẫn phải sạch
-```
-
-Factory **không đụng** tới `CLAUDE.md`, `.claude/settings.json`, `.gitignore` hay bất kỳ
-file nào đang có. Nếu repo đã có skill cùng tên trong `.claude/skills/`, hãy đổi tên một bên.
+Factory **không đụng** tới `CLAUDE.md`, `.claude/settings.json` hay file nào khác đang có.
 
 ### 9.3 Cho gates ra GREEN trên nhánh chính
 
 ```bash
 git switch main && git pull
-~/factory-template/kit/gates.sh full
+.factory/gates.sh full
 ```
 
-Dòng cuối phải là `FACTORY_GATES: level=full status=GREEN ...`. Nếu ra `MISCONFIGURED` hoặc
-lệnh của repo khác chuẩn, khai báo trong `.git/factory/local.conf`:
+Dòng cuối phải là `FACTORY_GATES: level=full status=GREEN ...`. Nếu ra `MISCONFIGURED`
+hoặc lệnh của repo khác chuẩn, khai báo trong `.factory/local/config.conf`:
 
 ```bash
 # Ví dụ cho repo dùng pnpm + vitest + tsc
@@ -589,18 +618,16 @@ TEST_FILES_CMD="pnpm vitest run"   # bắt buộc đúng: chạy vài file test 
 # REQUIRED_FULL="types test"
 ```
 
-Hai điều cần kiểm tra trên repo có sẵn: **lockfile phải được commit**, và **thư mục build
-phải nằm trong `.gitignore`**.
+Hai điều cần kiểm tra: **lockfile phải được commit**, và **thư mục build phải nằm trong
+`.gitignore`**.
 
 ### 9.4 Chọn mức "giữ ở local"
 
 ```bash
-# trong .git/factory/local.conf, nếu muốn mức local nhất
+# trong .factory/local/config.conf, nếu muốn mức local nhất
 SPEC_IN_PR=false
 REMOTE_CLAIM=false
 ```
-
-Lúc đó, thứ duy nhất lên GitHub là issue và nhánh chứa đúng phần code thay đổi kèm draft PR.
 
 ### 9.5 Cấp quyền đọc MCP/CLI (tuỳ chọn)
 
@@ -613,28 +640,20 @@ pushes" cho nhánh chính.
 
 ### 9.7 Chạy thử
 
-Chọn một việc nhỏ, ví dụ "thêm hàm `formatBytes` kèm test", đi trọn luồng feature:
+Chọn một việc nhỏ, ví dụ "thêm hàm `formatBytes` kèm test", và đi trọn luồng feature:
 
 ```bash
-factory-run --dry-run 12      # chỉ kiểm tra issue, không đổi gì
-factory-run 12
-git status                    # vẫn sạch
+.factory/bin/factory-run --dry-run 12      # chỉ kiểm tra issue, không đổi gì
+.factory/bin/factory-run 12
 ```
 
-### Gỡ factory khỏi một repo
+### Cập nhật và gỡ bỏ
 
 ```bash
-rm -rf .git/factory .worktrees .factory-docs
-# Xoá các dòng /.worktrees/ /.factory-context/ /.factory-docs/ trong .git/info/exclude (tuỳ chọn)
-```
-
-Gỡ khỏi cả máy: `~/factory-template/install.sh --uninstall`.
-
-### Nếu muốn commit factory vào repo (cho cả team)
-
-```bash
-~/factory-template/install.sh --repo /path/to/your-repo             # .factory/ + .claude/skills/ để commit
-~/factory-template/install.sh --repo /path/to/your-repo --untracked # có file nhưng bị ignore
+git -C .factory pull                     # cập nhật kit; .factory/local/ giữ nguyên
+.factory/install.sh --yes --no-labels    # copy lại skill nếu skill có thay đổi
+.factory/install.sh --uninstall          # gỡ skill khỏi ~/.claude/skills
+rm -rf .factory                          # gỡ hẳn khỏi repo, rồi xoá dòng /.factory/ đã thêm
 ```
 
 ---
@@ -647,7 +666,7 @@ Gỡ khỏi cả máy: `~/factory-template/install.sh --uninstall`.
    chọn cách thực thi.
 2. `/factory-feature` trong cùng phiên. Claude soạn `title` và `done_when`, chờ bạn duyệt,
    rồi tạo issue.
-3. `factory-run` (hoặc `factory-run N`).
+3. `.factory/bin/factory-run` (hoặc `.factory/bin/factory-run N`).
 4. Review draft PR `feat: …`.
 
 ### Bug
@@ -655,15 +674,15 @@ Gỡ khỏi cả máy: `~/factory-template/install.sh --uninstall`.
 1. `/factory-bug`, kèm mô tả, link issue gốc, hoặc link Sentry. Claude viết báo cáo, lấy bằng
    chứng production đã che dữ liệu nhạy cảm, và hỏi bạn xác nhận **hành vi đúng**. Bạn duyệt
    thì issue được tạo.
-2. `factory-run N`: điều tra, rồi đăng root cause lên issue.
+2. `.factory/bin/factory-run N`: điều tra, rồi đăng root cause lên issue.
 3. Đọc root cause, kể cả trên điện thoại. Muốn định hướng thì comment. Đồng ý thì gắn lại
    `factory:ready-to-implement`.
-4. `factory-run N`: sửa, rồi mở draft PR `fix: …`.
+4. `.factory/bin/factory-run N`: sửa, rồi mở draft PR `fix: …`.
 5. Review PR.
 
 ### Hằng ngày
 
-- `/factory-status` hoặc `factory-status`: thứ cần bạn hiện trước tiên.
+- `/factory-status` hoặc `.factory/bin/factory-status`: thứ cần bạn hiện trước tiên.
 - Máy được giữ thức (`caffeinate`) suốt lần chạy, có thông báo macOS khi xong. Runner làm
   trong worktree riêng, không đụng checkout chính của bạn.
 
@@ -671,7 +690,8 @@ Gỡ khỏi cả máy: `~/factory-template/install.sh --uninstall`.
 
 ## 11. Cấu hình
 
-Danh sách đầy đủ kèm chú thích nằm trong `kit/local.conf`.
+Danh sách đầy đủ kèm chú thích nằm trong `.factory/defaults.conf`. Giá trị của bạn đặt ở
+`.factory/local/config.conf`.
 
 | Biến | Mặc định | Ý nghĩa |
 |---|---|---|
@@ -684,8 +704,7 @@ Danh sách đầy đủ kèm chú thích nằm trong `kit/local.conf`.
 | `TEST_FILES_CMD` | `npm test --` | Lệnh chạy vài file test cụ thể |
 | `REQUIRED_FAST` / `REQUIRED_FULL` | `types lint` / `types lint test` | Gate bắt buộc |
 | `GATE_CMD_*` | rỗng | Ghi đè lệnh gate tự nhận diện |
-| `SPEC_IN_PR` / `REMOTE_CLAIM` | `true` / `true` | Xem [mục 8](#8-giữ-mọi-thứ-ở-local) |
-| `LOCAL_DOCS_DIR` | `.factory-docs` | Thư mục tài liệu chỉ để ở local |
+| `SPEC_IN_PR` / `REMOTE_CLAIM` | `true` / `true` | Xem [mục 8](#8-mọi-thứ-nằm-trong-factory) |
 | `ALLOW_TOOLS_ON_PUBLIC_REPO` | `false` | Cho phép quyền đọc production trên repo public |
 | `FEATURE_BRANCH_PREFIX` / `BUG_BRANCH_PREFIX` | `factory/feat-` / `factory/fix-` | Tên nhánh |
 | `IMPLEMENT_MODEL` / `VERIFY_MODEL` | rỗng | Ví dụ dùng model mạnh nhất cho verifier |
@@ -701,18 +720,18 @@ rồi cho phép đúng từng file, chỉ cho các vai trò làm việc (verifie
 
 ## 12. Khi issue bị trả về
 
-Đọc comment trên issue. Log đầy đủ nằm ở `.git/factory/runs/<run-id>/`: prompt, JSON của
+Đọc comment trên issue. Log đầy đủ nằm ở `.factory/local/runs/<run-id>/`: prompt, JSON của
 từng lần gọi claude, log gates, prove-test, test hồi quy, phản hồi giữa các vòng, và guidance
-cho bug. Worktree vẫn còn ở `.worktrees/feat-N` hoặc `fix-N`.
+cho bug. Worktree vẫn còn ở `.factory/local/worktrees/feat-N` hoặc `fix-N`.
 
 ```bash
-factory-release 42             # xoá worktree, nhánh, trạng thái bug; về lại ready
-factory-release 42 --to info   # hoặc để ở needs-info
+.factory/bin/factory-release 42             # xoá worktree, nhánh, trạng thái bug; về lại ready
+.factory/bin/factory-release 42 --to info   # hoặc để ở needs-info
 ```
 
 Nếu log có dòng `denied tool calls`, nghĩa là agent cần một lệnh chưa được cho phép. Với
 công cụ đọc, dùng `factory-tools`. Với lệnh làm việc thông thường, copy
-`kit/settings/implementer.json` vào `.git/factory/settings/` rồi nới ở đó.
+`.factory/settings/implementer.json` vào `.factory/local/settings/` rồi nới ở đó.
 
 ---
 
@@ -725,6 +744,12 @@ công cụ đọc, dùng `factory-tools`. Với lệnh làm việc thông thư�
   repo private.
 - Gates tự nhận diện script `typecheck`, `lint`, `test`, `build` trong `package.json`.
   Monorepo thì đặt `GATE_CMD_*`.
+- **Công cụ quét cả repo.** Worktree nằm trong `.factory/local/worktrees/`. Nếu ở checkout
+  chính bạn chạy công cụ quét toàn bộ thư mục mà không theo `.gitignore` (ví dụ `node --test`
+  không tham số, jest mặc định, `tsconfig` không có `include`), hãy loại trừ `.factory`:
+  `testPathIgnorePatterns: ["/.factory/"]` cho jest, `"exclude": [".factory"]` cho
+  TypeScript, `ignores: [".factory/**"]` cho ESLint. Các lần chạy của factory không bị ảnh
+  hưởng, vì chúng chạy trong worktree.
 - Mỗi bug tốn ít nhất ba phiên Claude (điều tra, sửa, verify). Tất cả tính vào usage gói
   Claude của bạn.
 - Script được viết theo bash 3.2 (bash mặc định của macOS), nhưng bộ test chạy trên bash 5
@@ -733,27 +758,27 @@ công cụ đọc, dùng `factory-tools`. Với lệnh làm việc thông thư�
 ## Cấu trúc thư mục
 
 ```
-factory-template/
-  install.sh                 global (mặc định) | --repo PATH [--untracked] | --uninstall
-  kit/
-    local.conf               mặc định cho mọi repo
-    bin/factory-init         chuẩn bị một repo
-    bin/factory-feature      spec + plan -> issue feature có hash
-    bin/factory-bug          báo cáo lỗi -> issue bug có hash
-    bin/factory-run          runner: feature, bug điều tra, bug sửa
-    bin/factory-tools        quyền đọc MCP/CLI cho mọi phiên
-    bin/factory-status       control room
-    bin/factory-release      gỡ claim
-    bin/factory-labels       tạo label
-    gates.sh                 verdict tất định cho Node/TS
-    prove-test.sh            test phải fail khi bỏ phần sửa
-    hooks/guard.sh           PreToolUse hook theo vai trò
-    settings/*.json          quyền nền của các vai trò làm việc / verifier
-    prompts/                 feature-implement, bug-investigate, bug-fix, revise,
+factory-template/            clone vào <repo>/.factory
+  install.sh                 hỏi cách ignore, tạo local/, copy skill, tạo label
+  defaults.conf              mặc định (đừng sửa; giá trị của bạn ở local/config.conf)
+  .gitignore                 ignore local/
+  bin/factory-feature        spec + plan -> issue feature có hash
+  bin/factory-bug            báo cáo lỗi -> issue bug có hash
+  bin/factory-run            runner: feature, bug điều tra, bug sửa
+  bin/factory-tools          quyền đọc MCP/CLI cho mọi phiên
+  bin/factory-status         control room
+  bin/factory-release        gỡ claim
+  bin/factory-labels         tạo label
+  gates.sh                   verdict tất định cho Node/TS
+  prove-test.sh              test phải fail khi bỏ phần sửa
+  hooks/guard.sh             PreToolUse hook theo vai trò
+  settings/*.json            quyền nền của các vai trò làm việc / verifier
+  prompts/                   feature-implement, bug-investigate, bug-fix, revise,
                              verify-feature, verify-bug, pr-body-feature, pr-body-bug
-    lib/common.sh
   skills/                    factory-feature, factory-bug, factory-status, factory-setup
-  tests/run.sh               130 kịch bản end-to-end
+  lib/common.sh
+  tests/run.sh               144 kịch bản end-to-end
+  local/                     (tạo khi cài, không commit) dữ liệu trên máy của bạn
 ```
 
 ## Test
@@ -770,5 +795,6 @@ Dùng `gh` và `claude` giả lập, còn git, node, gates và worktree đều l
   không tái hiện được, điều tra sửa code sản phẩm, test không tái hiện lỗi, hướng sửa chạm
   vùng cấm, sửa test bị khoá.
 - **Quyền đọc và bảo mật:** quyền đọc cho mọi phiên, preflight lỗi, repo public, che bí mật.
-- **Cài đặt:** global, untracked, `.factory-docs/`, override prompt, allowlist superpowers,
-  hook theo vai trò.
+- **Cài đặt:** ba cách ignore, chạy lại an toàn, không ghi vào `.git`, bản clone kit luôn
+  sạch, chạy từ bất kỳ thư mục nào, gỡ skill, override prompt, allowlist superpowers, hook
+  theo vai trò.

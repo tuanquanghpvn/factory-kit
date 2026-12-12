@@ -11,7 +11,8 @@
 #   factory-tools check          # run the preflight commands now
 #   factory-tools clear
 #
-# Stored in .git/factory/tools.json: local to this machine, never committed.
+# Stored in .factory/local/tools.json: local to this machine, never committed
+# (the kit's .gitignore excludes local/).
 # Every session (feature implementer, bug investigator, bug fixer, verifier)
 # gets exactly these, on top of its normal permissions:
 #   - MCP tools by full name. No server-wide wildcards: list each read tool.
@@ -35,7 +36,7 @@ KIT="$(cd "$(dirname "$SELF")/.." && pwd)"
 . "$KIT/lib/common.sh"
 load_config
 require_cmd jq
-git rev-parse --git-dir >/dev/null 2>&1 || die "not inside a git repository"
+ROOT="$(main_root)"; cd "$ROOT"
 
 F="$(tools_file)"
 mkdir -p "$(dirname "$F")"

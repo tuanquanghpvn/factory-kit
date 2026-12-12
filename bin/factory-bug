@@ -2,7 +2,7 @@
 # factory-bug - package a bug report you approved as a factory-ready bug issue.
 #
 #   factory-bug \
-#     --report .factory-docs/bugs/2026-12-12-add-concatenates.md \
+#     --report .factory/local/docs/bugs/2026-12-12-add-concatenates.md \
 #     --title "add() concatenates numeric strings" \
 #     --done-when "a new regression test fails on main and passes after the fix; npm test is green"
 #
@@ -55,9 +55,10 @@ done
 case "$GATE" in fast|full) ;; *) die "--gate must be fast or full" ;; esac
 case "$ORIGIN" in ''|*[!0-9]*) [ -z "$ORIGIN" ] || die "--origin must be an issue number" ;; esac
 
-ROOT="$(git rev-parse --show-toplevel)"
-[ -n "$BASE" ] || BASE="$(default_base_branch)"
+ROOT="$(main_root)"
 REPORT_ABS="$(abs_existing "$REPORT" "$ROOT")"
+cd "$ROOT"
+[ -n "$BASE" ] || BASE="$(default_base_branch)"
 TITLE="$(one_line "$TITLE")"; DONE_WHEN="$(one_line "$DONE_WHEN")"
 refuse_marker_comments "$REPORT_ABS"
 

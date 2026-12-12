@@ -52,6 +52,7 @@ done
 require_cmd git gh jq node perl "$CLAUDE_BIN"
 ROOT="$(main_root)"
 cd "$ROOT"
+ensure_state_dirs
 gh auth status >/dev/null 2>&1 || die "gh is not authenticated (gh auth login)"
 
 ST="$(factory_state_dir)"
@@ -63,7 +64,7 @@ exec > >(tee -a "$RUN_DIR/run.log") 2>&1
 step() { printf '\n[factory] == %s\n' "$*"; }
 now_utc() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 
-log "mode: $(factory_mode) | kit: $KIT"
+log "kit: $KIT | local data: $FACTORY_STATE_DIR"
 log "config:${FACTORY_CONFIG_FILES:- (defaults only)}"
 log "spec in PR: $SPEC_IN_PR | remote claim: $REMOTE_CLAIM | bug fix review: $BUG_FIX_REVIEW"
 TOOLS="$(tools_json)"
@@ -127,7 +128,7 @@ DONE_WHEN="$(field done_when)"; GATE_LEVEL="$(field gate_level)"
 ISSUE_BASE="$(field base_branch)"; WANT_HASH="$(field content_sha256)"
 
 valid_doc_path() {
-  case "$1" in ''|/*|*..*|.git/*|"$CONTEXT_DIR"/*|"$LOCAL_DOCS_DIR"/*) return 1 ;; esac
+  case "$1" in ''|/*|*..*|.git/*|"$CONTEXT_DIR"/*) return 1 ;; esac
   ! protected_match "$1" >/dev/null
 }
 
@@ -162,9 +163,9 @@ ROOTCAUSE_STATUS=""; LOCKED_TESTS=""; REPRO_LINE=""
 
 if [ "$KIND" = feature ]; then
   PHASE=feature
-  BRANCH="${FEATURE_BRANCH_PREFIX}${ISSUE}"; WT="$ROOT/$WORKTREE_DIR/feat-$ISSUE"
+  BRANCH="${FEATURE_BRANCH_PREFIX}${ISSUE}"; WT="$FACTORY_WORKTREES/feat-$ISSUE"
 else
-  BRANCH="${BUG_BRANCH_PREFIX}${ISSUE}"; WT="$ROOT/$WORKTREE_DIR/fix-$ISSUE"
+  BRANCH="${BUG_BRANCH_PREFIX}${ISSUE}"; WT="$FACTORY_WORKTREES/fix-$ISSUE"
   if [ -f "$BUG_DIR/state.env" ]; then
     # shellcheck source=/dev/null
     . "$BUG_DIR/state.env"   # INVESTIGATED_SHA INVESTIGATED_AT INVESTIGATE_BASE SAVED_BASE_SHA LOCKED_TESTS REPRO_LINE
@@ -280,9 +281,6 @@ no_leftovers() {
 
 # --------------------------------------------------------------------------
 step "3. worktree"
-ensure_excluded "/$WORKTREE_DIR/"
-ensure_excluded "/$CONTEXT_DIR/"
-ensure_excluded "/$LOCAL_DOCS_DIR/"
 
 if [ "$PHASE" = fix ]; then
   take_lock
@@ -350,7 +348,7 @@ log "claimed: $BRANCH, #$ISSUE -> $LABEL_PROGRESS"
 # Inputs the agents read. Approved content is written into an ignored folder
 # (or committed, for a feature with SPEC_IN_PR=true) exactly as hashed.
 CTX="$WT/$CONTEXT_DIR"
-mkdir -p "$CTX"
+make_self_ignoring "$CTX"   # hidden from git by its own .gitignore; nothing written to .git
 SPEC_NOTE=""; BUG_PATH=""; ROOTCAUSE_PATH="$CONTEXT_DIR/rootcause.md"; GUIDANCE_PATH="$CONTEXT_DIR/guidance.md"
 
 if [ "$KIND" = feature ]; then

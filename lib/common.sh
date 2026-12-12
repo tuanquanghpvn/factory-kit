@@ -39,55 +39,53 @@ require_cmd() {
   done
 }
 
-# Where the git metadata lives (shared by all worktrees). Empty outside a repo.
-git_common_dir() {
-  local d
-  d="$(git rev-parse --git-common-dir 2>/dev/null)" || return 1
-  (cd "$d" && pwd -P)
-}
+# Layout. The kit is a clone of factory-template inside the repository it
+# serves, normally <repo>/.factory. Everything machine-local lives in
+# <kit>/local/, which the kit's own .gitignore excludes: personal config,
+# read-only tools, run logs, bug investigations, worktrees, local docs.
+# Nothing is written inside the repository's .git directory.
+FACTORY_KIT_DIR="$(cd "$FACTORY_KIT_DIR" && pwd -P)"
+FACTORY_STATE_DIR="$FACTORY_KIT_DIR/local"
+FACTORY_WORKTREES="$FACTORY_STATE_DIR/worktrees"
+FACTORY_DOCS="$FACTORY_STATE_DIR/docs"
 
-# The main checkout, even when called from inside a worktree.
+# The repository the kit serves: the kit's parent directory, whatever the
+# current directory is (the kit is itself a git clone, so `git rev-parse`
+# from inside it would find the wrong repository).
 main_root() {
-  local common
-  common="$(git_common_dir)" || return 1
-  (cd "$common/.." && pwd -P)
+  local root top
+  root="$(cd "$FACTORY_KIT_DIR/.." && pwd -P)"
+  top="$(git -C "$root" rev-parse --show-toplevel 2>/dev/null)" || {
+    printf '[factory] error: %s is not inside a git repository. Clone factory-template into <repo>/.factory\n' "$FACTORY_KIT_DIR" >&2
+    return 1
+  }
+  [ "$(cd "$top" && pwd -P)" = "$root" ] || {
+    printf '[factory] error: the kit must sit at the top of the repository (<repo>/.factory), not in %s\n' "$FACTORY_KIT_DIR" >&2
+    return 1
+  }
+  printf '%s\n' "$root"
 }
 
-# Personal, never-committed state for this repository: config, prompt
-# overrides, run logs. Inside .git, so no ignore rule is needed.
-factory_state_dir() {
-  local common
-  common="$(git_common_dir)" || return 1
-  printf '%s/factory\n' "$common"
+factory_state_dir() { printf '%s\n' "$FACTORY_STATE_DIR"; }
+
+# How to tell the user to run a factory command: a path relative to the repo root.
+fcmd() {
+  local root; root="$(cd "$FACTORY_KIT_DIR/.." && pwd -P)"
+  printf '%s/bin/%s' "${FACTORY_KIT_DIR#"$root"/}" "$1"
 }
 
-# repo   = the kit was copied into this repository's .factory/
-# global = the kit lives elsewhere (e.g. ~/factory-template/kit) and nothing is in the repo
-factory_mode() {
-  local root kit
-  kit="$(cd "$FACTORY_KIT_DIR" && pwd -P)"
-  root="$(main_root 2>/dev/null)" || { echo global; return; }
-  case "$kit" in "$root"/*) echo repo ;; *) echo global ;; esac
-}
-
-# How to tell the user to run a factory command in this mode.
-fcmd() { if [ "$(factory_mode)" = repo ]; then printf '.factory/bin/%s' "$1"; else printf '%s' "$1"; fi; }
-
-# kit_file REL : a per-repo override in .git/factory/REL if present, else the kit's.
-# Lets you tune prompts or permissions for one repository without committing anything.
+# kit_file REL : a per-repo override in <kit>/local/REL if present, else the kit's.
+# Tune prompts or permissions for this repository without touching the kit.
 kit_file() {
-  local st
-  st="$(factory_state_dir 2>/dev/null)" || st=""
-  if [ -n "$st" ] && [ -f "$st/$1" ]; then printf '%s/%s\n' "$st" "$1"
+  if [ -f "$FACTORY_STATE_DIR/$1" ]; then printf '%s/%s\n' "$FACTORY_STATE_DIR" "$1"
   else printf '%s/%s\n' "$FACTORY_KIT_DIR" "$1"; fi
 }
 
 # Config layers, later wins:
 #   1. built-in defaults (below)
-#   2. <kit>/local.conf                 kit-wide defaults (in repo mode: the repo's config)
-#   3. <repo>/.factory/local.conf       committed team config, if the kit itself lives elsewhere
-#   4. <repo>/.git/factory/local.conf   personal overrides, never committed
-#   5. environment (FACTORY_CLAUDE_BIN), for tests and one-off runs
+#   2. <kit>/defaults.conf       shipped with the kit; updated by `git pull`, do not edit
+#   3. <kit>/local/config.conf   yours for this repository, never committed
+#   4. environment (FACTORY_CLAUDE_BIN), for tests and one-off runs
 load_config() {
   BASE_BRANCH=""; MAX_REVIEW=3; MAX_CHANGED_LINES=400; MAX_ROUNDS=3
   ALLOWED_AUTHORS=""
@@ -98,27 +96,37 @@ load_config() {
   REQUIRED_FAST="types lint"; REQUIRED_FULL="types lint test"
   GATE_CMD_TYPES=""; GATE_CMD_LINT=""; GATE_CMD_TEST=""; GATE_CMD_BUILD=""
   BASELINE_GATES=full; SETUP_CMD=""
-  WORKTREE_DIR=".worktrees"; REMOVE_WORKTREE_ON_SUCCESS=true
+  REMOVE_WORKTREE_ON_SUCCESS=true
   FEATURE_BRANCH_PREFIX="factory/feat-"; BUG_BRANCH_PREFIX="factory/fix-"
-  BUG_FIX_REVIEW=human; LOCAL_DOCS_DIR=".factory-docs"; ALLOW_TOOLS_ON_PUBLIC_REPO=false
+  BUG_FIX_REVIEW=human; ALLOW_TOOLS_ON_PUBLIC_REPO=false
   SPEC_IN_PR=true; REMOTE_CLAIM=true; CONTEXT_DIR=".factory-context"
   SUPERPOWERS_SCRIPT_DIRS=""
   CLAUDE_BIN="claude"; IMPLEMENT_MODEL=""; VERIFY_MODEL=""; CLAUDE_EXTRA_ARGS=""
   USE_CAFFEINATE=true; NOTIFY=true
   FACTORY_CONFIG_FILES=""
-  local kit root st f
-  kit="$(cd "$FACTORY_KIT_DIR" && pwd -P)"
-  root="$(main_root 2>/dev/null)" || root=""
-  st="$(factory_state_dir 2>/dev/null)" || st=""
-  for f in "$kit/local.conf" "${root:+$root/.factory/local.conf}" "${st:+$st/local.conf}"; do
-    [ -n "$f" ] && [ -f "$f" ] || continue
-    [ "$f" = "$root/.factory/local.conf" ] && [ "$root/.factory" = "$kit" ] && continue
+  local f
+  for f in "$FACTORY_KIT_DIR/defaults.conf" "$FACTORY_STATE_DIR/config.conf"; do
+    [ -f "$f" ] || continue
     # shellcheck source=/dev/null
     . "$f"
     FACTORY_CONFIG_FILES="$FACTORY_CONFIG_FILES $f"
   done
   [ -n "${FACTORY_CLAUDE_BIN:-}" ] && CLAUDE_BIN="$FACTORY_CLAUDE_BIN"
   return 0
+}
+
+# Create <kit>/local/ and its folders (idempotent).
+ensure_state_dirs() {
+  mkdir -p "$FACTORY_STATE_DIR/runs" "$FACTORY_STATE_DIR/bugs" "$FACTORY_WORKTREES" \
+    "$FACTORY_DOCS/specs" "$FACTORY_DOCS/plans" "$FACTORY_DOCS/bugs" \
+    "$FACTORY_STATE_DIR/prompts" "$FACTORY_STATE_DIR/settings"
+}
+
+# make_self_ignoring DIR : a .gitignore of "*" inside DIR hides it from git
+# without touching any tracked file or .git/info/exclude.
+make_self_ignoring() {
+  mkdir -p "$1"
+  [ -f "$1/.gitignore" ] || printf '# created by the local factory: everything here stays out of git\n*\n' > "$1/.gitignore"
 }
 
 # The superpowers execution skills run helper scripts by absolute path
@@ -142,15 +150,6 @@ superpowers_script_dirs() {
       [ "$real" = "$d" ] || printf '%s\n' "$real"
     done
   done
-}
-
-# ensure_excluded PATTERN : add a line to .git/info/exclude (local-only ignore,
-# shared by every worktree, never committed).
-ensure_excluded() {
-  local common
-  common="$(git_common_dir)" || return 1
-  mkdir -p "$common/info"
-  grep -qxF "$1" "$common/info/exclude" 2>/dev/null || printf '%s\n' "$1" >> "$common/info/exclude"
 }
 
 default_base_branch() {

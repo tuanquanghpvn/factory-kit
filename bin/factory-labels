@@ -34,6 +34,7 @@ if [ "${1:-}" != "--apply" ]; then
 fi
 
 require_cmd gh
+ROOT="$(main_root)"; cd "$ROOT"
 printf '%s\n' "$LABELS" | while IFS='|' read -r name color desc; do
   [ -n "$name" ] || continue
   gh label create "$name" --color "$color" --description "$desc" --force >/dev/null

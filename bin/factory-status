@@ -13,7 +13,8 @@ KIT="$(cd "$(dirname "$SELF")/.." && pwd)"
 . "$KIT/lib/common.sh"
 load_config
 require_cmd gh jq git
-cd "$(main_root)"
+ROOT="$(main_root)" || exit 1
+cd "$ROOT"
 
 list() { # label heading
   local rows
@@ -42,7 +43,7 @@ gh pr list --state open --limit 50 --json number,title,headRefName,isDraft,url \
       | "  #\(.number)  \(if .isDraft then "[draft] " else "" end)\(.title)  \(.url)"'
 
 printf '\nLocal worktrees\n'
-git worktree list | grep -E "/$WORKTREE_DIR/(feat|fix)-" | sed 's/^/  /' || echo "  (none)"
+git worktree list | grep -F "$FACTORY_WORKTREES/" | sed 's/^/  /' || echo "  (none)"
 
 printf '\nRead-only tools for every session\n'
 tools_json | jq -r '"  MCP tools: \(.mcp | length)  CLI prefixes: \(.bash | length)  env: \(.env | keys | join(", "))"'

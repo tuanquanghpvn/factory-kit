@@ -37,8 +37,8 @@ case "$TO" in ready) NEW="$LABEL_READY" ;; info) NEW="$LABEL_NEEDS_INFO" ;; *) d
 require_cmd git gh jq
 ROOT="$(main_root)"; cd "$ROOT"
 ST="$(factory_state_dir)"
-PAIRS="${FEATURE_BRANCH_PREFIX}${ISSUE}|$ROOT/$WORKTREE_DIR/feat-$ISSUE
-${BUG_BRANCH_PREFIX}${ISSUE}|$ROOT/$WORKTREE_DIR/fix-$ISSUE"
+PAIRS="${FEATURE_BRANCH_PREFIX}${ISSUE}|$FACTORY_WORKTREES/feat-$ISSUE
+${BUG_BRANCH_PREFIX}${ISSUE}|$FACTORY_WORKTREES/fix-$ISSUE"
 
 echo "This will remove, where present:"
 while IFS='|' read -r b w; do

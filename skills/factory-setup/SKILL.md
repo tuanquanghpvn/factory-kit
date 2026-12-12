@@ -1,7 +1,7 @@
 ---
 name: factory-setup
 description: Use once per repository, when the human wants the local factory's unattended sessions to read from MCP servers or CLIs the repo relies on (Sentry, AWS logs, Datadog, kubectl...). Proposes read-only tools and commands, and records the approved list with factory-tools.
-allowed-tools: Bash(factory-tools:*), Bash(.factory/bin/factory-tools:*), Bash(command -v:*), Bash(gh repo view:*), Bash(git rev-parse:*), Read, Glob, Grep
+allowed-tools: Bash(.factory/bin/factory-tools:*), Bash(command -v:*), Bash(gh repo view:*), Bash(git rev-parse:*), Read, Glob, Grep
 ---
 
 # Factory: one-time read-only tools setup
@@ -10,11 +10,9 @@ Every factory session in this repository (feature implementer, bug investigator,
 fixer, verifier) can be given read access to MCP tools and CLI commands. This skill
 decides, with the human, exactly which ones. It runs once; change it later the same way.
 
-**Which command:** `factory-tools` if `command -v factory-tools` finds it, otherwise
-`.factory/bin/factory-tools`. Agents cannot write inside `.git/`, so always go through
-this command; never edit `.git/factory/tools.json` directly.
+**Where the commands are:** `.factory/bin/` at the root of the current repository. If `.factory/bin` does not exist, the factory is not installed here: tell the human to run `git clone https://github.com/tuanquanghpvn/factory-template.git .factory && .factory/install.sh` in the repository root, and stop.
 
-1. **Current state.** Run `factory-tools show`. Check visibility with
+1. **Current state.** Run `.factory/bin/factory-tools show`. Check visibility with
    `gh repo view --json visibility`. On a PUBLIC repository warn the human: what the
    runner posts on GitHub could include production data (it is scrubbed, but by
    patterns), and the runner refuses to start with tools configured unless they set
@@ -50,11 +48,11 @@ this command; never edit `.git/factory/tools.json` directly.
 
 5. **Record it:**
    ```bash
-   factory-tools add-mcp mcp__sentry__get_issue_details mcp__sentry__search_events
-   factory-tools add-cli "aws logs filter-log-events" "aws logs tail"
-   factory-tools set-env AWS_PROFILE=factory-readonly
-   factory-tools add-preflight "aws sts get-caller-identity"
-   factory-tools check
-   factory-tools show
+   .factory/bin/factory-tools add-mcp mcp__sentry__get_issue_details mcp__sentry__search_events
+   .factory/bin/factory-tools add-cli "aws logs filter-log-events" "aws logs tail"
+   .factory/bin/factory-tools set-env AWS_PROFILE=factory-readonly
+   .factory/bin/factory-tools add-preflight "aws sts get-caller-identity"
+   .factory/bin/factory-tools check
+   .factory/bin/factory-tools show
    ```
    Report the final list, and that every factory session in this repository now has it.

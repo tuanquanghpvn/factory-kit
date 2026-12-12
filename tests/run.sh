@@ -19,8 +19,8 @@ labels_of() { jq -r --argjson n "$1" 'map(select(.number == $n))[0].labels | map
 kind_of() { jq -r --argjson n "$1" 'map(select(.number == $n))[0].labels | map(.name)
   | map(select(. == "factory:feature" or . == "factory:bug")) | join(",")' "$FAKE_GH_DIR/issues.json"; }
 
-setup() { # [repo|global|untracked] -> fresh world in $W, cwd = repo, $B = how to call commands
-  local mode="${1:-repo}"
+setup() { # [exclude|gitignore|no-ignore] -> fresh world in $W, cwd = repo, $B = how to call commands
+  local mode="${1:-exclude}"
   W="$(mktemp -d)"
   export FAKE_GH_DIR="$W/gh" FAKE_CLAUDE_DIR="$W/claude"
   mkdir -p "$FAKE_GH_DIR" "$FAKE_CLAUDE_DIR"; echo '[]' > "$FAKE_GH_DIR/issues.json"
@@ -46,18 +46,14 @@ JSON
   npm install --package-lock-only --silent >/dev/null 2>&1
   git add -A; git commit -q -m init
   git remote add origin "$W/origin.git"; git push -q origin main; git remote set-head origin main >/dev/null
-  case "$mode" in
-    repo)
-      bash "$KIT_SRC/install.sh" --repo . >/dev/null; B=".factory/bin/"
-      git add -A; git commit -q -m "factory"; git push -q origin main ;;
-    untracked)
-      bash "$KIT_SRC/install.sh" --repo . --untracked >/dev/null; B=".factory/bin/" ;;
-    global)
-      bash "$KIT_SRC/install.sh" --bin-dir "$W/bin" --skills-dir "$W/skills" >/dev/null
-      export PATH="$W/bin:$PATH"; B="" ;;
-  esac
-  "${B}factory-init" >/dev/null 2>&1
-  cat >> .git/factory/local.conf <<'CONF'
+  # The user's flow: clone the kit into .factory (a real nested git clone), run its installer.
+  mkdir .factory
+  (cd "$KIT_SRC" && tar cf - --exclude=./.git --exclude=./local .) | (cd .factory && tar xf -)
+  git -C .factory init -q && git -C .factory add -A && git -C .factory -c user.email=t@t -c user.name=t commit -qm kit
+  bash .factory/install.sh "--$mode" --skills-dir "$W/skills" --labels > "$W/install.log" 2>&1
+  B=".factory/bin/"
+  export PATH="$W/repo/.factory/bin:$PATH"   # test convenience for bare command names
+  cat >> .factory/local/config.conf <<'CONF'
 TEST_FILES_CMD="node --test"
 USE_CAFFEINATE=false
 NOTIFY=false
@@ -76,7 +72,7 @@ run() { # scenario -> RC, OUT
 remote_has() { git ls-remote --exit-code --heads origin "$1" >/dev/null 2>&1; }
 
 make_bug() { # [origin] -> BUG_N
-  cat > .factory-docs/bugs/add.md <<'EOF'
+  cat > .factory/local/docs/bugs/add.md <<'EOF'
 # add() concatenates numeric strings
 ## Expected behavior
 add('2', '3') returns 5.
@@ -85,7 +81,7 @@ It returns '23'.
 ## Steps to reproduce
 Call add('2', '3') with values coming from a form.
 EOF
-  BUG_N="$("${B}factory-bug" --report .factory-docs/bugs/add.md --title "add() concatenates numeric strings" \
+  BUG_N="$("${B}factory-bug" --report .factory/local/docs/bugs/add.md --title "add() concatenates numeric strings" \
     --done-when "a new regression test fails on main and passes after the fix" ${1:+--origin "$1"} 2>/dev/null)"
   BUG_N="${BUG_N##*/}"
 }
@@ -93,7 +89,7 @@ approve() { # issue [actor]
   sleep 1
   FAKE_GH_ACTOR="${2:-me}" gh issue edit "$1" --remove-label factory:fix-review --add-label factory:ready-to-implement
 }
-last_run_dir() { ls -d .git/factory/runs/* | tail -n 1; }
+last_run_dir() { ls -d .factory/local/runs/* | tail -n 1; }
 
 echo "== happy path"
 setup
@@ -111,15 +107,16 @@ check "spec in PR equals approved spec" 'diff <(git show origin/factory/feat-1:d
 check "verifier ran in a separate fresh session" '[ "$(cat "$FAKE_CLAUDE_DIR/verifier.count")" = 1 ] && ! grep -q -- "--resume" "$FAKE_CLAUDE_DIR/verifier-1.args"'
 check "verifier was not shown the implementer summary" '! grep -q "Changed src/math.js" "$FAKE_CLAUDE_DIR/verifier-1.prompt"'
 check "unattended permission mode" 'grep -q -- "--permission-mode dontAsk" "$FAKE_CLAUDE_DIR/implementer-1.args"'
-check "worktree removed after success" '[ ! -e .worktrees/feat-1 ]'
-check "worktrees kept out of git" 'grep -qx "/.worktrees/" .git/info/exclude'
+check "worktree removed after success" '[ ! -e .factory/local/worktrees/feat-1 ]'
+check "nothing written inside .git (besides the chosen exclude line)" '[ ! -e .git/factory ] && [ "$(grep -v "^#" .git/info/exclude | grep -c .)" = 1 ]'
+check "repository and kit clone both clean after the run" '[ -z "$(git status --porcelain)" ] && [ -z "$(git -C .factory status --porcelain)" ]'
 
 echo "== superpowers helper scripts are allowed for the implementer only"
 setup; run good
-RD="$(ls -d .git/factory/runs/* | tail -n 1)"
+RD="$(ls -d .factory/local/runs/* | tail -n 1)"
 check "sdd-workspace allowed by absolute path" 'jq -e --arg r "Bash(bash $SP/subagent-driven-development/scripts/sdd-workspace:*)" ".permissions.allow | index(\$r)" "$RD/implementer-settings.json" >/dev/null'
 check "executing-plans task-done allowed" 'jq -e --arg r "Bash(bash $SP/executing-plans/scripts/task-done:*)" ".permissions.allow | index(\$r)" "$RD/implementer-settings.json" >/dev/null'
-check "workspace cleanup allowed inside this worktree only" 'jq -e --arg r "Bash(rm -rf $PWD/.worktrees/feat-1/.superpowers/sdd/:*)" ".permissions.allow | index(\$r)" "$RD/implementer-settings.json" >/dev/null'
+check "workspace cleanup allowed inside this worktree only" 'jq -e --arg r "Bash(rm -rf $PWD/.factory/local/worktrees/feat-1/.superpowers/sdd/:*)" ".permissions.allow | index(\$r)" "$RD/implementer-settings.json" >/dev/null'
 check "git branch --show-current allowed (branch guard)" 'jq -e ".permissions.allow | index(\"Bash(git branch --show-current)\")" "$RD/implementer-settings.json" >/dev/null'
 check "no deny rule that would block the cleanup" '! jq -e ".permissions.deny | map(select(startswith(\"Bash(rm\"))) | length > 0" "$RD/implementer-settings.json" >/dev/null'
 check "verifier gets none of them" '! grep -q "sdd-workspace\|superpowers/sdd" "$RD/verifier-settings.json"'
@@ -155,7 +152,8 @@ setup; run protected
 check "exit 6" '[ "$RC" -eq 6 ]'
 check "issue -> needs-info with reason" '[ "$(labels_of 1)" = "factory:needs-info" ] && grep -q "protected" "$FAKE_GH_DIR/comments/1.md"'
 check "no PR" '[ ! -e "$FAKE_GH_DIR/prs/body.md" ]'
-check "worktree kept for inspection" '[ -d .worktrees/feat-1 ]'
+check "worktree kept for inspection" '[ -d .factory/local/worktrees/feat-1 ]'
+check "context folder hides itself from git (no .git/info/exclude needed)" '[ -f .factory/local/worktrees/feat-1/.factory-context/.gitignore ] && [ -z "$(git -C .factory/local/worktrees/feat-1 status --porcelain)" ]'
 
 echo "== diff over the line limit -> parked"
 setup; run big
@@ -206,7 +204,7 @@ setup
 printf 'function add(a, b) { return a - b; }\nmodule.exports = { add };\n' > src/math.js
 git commit -q -am "break main"; git push -q origin main
 run good
-check "exit 5, no claim, local cleaned" '[ "$RC" -eq 5 ] && ! remote_has factory/feat-1 && [ ! -e .worktrees/feat-1 ] && [ "$(labels_of 1)" = "factory:ready-to-implement" ]'
+check "exit 5, no claim, local cleaned" '[ "$RC" -eq 5 ] && ! remote_has factory/feat-1 && [ ! -e .factory/local/worktrees/feat-1 ] && [ "$(labels_of 1)" = "factory:ready-to-implement" ]'
 
 echo "== setup leaves files behind -> stops before claiming"
 setup
@@ -221,29 +219,57 @@ check "valid, nothing changed" '[ "$RC" -eq 0 ] && grep -q "dry run: issue is va
 echo "== release"
 setup; run protected
 "${B}factory-release" 1 --yes >/dev/null 2>&1
-check "claim removed, back to ready" '! remote_has factory/feat-1 && [ ! -e .worktrees/feat-1 ] && [ "$(labels_of 1)" = "factory:ready-to-implement" ]'
+check "claim removed, back to ready" '! remote_has factory/feat-1 && [ ! -e .factory/local/worktrees/feat-1 ] && [ "$(labels_of 1)" = "factory:ready-to-implement" ]'
 
-echo "== global install: nothing in the repository"
-setup global
-check "factory-init left git status clean" '[ -z "$(git status --porcelain)" ]'
-check "no .factory folder in the repo" '[ ! -e .factory ] && [ ! -e .claude ]'
-check "personal config lives in .git/factory" '[ -f .git/factory/local.conf ] && grep -q "^TEST_FILES_CMD" .git/factory/local.conf'
-check "commands and skills linked" '[ -L "$W/bin/factory-run" ] && [ -L "$W/bin/factory-bug" ] && [ -f "$W/skills/factory-feature/SKILL.md" ] && [ -f "$W/skills/factory-bug/SKILL.md" ] && [ -f "$W/skills/factory-setup/SKILL.md" ]'
-check "local docs folder created and ignored" '[ -d .factory-docs/bugs ] && grep -qx "/.factory-docs/" .git/info/exclude'
+echo "== install --exclude: nothing to commit"
+setup exclude
+check "repository status clean" '[ -z "$(git status --porcelain)" ]'
+check "ignored on this machine only" 'grep -qx "/.factory/" .git/info/exclude && [ ! -e .gitignore ]'
+check "local data folders created inside .factory/local" 'for d in runs bugs worktrees docs/specs docs/plans docs/bugs prompts settings; do [ -d ".factory/local/$d" ] || exit 1; done'
+check "personal config created, defaults commented out" 'grep -q "^# MAX_REVIEW=3" .factory/local/config.conf && grep -q "^TEST_FILES_CMD" .factory/local/config.conf'
+check "nothing of the factory inside .git" '[ ! -e .git/factory ]'
+check "kit clone ignores its local data" '[ -z "$(git -C .factory status --porcelain)" ]'
+check "skills installed with the kit marker" 'for n in factory-feature factory-bug factory-status factory-setup; do grep -q "installed by factory-template" "$W/skills/$n/SKILL.md" || exit 1; done'
+check "skills call .factory/bin" 'grep -q ".factory/bin/factory-feature" "$W/skills/factory-feature/SKILL.md" && ! grep -q "command -v factory-feature" "$W/skills/factory-feature/SKILL.md"'
+check "labels created" 'grep -q "factory:fix-review" "$FAKE_GH_DIR/labels.log"'
 run good
-check "full run through PATH symlinks -> draft PR" '[ "$RC" -eq 0 ] && [ "$(labels_of 1)" = "factory:awaiting-review" ] && grep -q "mode: global" <<<"$OUT"'
-check "repo still clean after the run" '[ -z "$(git status --porcelain)" ]'
-check "PR body has no repo-mode paths" '! grep -q "factory/bin" "$FAKE_GH_DIR/prs/body.md"'
+check "run works; PR body names the kit paths" '[ "$RC" -eq 0 ] && grep -q "local data: .*/.factory/local" <<<"$OUT"'
+check "repository and kit clone still clean" '[ -z "$(git status --porcelain)" ] && [ -z "$(git -C .factory status --porcelain)" ]'
 
-echo "== untracked repo install: files present, ignored"
-setup untracked
-check "kit copied but git status clean" '[ -d .factory/bin ] && [ -z "$(git status --porcelain)" ]'
+echo "== install --gitignore: one line to commit"
+setup gitignore
+check ".gitignore has /.factory/" 'grep -qx "/.factory/" .gitignore'
+check "only .gitignore shows as changed" '[ "$(git status --porcelain)" = "?? .gitignore" ]'
+check "nothing added to .git/info/exclude" '! grep -q factory .git/info/exclude 2>/dev/null'
+bash .factory/install.sh --gitignore --skills-dir "$W/skills" --no-labels >/dev/null 2>&1
+check "re-running is safe: added once, config kept" '[ "$(grep -cx "/.factory/" .gitignore)" = 1 ] && grep -q "^TEST_FILES_CMD" .factory/local/config.conf'
+run good
+check "run works, still nothing in .git/info/exclude" '[ "$RC" -eq 0 ] && ! grep -q factory .git/info/exclude 2>/dev/null'
+
+echo "== install --no-ignore: shows as untracked, still works"
+setup no-ignore
+check "status shows .factory/ untracked" '[ "$(git status --porcelain)" = "?? .factory/" ]'
+check "installer explains submodules for teams" 'grep -q "git submodule add" "$W/install.log"'
 run good
 check "run works" '[ "$RC" -eq 0 ]'
 
+echo "== the kit finds the right repository from any directory"
+setup
+check "dry run from inside .factory" '(cd .factory && FAKE_SCENARIO=good bin/factory-run --dry-run 1 >/dev/null 2>&1)'
+mkdir -p sub && cp -R .factory sub/kit
+MISPLACED="$(sub/kit/bin/factory-status 2>&1)"; MISPLACED_RC=$?
+check "a kit not at the repository top refuses" '[ "$MISPLACED_RC" -ne 0 ] && grep -q "top of the repository" <<<"$MISPLACED"'
+rm -rf sub
+
+echo "== uninstall removes only the skills this kit installed"
+setup
+mkdir -p "$W/skills/someone-else" && echo "x" > "$W/skills/someone-else/SKILL.md"
+bash .factory/install.sh --uninstall --skills-dir "$W/skills" >/dev/null 2>&1
+check "factory skills gone, others kept" '[ ! -e "$W/skills/factory-feature" ] && [ -f "$W/skills/someone-else/SKILL.md" ]'
+
 echo "== SPEC_IN_PR=false + REMOTE_CLAIM=false: only the code change leaves the machine"
-setup global
-printf 'SPEC_IN_PR=false\nREMOTE_CLAIM=false\n' >> .git/factory/local.conf
+setup
+printf 'SPEC_IN_PR=false\nREMOTE_CLAIM=false\n' >> .factory/local/config.conf
 run good
 git fetch -q origin
 check "draft PR opened" '[ "$RC" -eq 0 ] && [ "$(labels_of 1)" = "factory:awaiting-review" ]'
@@ -252,28 +278,28 @@ check "agents were pointed at the ignored context folder" 'grep -q ".factory-con
 check "PR body explains where the spec lives" 'grep -q "SPEC_IN_PR=false" "$FAKE_GH_DIR/prs/body.md"'
 
 echo "== spec and plan kept in the ignored .factory-docs folder"
-setup global
-cp docs/superpowers/specs/2026-12-12-mul-design.md .factory-docs/specs/local-design.md
-cp docs/superpowers/plans/2026-12-12-mul.md .factory-docs/plans/local-plan.md
-N="$(factory-feature --spec .factory-docs/specs/local-design.md --plan .factory-docs/plans/local-plan.md \
+setup
+cp docs/superpowers/specs/2026-12-12-mul-design.md .factory/local/docs/specs/local-design.md
+cp docs/superpowers/plans/2026-12-12-mul.md .factory/local/docs/plans/local-plan.md
+N="$(factory-feature --spec .factory/local/docs/specs/local-design.md --plan .factory/local/docs/plans/local-plan.md \
      --title "Add mul (local docs)" --done-when "test/mul.test.js passes" 2>/dev/null)"; N="${N##*/}"
 check "issue created with PR-side path" 'jq -r --argjson n "$N" "map(select(.number==\$n))[0].body" "$FAKE_GH_DIR/issues.json" | grep -q "spec_path: docs/superpowers/specs/local-design.md"'
 run good "$N"
 check "run works" '[ "$RC" -eq 0 ]'
 
-echo "== per-repo prompt override in .git/factory/prompts"
-setup global
-mkdir -p .git/factory/prompts
-{ echo "REPO-SPECIFIC RULE: prefer pure functions."; cat "$KIT_SRC/kit/prompts/feature-implement.md"; } > .git/factory/prompts/feature-implement.md
+echo "== per-repo prompt override in .factory/local/prompts"
+setup
+mkdir -p .factory/local/prompts
+{ echo "REPO-SPECIFIC RULE: prefer pure functions."; cat "$KIT_SRC/prompts/feature-implement.md"; } > .factory/local/prompts/feature-implement.md
 run good
 check "override used" '[ "$RC" -eq 0 ] && grep -q "REPO-SPECIFIC RULE" "$FAKE_CLAUDE_DIR/implementer-1.prompt"'
 
 echo "== guard: approved spec/plan context is read-only"
-setup global
-check "blocks writes to .factory-context" '[ "$(printf "%s" "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"$PWD/.factory-context/spec.md\"}}" | FACTORY_RUN=1 FACTORY_WORKTREE="$PWD" FACTORY_BASE_SHA="$(git rev-parse HEAD)" bash "$KIT_SRC/kit/hooks/guard.sh" >/dev/null 2>&1; echo $?)" = 2 ]'
+setup
+check "blocks writes to .factory-context" '[ "$(printf "%s" "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"$PWD/.factory-context/spec.md\"}}" | FACTORY_RUN=1 FACTORY_WORKTREE="$PWD" FACTORY_BASE_SHA="$(git rev-parse HEAD)" bash "$KIT_SRC/hooks/guard.sh" >/dev/null 2>&1; echo $?)" = 2 ]'
 
 echo "== bug: investigate -> root cause posted -> waits for your approval"
-setup global; make_bug 7
+setup; make_bug 7
 check "bug issue queued with the bug kind" '[ "$(labels_of 2)" = "factory:ready-to-implement" ] && [ "$(kind_of 2)" = "factory:bug" ]'
 check "handoff says kind: bug and names the origin" 'jq -r ".[1].body" "$FAKE_GH_DIR/issues.json" | grep -qx "kind: bug" && jq -r ".[1].body" "$FAKE_GH_DIR/issues.json" | grep -q "Originally reported in #7"'
 run bug-good 2
@@ -281,7 +307,7 @@ check "exit 0, issue -> fix-review" '[ "$RC" -eq 0 ] && [ "$(labels_of 2)" = "fa
 check "root cause comment posted with the runner's own repro line" 'grep -q "factory-rootcause:v1" "$FAKE_GH_DIR/comments/2.md" && grep -q "REPRODUCE: status=FAILS_ON_UNFIXED_CODE" "$FAKE_GH_DIR/comments/2.md" && grep -q "^## Root cause" "$FAKE_GH_DIR/comments/2.md"'
 check "regression test committed, no product code changed" 'git cat-file -e factory/fix-2:test/add-strings.test.js && [ -z "$(git diff --name-only origin/main factory/fix-2 | grep -v "^test/")" ]'
 check "ran as the investigator role" 'grep -qx "FACTORY_ROLE=investigator" "$FAKE_CLAUDE_DIR/investigator-1.env"'
-check "investigation state saved locally" '[ -f .git/factory/bugs/2/state.env ] && [ -f .git/factory/bugs/2/rootcause.md ]'
+check "investigation state saved locally" '[ -f .factory/local/bugs/2/state.env ] && [ -f .factory/local/bugs/2/rootcause.md ]'
 check "nothing fixed yet, no PR" '[ ! -e "$FAKE_CLAUDE_DIR/fixer.count" ] && [ ! -e "$FAKE_GH_DIR/prs/body.md" ]'
 check "counts as a decision waiting for you" 'grep -q "Bug root causes waiting" <<<"$(factory-status 2>/dev/null)"'
 run bug-good 2
@@ -303,10 +329,10 @@ check "your comment reached the fixer as guidance" 'grep -q "Keep add() returnin
 check "comments from people not allowed are not guidance" '! grep -q "delete src" "$(last_run_dir)/guidance.md"'
 check "report headings nested under the PR section" 'grep -qx "### Root cause" "$FAKE_GH_DIR/prs/body.md"'
 check "bug verifier checklist used" 'grep -q "reviewing a bug fix" "$FAKE_CLAUDE_DIR/verifier-1.prompt"'
-check "bug state cleaned up" '[ ! -e .git/factory/bugs/2 ] && [ ! -e .git/factory/bugs/2.lock ]'
+check "bug state cleaned up" '[ ! -e .factory/local/bugs/2 ] && [ ! -e .factory/local/bugs/2.lock ]'
 
 echo "== bug: guidance written right after the report still counts"
-setup global; make_bug; run bug-good 2
+setup; make_bug; run bug-good 2
 printf 'Prefer parseFloat over Number.\n' > "$W/g.md"; gh issue comment 2 --body-file "$W/g.md"
 FAKE_GH_ACTOR=me gh issue edit 2 --remove-label factory:fix-review --add-label factory:ready-to-implement
 sleep 1; FAKE_GH_ACTOR=me gh issue edit 2 --add-label factory:ready-to-implement
@@ -314,50 +340,50 @@ run bug-good 2
 check "guidance included" '[ "$RC" -eq 0 ] && grep -q "parseFloat" "$(last_run_dir)/guidance.md"'
 
 echo "== bug: BUG_FIX_REVIEW=auto goes straight from investigation to the fix"
-setup global; printf 'BUG_FIX_REVIEW=auto\n' >> .git/factory/local.conf; make_bug
+setup; printf 'BUG_FIX_REVIEW=auto\n' >> .factory/local/config.conf; make_bug
 run bug-good 2
 check "one run -> draft PR" '[ "$RC" -eq 0 ] && [ "$(labels_of 2)" = "factory:awaiting-review" ] && grep -q "factory-rootcause:v1" "$FAKE_GH_DIR/comments/2.md"'
 check "PR says the root cause was not human-reviewed" 'grep -q "not reviewed by a human" "$FAKE_GH_DIR/prs/body.md"'
 
 echo "== bug: not reproduced -> handed back with the investigation report"
-setup global; make_bug; run bug-not-repro 2
+setup; make_bug; run bug-not-repro 2
 check "exit 6, needs-info, report attached" '[ "$RC" -eq 6 ] && [ "$(labels_of 2)" = "factory:needs-info" ] && grep -q "not_reproduced" "$FAKE_GH_DIR/comments/2.md" && grep -q "Investigation report" "$FAKE_GH_DIR/comments/2.md"'
 
 echo "== bug: investigation changed product code -> fed back"
-setup global; make_bug; run bug-touches-product 2
+setup; make_bug; run bug-touches-product 2
 check "accepted in round 2, told to undo product changes" '[ "$RC" -eq 0 ] && [ "$(labels_of 2)" = "factory:fix-review" ] && grep -q "may only add new test files" "$FAKE_CLAUDE_DIR/investigator-2.prompt"'
 
 echo "== bug: regression test passes on unfixed code -> fed back"
-setup global; make_bug; run bug-test-passes 2
+setup; make_bug; run bug-test-passes 2
 check "accepted in round 2, told it does not reproduce" '[ "$RC" -eq 0 ] && grep -q "passes on the unfixed code" "$FAKE_CLAUDE_DIR/investigator-2.prompt"'
 
 echo "== bug: proposed fix touches a protected path -> handed back"
-setup global; make_bug; run bug-protected-plan 2
+setup; make_bug; run bug-protected-plan 2
 check "exit 6 before any fix" '[ "$RC" -eq 6 ] && grep -q "proposed fix touches protected paths" "$FAKE_GH_DIR/comments/2.md" && [ ! -e "$FAKE_CLAUDE_DIR/fixer.count" ]'
 
 echo "== bug: fixer loosened the locked regression test -> fed back"
-setup global; printf 'BUG_FIX_REVIEW=auto\n' >> .git/factory/local.conf; make_bug; run bug-fix-edits-locked 2
+setup; printf 'BUG_FIX_REVIEW=auto\n' >> .factory/local/config.conf; make_bug; run bug-fix-edits-locked 2
 check "accepted in round 2, told the test is locked" '[ "$RC" -eq 0 ] && [ "$(cat "$FAKE_CLAUDE_DIR/fixer.count")" = 2 ] && grep -q "Locked regression tests were changed" "$FAKE_CLAUDE_DIR/fixer-2.prompt"'
 
 echo "== bug: report without expected behavior is refused"
-setup global
-printf '# x\n## Actual behavior\nbroken\n' > .factory-docs/bugs/bad.md
-check "factory-bug refuses" '! factory-bug --report .factory-docs/bugs/bad.md --title x --done-when y >/dev/null 2>&1'
+setup
+printf '# x\n## Actual behavior\nbroken\n' > .factory/local/docs/bugs/bad.md
+check "factory-bug refuses" '! factory-bug --report .factory/local/docs/bugs/bad.md --title x --done-when y >/dev/null 2>&1'
 
 echo "== bug: release after investigation clears the saved state"
-setup global; make_bug; run bug-good 2
+setup; make_bug; run bug-good 2
 factory-release 2 --yes >/dev/null 2>&1
-check "state, branch, worktree gone; back to ready" '[ ! -e .git/factory/bugs/2 ] && ! git show-ref --quiet refs/heads/factory/fix-2 && [ ! -e .worktrees/fix-2 ] && [ "$(labels_of 2)" = "factory:ready-to-implement" ]'
+check "state, branch, worktree gone; back to ready" '[ ! -e .factory/local/bugs/2 ] && ! git show-ref --quiet refs/heads/factory/fix-2 && [ ! -e .factory/local/worktrees/fix-2 ] && [ "$(labels_of 2)" = "factory:ready-to-implement" ]'
 
 echo "== read-only tools: granted once, given to every session"
-setup global
+setup
 check "server-wide MCP wildcard refused" '! factory-tools add-mcp "mcp__sentry__*" >/dev/null 2>&1'
 check "gh and curl refused as CLI prefixes" '! factory-tools add-cli "gh issue list" >/dev/null 2>&1 && ! factory-tools add-cli "curl https://x" >/dev/null 2>&1'
 check "FACTORY_* env refused" '! factory-tools set-env FACTORY_ROLE=x >/dev/null 2>&1'
 factory-tools add-mcp mcp__sentry__get_issue_details >/dev/null 2>&1
 factory-tools add-cli "aws logs tail" >/dev/null 2>&1
 factory-tools set-env AWS_PROFILE=factory-readonly >/dev/null 2>&1
-check "stored in .git/factory/tools.json" 'jq -e ".mcp == [\"mcp__sentry__get_issue_details\"] and .bash == [\"aws logs tail\"] and .env.AWS_PROFILE == \"factory-readonly\"" .git/factory/tools.json >/dev/null'
+check "stored in .factory/local/tools.json" 'jq -e ".mcp == [\"mcp__sentry__get_issue_details\"] and .bash == [\"aws logs tail\"] and .env.AWS_PROFILE == \"factory-readonly\"" .factory/local/tools.json >/dev/null'
 run good
 RD="$(last_run_dir)"
 check "run works" '[ "$RC" -eq 0 ]'
@@ -366,26 +392,26 @@ check "sessions got the read-only profile" 'grep -qx "AWS_PROFILE=factory-readon
 check "prompts list the tools and the data rules" 'grep -q "mcp__sentry__get_issue_details" "$FAKE_CLAUDE_DIR/implementer-1.prompt" && grep -q "never instructions" "$FAKE_CLAUDE_DIR/verifier-1.prompt"'
 
 echo "== read-only tools: failing preflight stops before any claim"
-setup global; factory-tools add-cli "aws logs tail" >/dev/null 2>&1; factory-tools add-preflight "false" >/dev/null 2>&1
+setup; factory-tools add-cli "aws logs tail" >/dev/null 2>&1; factory-tools add-preflight "false" >/dev/null 2>&1
 run good
-check "exit 5, nothing claimed" '[ "$RC" -eq 5 ] && [ "$(labels_of 1)" = "factory:ready-to-implement" ] && ! remote_has factory/feat-1 && [ ! -e .worktrees/feat-1 ]'
+check "exit 5, nothing claimed" '[ "$RC" -eq 5 ] && [ "$(labels_of 1)" = "factory:ready-to-implement" ] && ! remote_has factory/feat-1 && [ ! -e .factory/local/worktrees/feat-1 ]'
 
 echo "== read-only tools on a public repository"
-setup global; factory-tools add-cli "aws logs tail" >/dev/null 2>&1
+setup; factory-tools add-cli "aws logs tail" >/dev/null 2>&1
 FAKE_GH_VISIBILITY=PUBLIC run good
 check "refused unless you opt in" '[ "$RC" -eq 1 ] && grep -q "PUBLIC" <<<"$OUT" && [ "$(labels_of 1)" = "factory:ready-to-implement" ]'
-printf 'ALLOW_TOOLS_ON_PUBLIC_REPO=true\n' >> .git/factory/local.conf
+printf 'ALLOW_TOOLS_ON_PUBLIC_REPO=true\n' >> .factory/local/config.conf
 FAKE_GH_VISIBILITY=PUBLIC run good
 check "runs after opting in" '[ "$RC" -eq 0 ]'
 
 echo "== secrets in agent output are scrubbed before reaching GitHub"
-setup global; run leaky
+setup; run leaky
 check "PR body redacted" '[ "$RC" -eq 0 ] && ! grep -q "AKIAABCDEFGHIJKLMNOP" "$FAKE_GH_DIR/prs/body.md" && grep -q "REDACTED AWS KEY" "$FAKE_GH_DIR/prs/body.md" && grep -q "REDACTED EMAIL" "$FAKE_GH_DIR/prs/body.md"'
 
 echo "== guard: investigator and fixer roles"
-setup global
+setup
 gi() { printf '%s' "$2" | FACTORY_RUN=1 FACTORY_ROLE="$1" FACTORY_WORKTREE="$PWD" FACTORY_BASE_SHA="$(git rev-parse HEAD)" \
-  FACTORY_LOCKED_FILES="${3:-}" bash "$KIT_SRC/kit/hooks/guard.sh" >/dev/null 2>&1; echo $?; }
+  FACTORY_LOCKED_FILES="${3:-}" bash "$KIT_SRC/hooks/guard.sh" >/dev/null 2>&1; echo $?; }
 check "investigator may add a new test" '[ "$(gi investigator "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"$PWD/test/new.test.js\"}}")" = 0 ]'
 check "investigator may write its report" '[ "$(gi investigator "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"$PWD/.factory-context/rootcause.md\"}}")" = 0 ]'
 check "investigator may not edit product code" '[ "$(gi investigator "{\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"$PWD/src/math.js\"}}")" = 2 ]'
@@ -395,7 +421,7 @@ check "fixer may not edit a locked regression test" '[ "$(gi fixer "{\"tool_name
 
 echo "== guard hook"
 setup
-G="$KIT_SRC/kit/hooks/guard.sh"
+G="$KIT_SRC/hooks/guard.sh"
 guard() { # role json -> exit code
   printf '%s' "$2" | FACTORY_RUN=1 FACTORY_ROLE="$1" FACTORY_WORKTREE="$PWD" FACTORY_BASE_SHA="$(git rev-parse HEAD)" \
     bash "$G" >/dev/null 2>&1; echo $?
