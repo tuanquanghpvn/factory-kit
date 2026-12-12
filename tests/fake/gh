@@ -5,6 +5,9 @@
 #   FAKE_GH_VISIBILITY  PRIVATE (default) or PUBLIC
 set -euo pipefail
 S="${FAKE_GH_DIR:?}"
+# Parallel runs call gh at the same time: one call at a time, like a real server.
+until mkdir "$S/.lock" 2>/dev/null; do sleep 0.05; done
+trap 'rmdir "$S/.lock" 2>/dev/null' EXIT
 echo "gh $*" >> "$S/calls.log"
 I="$S/issues.json"
 ACTOR="${FAKE_GH_ACTOR:-me}"

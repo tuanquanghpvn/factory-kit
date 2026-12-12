@@ -49,6 +49,11 @@ while [ $# -gt 0 ]; do
   esac
 done
 
+# Started from inside a Claude Code session (the /factory-run skill, factory-batch),
+# these markers make every `claude -p` below refuse to start as a "nested session".
+# The agents this runner starts are separate processes, so drop the markers.
+unset CLAUDECODE CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_SESSION_ID CLAUDE_CODE_SSE_PORT 2>/dev/null || true
+
 require_cmd git gh jq node perl "$CLAUDE_BIN"
 ROOT="$(main_root)"
 cd "$ROOT"
@@ -59,9 +64,13 @@ ST="$(factory_state_dir)"
 RUN_ID="$(date -u +%Y%m%dT%H%M%SZ)-$$"
 RUN_DIR="$ST/runs/$RUN_ID"
 mkdir -p "$RUN_DIR"
-exec > >(tee -a "$RUN_DIR/run.log") 2>&1
+# tee ignores stop signals: it must outlive the runner's own cleanup (handing the
+# issue back), and it ends by itself when the runner closes its output.
+exec > >(trap '' TERM INT HUP; exec tee -a "$RUN_DIR/run.log") 2>&1
 
-step() { printf '\n[factory] == %s\n' "$*"; }
+# Each step is also written to $RUN_DIR/stage, so factory-batch status (and the
+# /factory-run skill) can say where a run is while it works.
+step() { printf '\n[factory] == %s\n' "$*"; printf '%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" > "$RUN_DIR/stage"; }
 now_utc() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 
 # --------------------------------------------------------------------------
@@ -103,12 +112,19 @@ finalize_run() { # exit code
   for f in "$RUN_DIR"/*.stream.jsonl; do [ -f "$f" ] && gzip -q -f "$f"; done
   case "$OUTCOME_SET" in
     nothing_to_do|dry_run) ;;
-    *) mkdir -p "$ST/history"; jq -c . "$RJ" >> "$ST/history/runs.jsonl"
+    *) mkdir -p "$ST/history"
+       # Parallel runs (factory-batch --parallel) finish at the same time: one at a time here.
+       local tries=0
+       until mkdir "$ST/history/.lock" 2>/dev/null; do
+         tries=$((tries + 1)); [ "$tries" -lt 120 ] || { rm -rf "$ST/history/.lock"; continue; }; sleep 1
+       done
+       jq -c . "$RJ" >> "$ST/history/runs.jsonl"
        if [ "$AUTO_EXPORT" = true ]; then
          # Read-only GitHub calls, then a local copy into the hub. Never fails the run.
          "$KIT/bin/factory-history" sync --quiet || log "history sync failed (run $KIT/bin/factory-history sync to see why)"
          "$KIT/bin/factory-history" export --quiet || log "export to the hub failed (run $KIT/bin/factory-history export to see why)"
-       fi ;;
+       fi
+       rmdir "$ST/history/.lock" 2>/dev/null || true ;;
   esac
 }
 
@@ -117,19 +133,39 @@ finalize_run() { # exit code
 #   STAGE=claimed  GitHub shows the claim                    -> hand the issue back
 STAGE=none
 LOCKED_BY_ME=0
+STOPPED=0
+ACTIVE=""
 on_exit() {
   local rc=$?
   if [ "$rc" -ne 0 ]; then
     case "$STAGE" in
       local)   log "cleaning up local worktree and branch"; cleanup_local ;;
-      claimed) park_claimed "The runner stopped unexpectedly (exit $rc). See the log." runner_crashed ;;
+      claimed)
+        if [ "$STOPPED" -eq 1 ]; then
+          park_claimed "Stopped by you while it was working (factory-batch stop --now). The worktree and branch are kept; release and rerun when ready." stopped_by_user
+        else
+          park_claimed "The runner stopped unexpectedly (exit $rc). See the log." runner_crashed
+        fi ;;
     esac
   fi
+  # Stopped before the claim: nothing was written to GitHub, the issue is still ready.
+  [ "$STOPPED" -eq 1 ] && outcome stopped stopped_by_user "stopped before the issue was claimed; it is still ready"
   [ "$LOCKED_BY_ME" -eq 1 ] && rmdir "$LOCK" 2>/dev/null
+  [ -n "$ACTIVE" ] && rm -f "$ACTIVE"
   finalize_run "$rc"
   return 0
 }
+# Asked to stop (factory-batch stop --now, Ctrl-C, terminal closed): the agents in
+# this process group got the signal too. Hand the issue back cleanly.
+on_signal() {
+  STOPPED=1; trap '' PIPE
+  log "stop requested"
+  exit "$1"
+}
 trap on_exit EXIT
+trap 'on_signal 143' TERM
+trap 'on_signal 130' INT
+trap 'on_signal 129' HUP
 
 "$KIT/bin/factory-history" prune --quiet >/dev/null 2>&1 || true   # retention: RUN_RETENTION_DAYS
 
@@ -157,6 +193,10 @@ fi
 step "2. pick"
 [ -n "$ISSUE" ] || ISSUE="$(gh_issue_numbers_with_label "$LABEL_READY" | awk 'NR == 1')"
 if [ -z "$ISSUE" ]; then log "nothing labeled $LABEL_READY"; outcome nothing_to_do none ""; exit 0; fi
+# Visible to factory-batch status and factory-status while this run works on the issue.
+mkdir -p "$ST/active"; ACTIVE="$ST/active/$ISSUE.json"
+jq -n --argjson n "$ISSUE" --arg run "$RUN_ID" --arg dir "$RUN_DIR" --argjson pid "$$" --arg at "$(now_utc)" --argjson dry "$DRY" \
+  '{issue: $n, run_id: $run, run_dir: $dir, pid: $pid, started_at: $at, dry_run: ($dry == 1)}' > "$ACTIVE"
 
 gh issue view "$ISSUE" --json number,title,body,author,labels,state,url,comments > "$RUN_DIR/issue.json"
 TITLE="$(jq -r '.title' "$RUN_DIR/issue.json")"

@@ -137,7 +137,7 @@ chmod +x "$HERE"/bin/* "$HERE/gates.sh" "$HERE/prove-test.sh" "$HERE/hooks/guard
 
 # --- 2. Claude Code skills -------------------------------------------------------
 if [ -z "$SKILLS" ]; then
-  case "$(ask "Install the factory skills (/factory-feature, /factory-bug, /factory-status, /factory-setup, /factory-review, /factory-kit-review) into $SKILL_DIR? [Y/n]" y)" in
+  case "$(ask "Install the factory skills (/factory-feature, /factory-bug, /factory-run, /factory-status, /factory-setup, /factory-review, /factory-kit-review) into $SKILL_DIR? [Y/n]" y)" in
     n|N|no) SKILLS=no ;; *) SKILLS=yes ;;
   esac
 fi
@@ -172,8 +172,9 @@ Done. Next:
   1. $REL/gates.sh full                     must print status=GREEN on your base branch
   2. \$EDITOR $REL/local/config.conf        e.g. TEST_FILES_CMD, PROTECTED_GLOBS
   3. optional, once, in Claude Code: /factory-setup   read-only MCP/CLI access for every session
-  4. feature: brainstorm -> plan -> /factory-feature -> $REL/bin/factory-run
-     bug:     /factory-bug -> $REL/bin/factory-run -> approve root cause -> $REL/bin/factory-run
+  4. feature: brainstorm -> plan -> /factory-feature -> /factory-run (in Claude) or $REL/bin/factory-run
+     bug:     /factory-bug -> /factory-run -> approve root cause -> /factory-run
+     /factory-run starts the work in the background; ask it for progress at any time
   5. now and then: /factory-review (this repo) and /factory-kit-review (the kit, from every repo)
 History of each run is copied to the hub ${FACTORY_HUB_DIR:-~/.factory-hub} after every run (AUTO_EXPORT).
 Update the kit later with: git -C $REL pull

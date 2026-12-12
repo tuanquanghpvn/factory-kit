@@ -110,7 +110,8 @@ khác hẳn để verify. Bug được chia hai pha, với một điểm dừng 
 |---|---|---|
 | Đưa feature đã có spec + plan vào hàng đợi | `/factory-feature` | `.factory/bin/factory-feature` |
 | Đưa một bug vào hàng đợi | `/factory-bug` | `.factory/bin/factory-bug` |
-| Chạy issue tiếp theo, hoặc một issue cụ thể | | `.factory/bin/factory-run [N]` |
+| Chạy issue ở nền, hỏi tiến độ, dừng (làm hết trong một phiên Claude) | `/factory-run` | `.factory/bin/factory-batch` |
+| Chạy một issue ngay trong terminal | | `.factory/bin/factory-run [N]` |
 | Xem cái gì đang chờ bạn | `/factory-status` | `.factory/bin/factory-status` |
 | Cấp quyền đọc MCP/CLI cho mọi phiên (một lần) | `/factory-setup` | `.factory/bin/factory-tools` |
 | Cài đặt hoặc cài lại (một lần, chạy lại được) | | `.factory/install.sh` |
@@ -121,8 +122,8 @@ khác hẳn để verify. Bug được chia hai pha, với một điểm dừng 
 
 Gõ lệnh dài quá thì thêm alias, ví dụ `alias fr=.factory/bin/factory-run` trong `~/.zshrc`.
 
-`/factory-feature`, `/factory-bug`, `/factory-status`, `/factory-setup`, `/factory-review` và
-`/factory-kit-review` là **skill**,
+`/factory-feature`, `/factory-bug`, `/factory-run`, `/factory-status`, `/factory-setup`,
+`/factory-review` và `/factory-kit-review` là **skill**,
 được `install.sh` copy vào `~/.claude/skills/`. Đây là nơi duy nhất ngoài repo mà installer
 ghi vào: Claude Code chỉ tìm skill ở đó hoặc ở `.claude/skills/` của repo. Skill luôn gọi
 `.factory/bin/…` của repo bạn đang mở, nên một bản dùng chung được cho mọi repo. Bạn gọi
@@ -673,7 +674,8 @@ rm -rf .factory                          # gỡ hẳn khỏi repo, rồi xoá d�
    chọn cách thực thi.
 2. `/factory-feature` trong cùng phiên. Claude soạn `title` và `done_when`, chờ bạn duyệt,
    rồi tạo issue.
-3. `.factory/bin/factory-run` (hoặc `.factory/bin/factory-run N`).
+3. `/factory-run` ("chạy issue 12", "chạy hết issue đang chờ"), hoặc
+   `.factory/bin/factory-run N` trong terminal.
 4. Review draft PR `feat: …`.
 
 ### Bug
@@ -681,15 +683,97 @@ rm -rf .factory                          # gỡ hẳn khỏi repo, rồi xoá d�
 1. `/factory-bug`, kèm mô tả, link issue gốc, hoặc link Sentry. Claude viết báo cáo, lấy bằng
    chứng production đã che dữ liệu nhạy cảm, và hỏi bạn xác nhận **hành vi đúng**. Bạn duyệt
    thì issue được tạo.
-2. `.factory/bin/factory-run N`: điều tra, rồi đăng root cause lên issue.
+2. `/factory-run` (hoặc `.factory/bin/factory-run N`): điều tra, rồi đăng root cause lên issue.
 3. Đọc root cause, kể cả trên điện thoại. Muốn định hướng thì comment. Đồng ý thì gắn lại
    `factory:ready-to-implement`.
-4. `.factory/bin/factory-run N`: sửa, rồi mở draft PR `fix: …`.
+4. `/factory-run` lần nữa: sửa, rồi mở draft PR `fix: …`. Nếu batch chạy với `--all` vẫn
+   đang chạy, nó tự nhận issue ngay khi bạn duyệt.
 5. Review PR.
+
+### Làm mọi thứ trong một phiên Claude: `/factory-run`
+
+Bạn không cần mở terminal: chỉ cần một phiên Claude Code ở repo để khởi chạy, hỏi tiến độ,
+xem kết quả và thống kê. Công việc chạy trong các tiến trình nền **tách khỏi phiên đó**.
+
+```mermaid
+sequenceDiagram
+    actor U as Bạn
+    participant C as Phiên Claude<br/>(/factory-run)
+    participant B as factory-batch<br/>(chạy nền)
+    participant R as factory-run<br/>(mỗi issue một worktree)
+    participant G as GitHub
+
+    U->>C: "chạy hết issue đang chờ"
+    C->>R: --dry-run từng issue (kiểm tra hash, tác giả, label)
+    C->>B: factory-batch start --all
+    B-->>C: batch id, trả về ngay
+    C->>B: factory-batch wait (lệnh nền của phiên)
+    loop từng issue (hoặc K issue song song)
+        B->>R: factory-run N
+        R->>G: claim, nhánh, draft PR / root cause
+        R-->>B: kết quả (run.json)
+    end
+    U->>C: "tới đâu rồi?"
+    C->>B: factory-batch status
+    B-->>C: issue, bước hiện tại, thời gian, hàng đợi, kết quả
+    C-->>U: tóm tắt
+    B-->>C: batch xong (wait kết thúc)
+    C-->>U: PR cần review, root cause cần duyệt, issue bị trả về
+```
+
+**Đọc sơ đồ này thế nào.** Phiên Claude chỉ là bảng điều khiển: nó kiểm tra issue, khởi chạy
+batch, rồi trả lời câu hỏi của bạn bằng cách đọc trạng thái. Batch chạy trong tiến trình nền
+riêng, nên bạn có thể tiếp tục làm việc khác trong phiên, hoặc đóng phiên: batch vẫn chạy, và
+phiên sau hỏi `status` là thấy. Khi phiên còn mở, Claude được báo lúc batch xong và tóm tắt
+kết quả cho bạn.
+
+Ví dụ câu bạn có thể nói với Claude:
+
+| Bạn nói | Claude chạy |
+|---|---|
+| "Chạy issue 12 và 14" | `factory-run --dry-run` từng issue, rồi `factory-batch start 12 14` |
+| "Chạy hết issue đang chờ" | `factory-batch start --all` |
+| "Chạy song song 2 issue một lúc" | `factory-batch start --all --parallel 2` |
+| "Tới đâu rồi?" | `factory-batch status` |
+| "Issue 12 đang làm gì?" | `factory-batch log 12` |
+| "Thêm issue 15 vào" | `factory-batch add 15` |
+| "Tháng này factory chạy thế nào?" | `factory-history stats --since …` |
+| "Xong cái đang chạy thì dừng" / "Dừng ngay" | `factory-batch stop` / `factory-batch stop --now` |
+
+`factory-batch` cũng dùng được trực tiếp trong terminal:
+
+```bash
+.factory/bin/factory-batch start --all            # mọi issue ready, lần lượt
+.factory/bin/factory-batch start 12 14 --parallel 2
+.factory/bin/factory-batch status                 # đang chạy: issue, bước, thời gian; hàng đợi; kết quả
+.factory/bin/factory-batch wait                   # chờ tới khi xong
+.factory/bin/factory-batch log 12
+.factory/bin/factory-batch stop [--now]
+```
+
+Cách batch hoạt động:
+
+- **Mặc định chạy lần lượt.** `--parallel K` chạy tối đa K issue cùng lúc, mỗi issue một
+  worktree. Đổi lại, usage Claude hết nhanh gấp K lần, và test dùng chung port hay database
+  có thể va nhau.
+- **`--all`** lấy mọi issue đang ready, và nhận thêm issue trở thành ready trong lúc chạy
+  (ví dụ root cause bạn vừa duyệt). Mỗi issue chỉ được thử một lần mỗi batch, trừ bug vừa
+  đăng root cause, nên một issue bị từ chối sẽ không bị thử lại mãi.
+- **Tự dừng nhận việc mới** khi số quyết định chờ bạn chạm `MAX_REVIEW`. Batch tính cả các
+  issue đang chạy, nên chạy song song cũng không vượt giới hạn. Batch cũng dừng hẳn khi base
+  branch đỏ hoặc setup lỗi, vì issue nào cũng sẽ lỗi như vậy.
+- **`stop`** để các issue đang chạy làm xong, không nhận thêm. **`stop --now`** dừng ngay:
+  issue đã claim được trả về `factory:needs-info` với lý do `stopped_by_user`, worktree được
+  giữ lại. Issue chưa kịp claim thì vẫn ở `ready`, trên GitHub không có gì thay đổi.
+- Mỗi repo chỉ chạy một batch tại một thời điểm. Trạng thái nằm ở `.factory/local/batch/`.
+- Runner xoá các biến môi trường mà Claude Code dùng để nhận ra phiên lồng nhau
+  (`CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`…). Nhờ vậy các agent khởi chạy được dù batch được
+  bật từ trong một phiên Claude.
 
 ### Hằng ngày
 
-- `/factory-status` hoặc `.factory/bin/factory-status`: thứ cần bạn hiện trước tiên.
+- `/factory-status` hoặc `.factory/bin/factory-status`: thứ cần bạn hiện trước tiên, kèm
+  những gì đang chạy trên máy này.
 - `/factory-review` khoảng mỗi tháng: xem factory đang tốn công bạn ở đâu và nên đổi gì.
 - `/factory-kit-review` khi đã dùng factory ở vài repo: sửa chính kit dựa trên lỗi chung.
 - Máy được giữ thức (`caffeinate`) suốt lần chạy, có thông báo macOS khi xong. Runner làm
@@ -794,7 +878,8 @@ Kết quả (`outcome`) và nhóm lý do (`reason_category`) là giá trị cố
 |---|---|---|
 | `pr_opened` | đã mở draft PR | |
 | `root_cause_posted` | bug: đã đăng root cause, chờ bạn duyệt | |
-| `parked` | đã claim rồi trả về cho bạn | `check:protected_path`, `check:diff_too_large`, `rounds_exhausted`, `agent_blocked`, `agent_blocked_architecture`, `investigation_not_reproduced`, `claude_call_failed`, `verifier_no_verdict`, `runner_crashed` |
+| `parked` | đã claim rồi trả về cho bạn | `check:protected_path`, `check:diff_too_large`, `rounds_exhausted`, `agent_blocked`, `agent_blocked_architecture`, `investigation_not_reproduced`, `claude_call_failed`, `verifier_no_verdict`, `stopped_by_user`, `runner_crashed` |
+| `stopped` | bạn dừng trước khi issue được claim; issue vẫn ready | `stopped_by_user` |
 | `invalid_issue` | issue không hợp lệ, trả về trước khi làm | `missing_handoff`, `hash_mismatch` |
 | `refused` | không chạy, không ghi gì | `untrusted_author`, `untrusted_editor`, `approval_missing`, `public_repo_tools` |
 | `claimed_elsewhere`, `queue_full`, `baseline_red`, `setup_failed`, `preflight_failed` | dừng trước khi làm | |
@@ -948,6 +1033,7 @@ factory-template/            clone vào <repo>/.factory
   bin/factory-feature        spec + plan -> issue feature có hash
   bin/factory-bug            báo cáo lỗi -> issue bug có hash
   bin/factory-run            runner: feature, bug điều tra, bug sửa
+  bin/factory-batch          chạy nền nhiều issue (lần lượt/song song), status, wait, stop
   bin/factory-tools          quyền đọc MCP/CLI cho mọi phiên
   bin/factory-status         control room
   bin/factory-release        gỡ claim
@@ -959,10 +1045,10 @@ factory-template/            clone vào <repo>/.factory
   settings/*.json            quyền nền của các vai trò làm việc / verifier
   prompts/                   feature-implement, bug-investigate, bug-fix, revise,
                              verify-feature, verify-bug, pr-body-feature, pr-body-bug
-  skills/                    factory-feature, factory-bug, factory-status, factory-setup,
-                             factory-review, factory-kit-review
+  skills/                    factory-feature, factory-bug, factory-run, factory-status,
+                             factory-setup, factory-review, factory-kit-review
   lib/common.sh
-  tests/run.sh               180 kịch bản end-to-end
+  tests/run.sh               196 kịch bản end-to-end
   local/                     (tạo khi cài, không commit) dữ liệu trên máy của bạn
 ```
 
@@ -982,6 +1068,9 @@ Dùng `gh` và `claude` giả lập, còn git, node, gates và worktree đều l
 - **Quyền đọc và bảo mật:** quyền đọc cho mọi phiên, preflight lỗi, repo public, che bí mật.
 - **Lịch sử:** `run.json` và các nhóm lý do, transcript nén, `runs.jsonl`, `sync` (merge,
   commit bạn thêm, yêu cầu sửa, revert, root cause duyệt hay bị trả), `stats`, `prune`.
+- **Batch:** chạy nền khi khởi động từ một phiên Claude, `status` theo bước, lần lượt và song
+  song, không thử lại issue bị từ chối, `stop` và `stop --now`, dừng khi base đỏ hoặc
+  `MAX_REVIEW` đầy.
 - **Hub:** tự export sau mỗi lần chạy, override kèm diff, chế độ chỉ số liệu, tắt
   `AUTO_EXPORT`, PR đã ổn định không bị hỏi lại, gộp hai repo và phát hiện lỗi chung.
 - **Cài đặt:** ba cách ignore, chạy lại an toàn, không ghi vào `.git`, bản clone kit luôn

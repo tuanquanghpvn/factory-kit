@@ -1,0 +1,322 @@
+#!/usr/bin/env bash
+# factory-batch - run issues in the background, detached from the terminal or the
+# Claude session that started them. A Claude session (the /factory-run skill) or a
+# terminal can start a batch, ask how it is going, and stop it.
+#
+#   factory-batch start [--all] [N ...] [--parallel K]
+#       --all         every issue labeled ready now, and those that become ready
+#                     while the batch runs (an approved root cause, say)
+#       N ...         these issues, in this order
+#       --parallel K  up to K issues at once (default 1: one after another)
+#   factory-batch add N ...           queue more issues in the running batch
+#   factory-batch status [--json]     running (issue, step, time), queued, finished
+#   factory-batch wait [--timeout S]  block until the batch ends, then print its status
+#   factory-batch log N [--lines L]   the end of issue N's log (current or last batch)
+#   factory-batch stop [--now]        finish what is running, start nothing new;
+#                                     --now: stop running issues too and hand them back
+#
+# `start` returns at once. The batch keeps going if you close the terminal or the
+# Claude session. It stops starting issues when the decisions waiting for you reach
+# MAX_REVIEW, and stops altogether when the base branch is red or setup fails, since
+# every other issue would fail the same way. One batch at a time per repository.
+# State: .factory/local/batch/<batch-id>/ (worker.log, issue-N.log, results.jsonl).
+
+set -euo pipefail
+SELF="$0"
+while [ -L "$SELF" ]; do
+  LINK="$(readlink "$SELF")"
+  case "$LINK" in /*) SELF="$LINK" ;; *) SELF="$(dirname "$SELF")/$LINK" ;; esac
+done
+KIT="$(cd "$(dirname "$SELF")/.." && pwd)"
+# shellcheck source=../lib/common.sh
+. "$KIT/lib/common.sh"
+load_config
+require_cmd jq perl
+unset CLAUDECODE CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_SESSION_ID CLAUDE_CODE_SSE_PORT 2>/dev/null || true
+
+ROOT="$(main_root)" || exit 1
+cd "$ROOT"
+ensure_state_dirs
+ST="$(factory_state_dir)"
+BATCHES="$ST/batch"
+mkdir -p "$BATCHES" "$ST/active"
+WLOCK="$BATCHES/worker.lock"
+POLL="${FACTORY_BATCH_POLL:-5}"
+now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+epoch_of() { # ISO UTC -> epoch (GNU and BSD date)
+  date -u -d "$1" +%s 2>/dev/null || date -u -j -f '%Y-%m-%dT%H:%M:%SZ' "$1" +%s 2>/dev/null || echo 0
+}
+ago() { # seconds -> 1h02m / 4m / 12s
+  local s="$1"
+  if [ "$s" -ge 3600 ]; then printf '%dh%02dm' $((s / 3600)) $((s % 3600 / 60))
+  elif [ "$s" -ge 60 ]; then printf '%dm' $((s / 60)); else printf '%ds' "$s"; fi
+}
+# Run a command in its own session (process group), so a stop reaches it and every
+# agent it started, and closing the terminal or Claude session does not.
+# Only ever called with & : exec makes $! the pid (and process group) of the command.
+detach() { exec perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV or die "exec: $!"' -- "$@"; }
+
+# Alive and not a zombie (a finished child waits to be reaped and still answers kill -0).
+pid_running() { local st; st="$(ps -o stat= -p "$1" 2>/dev/null | tr -d ' ')"; [ -n "$st" ] && [ "${st#Z}" = "$st" ]; }
+active_alive() { [ -f "$ST/active/$1.json" ] && pid_running "$(jq -r .pid "$ST/active/$1.json")"; }
+worker_pid() { [ -f "$WLOCK/pid" ] && cat "$WLOCK/pid" || true; }
+worker_alive() { local p; p="$(worker_pid)"; [ -n "$p" ] && pid_running "$p"; }
+current_id() { [ -f "$BATCHES/current" ] && cat "$BATCHES/current" || true; }
+
+cmd="${1:-status}"; [ $# -gt 0 ] && shift
+
+case "$cmd" in
+# ---------------------------------------------------------------------------
+start)
+  ALL=0; PAR=1; LIST=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --all) ALL=1; shift ;;
+      --parallel) PAR="${2:-}"; shift 2 ;;
+      ''|*[!0-9]*) die "unknown argument: $1" ;;
+      *) LIST="$LIST $1"; shift ;;
+    esac
+  done
+  case "$PAR" in ''|*[!0-9]*|0) die "--parallel needs a number >= 1" ;; esac
+  [ "$ALL" -eq 1 ] || [ -n "$LIST" ] || die "say which issues: factory-batch start --all, or factory-batch start 12 13"
+  require_cmd gh "$CLAUDE_BIN"
+  gh auth status >/dev/null 2>&1 || die "gh is not authenticated (gh auth login)"
+  if worker_alive; then
+    die "batch $(current_id) is already running (pid $(worker_pid)). Add issues with: factory-batch add N; or stop it first."
+  fi
+  rm -rf "$WLOCK"
+  ID="$(date -u +%Y%m%dT%H%M%SZ)-$$"; B="$BATCHES/$ID"
+  mkdir -p "$B/running"
+  : > "$B/queue"; : > "$B/attempted"; : > "$B/results.jsonl"
+  for n in $LIST; do echo "$n" >> "$B/queue"; done
+  jq -n --arg id "$ID" --arg at "$(now)" --argjson all "$ALL" --argjson par "$PAR" --arg list "$LIST" \
+    '{id: $id, started_at: $at, all: ($all == 1), parallel: $par, issues: ($list | split(" ") | map(select(. != "") | tonumber))}' > "$B/meta.json"
+  echo running > "$B/state"
+  echo "$ID" > "$BATCHES/current"
+  detach "$KIT/bin/factory-batch" __worker "$ID" > "$B/worker.log" 2>&1 < /dev/null &
+  # Wait until the worker holds the lock, so an immediate status is accurate.
+  for _ in 1 2 3 4 5 6 7 8 9 10; do [ -f "$WLOCK/pid" ] && break; sleep 0.3; done
+  echo "batch $ID started: $(if [ "$ALL" -eq 1 ]; then echo "every ready issue"; else echo "issues$LIST"; fi), $(if [ "$PAR" -eq 1 ]; then echo "one at a time"; else echo "up to $PAR at once"; fi)"
+  echo "follow it with: $(fcmd factory-batch) status   (or wait, log N, stop)" ;;
+
+# ---------------------------------------------------------------------------
+add)
+  [ $# -gt 0 ] || die "usage: factory-batch add N ..."
+  worker_alive || die "no batch is running; start one with: factory-batch start N ..."
+  B="$BATCHES/$(current_id)"
+  for n in "$@"; do
+    case "$n" in ''|*[!0-9]*) die "not an issue number: $n" ;; esac
+    echo "$n" >> "$B/queue"
+  done
+  echo "queued in batch $(current_id): $*" ;;
+
+# ---------------------------------------------------------------------------
+stop)
+  ID="$(current_id)"; [ -n "$ID" ] || die "no batch has run here yet"
+  B="$BATCHES/$ID"
+  worker_alive || { echo "batch $ID is not running ($(cat "$B/state" 2>/dev/null || echo unknown))"; exit 0; }
+  touch "$B/stop"
+  if [ "${1:-}" = "--now" ]; then
+    touch "$B/stop-now"
+    for f in "$B"/running/*; do
+      [ -f "$f" ] || continue
+      kill -TERM -- "-$(cat "$f")" 2>/dev/null || true
+    done
+    echo "stopping batch $ID now: running issues are being handed back"
+  else
+    echo "batch $ID will finish what is running and start nothing new"
+  fi ;;
+
+# ---------------------------------------------------------------------------
+status)
+  AS_JSON=0; [ "${1:-}" = "--json" ] && AS_JSON=1
+  NOWS="$(date -u +%s)"
+  # Runs working right now, from a batch or started by hand.
+  RUNNING="[]"
+  for a in "$ST"/active/*.json; do
+    [ -f "$a" ] || continue
+    pid="$(jq -r .pid "$a")"
+    pid_running "$pid" || { rm -f "$a"; continue; }
+    dir="$(jq -r .run_dir "$a")"
+    st_at=""; st_name=""
+    if [ -f "$dir/stage" ]; then IFS="$(printf '\t')" read -r st_at st_name < "$dir/stage" || true; fi
+    title="$(jq -r '.title // ""' "$dir/run.json" 2>/dev/null || true)"
+    started="$(jq -r .started_at "$a")"
+    RUNNING="$(jq -c --slurpfile a "$a" --arg stage "$st_name" --arg title "$title" \
+      --argjson el $((NOWS - $(epoch_of "$started"))) --argjson sel $((NOWS - $(epoch_of "${st_at:-$started}"))) \
+      '. + [$a[0] + {title: $title, stage: $stage, elapsed_s: $el, stage_elapsed_s: $sel}]' <<<"$RUNNING")"
+  done
+  ID="$(current_id)"; BATCH="null"
+  if [ -n "$ID" ] && [ -d "$BATCHES/$ID" ]; then
+    B="$BATCHES/$ID"
+    state="$(cat "$B/state" 2>/dev/null || echo unknown)"
+    if [ "$state" != "done" ] && ! worker_alive; then state="died"; fi
+    [ -f "$B/stop" ] && [ "$state" = running ] && state="stopping"
+    BATCH="$(jq -c --arg state "$state" --rawfile q "$B/queue" --slurpfile res "$B/results.jsonl" \
+      --arg halt "$(cat "$B/halt" 2>/dev/null || true)" --arg ended "$(cat "$B/ended_at" 2>/dev/null || true)" \
+      '. + {state: $state, queued: ($q | split("\n") | map(select(. != "") | tonumber)),
+            finished: $res, halted: (if $halt == "" then null else $halt end),
+            ended_at: (if $ended == "" then null else $ended end)}' "$B/meta.json")"
+  fi
+  OUT="$(jq -n --argjson running "$RUNNING" --argjson batch "$BATCH" '{running: $running, batch: $batch}')"
+  if [ "$AS_JSON" -eq 1 ]; then printf '%s\n' "$OUT"; exit 0; fi
+  jq -r --argjson now "$NOWS" '
+    def dur(s): if s >= 3600 then "\(s / 3600 | floor)h\((s % 3600 / 60 | floor) | tostring | if length < 2 then "0" + . else . end)m"
+                elif s >= 60 then "\(s / 60 | floor)m" else "\(s)s" end;
+    (if .batch then
+       "Batch \(.batch.id): \(.batch.state), started \(.batch.started_at), " +
+       (if .batch.all then "every ready issue" else "issues \(.batch.issues | map("#" + tostring) | join(" "))" end) +
+       (if .batch.parallel > 1 then ", up to \(.batch.parallel) at once" else ", one at a time" end) +
+       (if .batch.halted then "\n  stopped starting issues: \(.batch.halted)" else "" end)
+     else "No batch has run in this repository yet." end),
+    "",
+    "Running now (\(.running | length)):",
+    (if (.running | length) == 0 then "  (nothing)" else
+      (.running[] | "  #\(.issue)  \(.title)\n      step: \(.stage // "starting") (\(dur(.stage_elapsed_s)))  total \(dur(.elapsed_s))  run \(.run_id)\(if .dry_run then "  [dry run]" else "" end)") end),
+    (if .batch then
+      ("", "Queued: \(if (.batch.queued | length) == 0 then (if .batch.all and (.batch.state == "running") then "(none; will pick up issues that become ready)" else "(none)" end) else (.batch.queued | map("#" + tostring) | join(" ")) end)",
+       "", "Finished in this batch (\(.batch.finished | length)):",
+       (if (.batch.finished | length) == 0 then "  (none yet)" else
+         (.batch.finished[] | "  #\(.issue)  \(.outcome)\(if .reason_category and .reason_category != "none" then " (" + .reason_category + ")" else "" end)  \(.pr_url // "")  \(dur(.duration_s // 0))  $\(.cost_usd // 0)") end))
+     else empty end)' <<<"$OUT" ;;
+
+# ---------------------------------------------------------------------------
+wait)
+  TIMEOUT=0; [ "${1:-}" = "--timeout" ] && TIMEOUT="${2:-0}"
+  ID="$(current_id)"; [ -n "$ID" ] || die "no batch has run here yet"
+  start_s="$(date +%s)"
+  while worker_alive; do
+    if [ "$TIMEOUT" -gt 0 ] && [ $(( $(date +%s) - start_s )) -ge "$TIMEOUT" ]; then
+      echo "(still running after ${TIMEOUT}s)"; break
+    fi
+    sleep "$POLL"
+  done
+  "$KIT/bin/factory-batch" status ;;
+
+# ---------------------------------------------------------------------------
+log)
+  N="${1:-}"; case "$N" in ''|*[!0-9]*) die "usage: factory-batch log N [--lines L]" ;; esac
+  L=60; [ "${2:-}" = "--lines" ] && L="${3:-60}"
+  F=""
+  if active_alive "$N"; then F="$(jq -r .run_dir "$ST/active/$N.json")/run.log"
+  elif [ -n "$(current_id)" ] && [ -f "$BATCHES/$(current_id)/issue-$N.log" ]; then F="$BATCHES/$(current_id)/issue-$N.log"
+  else
+    for d in $(ls -1d "$ST"/runs/*/ 2>/dev/null | sort -r); do
+      if [ "$(jq -r '.issue // empty' "$d/run.json" 2>/dev/null)" = "$N" ]; then F="$d/run.log"; break; fi
+    done
+  fi
+  [ -n "$F" ] && [ -f "$F" ] || die "no log found for #$N"
+  echo "== $F"; tail -n "$L" "$F" ;;
+
+# ---------------------------------------------------------------------------
+__worker)
+  ID="$1"; B="$BATCHES/$ID"
+  mkdir "$WLOCK" 2>/dev/null || { echo "another worker holds $WLOCK"; echo "done" > "$B/state"; exit 1; }
+  echo "$$" > "$WLOCK/pid"
+  # macOS: keep the Mac awake for the whole batch, not only during each run.
+  if [ "$(uname -s)" = Darwin ] && [ "$USE_CAFFEINATE" = true ] && command -v caffeinate >/dev/null 2>&1; then
+    caffeinate -i -w "$$" >/dev/null 2>&1 &
+  fi
+  export FACTORY_CAFFEINATED=1
+  ALL="$(jq -r .all "$B/meta.json")"; PAR="$(jq -r .parallel "$B/meta.json")"
+  wlog() { printf '%s %s\n' "$(now)" "$*"; }
+  finish() {
+    now > "$B/ended_at"; echo "done" > "$B/state"
+    rm -rf "$WLOCK"
+    local n_ok n_all
+    n_all="$(wc -l < "$B/results.jsonl" | tr -d ' ')"
+    n_ok="$(jq -s 'map(select(.outcome == "pr_opened" or .outcome == "root_cause_posted")) | length' "$B/results.jsonl")"
+    wlog "batch done: $n_all issue(s), $n_ok PR(s) or root cause(s)"
+    notify "Factory batch done" "$n_all issue(s): $n_ok PR(s) or root cause(s) ready for you"
+  }
+  trap finish EXIT
+  trap 'wlog "worker stopped by signal"; exit 143' TERM INT
+  wlog "batch $ID: all=$ALL parallel=$PAR"
+
+  running_count() { local c=0 f; for f in "$B"/running/*; do [ -f "$f" ] && c=$((c + 1)); done; echo "$c"; }
+  is_running() { [ -f "$B/running/$1" ] || active_alive "$1"; }
+  # An issue is tried once per batch, except a bug whose root cause was posted:
+  # once you approve it, it becomes ready again and the batch does the fix.
+  tried() { grep -v ' root_cause_posted$' "$B/attempted" | cut -d' ' -f1 | grep -qx "$1"; }
+  pop_queue() {
+    local n rest
+    while :; do
+      n="$(head -n 1 "$B/queue")"; [ -n "$n" ] || return 1
+      rest="$(tail -n +2 "$B/queue")"; printf '%s' "$rest" > "$B/queue"; [ -z "$rest" ] || echo >> "$B/queue"
+      if is_running "$n"; then wlog "skip #$n: already running"; continue; fi
+      echo "$n"; return 0
+    done
+  }
+  refill() { # --all: issues that are ready now and not tried in this batch
+    local n
+    while IFS= read -r n; do
+      [ -n "$n" ] || continue
+      tried "$n" && continue
+      is_running "$n" && continue
+      grep -qx "$n" "$B/queue" || echo "$n" >> "$B/queue"
+    done < <(gh_issue_numbers_with_label "$LABEL_READY" 2>/dev/null || true)
+  }
+  launch() {
+    local n="$1"
+    detach "$KIT/bin/factory-run" "$n" > "$B/issue-$n.log" 2>&1 < /dev/null &
+    echo "$!" > "$B/running/$n"
+    wlog "start #$n (pid $!)"
+  }
+  reap() {
+    local f n pid rc rid rj
+    for f in "$B"/running/*; do
+      [ -f "$f" ] || continue
+      n="$(basename "$f")"; pid="$(cat "$f")"
+      pid_running "$pid" && continue
+      rc=0; wait "$pid" 2>/dev/null || rc=$?
+      rm -f "$f"
+      rid="$(sed -n 's/^\[factory\] run: \([0-9TZ-]*\) .*/\1/p' "$B/issue-$n.log" | head -n 1)"
+      rj="$ST/runs/$rid/run.json"
+      if [ -n "$rid" ] && [ -f "$rj" ]; then
+        jq -c --argjson rc "$rc" '{issue, title, kind, run_id, outcome: (.outcome // "error"),
+             reason_category: (.reason_category // "exit_\($rc)"), pr_url, duration_s,
+             cost_usd: .claude.cost_usd, exit_code: $rc}' "$rj" >> "$B/results.jsonl"
+      else
+        jq -n -c --argjson n "$n" --argjson rc "$rc" '{issue: $n, outcome: "error", reason_category: "no_run_record", exit_code: $rc}' >> "$B/results.jsonl"
+      fi
+      echo "$n $(jq -r .outcome <<<"$(tail -n 1 "$B/results.jsonl")")" >> "$B/attempted"
+      wlog "done #$n: exit $rc, $(tail -n 1 "$B/results.jsonl" | jq -r '"\(.outcome) \(.reason_category // "")"')"
+      case "$rc" in
+        3) echo "too many decisions waiting for you (MAX_REVIEW=$MAX_REVIEW)" > "$B/halt" ;;
+        5) echo "#$n: setup, base branch gates or tool preflight failed; every issue would fail the same way" > "$B/halt" ;;
+      esac
+    done
+  }
+
+  while :; do
+    reap
+    if [ ! -f "$B/stop" ] && [ ! -f "$B/halt" ]; then
+      while [ "$(running_count)" -lt "$PAR" ]; do
+        if ! next="$(pop_queue)"; then
+          [ "$ALL" = true ] && refill
+          next="$(pop_queue)" || break
+        fi
+        # Back-pressure counts the runs in flight too, so parallel runs cannot overshoot.
+        waiting=$(( $(gh_count_label "$LABEL_REVIEW") + $(gh_count_label "$LABEL_FIX_REVIEW") + $(running_count) ))
+        if [ "$waiting" -ge "$MAX_REVIEW" ]; then
+          { echo "$next"; cat "$B/queue"; } > "$B/queue.tmp" && mv "$B/queue.tmp" "$B/queue"
+          if [ "$(running_count)" -eq 0 ]; then
+            echo "too many decisions waiting for you (MAX_REVIEW=$MAX_REVIEW)" > "$B/halt"
+          fi
+          break
+        fi
+        launch "$next"
+        [ "$PAR" -gt 1 ] && sleep 2   # stagger: claims and worktrees one after another
+      done
+    fi
+    if [ "$(running_count)" -eq 0 ]; then
+      if [ -f "$B/stop" ] || [ -f "$B/halt" ]; then break; fi
+      [ "$ALL" = true ] && refill
+      [ -s "$B/queue" ] || break
+    fi
+    sleep "$POLL"
+  done ;;
+
+-h|--help|help) sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//' ;;
+*) die "unknown command: $cmd (see --help)" ;;
+esac

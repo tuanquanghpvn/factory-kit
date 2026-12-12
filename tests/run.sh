@@ -522,6 +522,82 @@ REPORT="$("${B}factory-history" stats --hub; "${B}factory-history" hub)"
 check "stats --hub and hub are readable" 'grep -q "Failures shared by several repositories" <<<"$REPORT" && grep -q "me__alpha" <<<"$REPORT" && grep -q "me__beta" <<<"$REPORT"'
 unset HUB_OVERRIDE FAKE_GH_REPO
 
+# More feature issues in the same repo (the fake implementer handles any of them).
+new_feature() { # title -> issue number
+  local n; n="$("${B}factory-feature" --spec docs/superpowers/specs/2026-12-12-mul-design.md \
+    --plan docs/superpowers/plans/2026-12-12-mul.md --title "$1" --done-when "ok" 2>/dev/null)"; echo "${n##*/}"
+}
+batch_status() { "${B}factory-batch" status --json 2>/dev/null; }
+until_running() { # count [step prefix]: wait up to 20s for that many runs (at that step)
+  local i; for i in $(seq 1 40); do
+    [ "$(batch_status | jq --arg p "${2:-}" "[.running[] | select((.stage // \"\") | startswith(\$p))] | length")" -ge "$1" ] && return 0
+    sleep 0.5
+  done; return 1
+}
+
+echo "== batch: started from a Claude session, runs in the background"
+setup
+export FACTORY_BATCH_POLL=1 FAKE_SCENARIO=good
+new_feature "Add sub" >/dev/null
+OUT="$(CLAUDECODE=1 CLAUDE_CODE_ENTRYPOINT=cli FAKE_SLEEP=3 "${B}factory-batch" start --all 2>&1)"; RC=$?
+check "start returns at once with a batch id" '[ "$RC" -eq 0 ] && grep -q "batch .* started: every ready issue, one at a time" <<<"$OUT"'
+until_running 1
+S="$(batch_status)"
+check "status: the running issue, its step and time" '[ "$(jq ".running[0].issue" <<<"$S")" = 1 ] && [ -n "$(jq -r ".running[0].stage" <<<"$S")" ] && [ "$(jq -r ".running[0].title" <<<"$S")" = "Add mul" ] && [ "$(jq -c ".batch.queued" <<<"$S")" = "[2]" ]'
+check "a second batch is refused while one runs" '! "${B}factory-batch" start --all >/dev/null 2>&1'
+ST_TXT="$("${B}factory-status" 2>/dev/null)"
+check "factory-status shows what runs on this machine" 'grep -q "On this machine" <<<"$ST_TXT" && grep -q "#1  Add mul" <<<"$ST_TXT"'
+"${B}factory-batch" wait >/dev/null 2>&1
+S="$(batch_status)"
+check "both issues done one after the other, PRs opened" '[ "$(jq -r ".batch.state" <<<"$S")" = done ] && [ "$(jq -c "[.batch.finished[] | [.issue, .outcome]]" <<<"$S")" = "[[1,\"pr_opened\"],[2,\"pr_opened\"]]" ] && [ "$(labels_of 2)" = "factory:awaiting-review" ]'
+check "agents started without the Claude session markers" '! grep -q "^CLAUDECODE=" "$FAKE_CLAUDE_DIR/implementer-1.env" && ! grep -q "^CLAUDE_CODE_ENTRYPOINT=" "$FAKE_CLAUDE_DIR/implementer-1.env"'
+check "nothing left marked as running" '[ "$(batch_status | jq ".running | length")" = 0 ] && [ -z "$(ls .factory/local/active)" ]'
+check "log N shows the issue log" '"${B}factory-batch" log 2 | grep -q "draft PR"'
+echo 'ALLOWED_AUTHORS="someone-else"' >> .factory/local/config.conf
+N3="$(new_feature "Add div")"
+"${B}factory-batch" start --all >/dev/null 2>&1; "${B}factory-batch" wait >/dev/null 2>&1
+check "--all: an issue refused once is not retried forever" '[ "$(batch_status | jq -c "[.batch.finished[] | [.issue, .outcome]]")" = "[[$N3,\"refused\"]]" ]'
+sed -i.bak '/someone-else/d' .factory/local/config.conf
+
+echo "== batch: stop after the current issue"
+setup
+export FACTORY_BATCH_POLL=1 FAKE_SCENARIO=good
+N2="$(new_feature "Add sub")"
+FAKE_SLEEP=3 "${B}factory-batch" start 1 "$N2" >/dev/null 2>&1
+until_running 1
+"${B}factory-batch" stop >/dev/null 2>&1
+"${B}factory-batch" wait >/dev/null 2>&1
+check "running issue finished, next one not started" '[ "$(batch_status | jq -c "[.batch.finished[].issue]")" = "[1]" ] && [ "$(labels_of 1)" = "factory:awaiting-review" ] && [ "$(labels_of "$N2")" = "factory:ready-to-implement" ]'
+
+echo "== batch: parallel, then stop now -> issues handed back"
+setup
+export FACTORY_BATCH_POLL=1 FAKE_SCENARIO=good
+N2="$(new_feature "Add sub")"
+FAKE_SLEEP=30 "${B}factory-batch" start 1 "$N2" --parallel 2 >/dev/null 2>&1
+check "two issues work at the same time, each in its own worktree" 'until_running 2 "7." && [ -d .factory/local/worktrees/feat-1 ] && [ -d ".factory/local/worktrees/feat-$N2" ]'
+"${B}factory-batch" stop --now >/dev/null 2>&1
+"${B}factory-batch" wait --timeout 60 >/dev/null 2>&1
+S="$(batch_status)"
+check "stopped issues handed back with stopped_by_user" '[ "$(jq -c "[.batch.finished[] | .reason_category] | unique" <<<"$S")" = "[\"stopped_by_user\"]" ] && [ "$(labels_of 1)" = "factory:needs-info" ] && [ "$(labels_of "$N2")" = "factory:needs-info" ]'
+check "the agents were stopped too" '! pgrep -f "$HERE/fake/claude" >/dev/null && [ -z "$(ls .factory/local/active)" ]'
+check "the stop is in the history" '[ "$(jq -r "select(.issue == 1) | .reason_category" .factory/local/history/runs.jsonl | tail -n 1)" = stopped_by_user ]'
+
+echo "== batch: stops starting issues when the base branch is red or decisions pile up"
+setup
+export FACTORY_BATCH_POLL=1 FAKE_SCENARIO=good
+N2="$(new_feature "Add sub")"
+printf 'function add(a, b) { return a - b; }\nmodule.exports = { add };\n' > src/math.js
+git commit -q -am "break main"; git push -q origin main
+"${B}factory-batch" start --all >/dev/null 2>&1; "${B}factory-batch" wait >/dev/null 2>&1
+S="$(batch_status)"
+check "red base: one attempt, then the batch stops" '[ "$(jq ".batch.finished | length" <<<"$S")" = 1 ] && jq -r ".batch.halted" <<<"$S" | grep -q "base branch" && [ "$(labels_of "$N2")" = "factory:ready-to-implement" ]'
+git revert --no-edit HEAD >/dev/null; git push -q origin main
+echo 'MAX_REVIEW=1' >> .factory/local/config.conf
+"${B}factory-batch" start --all >/dev/null 2>&1; "${B}factory-batch" wait >/dev/null 2>&1
+S="$(batch_status)"
+check "MAX_REVIEW counts runs in flight: one PR, then the batch waits for you" '[ "$(jq -c "[.batch.finished[].outcome]" <<<"$S")" = "[\"pr_opened\"]" ] && jq -r ".batch.halted" <<<"$S" | grep -q "decisions waiting"'
+unset FACTORY_BATCH_POLL
+
 echo "== guard: investigator and fixer roles"
 setup
 gi() { printf '%s' "$2" | FACTORY_RUN=1 FACTORY_ROLE="$1" FACTORY_WORKTREE="$PWD" FACTORY_BASE_SHA="$(git rev-parse HEAD)" \

@@ -285,7 +285,7 @@ stats)
                    root_cause_posted: (map(select(.outcome == "root_cause_posted")) | length),
                    parked: (map(select(.outcome == "parked")) | length)})),
         parked_reasons: ($R | map(select(.outcome == "parked")) | count_by(.reason_category)),
-        stopped_before_work: ($R | map(select(.outcome as $o | ["refused","invalid_issue","claimed_elsewhere","setup_failed","baseline_red","preflight_failed","queue_full","error"] | index($o))) | count_by(.outcome + ":" + (.reason_category // "-"))),
+        stopped_before_work: ($R | map(select(.outcome as $o | ["refused","invalid_issue","claimed_elsewhere","setup_failed","baseline_red","preflight_failed","queue_full","stopped","error"] | index($o))) | count_by(.outcome + ":" + (.reason_category // "-"))),
         rounds: {avg_to_accept: ($opened | map(.rounds_to_accept // empty) | avg),
                  first_round_accept_pct: pct($opened | map(select(.rounds_to_accept == 1)) | length; $opened | length)},
         check_failures: ($R | [.[].rounds[]?.categories[]?] | count_by(.)),

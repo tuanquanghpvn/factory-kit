@@ -30,6 +30,9 @@ printf 'Decisions waiting for you: %s / %s' "$REVIEW" "$MAX_REVIEW"
 [ "$REVIEW" -ge "$MAX_REVIEW" ] && printf '  <- FULL: factory-run will refuse to start'
 printf '\n'
 
+printf '\nOn this machine\n'
+"$KIT/bin/factory-batch" status 2>/dev/null | sed 's/^/  /' || echo "  (no batch information)"
+
 list "$LABEL_REVIEW"     "Draft PRs waiting for your review"
 list "$LABEL_FIX_REVIEW" "Bug root causes waiting for your approval (put ready-to-implement back to approve)"
 list "$LABEL_NEEDS_INFO" "Handed back to you"

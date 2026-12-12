@@ -8,7 +8,9 @@ role="${FACTORY_ROLE:?}"
 n=$(( $(cat "$D/$role.count" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$D/$role.count"
 cat > "$D/$role-$n.prompt"
 printf '%s\n' "$*" > "$D/$role-$n.args"
-env | grep -E '^(AWS_PROFILE|FACTORY_ROLE|FACTORY_LOCKED_FILES)=' > "$D/$role-$n.env" || true
+env | grep -E '^(AWS_PROFILE|FACTORY_ROLE|FACTORY_LOCKED_FILES|CLAUDECODE|CLAUDE_CODE_ENTRYPOINT)=' > "$D/$role-$n.env" || true
+# FAKE_SLEEP: a slow implementer, to watch a run while it works.
+if [ -n "${FAKE_SLEEP:-}" ] && [ "$role" = implementer ]; then sleep "$FAKE_SLEEP"; fi
 SC="${FAKE_SCENARIO:?}"
 CTX="${FACTORY_CONTEXT_DIR:-.factory-context}"
 
