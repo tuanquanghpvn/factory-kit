@@ -94,6 +94,7 @@ load_config() {
   BASELINE_GATES=full; SETUP_CMD=""
   WORKTREE_DIR=".worktrees"; BRANCH_PREFIX="factory/fq-"; REMOVE_WORKTREE_ON_SUCCESS=true
   SPEC_IN_PR=true; REMOTE_CLAIM=true; CONTEXT_DIR=".factory-context"
+  SUPERPOWERS_SCRIPT_DIRS=""
   CLAUDE_BIN="claude"; IMPLEMENT_MODEL=""; VERIFY_MODEL=""; CLAUDE_EXTRA_ARGS=""
   USE_CAFFEINATE=true; NOTIFY=true
   FACTORY_CONFIG_FILES=""
@@ -110,6 +111,28 @@ load_config() {
   done
   [ -n "${FACTORY_CLAUDE_BIN:-}" ] && CLAUDE_BIN="$FACTORY_CLAUDE_BIN"
   return 0
+}
+
+# The superpowers execution skills run helper scripts by absolute path
+# (subagent-driven-development: sdd-workspace, task-brief, review-package,
+# sdd-repo; executing-plans: task-start, task-done). Headless runs deny any
+# command not pre-approved, so the runner finds these directories and allows
+# exactly those files. Set SUPERPOWERS_SCRIPT_DIRS to override the search.
+superpowers_script_dirs() {
+  local d root real
+  if [ -n "$SUPERPOWERS_SCRIPT_DIRS" ]; then
+    set -f; for d in $SUPERPOWERS_SCRIPT_DIRS; do printf '%s\n' "$d"; done; set +f
+    return 0
+  fi
+  for root in "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills"; do
+    [ -d "$root" ] || continue
+    find "$root" -maxdepth 10 -type d \( -path '*/subagent-driven-development/scripts' \
+      -o -path '*/executing-plans/scripts' \) 2>/dev/null | while IFS= read -r d; do
+      printf '%s\n' "$d"
+      real="$(cd "$d" && pwd -P)"
+      [ "$real" = "$d" ] || printf '%s\n' "$real"
+    done
+  done
 }
 
 # ensure_excluded PATTERN : add a line to .git/info/exclude (local-only ignore,

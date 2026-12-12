@@ -595,6 +595,18 @@ Những biến quan trọng nhất (danh sách đầy đủ kèm chú thích n�
 | `GATE_CMD_*` | rỗng | Ghi đè lệnh gate tự nhận diện từ `package.json` |
 | `SPEC_IN_PR` / `REMOTE_CLAIM` | `true` / `true` | Xem [Giữ mọi thứ ở local](#5-giữ-mọi-thứ-ở-local) |
 | `IMPLEMENT_MODEL` / `VERIFY_MODEL` | rỗng | Ví dụ dùng model mạnh nhất cho verifier |
+| `SUPERPOWERS_SCRIPT_DIRS` | rỗng (tự tìm) | Thư mục chứa script của superpowers, xem bên dưới |
+
+**Quyền cho các skill của superpowers.** `subagent-driven-development` chạy các script
+`sdd-workspace`, `task-brief`, `review-package`, `sdd-repo`, còn `executing-plans` chạy
+`task-start`, `task-done`, đều bằng đường dẫn tuyệt đối trong thư mục plugin. Trong lần chạy
+không người trông, lệnh nào chưa được cho phép thì bị từ chối ngay. Vì vậy, mỗi lần chạy,
+runner tìm các thư mục `*/subagent-driven-development/scripts` và `*/executing-plans/scripts`
+trong `~/.claude/plugins` và `~/.claude/skills`, rồi cho phép **đúng từng file đó**, chỉ cho
+implementer (verifier không được). Runner cũng cho phép xoá workspace nháp
+`.superpowers/sdd/` của skill, nhưng chỉ bên trong worktree. Log ghi rõ số script được cho
+phép. Nếu không tìm thấy script nào, log có cảnh báo: hãy cài superpowers ở user scope hoặc
+đặt `SUPERPOWERS_SCRIPT_DIRS`.
 
 ---
 
@@ -646,7 +658,7 @@ factory-template/
     prompts/*.md             implement, fix, verify, pr-body
     lib/common.sh
   commands/                  /factory-issue, /factory
-  tests/run.sh               66 kịch bản end-to-end
+  tests/run.sh               77 kịch bản end-to-end
 ```
 
 ## Test
@@ -660,4 +672,4 @@ gồm: chạy thành công, sửa test cũ, test yếu, verifier từ chối, ch
 issue bị sửa, người lạ tạo issue, hàng đợi đầy, hai lần chạy giành cùng một issue, base đỏ,
 lỗi đăng nhập Claude, cài global không để lại file nào trong repo, cài untracked,
 `SPEC_IN_PR=false` + `REMOTE_CLAIM=false`, spec nằm ngoài repo, override prompt theo repo,
-và hook.
+allowlist cho script của superpowers, và hook.

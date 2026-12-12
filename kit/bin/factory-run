@@ -284,6 +284,26 @@ for role in implementer verifier; do
   jq empty "$RUN_DIR/$role-settings.json" || die "could not render $role settings"
 done
 
+# Allow the superpowers helper scripts, by absolute path, for the implementer only,
+# plus cleanup of the skill's scratch workspace inside this worktree.
+SP_ALLOW="$(jq -n --arg wt "$WT" '["Bash(rm -rf \($wt)/.superpowers/sdd/:*)"]')"
+SP_COUNT=0
+while IFS= read -r dir; do
+  [ -n "$dir" ] && [ -d "$dir" ] || continue
+  for f in "$dir"/*; do
+    [ -f "$f" ] || continue
+    SP_ALLOW="$(jq -c --arg f "$f" '. + ["Bash(bash \($f):*)", "Bash(\($f):*)"]' <<<"$SP_ALLOW")"
+    SP_COUNT=$((SP_COUNT + 1))
+  done
+done < <(superpowers_script_dirs | sort -u)
+jq --argjson a "$SP_ALLOW" '.permissions.allow += $a' "$RUN_DIR/implementer-settings.json" \
+  > "$RUN_DIR/implementer-settings.tmp" && mv "$RUN_DIR/implementer-settings.tmp" "$RUN_DIR/implementer-settings.json"
+if [ "$SP_COUNT" -gt 0 ]; then
+  log "superpowers helper scripts allowed: $SP_COUNT"
+else
+  log "warning: no superpowers helper scripts found under ${CLAUDE_CONFIG_DIR:-$HOME/.claude}; $EXEC_SKILL may fail at setup. Install superpowers at user scope or set SUPERPOWERS_SCRIPT_DIRS."
+fi
+
 if [ "$TESTS_ARE_LOAD_BEARING" = true ]; then
   TEST_RULE="Do not modify, rename or delete any existing test file. Add new test files instead."
 else

@@ -21,6 +21,12 @@ setup() { # [repo|global|untracked] -> fresh world in $W, cwd = repo, $B = how t
   export FAKE_GH_DIR="$W/gh" FAKE_CLAUDE_DIR="$W/claude"
   mkdir -p "$FAKE_GH_DIR" "$FAKE_CLAUDE_DIR"; echo '[]' > "$FAKE_GH_DIR/issues.json"
   export PATH="$HERE/fake:$PATH"
+  # A superpowers plugin laid out like Claude Code's plugin cache.
+  export CLAUDE_CONFIG_DIR="$W/claude-config"
+  SP="$CLAUDE_CONFIG_DIR/plugins/cache/mk/superpowers/9.9.9/skills"
+  mkdir -p "$SP/subagent-driven-development/scripts" "$SP/executing-plans/scripts"
+  for f in sdd-workspace task-brief review-package sdd-repo; do echo '#!/bin/sh' > "$SP/subagent-driven-development/scripts/$f"; done
+  for f in task-start task-done; do echo '#!/bin/sh' > "$SP/executing-plans/scripts/$f"; done
   git init -q --bare "$W/origin.git"; export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=push.negotiate GIT_CONFIG_VALUE_0=false
   git init -q -b main "$W/repo"; cd "$W/repo" || exit 1
   git config user.email t@t; git config user.name t; git config push.negotiate false
@@ -81,6 +87,22 @@ check "verifier was not shown the implementer summary" '! grep -q "Changed src/m
 check "unattended permission mode" 'grep -q -- "--permission-mode dontAsk" "$FAKE_CLAUDE_DIR/implementer-1.args"'
 check "worktree removed after success" '[ ! -e .worktrees/fq-1 ]'
 check "worktrees kept out of git" 'grep -qx "/.worktrees/" .git/info/exclude'
+
+echo "== superpowers helper scripts are allowed for the implementer only"
+setup; run good
+RD="$(ls -d .git/factory/runs/* | tail -n 1)"
+check "sdd-workspace allowed by absolute path" 'jq -e --arg r "Bash(bash $SP/subagent-driven-development/scripts/sdd-workspace:*)" ".permissions.allow | index(\$r)" "$RD/implementer-settings.json" >/dev/null'
+check "executing-plans task-done allowed" 'jq -e --arg r "Bash(bash $SP/executing-plans/scripts/task-done:*)" ".permissions.allow | index(\$r)" "$RD/implementer-settings.json" >/dev/null'
+check "workspace cleanup allowed inside this worktree only" 'jq -e --arg r "Bash(rm -rf $PWD/.worktrees/fq-1/.superpowers/sdd/:*)" ".permissions.allow | index(\$r)" "$RD/implementer-settings.json" >/dev/null'
+check "git branch --show-current allowed (branch guard)" 'jq -e ".permissions.allow | index(\"Bash(git branch --show-current)\")" "$RD/implementer-settings.json" >/dev/null'
+check "no deny rule that would block the cleanup" '! jq -e ".permissions.deny | map(select(startswith(\"Bash(rm\"))) | length > 0" "$RD/implementer-settings.json" >/dev/null'
+check "verifier gets none of them" '! grep -q "sdd-workspace\|superpowers/sdd" "$RD/verifier-settings.json"'
+check "count logged" 'grep -q "superpowers helper scripts allowed: 6" "$RD/run.log"'
+check "rendered settings are valid JSON" 'jq empty "$RD/implementer-settings.json" "$RD/verifier-settings.json"'
+
+echo "== superpowers not installed -> run continues with a clear warning"
+setup; rm -rf "$CLAUDE_CONFIG_DIR/plugins"; run good
+check "warning logged" 'grep -q "no superpowers helper scripts found" <<<"$OUT"'
 
 echo "== modified existing test -> fed back, fixed in round 2"
 setup; run modify-test
@@ -240,6 +262,8 @@ check "blocks protected path" '[ "$(guard implementer "{\"tool_name\":\"Write\",
 check "blocks writes outside the worktree" '[ "$(guard implementer "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"/tmp/x.js\"}}")" = 2 ]'
 check "blocks .. escapes" '[ "$(guard implementer "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"$PWD/src/../../x.js\"}}")" = 2 ]'
 check "verifier cannot edit" '[ "$(guard verifier "{\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"$PWD/src/math.js\"}}")" = 2 ]'
+check "allows cleaning the superpowers workspace" '[ "$(guard implementer "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"rm -rf $PWD/.superpowers/sdd/plan\"}}")" = 0 ]'
+check "blocks rm with .. traversal" '[ "$(guard implementer "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"rm -rf $PWD/.superpowers/sdd/../../src\"}}")" = 2 ]'
 check "verifier cannot commit" '[ "$(guard verifier "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"git commit -am x\"}}")" = 2 ]'
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"

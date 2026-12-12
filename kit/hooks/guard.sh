@@ -34,6 +34,9 @@ case "$tool" in
       && block "stay on the claimed branch; no merge, rebase, worktree or branch switching"
     grep -Eq "${sep}git[[:space:]]+branch[[:space:]]+-[dDmMf]" <<<"$cmd" && block "branch deletion or renaming"
     grep -Eq -- "--no-verify" <<<"$cmd" && block "--no-verify skips the repository's own hooks"
+    if grep -Eq "${sep}rm[[:space:]]" <<<"$cmd" && grep -Fq '..' <<<"$cmd"; then
+      block "rm with '..' in the command"
+    fi
     if [ "$ROLE" = verifier ]; then
       grep -Eq "${sep}git[[:space:]]+(add|commit|reset|checkout|restore|stash|clean|rm|mv|apply|am|cherry-pick|revert|tag)" <<<"$cmd" \
         && block "the verifier reads and runs; it never changes the branch"
