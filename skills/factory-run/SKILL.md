@@ -36,7 +36,13 @@ from minutes to an hour and would block or time out here. Always go through
 3. For named issues, check each first: `.factory/bin/factory-run --dry-run N`. It changes
    nothing and catches an edited spec (hash mismatch), an untrusted author or a missing label.
    Report problems instead of starting those issues.
-4. Start: `.factory/bin/factory-batch start ...`. It returns at once with a batch id.
+4. Start: `.factory/bin/factory-batch start ...`. It first makes one tiny `claude -p` call to
+   check that Claude Code starts here, then returns at once with a batch id.
+   If it answers `Claude Code did not start: <reason>`, nothing was started or claimed.
+   Report the reason. If it is a sign-in or usage-limit problem, the human fixes that in a
+   terminal. If it says Claude Code cannot be launched inside another Claude Code session,
+   tell the human to start the batch from a terminal with the same command; this session
+   can still follow it (status, log, stop and statistics only read files).
 5. Ask to be told when it ends: run `.factory/bin/factory-batch wait` as a **background**
    command (run_in_background), so this session gets a notice when the batch finishes. If the
    session closes, the batch keeps running anyway; a later session can pick it up with

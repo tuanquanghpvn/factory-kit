@@ -322,6 +322,20 @@ fi
 
 if [ "$DRY" -eq 1 ]; then log "dry run: issue is valid; next phase would be '$PHASE'; nothing claimed or changed"; outcome dry_run none "$PHASE"; exit 0; fi
 
+# Claude Code must start here before anything is claimed: otherwise the first agent
+# fails after the claim and the issue needs a manual release. factory-batch checks
+# once per batch and tells its runs (FACTORY_CLAUDE_CHECKED=1).
+if [ "$CLAUDE_PREFLIGHT" = true ] && [ "${FACTORY_CLAUDE_CHECKED:-}" != 1 ]; then
+  if WHY="$(claude_smoke "$RUN_DIR/claude-check.json")"; then
+    log "claude check ok"
+  else
+    log "Claude Code did not start: $WHY"
+    log "nothing was claimed. Check \`$CLAUDE_BIN\` in a terminal (sign-in, usage limits), then rerun."
+    outcome preflight_failed claude_unavailable "$WHY"
+    exit 5
+  fi
+fi
+
 # --------------------------------------------------------------------------
 cleanup_local() {
   git worktree remove --force "$WT" >/dev/null 2>&1 || true

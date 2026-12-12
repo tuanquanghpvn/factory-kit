@@ -4,6 +4,21 @@
 # times that role has been called.
 set -euo pipefail
 D="${FAKE_CLAUDE_DIR:?}"
+# Like the real CLI: refuse to start inside another Claude Code session.
+if [ -n "${CLAUDECODE:-}" ]; then
+  echo "Error: Claude Code cannot be launched inside another Claude Code session." >&2
+  echo "To bypass this check, unset the CLAUDECODE environment variable." >&2
+  exit 1
+fi
+# No role: the runner's connectivity check. FAKE_CLAUDE_BROKEN makes it fail.
+if [ -z "${FACTORY_ROLE:-}" ]; then
+  echo "$*" >> "$D/check.log"
+  if [ -n "${FAKE_CLAUDE_BROKEN:-}" ]; then
+    echo "Invalid API key · Please run /login" >&2; exit 1
+  fi
+  jq -n -c '{type: "result", subtype: "success", is_error: false, result: "FACTORY_OK", session_id: "chk", num_turns: 1, total_cost_usd: 0.001}'
+  exit 0
+fi
 role="${FACTORY_ROLE:?}"
 n=$(( $(cat "$D/$role.count" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$D/$role.count"
 cat > "$D/$role-$n.prompt"

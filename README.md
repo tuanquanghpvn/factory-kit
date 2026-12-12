@@ -768,7 +768,14 @@ Cách batch hoạt động:
 - Mỗi repo chỉ chạy một batch tại một thời điểm. Trạng thái nằm ở `.factory/local/batch/`.
 - Runner xoá các biến môi trường mà Claude Code dùng để nhận ra phiên lồng nhau
   (`CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`…). Nhờ vậy các agent khởi chạy được dù batch được
-  bật từ trong một phiên Claude.
+  bật từ trong một phiên Claude. Đây là cách chính thông báo lỗi của Claude Code gợi ý.
+- **Kiểm tra Claude trước khi claim.** Trước khi đụng tới GitHub, runner (và `factory-batch
+  start`, một lần cho cả batch) gọi một lệnh `claude -p` rất ngắn bằng model rẻ nhất. Nếu
+  Claude không khởi động được (chưa đăng nhập, hết hạn mức, bị chặn vì lồng phiên), không có
+  gì bị claim, issue vẫn ở `ready`, và lý do hiện ngay. Tắt bằng `CLAUDE_PREFLIGHT=false`.
+- **Nếu khởi chạy từ Claude không được**, chạy `.factory/bin/factory-batch start …` trong
+  terminal rồi đóng terminal cũng được. Mọi việc còn lại (hỏi tiến độ, log, kết quả, thống kê,
+  dừng) vẫn làm trong phiên Claude, vì các lệnh đó chỉ đọc file.
 
 ### Hằng ngày
 
@@ -803,6 +810,7 @@ Danh sách đầy đủ kèm chú thích nằm trong `.factory/defaults.conf`. G
 | `IMPLEMENT_MODEL` / `VERIFY_MODEL` | rỗng | Ví dụ dùng model mạnh nhất cho verifier |
 | `SUPERPOWERS_SCRIPT_DIRS` | rỗng (tự tìm) | Thư mục script của superpowers |
 | `RUN_RETENTION_DAYS` | 90 | Sau số ngày này, thư mục run chỉ còn `run.json` |
+| `CLAUDE_PREFLIGHT` / `CLAUDE_PREFLIGHT_MODEL` | `true` / `haiku` | Một lệnh `claude -p` ngắn trước khi claim, để lỗi đăng nhập hay hạn mức không làm kẹt issue |
 | `AUTO_EXPORT` | `true` | Sau mỗi lần chạy: lấy kết quả từ GitHub và copy lịch sử vào hub |
 | `HUB_DIR` | `~/.factory-hub` | Thư mục hub; biến môi trường `FACTORY_HUB_DIR` ghi đè |
 | `HUB_INCLUDE_TEXT` | `true` | `false`: hub chỉ có số liệu và nhóm lý do |
@@ -882,7 +890,8 @@ Kết quả (`outcome`) và nhóm lý do (`reason_category`) là giá trị cố
 | `stopped` | bạn dừng trước khi issue được claim; issue vẫn ready | `stopped_by_user` |
 | `invalid_issue` | issue không hợp lệ, trả về trước khi làm | `missing_handoff`, `hash_mismatch` |
 | `refused` | không chạy, không ghi gì | `untrusted_author`, `untrusted_editor`, `approval_missing`, `public_repo_tools` |
-| `claimed_elsewhere`, `queue_full`, `baseline_red`, `setup_failed`, `preflight_failed` | dừng trước khi làm | |
+| `preflight_failed` | kiểm tra trước khi claim không qua, không ghi gì | `claude_unavailable`, `preflight` (quyền đọc MCP/CLI) |
+| `claimed_elsewhere`, `queue_full`, `baseline_red`, `setup_failed` | dừng trước khi làm | |
 
 Mỗi vòng còn ghi các check bị trượt theo nhóm (`existing_test_changed`, `not_proven`,
 `gates_red`, `no_new_test`, `repro_passes_unfixed`…), nên có thể biết check nào làm tốn
@@ -1048,7 +1057,7 @@ factory-template/            clone vào <repo>/.factory
   skills/                    factory-feature, factory-bug, factory-run, factory-status,
                              factory-setup, factory-review, factory-kit-review
   lib/common.sh
-  tests/run.sh               196 kịch bản end-to-end
+  tests/run.sh               203 kịch bản end-to-end
   local/                     (tạo khi cài, không commit) dữ liệu trên máy của bạn
 ```
 
@@ -1068,6 +1077,8 @@ Dùng `gh` và `claude` giả lập, còn git, node, gates và worktree đều l
 - **Quyền đọc và bảo mật:** quyền đọc cho mọi phiên, preflight lỗi, repo public, che bí mật.
 - **Lịch sử:** `run.json` và các nhóm lý do, transcript nén, `runs.jsonl`, `sync` (merge,
   commit bạn thêm, yêu cầu sửa, revert, root cause duyệt hay bị trả), `stats`, `prune`.
+- **Kiểm tra Claude trước khi claim:** Claude không khởi động được thì không claim gì; chạy
+  được từ trong một phiên Claude (fake `claude` chặn phiên lồng như CLI thật).
 - **Batch:** chạy nền khi khởi động từ một phiên Claude, `status` theo bước, lần lượt và song
   song, không thử lại issue bị từ chối, `stop` và `stop --now`, dừng khi base đỏ hoặc
   `MAX_REVIEW` đầy.

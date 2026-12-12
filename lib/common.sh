@@ -105,6 +105,7 @@ load_config() {
   USE_CAFFEINATE=true; NOTIFY=true
   RUN_RETENTION_DAYS=90
   HUB_DIR="${HOME:-~}/.factory-hub"; AUTO_EXPORT=true; HUB_INCLUDE_TEXT=true; SYNC_SETTLE_DAYS=30
+  CLAUDE_PREFLIGHT=true; CLAUDE_PREFLIGHT_MODEL="haiku"
   FACTORY_CONFIG_FILES=""
   local f
   for f in "$FACTORY_KIT_DIR/defaults.conf" "$FACTORY_STATE_DIR/config.conf"; do
@@ -430,4 +431,25 @@ notify() { # $1 title $2 message
   [ "${NOTIFY:-true}" = true ] || return 0
   command -v osascript >/dev/null 2>&1 || return 0
   osascript -e "display notification \"${2//\"/\'}\" with title \"${1//\"/\'}\"" >/dev/null 2>&1 || true
+}
+
+# claude_smoke OUTFILE : one tiny `claude -p` call, to learn before claiming an issue
+# that Claude Code starts here at all (signed in, within limits, not refused as a
+# nested session). Prints a one-line reason and returns 1 when it does not.
+claude_smoke() {
+  local out="$1" err="$1.err" model=()
+  [ -n "$CLAUDE_PREFLIGHT_MODEL" ] && model=(--model "$CLAUDE_PREFLIGHT_MODEL")
+  # perl alarm: a timeout that also exists on macOS.
+  if perl -e 'alarm shift; exec @ARGV or die "exec: $!"' 120 \
+       "$CLAUDE_BIN" -p --output-format json --max-turns 1 ${model[@]+"${model[@]}"} \
+       "This is a connectivity check. Reply with exactly: FACTORY_OK" > "$out" 2> "$err" </dev/null \
+     && jq -e 'type == "object" and (.is_error // false) == false and ((.result // "") != "")' "$out" >/dev/null 2>&1; then
+    return 0
+  fi
+  local why
+  why="$(jq -r 'select(type == "object") | .result // empty' "$out" 2>/dev/null | head -n 1)"
+  [ -n "$why" ] || why="$(grep -v '^[[:space:]]*$' "$err" 2>/dev/null | head -n 1)"
+  [ -n "$why" ] || why="no answer within 120s"
+  printf '%s\n' "$why" | head -c 300; echo
+  return 1
 }

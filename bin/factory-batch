@@ -85,6 +85,16 @@ start)
     die "batch $(current_id) is already running (pid $(worker_pid)). Add issues with: factory-batch add N; or stop it first."
   fi
   rm -rf "$WLOCK"
+  # Learn now, in this terminal or Claude session, whether Claude Code starts at all.
+  if [ "$CLAUDE_PREFLIGHT" = true ]; then
+    CHK="$(mktemp "${TMPDIR:-/tmp}/factory-claude-check.XXXXXX")"
+    if ! WHY="$(claude_smoke "$CHK")"; then
+      rm -f "$CHK" "$CHK.err"
+      die "Claude Code did not start: $WHY
+nothing was started or claimed. Check \`$CLAUDE_BIN\` in a terminal (sign-in, usage limits), then try again."
+    fi
+    rm -f "$CHK" "$CHK.err"
+  fi
   ID="$(date -u +%Y%m%dT%H%M%SZ)-$$"; B="$BATCHES/$ID"
   mkdir -p "$B/running"
   : > "$B/queue"; : > "$B/attempted"; : > "$B/results.jsonl"
@@ -218,6 +228,7 @@ __worker)
     caffeinate -i -w "$$" >/dev/null 2>&1 &
   fi
   export FACTORY_CAFFEINATED=1
+  [ "$CLAUDE_PREFLIGHT" = true ] && export FACTORY_CLAUDE_CHECKED=1   # checked by start
   ALL="$(jq -r .all "$B/meta.json")"; PAR="$(jq -r .parallel "$B/meta.json")"
   wlog() { printf '%s %s\n' "$(now)" "$*"; }
   finish() {

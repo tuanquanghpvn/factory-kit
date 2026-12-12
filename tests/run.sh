@@ -535,10 +535,27 @@ until_running() { # count [step prefix]: wait up to 20s for that many runs (at t
   done; return 1
 }
 
+echo "== Claude Code does not start -> stops before claiming"
+setup
+FAKE_CLAUDE_BROKEN=1 run good
+check "exit 5, nothing claimed, issue still ready" '[ "$RC" -eq 5 ] && [ "$(labels_of 1)" = "factory:ready-to-implement" ] && ! remote_has factory/feat-1 && [ ! -e .factory/local/worktrees/feat-1 ]'
+check "the reason is shown and recorded" 'grep -q "Claude Code did not start: Invalid API key" <<<"$OUT" && [ "$(jq -r .reason_category "$(last_run_dir)/run.json")" = claude_unavailable ]'
+CLAUDECODE=1 run good
+check "started from inside a Claude session: check and agents still run" '[ "$RC" -eq 0 ] && [ "$(labels_of 1)" = "factory:awaiting-review" ]'
+check "the check is one cheap call" 'grep -q -- "--max-turns 1 --model haiku" "$FAKE_CLAUDE_DIR/check.log"'
+rm -f "$FAKE_CLAUDE_DIR/check.log"
+gh issue edit 1 --remove-label factory:awaiting-review --add-label factory:ready-to-implement >/dev/null
+echo 'CLAUDE_PREFLIGHT=false' >> .factory/local/config.conf
+run good --dry-run
+check "CLAUDE_PREFLIGHT=false (and dry runs) skip the check" '[ "$RC" -eq 0 ] && [ ! -e "$FAKE_CLAUDE_DIR/check.log" ]'
+
 echo "== batch: started from a Claude session, runs in the background"
 setup
 export FACTORY_BATCH_POLL=1 FAKE_SCENARIO=good
 new_feature "Add sub" >/dev/null
+OUT="$(FAKE_CLAUDE_BROKEN=1 "${B}factory-batch" start --all 2>&1)"; RC=$?
+check "Claude Code does not start -> batch refused at once, nothing started" '[ "$RC" -ne 0 ] && grep -q "Claude Code did not start: Invalid API key" <<<"$OUT" && [ -z "$(ls .factory/local/batch | grep -v "^current$")" ] && [ "$(labels_of 1)" = "factory:ready-to-implement" ]'
+rm -f "$FAKE_CLAUDE_DIR/check.log"
 OUT="$(CLAUDECODE=1 CLAUDE_CODE_ENTRYPOINT=cli FAKE_SLEEP=3 "${B}factory-batch" start --all 2>&1)"; RC=$?
 check "start returns at once with a batch id" '[ "$RC" -eq 0 ] && grep -q "batch .* started: every ready issue, one at a time" <<<"$OUT"'
 until_running 1
@@ -550,6 +567,7 @@ check "factory-status shows what runs on this machine" 'grep -q "On this machine
 "${B}factory-batch" wait >/dev/null 2>&1
 S="$(batch_status)"
 check "both issues done one after the other, PRs opened" '[ "$(jq -r ".batch.state" <<<"$S")" = done ] && [ "$(jq -c "[.batch.finished[] | [.issue, .outcome]]" <<<"$S")" = "[[1,\"pr_opened\"],[2,\"pr_opened\"]]" ] && [ "$(labels_of 2)" = "factory:awaiting-review" ]'
+check "one Claude check for the whole batch" '[ "$(wc -l < "$FAKE_CLAUDE_DIR/check.log" | tr -d " ")" = 1 ]'
 check "agents started without the Claude session markers" '! grep -q "^CLAUDECODE=" "$FAKE_CLAUDE_DIR/implementer-1.env" && ! grep -q "^CLAUDE_CODE_ENTRYPOINT=" "$FAKE_CLAUDE_DIR/implementer-1.env"'
 check "nothing left marked as running" '[ "$(batch_status | jq ".running | length")" = 0 ] && [ -z "$(ls .factory/local/active)" ]'
 check "log N shows the issue log" '"${B}factory-batch" log 2 | grep -q "draft PR"'
