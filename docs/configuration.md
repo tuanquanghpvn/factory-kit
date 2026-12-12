@@ -22,7 +22,9 @@ it). Put your values in `.factory/local/config.conf`.
 | Setting | Default | Meaning |
 |---|---|---|
 | `MAX_REVIEW` | 3 | Decisions waiting for you (PRs + root causes) before nothing new starts |
-| `MAX_CHANGED_LINES` | 400 | A larger diff is handed back, with a suggestion to split the work |
+| `MAX_CHANGED_LINES` | 400 | Changed lines of code (added + removed, tests not counted); more is handed back with a suggestion to split |
+| `MAX_TEST_LINES` | 800 | Changed lines of tests; looser, since tests are easier to review and every feature must add them |
+| `GENERATED_GLOBS` | `**/__snapshots__/** **/*.snap` | Generated files not counted in either limit (lockfiles and binary files never are) |
 | `MAX_ROUNDS` | 3 | Rounds per phase |
 | `BUG_FIX_REVIEW` | `human` | `human`: stop for root cause approval. `auto`: fix right away |
 | `ALLOWED_AUTHORS` | your `gh` account | Who may write and edit issues, approve root causes and steer fixes |

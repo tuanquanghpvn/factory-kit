@@ -99,3 +99,7 @@ plays scenarios chosen by `FAKE_SCENARIO`. It covers:
 
 Also run `shellcheck -x -S warning bin/* lib/common.sh install.sh tests/run.sh tests/fake/*`
 before committing.
+
+CI (`.github/workflows/test.yml`) runs the suite on macOS, with the system bash 3.2 put
+first on `PATH`, and on Linux, plus shellcheck, on every push to `main` and every pull
+request.

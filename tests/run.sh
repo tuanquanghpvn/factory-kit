@@ -158,7 +158,16 @@ check "context folder hides itself from git (no .git/info/exclude needed)" '[ -f
 
 echo "== diff over the line limit -> parked"
 setup; run big
-check "exit 6, needs-info, size named" '[ "$RC" -eq 6 ] && [ "$(labels_of 1)" = "factory:needs-info" ] && grep -q "limit is 400" "$FAKE_GH_DIR/comments/1.md"'
+check "exit 6, needs-info, size named" '[ "$RC" -eq 6 ] && [ "$(labels_of 1)" = "factory:needs-info" ] && grep -q "lines of code (tests not counted); the limit is 400" "$FAKE_GH_DIR/comments/1.md"'
+
+echo "== code and tests are counted apart; generated snapshots are not counted"
+setup; run test-heavy
+check "300 lines of code + 500 of tests: within both limits, PR opened" '[ "$RC" -eq 0 ] && [ "$(labels_of 1)" = "factory:awaiting-review" ] && jq -r .diff "$(last_run_dir)/run.json" | grep -q "code +30[0-9]/-[0-9]*, tests +50[0-9]"'
+setup; run big-tests
+check "tests over MAX_TEST_LINES -> parked with their own reason" '[ "$RC" -eq 6 ] && grep -q "The tests are .* the limit is 800" "$FAKE_GH_DIR/comments/1.md" && [ "$(jq -r .reason_category "$(last_run_dir)/run.json")" = "check:test_diff_too_large" ]'
+setup; run snapshot
+check "a 3000-line snapshot is not counted" '[ "$RC" -eq 0 ] && jq -r .diff "$(last_run_dir)/run.json" | grep -q "1 generated or binary file(s) not counted"'
+check "the agent is told both limits" 'grep -q "under 400 changed lines of code and 800 lines of" "$FAKE_CLAUDE_DIR/implementer-1.prompt"'
 
 echo "== implementer blocked -> parked with its reason"
 setup; run blocked
@@ -482,7 +491,7 @@ check "stats: outcomes, merged PRs, reverts" '[ "$(jq .runs <<<"$S")" = 2 ] && [
 check "stats: check failures, verifier rejections, denied tools" 'jq -e ".check_failures | map(.key) | index(\"existing_test_changed\")" <<<"$S" >/dev/null && [ "$(jq .verifier.rejected <<<"$S")" -ge 1 ] && jq -e ".denied_tools | map(.key) | index(\"Bash(aws s3 ls)\")" <<<"$S" >/dev/null'
 REPORT="$("${B}factory-history" stats; "${B}factory-history" list; "${B}factory-history" show "$(jq -r .run_id "$RJ")")"
 check "stats, list and show are readable" 'grep -q "Check failures" <<<"$REPORT" && grep -q "existing_test_changed" <<<"$REPORT" && grep -q "pr_opened" <<<"$REPORT" && grep -q "\"outcome\"" <<<"$REPORT"'
-OLD="$(ls -d .factory/local/runs/* | head -n 1)"; touch -d "200 days ago" "$OLD"
+OLD="$(ls -d .factory/local/runs/* | head -n 1)"; touch -t 202001010000 "$OLD"
 "${B}factory-history" prune --days 90 >/dev/null 2>&1
 check "prune: old run keeps only run.json, recent runs untouched" '[ "$(ls "$OLD")" = run.json ] && [ "$(ls "$(last_run_dir)" | wc -l)" -gt 5 ]'
 

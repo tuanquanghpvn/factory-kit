@@ -224,7 +224,7 @@ flowchart TD
     C1 -->|no| FIX
     C1 -->|yes| C2{"Touches PROTECTED_GLOBS?"}
     C2 -->|yes| PARK
-    C2 -->|no| C3{"Diff over MAX_CHANGED_LINES?"}
+    C2 -->|no| C3{"Code or tests<br/>over their limits?"}
     C3 -->|yes| PARK
     C3 -->|no| C4{"Edited an existing or locked test?<br/>Feature without a new test?"}
     C4 -->|yes| FIX
@@ -246,14 +246,14 @@ Problems fall into two kinds:
 - **Fixable** (FIX): forgot to commit, edited an existing or locked test, red gates, a weak
   test, verifier findings. The runner sends back exactly those findings, resumes the same
   session and runs another round (up to `MAX_ROUNDS`, default 3).
-- **Serious** (PARK): a protected path, a diff too large, `MISCONFIGURED` gates (a setup
+- **Serious** (PARK): a protected path, code or tests over their size limits, `MISCONFIGURED` gates (a setup
   problem, not the agent's), a failed Claude call. The runner stops at once.
 
 | Check | Why |
 |---|---|
 | Clean worktree with commits | Everything judged must be in a commit |
 | `PROTECTED_GLOBS` | Auth, migrations, CI, the factory's config are never changed unattended |
-| `MAX_CHANGED_LINES` | Nobody reviews a 2,000-line diff well |
+| `MAX_CHANGED_LINES` (code), `MAX_TEST_LINES` (tests) | Nobody reviews a 2,000-line diff well. Code and tests are counted apart, added plus removed lines; lockfiles, binary files and snapshots are not counted, and a renamed file counts only its edited lines |
 | No edits to existing or locked tests | Agents like to change assertions to match wrong code |
 | Features add a test | `done_when` must be proven by a test |
 | `gates.sh` | Types, lint, tests, build; its `FACTORY_GATES:` line is the verdict nobody argues with |

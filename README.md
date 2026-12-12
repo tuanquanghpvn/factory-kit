@@ -1,5 +1,7 @@
 # factory-template
 
+[![test](https://github.com/tuanquanghpvn/factory-template/actions/workflows/test.yml/badge.svg)](https://github.com/tuanquanghpvn/factory-template/actions/workflows/test.yml)
+
 A software factory that runs entirely on your Mac. You make the judgment calls; the
 machine does the execution, checks its own work, and hands you a draft PR.
 

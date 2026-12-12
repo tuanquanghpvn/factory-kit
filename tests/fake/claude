@@ -133,6 +133,10 @@ case "$role" in
 FACTORY_IMPLEMENT: status=blocked reason=rounding mode undecided" ;;
       protected:*) good_impl; mkdir -p .github/workflows; echo "on: push" > .github/workflows/x.yml; commit "ci" ;;
       big:*) good_impl; seq 1 600 | sed 's/^/\/\/ line /' >> src/math.js; commit "big" ;;
+      test-heavy:*) good_impl; seq 1 300 | sed 's/^/\/\/ code /' >> src/math.js
+        seq 1 500 | sed 's/^/\/\/ case /' >> test/mul.test.js; commit "code and many tests" ;;
+      big-tests:*) good_impl; seq 1 900 | sed 's/^/\/\/ case /' >> test/mul.test.js; commit "huge tests" ;;
+      snapshot:*) good_impl; mkdir -p test/__snapshots__; seq 1 3000 > test/__snapshots__/mul.test.js.snap; commit "snapshot" ;;
       dirty:1) good_impl; echo "scratch" > notes.txt ;;
       dirty:*) rm -f notes.txt; good_impl ;;
       leaky:*) good_impl; reply="Done. Found key AKIAABCDEFGHIJKLMNOP for ops@example.com in the logs.

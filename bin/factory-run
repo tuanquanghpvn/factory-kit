@@ -86,10 +86,10 @@ OVERRIDES="$( (cd "$FACTORY_STATE_DIR" && find prompts settings -type f 2>/dev/n
   printf '%s %s\n' "$f" "$(sha256_stdin < "$f" | cut -c1-12)"; done) | jq -R -s -c 'split("\n") | map(select(. != "") | split(" ") | {file: .[0], sha: .[1]})')"
 jq -n --arg id "$RUN_ID" --arg at "$(now_utc)" --arg kit "$KIT_COMMIT" --argjson ov "$OVERRIDES" \
   --arg repo "$(git remote get-url origin 2>/dev/null || true)" \
-  --argjson cfg "$(jq -n --arg mr "$MAX_ROUNDS" --arg ml "$MAX_CHANGED_LINES" --arg rv "$MAX_REVIEW" \
+  --argjson cfg "$(jq -n --arg mr "$MAX_ROUNDS" --arg ml "$MAX_CHANGED_LINES" --arg mt "$MAX_TEST_LINES" --arg rv "$MAX_REVIEW" \
       --arg bfr "$BUG_FIX_REVIEW" --arg sip "$SPEC_IN_PR" --arg rc "$REMOTE_CLAIM" --arg tlb "$TESTS_ARE_LOAD_BEARING" \
       --arg im "$IMPLEMENT_MODEL" --arg vm "$VERIFY_MODEL" \
-      '{MAX_ROUNDS: ($mr|tonumber), MAX_CHANGED_LINES: ($ml|tonumber), MAX_REVIEW: ($rv|tonumber), BUG_FIX_REVIEW: $bfr,
+      '{MAX_ROUNDS: ($mr|tonumber), MAX_CHANGED_LINES: ($ml|tonumber), MAX_TEST_LINES: ($mt|tonumber), MAX_REVIEW: ($rv|tonumber), BUG_FIX_REVIEW: $bfr,
         SPEC_IN_PR: $sip, REMOTE_CLAIM: $rc, TESTS_ARE_LOAD_BEARING: $tlb, IMPLEMENT_MODEL: $im, VERIFY_MODEL: $vm}')" \
   '{schema: 1, run_id: $id, started_at: $at, kit: {commit: $kit, overrides: $ov}, repo: $repo, config: $cfg,
     issue: null, title: null, kind: null, phases: [], outcome: null, reason_category: null, reason: null,
@@ -563,7 +563,7 @@ render_prompt() {
   local tpl="$1" out="$2"; shift 2
   set -- "ISSUE=$ISSUE" "TITLE=$TITLE" "DONE_WHEN=$DONE_WHEN" "BRANCH=$BRANCH" \
     "IMPL_BASE=$IMPL_BASE" "GATES=$GATES" "GATE_LEVEL=$GATE_LEVEL" "TEST_RULE=$TEST_RULE" \
-    "PROTECTED=$PROTECTED_GLOBS" "MAX_LINES=$MAX_CHANGED_LINES" "MAX_ROUNDS=$MAX_ROUNDS" \
+    "PROTECTED=$PROTECTED_GLOBS" "MAX_LINES=$MAX_CHANGED_LINES" "MAX_TEST_LINES=$MAX_TEST_LINES" "MAX_ROUNDS=$MAX_ROUNDS" \
     "CONTEXT_DIR=$CONTEXT_DIR" "TOOLS_NOTE=$TOOLS_NOTE" "$@"
   render "$(kit_file "$tpl")" "$@" > "$out"
 }
@@ -652,16 +652,38 @@ lockfile_excludes() {
     ':(glob,exclude)**/yarn.lock' ':(glob,exclude)**/bun.lock' ':(glob,exclude)**/bun.lockb'
 }
 
-diff_stats() { # sets ADDS DELS FILES DIFF_STATS for IMPL_BASE..HEAD
-  local x
-  FILES="$(git -C "$WT" diff --name-only "$IMPL_BASE" HEAD | grep -c . || true)"
+generated_match() { # path -> 0 when it matches GENERATED_GLOBS (not counted)
+  local g
+  set -f
+  for g in $GENERATED_GLOBS; do
+    if glob_match "$1" "$g"; then set +f; return 0; fi
+  done
+  set +f
+  return 1
+}
+
+# diff_stats : sizes of IMPL_BASE..HEAD, code and tests apart, since a reviewer reads
+# them differently and features must add tests. Lockfiles, binary files and
+# GENERATED_GLOBS (snapshots) are not counted. A rename counts only its edited lines.
+# Sets FILES CODE_ADDS CODE_DELS TEST_ADDS TEST_DELS CODE_LINES TEST_LINES DIFF_STATS.
+diff_stats() {
+  local rec a d path skipped=0
+  FILES=0; CODE_ADDS=0; CODE_DELS=0; TEST_ADDS=0; TEST_DELS=0
   set -f
   # shellcheck disable=SC2046
-  x="$(git -C "$WT" diff --numstat "$IMPL_BASE" HEAD -- . $(lockfile_excludes) \
-      | awk '$1 != "-" { a += $1; d += $2 } END { print a + 0, d + 0 }')"
+  while IFS= read -r -d '' rec; do
+    a="${rec%%$'\t'*}"; rec="${rec#*$'\t'}"; d="${rec%%$'\t'*}"; path="${rec#*$'\t'}"
+    if [ -z "$path" ]; then IFS= read -r -d "" _; IFS= read -r -d "" path; fi   # rename: skip old, read new
+    FILES=$((FILES + 1))
+    if [ "$a" = "-" ] || generated_match "$path"; then skipped=$((skipped + 1)); continue; fi
+    if is_test_file "$path"; then TEST_ADDS=$((TEST_ADDS + a)); TEST_DELS=$((TEST_DELS + d))
+    else CODE_ADDS=$((CODE_ADDS + a)); CODE_DELS=$((CODE_DELS + d)); fi
+  done < <(git -C "$WT" diff -z -M --numstat "$IMPL_BASE" HEAD -- . $(lockfile_excludes))
   set +f
-  ADDS="${x% *}"; DELS="${x#* }"
-  DIFF_STATS="$FILES file(s) changed, +$ADDS/-$DELS lines (lockfiles excluded)"
+  CODE_LINES=$((CODE_ADDS + CODE_DELS)); TEST_LINES=$((TEST_ADDS + TEST_DELS))
+  DIFF_STATS="$FILES file(s) changed: code +$CODE_ADDS/-$CODE_DELS, tests +$TEST_ADDS/-$TEST_DELS"
+  [ "$skipped" -eq 0 ] || DIFF_STATS="$DIFF_STATS ($skipped generated or binary file(s) not counted)"
+  DIFF_STATS="$DIFF_STATS; lockfiles excluded"
 }
 
 run_gates() { # round level -> GATES_LINE; returns via CHECK_RESULT helpers
@@ -712,8 +734,10 @@ $(printf '%s\n' "$dirty" | head -n 20)
   diff_stats
   log "  diff: $DIFF_STATS"
   [ -z "$prot" ] || fatal protected_path "The change touches protected paths:$prot. Protected paths need a human, not an unattended run."
-  [ $((ADDS + DELS)) -le "$MAX_CHANGED_LINES" ] \
-    || fatal diff_too_large "The diff is $((ADDS + DELS)) changed lines; the limit is $MAX_CHANGED_LINES. Too large for one unattended run: split it into smaller issues."
+  [ "$CODE_LINES" -le "$MAX_CHANGED_LINES" ] \
+    || fatal diff_too_large "The change is $CODE_LINES changed lines of code (tests not counted); the limit is $MAX_CHANGED_LINES. Too large for one unattended run: split it into smaller issues."
+  [ "$TEST_LINES" -le "$MAX_TEST_LINES" ] \
+    || fatal test_diff_too_large "The tests are $TEST_LINES changed lines; the limit is $MAX_TEST_LINES. Too large to review in one run: split the issue, or raise MAX_TEST_LINES if such tests are normal here."
   [ "$CHECK_RESULT" != fatal ] || { done_; return; }
 
   [ -z "$locked_changed" ] || fix locked_test_changed "Locked regression tests were changed:$locked_changed. Restore them (\`git checkout $IMPL_BASE -- <file>\`): they must pass unchanged."
