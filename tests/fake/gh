@@ -83,10 +83,27 @@ case "$1 ${2:-}" in
   "pr create")
     mkdir -p "$S/prs"
     cp "$(opt body-file "$@")" "$S/prs/body.md"
-    printf '%s\n%s\n%s\n' "$(opt title "$@")" "$(opt base "$@")" "$(opt head "$@")" > "$S/prs/meta.txt"
-    grep -q -- '--draft' <<<"$*" && echo draft >> "$S/prs/meta.txt"
-    echo "https://github.com/me/demo/pull/100" ;;
+    head="$(opt head "$@")"
+    printf '%s\n%s\n%s\n' "$(opt title "$@")" "$(opt base "$@")" "$head" > "$S/prs/meta.txt"
+    draft=false; grep -q -- '--draft' <<<"$*" && { echo draft >> "$S/prs/meta.txt"; draft=true; }
+    P="$S/prs.json"; [ -f "$P" ] || echo '[]' > "$P"
+    num="$(jq 'map(.number) | max // 99 | . + 1' "$P")"
+    sha="$(git ls-remote origin "refs/heads/$head" 2>/dev/null | cut -f1)"
+    jq --argjson n "$num" --arg t "$(opt title "$@")" --arg h "$head" --arg sha "$sha" --arg now "$NOW" --argjson d "$draft" \
+      '. + [{number: $n, url: "https://github.com/me/demo/pull/\($n)", title: $t, headRefName: $h, isDraft: $d,
+             state: "OPEN", createdAt: $now, mergedAt: null, closedAt: null, reviews: [], comments: [],
+             commits: [{oid: $sha}]}]' "$P" > "$P.tmp" && mv "$P.tmp" "$P"
+    echo "https://github.com/me/demo/pull/$num" ;;
+  "pr view")
+    P="$S/prs.json"; [ -f "$P" ] || echo '[]' > "$P"
+    n="$(printf '%s' "$3" | sed -E 's|.*/pull/([0-9]+)$|\1|')"
+    jq -e --argjson n "$n" 'map(select(.number == $n))[0] // error("no such pr")' "$P" ;;
   "pr edit") mkdir -p "$S/prs"; echo "pr edit $*" >> "$S/prs/edits.log" ;;
-  "pr list") echo '[]' ;;
+  "pr list")
+    P="$S/prs.json"; [ -f "$P" ] || echo '[]' > "$P"
+    st="$(opt state "$@" || echo open)"; q="$(opt search "$@" || true)"
+    jq --arg st "$st" --arg q "$q" '[.[] | select(($st == "all") or (.state | ascii_downcase) == $st)
+       | select($q == "" or ($q | startswith("Revert") | not) or (.title | startswith("Revert")))
+       | . + {body: (.body // "")}]' "$P" ;;
   *) echo "fake gh: unsupported: $*" >&2; exit 1 ;;
 esac

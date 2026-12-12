@@ -116,11 +116,27 @@ if [ ! -f "$FACTORY_STATE_DIR/config.conf" ]; then
 else
   log "kept $REL/local/config.conf"
 fi
+if [ ! -f "$FACTORY_STATE_DIR/decisions.md" ]; then
+  cat > "$FACTORY_STATE_DIR/decisions.md" <<'DECISIONS'
+# Factory decisions
+
+Changes to this repository's factory setup (config, prompt overrides, permissions, what
+work to send), each with the evidence behind it. Written by the factory-review skill after
+you approve a proposal, or by you. Newest first.
+
+<!-- ## YYYY-MM-DD short title
+- Change: file and what changed
+- Evidence: pattern, run ids, numbers
+- Expected: which number should move, and how
+- Check again: date or "after N runs" -->
+DECISIONS
+  log "created $REL/local/decisions.md"
+fi
 chmod +x "$HERE"/bin/* "$HERE/gates.sh" "$HERE/prove-test.sh" "$HERE/hooks/guard.sh" "$HERE/install.sh" 2>/dev/null || true
 
 # --- 2. Claude Code skills -------------------------------------------------------
 if [ -z "$SKILLS" ]; then
-  case "$(ask "Install the factory skills (/factory-feature, /factory-bug, /factory-status, /factory-setup) into $SKILL_DIR? [Y/n]" y)" in
+  case "$(ask "Install the factory skills (/factory-feature, /factory-bug, /factory-status, /factory-setup, /factory-review) into $SKILL_DIR? [Y/n]" y)" in
     n|N|no) SKILLS=no ;; *) SKILLS=yes ;;
   esac
 fi
@@ -157,5 +173,6 @@ Done. Next:
   3. optional, once, in Claude Code: /factory-setup   read-only MCP/CLI access for every session
   4. feature: brainstorm -> plan -> /factory-feature -> $REL/bin/factory-run
      bug:     /factory-bug -> $REL/bin/factory-run -> approve root cause -> $REL/bin/factory-run
+  5. now and then: $REL/bin/factory-history stats, and /factory-review to decide what to improve
 Update the kit later with: git -C $REL pull
 EOF

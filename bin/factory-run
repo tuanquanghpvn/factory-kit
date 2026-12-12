@@ -64,7 +64,71 @@ exec > >(tee -a "$RUN_DIR/run.log") 2>&1
 step() { printf '\n[factory] == %s\n' "$*"; }
 now_utc() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 
-log "kit: $KIT | local data: $FACTORY_STATE_DIR"
+# --------------------------------------------------------------------------
+# History. Every run, whatever its end, leaves a structured run.json in its
+# folder and one line in history/runs.jsonl, so later reviews (factory-history,
+# the factory-review skill) can see what happened across many runs.
+RJ="$RUN_DIR/run.json"
+STARTED_EPOCH="$(date +%s)"
+OUTCOME_SET=""
+KIT_COMMIT="$(git -C "$KIT" rev-parse --short=12 HEAD 2>/dev/null || echo unknown)"
+[ -z "$(git -C "$KIT" status --porcelain 2>/dev/null)" ] || KIT_COMMIT="$KIT_COMMIT-dirty"
+OVERRIDES="$( (cd "$FACTORY_STATE_DIR" && find prompts settings -type f 2>/dev/null | sort | while IFS= read -r f; do
+  printf '%s %s\n' "$f" "$(sha256_stdin < "$f" | cut -c1-12)"; done) | jq -R -s -c 'split("\n") | map(select(. != "") | split(" ") | {file: .[0], sha: .[1]})')"
+jq -n --arg id "$RUN_ID" --arg at "$(now_utc)" --arg kit "$KIT_COMMIT" --argjson ov "$OVERRIDES" \
+  --arg repo "$(git remote get-url origin 2>/dev/null || true)" \
+  --argjson cfg "$(jq -n --arg mr "$MAX_ROUNDS" --arg ml "$MAX_CHANGED_LINES" --arg rv "$MAX_REVIEW" \
+      --arg bfr "$BUG_FIX_REVIEW" --arg sip "$SPEC_IN_PR" --arg rc "$REMOTE_CLAIM" --arg tlb "$TESTS_ARE_LOAD_BEARING" \
+      --arg im "$IMPLEMENT_MODEL" --arg vm "$VERIFY_MODEL" \
+      '{MAX_ROUNDS: ($mr|tonumber), MAX_CHANGED_LINES: ($ml|tonumber), MAX_REVIEW: ($rv|tonumber), BUG_FIX_REVIEW: $bfr,
+        SPEC_IN_PR: $sip, REMOTE_CLAIM: $rc, TESTS_ARE_LOAD_BEARING: $tlb, IMPLEMENT_MODEL: $im, VERIFY_MODEL: $vm}')" \
+  '{schema: 1, run_id: $id, started_at: $at, kit: {commit: $kit, overrides: $ov}, repo: $repo, config: $cfg,
+    issue: null, title: null, kind: null, phases: [], outcome: null, reason_category: null, reason: null,
+    rounds: [], claude: {calls: [], cost_usd: 0, turns: 0, denied: []}}' > "$RJ"
+
+rj() { jq "$@" "$RJ" > "$RJ.tmp" && mv "$RJ.tmp" "$RJ"; }
+# outcome OUTCOME CATEGORY REASON : how this run ended (first call wins).
+outcome() {
+  [ -z "$OUTCOME_SET" ] || return 0
+  OUTCOME_SET="$1"
+  rj --arg o "$1" --arg c "$2" --arg r "$(printf '%s' "${3:-}" | head -n 1 | cut -c1-300)" \
+    '.outcome = $o | .reason_category = $c | .reason = $r'
+}
+
+finalize_run() { # exit code
+  local rc="$1" f
+  [ -n "$OUTCOME_SET" ] || { if [ "$rc" -eq 0 ]; then outcome unknown unknown ""; else outcome error "exit_$rc" "the runner stopped with exit $rc"; fi; }
+  rj --argjson rc "$rc" --arg end "$(now_utc)" --argjson d "$(( $(date +%s) - STARTED_EPOCH ))" \
+    '.exit_code = $rc | .ended_at = $end | .duration_s = $d'
+  for f in "$RUN_DIR"/*.stream.jsonl; do [ -f "$f" ] && gzip -q -f "$f"; done
+  case "$OUTCOME_SET" in
+    nothing_to_do|dry_run) ;;
+    *) mkdir -p "$ST/history"; jq -c . "$RJ" >> "$ST/history/runs.jsonl" ;;
+  esac
+}
+
+# A failure must leave things tidy:
+#   STAGE=local    only a fresh local worktree/branch exist -> remove them
+#   STAGE=claimed  GitHub shows the claim                    -> hand the issue back
+STAGE=none
+LOCKED_BY_ME=0
+on_exit() {
+  local rc=$?
+  if [ "$rc" -ne 0 ]; then
+    case "$STAGE" in
+      local)   log "cleaning up local worktree and branch"; cleanup_local ;;
+      claimed) park_claimed "The runner stopped unexpectedly (exit $rc). See the log." runner_crashed ;;
+    esac
+  fi
+  [ "$LOCKED_BY_ME" -eq 1 ] && rmdir "$LOCK" 2>/dev/null
+  finalize_run "$rc"
+  return 0
+}
+trap on_exit EXIT
+
+"$KIT/bin/factory-history" prune --quiet >/dev/null 2>&1 || true   # retention: RUN_RETENTION_DAYS
+
+log "run: $RUN_ID | kit: $KIT ($KIT_COMMIT) | local data: $FACTORY_STATE_DIR"
 log "config:${FACTORY_CONFIG_FILES:- (defaults only)}"
 log "spec in PR: $SPEC_IN_PR | remote claim: $REMOTE_CLAIM | bug fix review: $BUG_FIX_REVIEW"
 TOOLS="$(tools_json)"
@@ -80,35 +144,38 @@ log "decisions waiting for you (PRs + bug root causes): $PENDING (limit $MAX_REV
 if [ "$PENDING" -ge "$MAX_REVIEW" ]; then
   log "too many decisions are waiting for you. Review PRs or approve root causes first; producing more is not progress."
   notify "Factory stopped" "Decisions waiting: $PENDING/$MAX_REVIEW"
+  outcome queue_full back_pressure "$PENDING decisions waiting, limit $MAX_REVIEW"
   exit 3
 fi
 
 # --------------------------------------------------------------------------
 step "2. pick"
 [ -n "$ISSUE" ] || ISSUE="$(gh_issue_numbers_with_label "$LABEL_READY" | awk 'NR == 1')"
-if [ -z "$ISSUE" ]; then log "nothing labeled $LABEL_READY"; exit 0; fi
+if [ -z "$ISSUE" ]; then log "nothing labeled $LABEL_READY"; outcome nothing_to_do none ""; exit 0; fi
 
 gh issue view "$ISSUE" --json number,title,body,author,labels,state,url,comments > "$RUN_DIR/issue.json"
 TITLE="$(jq -r '.title' "$RUN_DIR/issue.json")"
+rj --argjson n "$ISSUE" --arg t "$TITLE" '.issue = $n | .title = $t'
 AUTHOR="$(jq -r '.author.login' "$RUN_DIR/issue.json")"
 jq -r '.body' "$RUN_DIR/issue.json" > "$RUN_DIR/body.md"
 log "#$ISSUE $TITLE"
 
-[ "$(jq -r '.state' "$RUN_DIR/issue.json")" = OPEN ] || die "#$ISSUE is not open"
+[ "$(jq -r '.state' "$RUN_DIR/issue.json")" = OPEN ] || { outcome refused not_open "#$ISSUE is not open"; die "#$ISSUE is not open"; }
 gh_issue_has_label "$RUN_DIR/issue.json" "$LABEL_READY" \
-  || die "#$ISSUE is not labeled $LABEL_READY (claimed, parked, waiting for review, or never queued)"
+  || { outcome refused not_ready "not labeled $LABEL_READY"; die "#$ISSUE is not labeled $LABEL_READY (claimed, parked, waiting for review, or never queued)"; }
 
 # Issue text becomes instructions to an agent with a shell on this Mac.
 # Untrusted authors are refused without the runner writing anything back.
 word_in_list "$AUTHOR" "$ALLOWED_AUTHORS" \
-  || { log "#$ISSUE was written by '$AUTHOR', who is not in ALLOWED_AUTHORS. Refusing."; exit 6; }
+  || { log "#$ISSUE was written by '$AUTHOR', who is not in ALLOWED_AUTHORS. Refusing."; outcome refused untrusted_author "$AUTHOR"; exit 6; }
 EDITOR_LOGIN="$(gh_issue_editor "$ISSUE")"
 if [ -n "$EDITOR_LOGIN" ] && ! word_in_list "$EDITOR_LOGIN" "$ALLOWED_AUTHORS"; then
-  log "#$ISSUE was last edited by '$EDITOR_LOGIN', who is not in ALLOWED_AUTHORS. Refusing."; exit 6
+  log "#$ISSUE was last edited by '$EDITOR_LOGIN', who is not in ALLOWED_AUTHORS. Refusing."; outcome refused untrusted_editor "$EDITOR_LOGIN"; exit 6
 fi
 
-park_unclaimed() { # reason
+park_unclaimed() { # reason [category]
   log "parking #$ISSUE: $1"
+  outcome invalid_issue "${2:-invalid_issue}" "$1"
   [ "$DRY" -eq 1 ] && exit 6
   printf '**Factory could not start this issue.**\n\n%s\n\nFix the issue (or recreate it with `%s` or `%s`), then put the `%s` label back.\n\n<sub>run %s</sub>\n' \
     "$1" "$(fcmd factory-feature)" "$(fcmd factory-bug)" "$LABEL_READY" "$RUN_ID" > "$RUN_DIR/park.md"
@@ -118,7 +185,7 @@ park_unclaimed() { # reason
 }
 
 has_block "$HANDOFF_BEGIN" "$HANDOFF_END" < "$RUN_DIR/body.md" \
-  || park_unclaimed "No \`factory-handoff:v1\` block. Create issues with \`$(fcmd factory-feature)\` or \`$(fcmd factory-bug)\`."
+  || park_unclaimed "No \`factory-handoff:v1\` block. Create issues with \`$(fcmd factory-feature)\` or \`$(fcmd factory-bug)\`." missing_handoff
 extract_block "$HANDOFF_BEGIN" "$HANDOFF_END" < "$RUN_DIR/body.md" > "$RUN_DIR/handoff.txt"
 field() { handoff_field "$1" < "$RUN_DIR/handoff.txt"; }
 
@@ -152,7 +219,7 @@ fi
 
 GOT_HASH="$(content_hash_of_body "$KIND" "$RUN_DIR/body.md")"
 [ -n "$WANT_HASH" ] && [ "$GOT_HASH" = "$WANT_HASH" ] \
-  || park_unclaimed "The approved content changed after the issue was created (content hash mismatch). Re-approve it and recreate the issue."
+  || park_unclaimed "The approved content changed after the issue was created (content hash mismatch). Re-approve it and recreate the issue." hash_mismatch
 [ -n "$DONE_WHEN" ] || park_unclaimed "done_when is empty."
 case "$GATE_LEVEL" in fast|full) ;; *) park_unclaimed "gate_level must be fast or full." ;; esac
 
@@ -176,6 +243,7 @@ else
       PHASE=fix; ROOTCAUSE_STATUS="approved by @$APPROVER"
     else
       log "#$ISSUE was investigated at $INVESTIGATED_AT, but $LABEL_READY was not put back by someone in ALLOWED_AUTHORS since. Refusing."
+      outcome refused approval_missing "ready label not re-applied by an allowed user"
       exit 6
     fi
   else
@@ -183,6 +251,8 @@ else
   fi
 fi
 
+rj --arg k "$KIND" --arg p "$PHASE" --arg b "$BRANCH" --arg base "$BASE" \
+  '.kind = $k | .phases = [$p] | .branch = $b | .base = $base'
 log "kind: $KIND | phase: $PHASE | done_when: $DONE_WHEN"
 log "gate: $GATE_LEVEL | execution: $EXECUTION | base: $BASE | branch: $BRANCH"
 [ "$KIND" = feature ] && log "spec: $SPEC_PATH | plan: $PLAN_PATH"
@@ -195,31 +265,27 @@ if tools_configured; then
   VIS="$(gh_repo_visibility)"
   if [ "$VIS" = PUBLIC ] && [ "$ALLOW_TOOLS_ON_PUBLIC_REPO" != true ]; then
     log "this repository is PUBLIC and read-only production tools are configured: what the runner posts (scrubbed, but pattern-based) would be public. Set ALLOW_TOOLS_ON_PUBLIC_REPO=true to accept that, or clear the tools."
+    outcome refused public_repo_tools "tools configured on a public repository"
     exit 1
   fi
   while IFS= read -r c; do
     [ -n "$c" ] || continue
     if tools_run_preflight "$c" > "$RUN_DIR/preflight.log" 2>&1; then log "preflight ok: $c"
-    else tail -n 5 "$RUN_DIR/preflight.log"; log "preflight failed: $c (sign in again, then rerun)"; exit 5; fi
+    else tail -n 5 "$RUN_DIR/preflight.log"; log "preflight failed: $c (sign in again, then rerun)"; outcome preflight_failed preflight "$c"; exit 5; fi
   done < <(jq -r '.preflight[]' <<<"$TOOLS")
 fi
 
-if [ "$DRY" -eq 1 ]; then log "dry run: issue is valid; next phase would be '$PHASE'; nothing claimed or changed"; exit 0; fi
+if [ "$DRY" -eq 1 ]; then log "dry run: issue is valid; next phase would be '$PHASE'; nothing claimed or changed"; outcome dry_run none "$PHASE"; exit 0; fi
 
 # --------------------------------------------------------------------------
-# A failure must leave things tidy:
-#   STAGE=local    only a fresh local worktree/branch exist -> remove them
-#   STAGE=claimed  GitHub shows the claim                    -> hand the issue back
-STAGE=none
-LOCKED_BY_ME=0
-
 cleanup_local() {
   git worktree remove --force "$WT" >/dev/null 2>&1 || true
   git branch -D "$BRANCH" >/dev/null 2>&1 || true
 }
 
-park_claimed() { # reason (markdown)
+park_claimed() { # reason (markdown) [category]
   log "handing #$ISSUE back to a human"
+  outcome parked "${2:-unknown}" "$1"
   {
     printf '**Factory handed this issue back to you.**\n\n%s\n\n' "$1"
     if [ "$REMOTE_CLAIM" = true ]; then
@@ -240,21 +306,9 @@ park_claimed() { # reason (markdown)
 take_lock() {
   mkdir -p "$ST/bugs"
   if mkdir "$LOCK" 2>/dev/null; then LOCKED_BY_ME=1
-  else log "another run is working on #$ISSUE ($LOCK exists)"; exit 4; fi
+  else log "another run is working on #$ISSUE ($LOCK exists)"; outcome claimed_elsewhere lock "$LOCK"; exit 4; fi
 }
 
-on_exit() {
-  local rc=$?
-  if [ "$rc" -ne 0 ]; then
-    case "$STAGE" in
-      local)   log "cleaning up local worktree and branch"; cleanup_local ;;
-      claimed) park_claimed "The runner stopped unexpectedly (exit $rc). See the log." ;;
-    esac
-  fi
-  [ "$LOCKED_BY_ME" -eq 1 ] && rmdir "$LOCK" 2>/dev/null
-  return 0
-}
-trap on_exit EXIT
 
 run_setup() {
   local cmd=""
@@ -268,7 +322,7 @@ run_setup() {
   [ -n "$cmd" ] || return 0
   log "setup: $cmd"
   (cd "$WT" && bash -c "$cmd") > "$RUN_DIR/setup.log" 2>&1 \
-    || { tail -n 30 "$RUN_DIR/setup.log"; log "dependency install failed"; exit 5; }
+    || { tail -n 30 "$RUN_DIR/setup.log"; log "dependency install failed"; outcome setup_failed dependency_install "$cmd"; exit 5; }
 }
 
 no_leftovers() {
@@ -276,6 +330,7 @@ no_leftovers() {
   [ -z "$left" ] && return 0
   printf '%s\n' "$left" | head -n 20
   log "setup or gates changed the worktree (above). Commit the lockfile to $BASE, add build output to .gitignore, or set SETUP_CMD."
+  outcome setup_failed leftovers "$(printf '%s' "$left" | head -n 3 | tr '\n' ' ')"
   exit 5
 }
 
@@ -286,13 +341,14 @@ if [ "$PHASE" = fix ]; then
   take_lock
   BASE_SHA="$SAVED_BASE_SHA"
   git show-ref --verify --quiet "refs/heads/$BRANCH" \
-    || { log "the investigated branch $BRANCH is gone. Release the issue and investigate again."; exit 6; }
+    || { log "the investigated branch $BRANCH is gone. Release the issue and investigate again."; outcome refused branch_gone "$BRANCH"; exit 6; }
   if [ ! -d "$WT" ]; then
     git worktree add -q "$WT" "$BRANCH"
     run_setup; no_leftovers
   fi
   if [ "$(git -C "$WT" rev-parse HEAD)" != "$INVESTIGATED_SHA" ] || [ -n "$(git -C "$WT" status --porcelain)" ]; then
     log "$WT is not at the investigated commit ${INVESTIGATED_SHA:0:12}, or has local changes. Clean it up, or release and investigate again."
+    outcome refused worktree_changed "$WT"
     exit 6
   fi
   log "resuming the investigated worktree $WT at ${INVESTIGATED_SHA:0:12}"
@@ -300,12 +356,12 @@ else
   git fetch -q origin "$BASE"
   BASE_SHA="$(git rev-parse "origin/$BASE")"
   if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null 2>&1; then
-    log "origin already has $BRANCH: another run owns #$ISSUE"; exit 4
+    log "origin already has $BRANCH: another run owns #$ISSUE"; outcome claimed_elsewhere remote_branch "$BRANCH"; exit 4
   fi
   [ "$KIND" = bug ] && take_lock
   if [ -e "$WT" ] || ! git worktree add -q -b "$BRANCH" "$WT" "$BASE_SHA" 2>"$RUN_DIR/worktree.err"; then
     cat "$RUN_DIR/worktree.err" 2>/dev/null || true
-    log "a local worktree or branch for #$ISSUE already exists: another run owns it"; exit 4
+    log "a local worktree or branch for #$ISSUE already exists: another run owns it"; outcome claimed_elsewhere local_worktree "$WT"; exit 4
   fi
   STAGE=local
   log "worktree $WT at $BASE@${BASE_SHA:0:12}"
@@ -319,6 +375,7 @@ else
       *) tail -n 30 "$RUN_DIR/baseline.log"
          log "$BASE is not green before any change. Fix the base branch first: every verdict would be measured against a broken baseline."
          notify "Factory stopped" "Baseline gates not green on $BASE"
+         outcome baseline_red baseline "$BASELINE_LINE"
          exit 5 ;;
     esac
   fi
@@ -332,7 +389,7 @@ if [ "$PHASE" != fix ]; then
     # The first non-forced push of this branch wins; a label alone is not a lock.
     git -C "$WT" commit -q --allow-empty -m "factory: claim #$ISSUE (run $RUN_ID)"
     if ! git -C "$WT" push -q origin "HEAD:refs/heads/$BRANCH" 2>"$RUN_DIR/claim.err"; then
-      cat "$RUN_DIR/claim.err"; log "lost the claim race for #$ISSUE"; exit 4
+      cat "$RUN_DIR/claim.err"; log "lost the claim race for #$ISSUE"; outcome claimed_elsewhere claim_race "$BRANCH"; exit 4
     fi
   else
     log "REMOTE_CLAIM=false: claimed locally only"
@@ -458,14 +515,19 @@ claude_call() {
   local envs=("FACTORY_RUN=1" "FACTORY_ROLE=$role" "FACTORY_WORKTREE=$WT" "FACTORY_BASE_SHA=$BASE_SHA"
               "FACTORY_CONTEXT_DIR=$CONTEXT_DIR" "FACTORY_LOCKED_FILES=$LOCKED_TESTS")
   while IFS= read -r kv; do [ -n "$kv" ] && envs+=("$kv"); done < <(tools_env_lines)
-  set -- -p --output-format json --permission-mode dontAsk --settings "$RUN_DIR/$settings-settings.json"
+  # stream-json keeps every event (each tool call and its result), not only the
+  # final answer: the full transcript stays with the run for later review.
+  set -- -p --output-format stream-json --verbose --permission-mode dontAsk --settings "$RUN_DIR/$settings-settings.json"
   [ -n "$model" ] && set -- "$@" --model "$model"
   [ -n "$resume" ] && set -- "$@" --resume "$resume"
   set -f
   for extra in $CLAUDE_EXTRA_ARGS; do set -- "$@" "$extra"; done
   set +f
   log "claude ($role${resume:+, resumed}) ... this can take a while"
-  (cd "$WT" && env "${envs[@]}" "$CLAUDE_BIN" "$@" < "$prompt" > "$out" 2> "$out.err") || true
+  local stream="${out%.json}.stream.jsonl"
+  (cd "$WT" && env "${envs[@]}" "$CLAUDE_BIN" "$@" < "$prompt" > "$stream" 2> "$out.err") || true
+  # The final "result" event has the same shape as --output-format json.
+  jq -R -c 'fromjson? | select(type == "object" and .type == "result")' "$stream" 2>/dev/null | tail -n 1 > "$out"
   CALL_OK=0; RESULT=""; SESSION_ID=""
   if jq -e 'type == "object"' "$out" >/dev/null 2>&1; then
     RESULT="$(jq -r '.result // empty' "$out")"
@@ -477,8 +539,18 @@ claude_call() {
     [ "$CALL_OK" -eq 1 ] || [ "$(jq -r '.is_error // false' "$out")" = false ] \
       || log "  error: $(jq -r '.result // "?"' "$out" | head -c 300)"
   else
-    log "  claude produced no JSON result; see $out.err"
+    log "  claude produced no result event; see $stream and $out.err"
   fi
+  # Account for the call in run.json: cost, turns, denied tools, per call.
+  local cost=0 turns=0 denied='[]'
+  if [ -s "$out" ]; then
+    cost="$(jq '.total_cost_usd // 0' "$out")"; turns="$(jq '.num_turns // 0' "$out")"
+    denied="$(jq -c '[.permission_denials[]? | (.tool_name // "?")]' "$out")"
+  fi
+  rj --arg role "$role" --arg sid "$SESSION_ID" --arg file "$(basename "$stream").gz" --argjson ok "$CALL_OK" \
+     --argjson cost "$cost" --argjson turns "$turns" --argjson den "$denied" --arg model "${model:-default}" \
+     '.claude.calls += [{role: $role, session: $sid, ok: ($ok == 1), model: $model, cost_usd: $cost, turns: $turns, denied: $den, transcript: $file}]
+      | .claude.cost_usd += $cost | .claude.turns += $turns | .claude.denied = ((.claude.denied + $den) | unique)'
 }
 
 # agent_turn ROLE PROMPT OUT : resumes SESSION when it can; hands the issue back
@@ -496,12 +568,22 @@ agent_turn() {
 $(jq -r '.result // empty' "$3" 2>/dev/null | head -c 500; tail -n 5 "$3.err" 2>/dev/null)
 \`\`\`
 
-Check \`claude\` works in a terminal (sign-in, usage limits), then release and rerun."
+Check \`claude\` works in a terminal (sign-in, usage limits), then release and rerun." claude_call_failed
     exit 6
   fi
   [ -n "$SESSION_ID" ] && SESSION="$SESSION_ID"
   return 0
 }
+
+# record_round PHASE ROUND AGENT_STATUS : one entry per round in run.json.
+record_round() {
+  rj --arg ph "$1" --argjson r "$2" --arg agent "$3" --arg res "${CHECK_RESULT:-}" \
+     --arg cats "$(printf '%s' "${CHECK_CATS:-}" | xargs)" --arg g "${GATES_LINE:-}" --arg p "${PROOF_LINE:-}" \
+     --arg rp "${REPRO_LINE:-}" --arg d "${DIFF_STATS:-}" \
+     '.rounds += [{phase: $ph, round: $r, agent: $agent, checks: $res,
+        categories: ($cats | split(" ") | map(select(. != ""))), gates: $g, proof: $p, repro: $rp, diff: $d, verdict: null}]'
+}
+record_verdict() { rj --arg v "$1" '.rounds[-1].verdict = $v'; }
 
 last_line_matching() { printf '%s\n' "$2" | grep -E "^$1" | tail -n 1 || true; }
 
@@ -533,17 +615,17 @@ run_gates() { # round level -> GATES_LINE; returns via CHECK_RESULT helpers
 run_checks() {
   local round="$1" report="$RUN_DIR/checks-$1.md" ns="$RUN_DIR/name-status-$1.txt"
   local st a b p g new_tests="" bad_tests="" locked_changed="" prot="" dirty prove_tests
-  : > "$report"; CHECK_RESULT=pass; PROOF_LINE="PROVE_TEST: status=SKIPPED reason=not-run"
-  fix()   { printf -- '- %s\n' "$1" >> "$report"; [ "$CHECK_RESULT" = fatal ] || CHECK_RESULT=fix; }
-  fatal() { printf -- '- %s\n' "$1" >> "$report"; CHECK_RESULT=fatal; }
+  : > "$report"; CHECK_RESULT=pass; CHECK_CATS=""; FATAL_CAT=""; PROOF_LINE="PROVE_TEST: status=SKIPPED reason=not-run"
+  fix()   { printf -- '- %s\n' "$2" >> "$report"; CHECK_CATS="$CHECK_CATS $1"; [ "$CHECK_RESULT" = fatal ] || CHECK_RESULT=fix; }
+  fatal() { printf -- '- %s\n' "$2" >> "$report"; CHECK_CATS="$CHECK_CATS $1"; [ -n "$FATAL_CAT" ] || FATAL_CAT="$1"; CHECK_RESULT=fatal; }
   done_() { CHECK_REPORT="$(cat "$report")"; }
 
   dirty="$(git -C "$WT" status --porcelain)"
-  [ -z "$dirty" ] || fix "Uncommitted changes remain. Commit what belongs to the change and discard the rest:
+  [ -z "$dirty" ] || fix dirty_tree "Uncommitted changes remain. Commit what belongs to the change and discard the rest:
 \`\`\`
 $(printf '%s\n' "$dirty" | head -n 20)
 \`\`\`"
-  [ "$(git -C "$WT" rev-list --count "$IMPL_BASE..HEAD")" -gt 0 ] || fix "No commits were made."
+  [ "$(git -C "$WT" rev-list --count "$IMPL_BASE..HEAD")" -gt 0 ] || fix no_commits "No commits were made."
   [ "$CHECK_RESULT" = pass ] || { done_; return; }
 
   git -C "$WT" diff --name-status -M "$IMPL_BASE" HEAD > "$ns"
@@ -569,15 +651,15 @@ $(printf '%s\n' "$dirty" | head -n 20)
 
   diff_stats
   log "  diff: $DIFF_STATS"
-  [ -z "$prot" ] || fatal "The change touches protected paths:$prot. Protected paths need a human, not an unattended run."
+  [ -z "$prot" ] || fatal protected_path "The change touches protected paths:$prot. Protected paths need a human, not an unattended run."
   [ $((ADDS + DELS)) -le "$MAX_CHANGED_LINES" ] \
-    || fatal "The diff is $((ADDS + DELS)) changed lines; the limit is $MAX_CHANGED_LINES. Too large for one unattended run: split it into smaller issues."
+    || fatal diff_too_large "The diff is $((ADDS + DELS)) changed lines; the limit is $MAX_CHANGED_LINES. Too large for one unattended run: split it into smaller issues."
   [ "$CHECK_RESULT" != fatal ] || { done_; return; }
 
-  [ -z "$locked_changed" ] || fix "Locked regression tests were changed:$locked_changed. Restore them (\`git checkout $IMPL_BASE -- <file>\`): they must pass unchanged."
-  [ -z "$bad_tests" ] || fix "Existing test files were modified, renamed or deleted:$bad_tests. Restore them (\`git checkout $IMPL_BASE -- <file>\`) and put new cases in new test files."
+  [ -z "$locked_changed" ] || fix locked_test_changed "Locked regression tests were changed:$locked_changed. Restore them (\`git checkout $IMPL_BASE -- <file>\`): they must pass unchanged."
+  [ -z "$bad_tests" ] || fix existing_test_changed "Existing test files were modified, renamed or deleted:$bad_tests. Restore them (\`git checkout $IMPL_BASE -- <file>\`) and put new cases in new test files."
   if [ "$PHASE" = feature ] && [ "$REQUIRES_TEST" = true ] && [ -z "$new_tests" ]; then
-    fix "No new test file. Add a test that fails without the change and passes with it."
+    fix no_new_test "No new test file. Add a test that fails without the change and passes with it."
   fi
   [ "$CHECK_RESULT" = pass ] || { done_; return; }
 
@@ -585,8 +667,8 @@ $(printf '%s\n' "$dirty" | head -n 20)
   case "$GATES_LINE" in
     *status=GREEN*) ;;
     *status=MISCONFIGURED*)
-      fatal "Gates are misconfigured in the worktree: \`$GATES_LINE\`. This is a setup problem, not the agent's."; done_; return ;;
-    *) fix "Gates are not green: \`${GATES_LINE:-no FACTORY_GATES line}\`. Last output:
+      fatal gates_misconfigured "Gates are misconfigured in the worktree: \`$GATES_LINE\`. This is a setup problem, not the agent's."; done_; return ;;
+    *) fix gates_red "Gates are not green: \`${GATES_LINE:-no FACTORY_GATES line}\`. Last output:
 \`\`\`
 $(tail -n 60 "$RUN_DIR/gates-$round.log")
 \`\`\`"
@@ -605,16 +687,16 @@ $(tail -n 60 "$RUN_DIR/gates-$round.log")
     PROOF_LINE="$(grep '^PROVE_TEST:' "$RUN_DIR/prove-$round.log" | tail -n 1)"
     log "  $PROOF_LINE"
     if [ "$(git -C "$WT" rev-parse HEAD)" != "$head_before" ] || [ -n "$(git -C "$WT" status --porcelain)" ]; then
-      fatal "prove-test.sh did not restore the worktree cleanly; inspect it by hand."
+      fatal prove_restore_failed "prove-test.sh did not restore the worktree cleanly; inspect it by hand."
     fi
     case "$PROOF_LINE" in
       *status=PROVEN*|*status=SKIPPED*) ;;
       *status=NOT_PROVEN*)
-        fix "The tests still pass with every non-test change reverted, so they do not test the change. Output:
+        fix not_proven "The tests still pass with every non-test change reverted, so they do not test the change. Output:
 \`\`\`
 $(tail -n 30 "$RUN_DIR/prove-$round.log")
 \`\`\`" ;;
-      *) fatal "prove-test.sh failed: \`${PROOF_LINE:-no result}\`. See $RUN_DIR/prove-$round.log." ;;
+      *) fatal prove_error "prove-test.sh failed: \`${PROOF_LINE:-no result}\`. See $RUN_DIR/prove-$round.log." ;;
     esac
   else
     PROOF_LINE="PROVE_TEST: status=SKIPPED reason=requires_test=false"
@@ -640,17 +722,17 @@ repro_run() {
 investigate_checks() {
   local round="$1" report="$RUN_DIR/checks-$1.md" ns="$RUN_DIR/name-status-$1.txt"
   local st a b p g other="" prot="" dirty missing="" sec files rc
-  : > "$report"; CHECK_RESULT=pass; REG_TESTS=""; REPRO_LINE="REPRODUCE: status=NOT_RUN"
-  fix()   { printf -- '- %s\n' "$1" >> "$report"; [ "$CHECK_RESULT" = fatal ] || CHECK_RESULT=fix; }
-  fatal() { printf -- '- %s\n' "$1" >> "$report"; CHECK_RESULT=fatal; }
+  : > "$report"; CHECK_RESULT=pass; CHECK_CATS=""; FATAL_CAT=""; REG_TESTS=""; REPRO_LINE="REPRODUCE: status=NOT_RUN"
+  fix()   { printf -- '- %s\n' "$2" >> "$report"; CHECK_CATS="$CHECK_CATS $1"; [ "$CHECK_RESULT" = fatal ] || CHECK_RESULT=fix; }
+  fatal() { printf -- '- %s\n' "$2" >> "$report"; CHECK_CATS="$CHECK_CATS $1"; [ -n "$FATAL_CAT" ] || FATAL_CAT="$1"; CHECK_RESULT=fatal; }
   done_() { CHECK_REPORT="$(cat "$report")"; }
 
   dirty="$(git -C "$WT" status --porcelain)"
-  [ -z "$dirty" ] || fix "Uncommitted changes remain. Commit the regression test and discard the rest:
+  [ -z "$dirty" ] || fix dirty_tree "Uncommitted changes remain. Commit the regression test and discard the rest:
 \`\`\`
 $(printf '%s\n' "$dirty" | head -n 20)
 \`\`\`"
-  [ "$(git -C "$WT" rev-list --count "$IMPL_BASE..HEAD")" -gt 0 ] || fix "No regression test was committed."
+  [ "$(git -C "$WT" rev-list --count "$IMPL_BASE..HEAD")" -gt 0 ] || fix no_commits "No regression test was committed."
   [ "$CHECK_RESULT" = pass ] || { done_; return; }
 
   git -C "$WT" diff --name-status -M "$IMPL_BASE" HEAD > "$ns"
@@ -663,32 +745,32 @@ $(printf '%s\n' "$dirty" | head -n 20)
     else other="$other ${b:-$a}"; fi
   done < "$ns"
   REG_TESTS="$(printf '%s' "$REG_TESTS" | sed '/^$/d')"
-  [ -z "$prot" ] || { fatal "The investigation touched protected paths:$prot."; done_; return; }
-  [ -z "$other" ] || fix "The investigation may only add new test files. Undo these:$other (product code changes belong to the fix stage; existing tests stay untouched)."
-  [ -n "$REG_TESTS" ] || fix "No new regression test file. Add one that fails now for the reason the bug report describes."
+  [ -z "$prot" ] || { fatal investigation_protected_path "The investigation touched protected paths:$prot."; done_; return; }
+  [ -z "$other" ] || fix investigation_touched_product "The investigation may only add new test files. Undo these:$other (product code changes belong to the fix stage; existing tests stay untouched)."
+  [ -n "$REG_TESTS" ] || fix no_regression_test "No new regression test file. Add one that fails now for the reason the bug report describes."
 
   if [ ! -s "$CTX/rootcause.md" ]; then
-    fix "The root cause report $CONTEXT_DIR/rootcause.md is missing or empty."
+    fix rootcause_missing "The root cause report $CONTEXT_DIR/rootcause.md is missing or empty."
   else
     while IFS= read -r sec; do
       grep -Eq "^## +$sec" "$CTX/rootcause.md" || missing="$missing \"$sec\""
     done < <(printf '%s\n' "$ROOTCAUSE_SECTIONS" | tr '|' '\n')
-    [ -z "$missing" ] || fix "The root cause report is missing sections:$missing."
+    [ -z "$missing" ] || fix rootcause_sections_missing "The root cause report is missing sections:$missing."
     files="$(awk '/^## +Files to change/{f=1; next} /^## /{f=0} f' "$CTX/rootcause.md" | grep -o '`[^`]*`' | tr -d '`' || true)"
     prot=""
     while IFS= read -r p; do
       [ -n "$p" ] || continue
       if g="$(protected_match "$p")"; then prot="$prot $p($g)"; fi
     done <<<"$files"
-    [ -z "$prot" ] || fatal "The proposed fix touches protected paths:$prot. That needs a human, not an unattended fix."
+    [ -z "$prot" ] || fatal proposed_fix_protected "The proposed fix touches protected paths:$prot. That needs a human, not an unattended fix."
   fi
   [ "$CHECK_RESULT" = pass ] || { done_; return; }
 
   run_gates "$round" fast
   case "$GATES_LINE" in
     *status=GREEN*) ;;
-    *status=MISCONFIGURED*) fatal "Gates are misconfigured in the worktree: \`$GATES_LINE\`."; done_; return ;;
-    *) fix "Types or lint fail: \`$GATES_LINE\`. The regression test must compile cleanly and fail on its assertion. Last output:
+    *status=MISCONFIGURED*) fatal gates_misconfigured "Gates are misconfigured in the worktree: \`$GATES_LINE\`."; done_; return ;;
+    *) fix types_or_lint_red "Types or lint fail: \`$GATES_LINE\`. The regression test must compile cleanly and fail on its assertion. Last output:
 \`\`\`
 $(tail -n 40 "$RUN_DIR/gates-$round.log")
 \`\`\`"
@@ -698,7 +780,7 @@ $(tail -n 40 "$RUN_DIR/gates-$round.log")
   repro_run > "$RUN_DIR/repro-$round.log" 2>&1 && rc=0 || rc=$?
   if [ "$rc" -eq 0 ]; then
     REPRO_LINE="REPRODUCE: status=PASSES_ON_UNFIXED_CODE tests=$(printf '%s\n' "$REG_TESTS" | grep -c .)"
-    fix "The regression test passes on the unfixed code, so it does not reproduce the bug. Make it assert the expected behavior from the bug report."
+    fix repro_passes_unfixed "The regression test passes on the unfixed code, so it does not reproduce the bug. Make it assert the expected behavior from the bug report."
   else
     REPRO_LINE="REPRODUCE: status=FAILS_ON_UNFIXED_CODE tests=$(printf '%s\n' "$REG_TESTS" | grep -c .)"
   fi
@@ -719,10 +801,10 @@ verify() {
     log "  no verdict from the verifier (attempt $attempt)"
   done
   if [ "$(git -C "$WT" rev-parse HEAD)" != "$head_before" ] || [ -n "$(git -C "$WT" status --porcelain)" ]; then
-    park_claimed "The verifier changed the branch or left files behind. That should be impossible; inspect the worktree."
+    park_claimed "The verifier changed the branch or left files behind. That should be impossible; inspect the worktree." verifier_changed_branch
     exit 6
   fi
-  [ -n "$VERDICT" ] || { park_claimed "The verifier produced no verdict twice. See the logs."; exit 6; }
+  [ -n "$VERDICT" ] || { park_claimed "The verifier produced no verdict twice. See the logs." verifier_no_verdict; exit 6; }
   VERIFY_TEXT="$(printf '%s\n' "$RESULT" | sanitize_agent_text)"
   log "  $VERDICT"
 }
@@ -745,21 +827,24 @@ if [ "$PHASE" = investigate ]; then
     INV_LINE="$(last_line_matching 'FACTORY_INVESTIGATE:' "$RESULT")"
     log "  ${INV_LINE:-no FACTORY_INVESTIGATE line}"
     INV_SUMMARY="$(printf '%s\n' "$RESULT" | sanitize_agent_text)"
+    INV_STATUS="$(printf '%s' "$INV_LINE" | sed -n 's/.*status=\([a-z_]*\).*/\1/p')"
     case "$INV_LINE" in
       *status=not_reproduced*|*status=environmental*|*status=blocked*)
+        CHECK_RESULT=""; CHECK_CATS=""; record_round investigate "$ROUND" "$INV_STATUS"
         park_claimed "The investigation stopped: \`${INV_LINE#FACTORY_INVESTIGATE: }\`
 
 $INV_SUMMARY
 
-$( [ -s "$CTX/rootcause.md" ] && printf '<details><summary>Investigation report</summary>\n\n%s\n\n</details>\n' "$(sanitize_agent_text < "$CTX/rootcause.md")")"
+$( [ -s "$CTX/rootcause.md" ] && printf '<details><summary>Investigation report</summary>\n\n%s\n\n</details>\n' "$(sanitize_agent_text < "$CTX/rootcause.md")")" "investigation_$INV_STATUS"
         exit 6 ;;
     esac
     step "6.$ROUND investigation checks"
     investigate_checks "$ROUND"
+    record_round investigate "$ROUND" "${INV_STATUS:-none}"
     if [ "$CHECK_RESULT" = fatal ]; then
       park_claimed "Deterministic checks found a problem an unattended run must not work around:
 
-$CHECK_REPORT"
+$CHECK_REPORT" "check:$FATAL_CAT"
       exit 6
     fi
     if [ "$CHECK_RESULT" = fix ]; then
@@ -771,7 +856,7 @@ $CHECK_REPORT"
   if [ "$OK" -ne 1 ]; then
     park_claimed "The investigation was not accepted after $MAX_ROUNDS round(s). The last findings were:
 
-$FEEDBACK"
+$FEEDBACK" rounds_exhausted
     exit 6
   fi
 
@@ -806,11 +891,13 @@ $FEEDBACK"
   if [ "$BUG_FIX_REVIEW" != auto ]; then
     gh_set_label "$ISSUE" "$LABEL_PROGRESS" "$LABEL_FIX_REVIEW"
     STAGE="done"
+    outcome root_cause_posted none "waiting for approval"
     log "#$ISSUE -> $LABEL_FIX_REVIEW. Your move: read the root cause, comment to steer, put $LABEL_READY back to approve."
     notify "Factory: root cause ready" "#$ISSUE $TITLE"
     exit 0
   fi
   PHASE=fix; ROOTCAUSE_STATUS="not reviewed by a human (BUG_FIX_REVIEW=auto)"
+  rj '.phases += ["fix"]'
   SESSION=""
 fi
 
@@ -845,23 +932,27 @@ while [ "$ROUND" -le "$MAX_ROUNDS" ]; do
   agent_turn "$ROLE" "$RUN_DIR/$ROLE-$ROUND.prompt.md" "$RUN_DIR/$ROLE-$ROUND.json"
   IMPL_LINE="$(last_line_matching 'FACTORY_IMPLEMENT:' "$RESULT")"
   log "  ${IMPL_LINE:-no FACTORY_IMPLEMENT line}"
+  IMPL_STATUS="$(printf '%s' "$IMPL_LINE" | sed -n 's/.*status=\([a-z_]*\).*/\1/p')"
   case "$IMPL_LINE" in
     *status=blocked*)
+      CHECK_RESULT=""; CHECK_CATS=""; record_round "$PHASE" "$ROUND" blocked
+      case "${IMPL_LINE#*reason=}" in architecture*) BLOCK_CAT=agent_blocked_architecture ;; *) BLOCK_CAT=agent_blocked ;; esac
       park_claimed "The $ROLE stopped: \`${IMPL_LINE#*reason=}\`
 
 Its summary:
 
-$(printf '%s\n' "$RESULT" | sanitize_agent_text)"
+$(printf '%s\n' "$RESULT" | sanitize_agent_text)" "$BLOCK_CAT"
       exit 6 ;;
   esac
   [ -n "$RESULT" ] && IMPL_SUMMARY="$(printf '%s\n' "$RESULT" | sanitize_agent_text)"
 
   step "8.$ROUND deterministic checks"
   run_checks "$ROUND"
+  record_round "$PHASE" "$ROUND" "${IMPL_STATUS:-none}"
   if [ "$CHECK_RESULT" = fatal ]; then
     park_claimed "Deterministic checks found a problem an unattended run must not work around:
 
-$CHECK_REPORT"
+$CHECK_REPORT" "check:$FATAL_CAT"
     exit 6
   fi
   if [ "$CHECK_RESULT" = fix ]; then
@@ -872,7 +963,8 @@ $CHECK_REPORT"
   step "9.$ROUND fresh verifier"
   verify "$ROUND" "$VERIFY_TPL" "${PV[@]}" "GATES_LINE=$GATES_LINE" "PROOF_LINE=$PROOF_LINE" \
     "DIFF_STATS=$DIFF_STATS" "REPRO_LINE=$REPRO_LINE"
-  case "$VERDICT" in *verdict=accepted*) ACCEPTED=1; break ;; esac
+  case "$VERDICT" in *verdict=accepted*) record_verdict accepted; ACCEPTED=1; break ;; esac
+  record_verdict rejected
   FEEDBACK="An independent verifier rejected the change. Its findings:
 
 $VERIFY_TEXT"
@@ -882,7 +974,7 @@ done
 if [ "$ACCEPTED" -ne 1 ]; then
   park_claimed "Not accepted after $MAX_ROUNDS round(s). The last findings were:
 
-$FEEDBACK"
+$FEEDBACK" rounds_exhausted
   exit 6
 fi
 
@@ -907,6 +999,9 @@ PR_URL="$(gh pr create --draft --base "$BASE" --head "$BRANCH" --title "$PR_TITL
 gh pr edit "$PR_URL" --add-label "$LABEL_VERIFIED" >/dev/null 2>&1 || log "  (could not add $LABEL_VERIFIED to the PR)"
 gh_set_label "$ISSUE" "$LABEL_PROGRESS" "$LABEL_REVIEW"
 STAGE="done"
+rj --arg url "$PR_URL" --arg sha "$(git -C "$WT" rev-parse HEAD)" --argjson rounds "$ROUND" \
+   --arg d "$DIFF_STATS" '.pr_url = $url | .head_sha = $sha | .rounds_to_accept = $rounds | .diff = $d'
+outcome pr_opened none "$PR_URL"
 
 [ "$REMOVE_WORKTREE_ON_SUCCESS" = true ] && git worktree remove --force "$WT" >/dev/null 2>&1 || true
 [ "$KIND" = bug ] && rm -rf "$BUG_DIR"

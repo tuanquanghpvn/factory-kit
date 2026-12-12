@@ -225,11 +225,12 @@ echo "== install --exclude: nothing to commit"
 setup exclude
 check "repository status clean" '[ -z "$(git status --porcelain)" ]'
 check "ignored on this machine only" 'grep -qx "/.factory/" .git/info/exclude && [ ! -e .gitignore ]'
-check "local data folders created inside .factory/local" 'for d in runs bugs worktrees docs/specs docs/plans docs/bugs prompts settings; do [ -d ".factory/local/$d" ] || exit 1; done'
+check "local data folders created inside .factory/local" 'for d in runs bugs history worktrees docs/specs docs/plans docs/bugs prompts settings; do [ -d ".factory/local/$d" ] || exit 1; done'
 check "personal config created, defaults commented out" 'grep -q "^# MAX_REVIEW=3" .factory/local/config.conf && grep -q "^TEST_FILES_CMD" .factory/local/config.conf'
 check "nothing of the factory inside .git" '[ ! -e .git/factory ]'
 check "kit clone ignores its local data" '[ -z "$(git -C .factory status --porcelain)" ]'
-check "skills installed with the kit marker" 'for n in factory-feature factory-bug factory-status factory-setup; do grep -q "installed by factory-template" "$W/skills/$n/SKILL.md" || exit 1; done'
+check "skills installed with the kit marker" 'for n in factory-feature factory-bug factory-status factory-setup factory-review; do grep -q "installed by factory-template" "$W/skills/$n/SKILL.md" || exit 1; done'
+check "decisions log created for /factory-review" '[ -f .factory/local/decisions.md ]'
 check "skills call .factory/bin" 'grep -q ".factory/bin/factory-feature" "$W/skills/factory-feature/SKILL.md" && ! grep -q "command -v factory-feature" "$W/skills/factory-feature/SKILL.md"'
 check "labels created" 'grep -q "factory:fix-review" "$FAKE_GH_DIR/labels.log"'
 run good
@@ -407,6 +408,71 @@ check "runs after opting in" '[ "$RC" -eq 0 ]'
 echo "== secrets in agent output are scrubbed before reaching GitHub"
 setup; run leaky
 check "PR body redacted" '[ "$RC" -eq 0 ] && ! grep -q "AKIAABCDEFGHIJKLMNOP" "$FAKE_GH_DIR/prs/body.md" && grep -q "REDACTED AWS KEY" "$FAKE_GH_DIR/prs/body.md" && grep -q "REDACTED EMAIL" "$FAKE_GH_DIR/prs/body.md"'
+
+echo "== history: every run leaves run.json, a transcript and one line in runs.jsonl"
+setup
+H=.factory/local/history
+run good --dry-run
+check "dry run is not recorded in the history" '[ ! -s "$H/runs.jsonl" ]'
+run reject-once
+RJ="$(last_run_dir)/run.json"
+check "run.json: PR opened, 2 rounds, rejected then accepted" '[ "$(jq -r .outcome "$RJ")" = pr_opened ] && [ "$(jq -c "[.rounds[].verdict]" "$RJ")" = "[\"rejected\",\"accepted\"]" ] && [ "$(jq .rounds_to_accept "$RJ")" = 2 ]'
+check "run.json: kit version, config, PR url and head sha recorded" '[ -n "$(jq -r .kit.commit "$RJ")" ] && [ "$(jq .config.MAX_ROUNDS "$RJ")" != null ] && [ "$(jq -r .pr_url "$RJ")" = "https://github.com/me/demo/pull/100" ] && [ "$(jq -r .head_sha "$RJ")" = "$(git rev-parse origin/factory/feat-1)" ]'
+check "run.json: every Claude call with cost and turns" '[ "$(jq ".claude.calls | length" "$RJ")" = 4 ] && [ "$(jq .claude.cost_usd "$RJ")" = 1 ] && [ "$(jq .claude.turns "$RJ")" = 12 ]'
+check "claude ran with stream-json --verbose" 'grep -q -- "--output-format stream-json --verbose" "$FAKE_CLAUDE_DIR/implementer-1.args"'
+check "full transcripts kept, compressed" 'ls "$(dirname "$RJ")"/*.stream.jsonl.gz >/dev/null && ! ls "$(dirname "$RJ")"/*.stream.jsonl >/dev/null 2>&1 && gzip -dc "$(dirname "$RJ")/implementer-1.stream.jsonl.gz" | grep -q "\"tool_use\""'
+check "one line in history/runs.jsonl" '[ "$(wc -l < "$H/runs.jsonl" | tr -d " ")" = 1 ] && [ "$(jq -r .run_id "$H/runs.jsonl")" = "$(jq -r .run_id "$RJ")" ]'
+gh issue edit 1 --remove-label factory:awaiting-review --add-label factory:ready-to-implement >/dev/null
+git push -q origin --delete factory/feat-1 >/dev/null 2>&1; git branch -q -D factory/feat-1 2>/dev/null
+rm -f "$FAKE_CLAUDE_DIR"/*.count
+FAKE_DENY="Bash(aws s3 ls)" run modify-test
+RJ="$(last_run_dir)/run.json"
+check "check failures recorded by category" 'jq -e ".rounds[0].categories | index(\"existing_test_changed\")" "$RJ" >/dev/null && [ "$(jq -r ".rounds[1].checks" "$RJ")" = pass ]'
+# What happened next on GitHub: merged after a change request, you added a commit, then reverted.
+P="$FAKE_GH_DIR/prs.json"
+jq '(.[0]) |= (.state = "MERGED" | .mergedAt = "2030-01-01T05:30:00Z" | .createdAt = "2030-01-01T00:00:00Z"
+      | .commits += [{oid: "humancommit"}]
+      | .reviews = [{state: "CHANGES_REQUESTED", body: "Use a guard clause, token ghp_abcdefghijklmnopqrstuvwxyz0123456789", author: {login: "me"}, submittedAt: "2030-01-01T01:00:00Z"}])
+    | . + [{number: 300, url: "https://github.com/me/demo/pull/300", title: ("Revert \"" + .[0].title + "\""), body: "Reverts me/demo#100", state: "MERGED",
+            createdAt: "2030-01-02T00:00:00Z", mergedAt: "2030-01-02T00:00:00Z", closedAt: null, reviews: [], comments: [], commits: []}]' "$P" > "$P.tmp" && mv "$P.tmp" "$P"
+"${B}factory-history" sync >/dev/null 2>&1
+O="$(jq -c 'select(.type == "pr" and .pr_number == 100)' "$H/outcomes.jsonl")"
+check "sync: merged, hours to merge, change requests" '[ "$(jq .merged <<<"$O")" = true ] && [ "$(jq .hours_to_merge <<<"$O")" = 5.5 ] && [ "$(jq .changes_requested <<<"$O")" = 1 ]'
+check "sync: commits you added after the factory" '[ "$(jq .commits_after_factory <<<"$O")" = 1 ]'
+check "sync: revert detected, only for the PR it reverts" '[ "$(jq .reverted <<<"$O")" = true ] && [ "$(jq -r .revert_pr <<<"$O")" = "https://github.com/me/demo/pull/300" ] && [ "$(jq -c "select(.type == \"pr\" and .pr_number == 101) | .reverted" "$H/outcomes.jsonl")" = false ]'
+check "sync: review feedback kept, secrets scrubbed" 'grep -q "guard clause" <<<"$O" && ! grep -q ghp_abcdef <<<"$O"'
+S="$("${B}factory-history" stats --json)"
+check "stats: outcomes, merged PRs, reverts" '[ "$(jq .runs <<<"$S")" = 2 ] && [ "$(jq .prs.merged <<<"$S")" = 1 ] && [ "$(jq .prs.reverted <<<"$S")" = 1 ] && [ "$(jq .prs.reworked_after_factory <<<"$S")" = 1 ]'
+check "stats: check failures, verifier rejections, denied tools" 'jq -e ".check_failures | map(.key) | index(\"existing_test_changed\")" <<<"$S" >/dev/null && [ "$(jq .verifier.rejected <<<"$S")" -ge 1 ] && jq -e ".denied_tools | map(.key) | index(\"Bash(aws s3 ls)\")" <<<"$S" >/dev/null'
+REPORT="$("${B}factory-history" stats; "${B}factory-history" list; "${B}factory-history" show "$(jq -r .run_id "$RJ")")"
+check "stats, list and show are readable" 'grep -q "Check failures" <<<"$REPORT" && grep -q "existing_test_changed" <<<"$REPORT" && grep -q "pr_opened" <<<"$REPORT" && grep -q "\"outcome\"" <<<"$REPORT"'
+OLD="$(ls -d .factory/local/runs/* | head -n 1)"; touch -d "200 days ago" "$OLD"
+"${B}factory-history" prune --days 90 >/dev/null 2>&1
+check "prune: old run keeps only run.json, recent runs untouched" '[ "$(ls "$OLD")" = run.json ] && [ "$(ls "$(last_run_dir)" | wc -l)" -gt 5 ]'
+
+echo "== history: handed-back runs and root-cause decisions"
+setup
+H=.factory/local/history
+run protected
+check "parked run records the check that stopped it" '[ "$(jq -r .outcome "$(last_run_dir)/run.json")" = parked ] && [ "$(jq -r .reason_category "$(last_run_dir)/run.json")" = check:protected_path ]'
+"${B}factory-release" 1 --to ready --yes >/dev/null 2>&1
+run api-error
+check "Claude Code failure recorded" 'tail -n 1 "$H/runs.jsonl" | jq -e ".reason_category == \"claude_call_failed\" or .outcome == \"refused\"" >/dev/null'
+make_bug
+run bug-good "$BUG_N"
+check "investigation recorded as root_cause_posted" '[ "$(jq -r .outcome "$(last_run_dir)/run.json")" = root_cause_posted ] && [ "$(jq -r ".rounds[0].phase" "$(last_run_dir)/run.json")" = investigate ]'
+"${B}factory-history" sync >/dev/null 2>&1
+check "sync: root cause pending while waiting" '[ "$(jq -r "select(.type == \"root_cause\") | .state" "$H/outcomes.jsonl")" = pending ]'
+sleep 1; printf 'The real cause is the form parser, not add().\n' > "$W/no.md"; gh issue comment "$BUG_N" --body-file "$W/no.md"
+gh issue edit "$BUG_N" --remove-label factory:fix-review --add-label factory:needs-info
+"${B}factory-history" sync >/dev/null 2>&1
+RC_O="$(jq -c 'select(.type == "root_cause")' "$H/outcomes.jsonl")"
+check "sync: root cause sent back -> rejected, with your reason" '[ "$(jq -r .state <<<"$RC_O")" = rejected ] && grep -q "form parser" <<<"$RC_O" && ! grep -q "factory-rootcause" <<<"$RC_O"'
+gh issue edit "$BUG_N" --remove-label factory:needs-info --add-label factory:fix-review
+approve "$BUG_N"
+run bug-good "$BUG_N"
+"${B}factory-history" sync >/dev/null 2>&1
+check "sync: root cause approved once the fix ran" '[ "$(jq -r "select(.type == \"root_cause\") | .state" "$H/outcomes.jsonl")" = approved ] && [ "$(jq -r .phases[0] "$(last_run_dir)/run.json")" = fix ]'
 
 echo "== guard: investigator and fixer roles"
 setup

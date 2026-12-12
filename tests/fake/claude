@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Stand-in for `claude -p --output-format json`. Behaviour is chosen by
+# Stand-in for `claude -p --output-format stream-json --verbose` (or json). Behaviour is chosen by
 # FAKE_SCENARIO, by the role the runner sets (FACTORY_ROLE) and by how many
 # times that role has been called.
 set -euo pipefail
@@ -12,11 +12,29 @@ env | grep -E '^(AWS_PROFILE|FACTORY_ROLE|FACTORY_LOCKED_FILES)=' > "$D/$role-$n
 SC="${FAKE_SCENARIO:?}"
 CTX="${FACTORY_CONTEXT_DIR:-.factory-context}"
 
-reply_json() { jq -n --arg r "$1" '{type: "result", subtype: "success", is_error: false, result: $r,
-  session_id: "sess-fake", num_turns: 3, total_cost_usd: 0}'; }
+# Real claude needs --verbose with stream-json and then prints one JSON event per
+# line; the last one is the "result" event. Plain json prints only that event.
+STREAM=0; case " $* " in *" stream-json "*) STREAM=1 ;; esac
+case " $* " in *" stream-json "*) case " $* " in *" --verbose "*) ;; *)
+  echo "Error: When using --print, --output-format=stream-json requires --verbose" >&2; exit 1 ;; esac ;; esac
+emit() { # emit RESULT_EVENT_JSON
+  if [ "$STREAM" -eq 1 ]; then
+    jq -n -c --arg role "$role" '{type: "system", subtype: "init", session_id: "sess-fake", tools: ["Bash", "Edit"], model: "fake"}'
+    jq -n -c --arg role "$role" '{type: "assistant", session_id: "sess-fake",
+      message: {role: "assistant", content: [{type: "text", text: ("working as " + $role)},
+                                             {type: "tool_use", id: "t1", name: "Bash", input: {command: "npm test"}}]}}'
+    jq -n -c '{type: "user", session_id: "sess-fake", message: {role: "user", content: [{type: "tool_result", tool_use_id: "t1", content: "ok"}]}}'
+    printf '%s' "$1" | jq -c .
+  else
+    printf '%s\n' "$1"
+  fi
+}
+DENIED='[]'; [ -n "${FAKE_DENY:-}" ] && DENIED="$(jq -n -c --arg t "$FAKE_DENY" '[{tool_name: $t, tool_use_id: "t9", tool_input: {}}]')"
+reply_json() { emit "$(jq -n --arg r "$1" --argjson d "$DENIED" '{type: "result", subtype: "success", is_error: false, result: $r,
+  session_id: "sess-fake", num_turns: 3, total_cost_usd: 0.25, permission_denials: $d}')"; }
 
 if [ "$SC" = api-error ]; then
-  jq -n '{type: "result", subtype: "success", is_error: true, result: "Authentication error", session_id: "s", num_turns: 1}'
+  emit "$(jq -n '{type: "result", subtype: "success", is_error: true, result: "Authentication error", session_id: "s", num_turns: 1}')"
   exit 1
 fi
 

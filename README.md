@@ -43,7 +43,8 @@ git clone https://github.com/tuanquanghpvn/factory-template.git .factory
 10. [Dùng hằng ngày](#10-dùng-hằng-ngày)
 11. [Cấu hình](#11-cấu-hình)
 12. [Khi issue bị trả về](#12-khi-issue-bị-trả-về)
-13. [Giới hạn và an toàn](#13-giới-hạn-và-an-toàn)
+13. [Log, lịch sử và cải tiến theo thời gian](#13-log-lịch-sử-và-cải-tiến-theo-thời-gian)
+14. [Giới hạn và an toàn](#14-giới-hạn-và-an-toàn)
 
 ---
 
@@ -114,10 +115,12 @@ khác hẳn để verify. Bug được chia hai pha, với một điểm dừng 
 | Cấp quyền đọc MCP/CLI cho mọi phiên (một lần) | `/factory-setup` | `.factory/bin/factory-tools` |
 | Cài đặt hoặc cài lại (một lần, chạy lại được) | | `.factory/install.sh` |
 | Gỡ claim của một issue để chạy lại | | `.factory/bin/factory-release N` |
+| Xem lịch sử chạy, kết quả PR, thống kê | | `.factory/bin/factory-history` |
+| Định kỳ xem lại và cải tiến factory | `/factory-review` | |
 
 Gõ lệnh dài quá thì thêm alias, ví dụ `alias fr=.factory/bin/factory-run` trong `~/.zshrc`.
 
-`/factory-feature`, `/factory-bug`, `/factory-status` và `/factory-setup` là **skill**,
+`/factory-feature`, `/factory-bug`, `/factory-status`, `/factory-setup` và `/factory-review` là **skill**,
 được `install.sh` copy vào `~/.claude/skills/`. Đây là nơi duy nhất ngoài repo mà installer
 ghi vào: Claude Code chỉ tìm skill ở đó hoặc ở `.claude/skills/` của repo. Skill luôn gọi
 `.factory/bin/…` của repo bạn đang mở, nên một bản dùng chung được cho mọi repo. Bạn gọi
@@ -443,7 +446,7 @@ flowchart LR
             subgraph LOCAL[".factory/local/  (kit tự ignore, không bao giờ commit)"]
                 CFG["config.conf, tools.json"]
                 OVR["prompts/, settings/ override"]
-                DATA["runs/ log<br/>bugs/ trạng thái điều tra"]
+                DATA["runs/ log + transcript<br/>history/ lịch sử<br/>bugs/ trạng thái điều tra"]
                 WTS["worktrees/feat-N, fix-N"]
                 DOCS["docs/specs, plans, bugs"]
             end
@@ -481,7 +484,9 @@ bằng `.git/info/exclude`. Thư mục `.factory-context/` trong mỗi worktree 
 |---|---|
 | Config của bạn cho repo này | `.factory/local/config.conf` |
 | Quyền đọc MCP/CLI | `.factory/local/tools.json` |
-| Log mỗi lần chạy | `.factory/local/runs/<run-id>/` |
+| Log mỗi lần chạy, kèm transcript đầy đủ và `run.json` | `.factory/local/runs/<run-id>/` |
+| Lịch sử mọi lần chạy, kết quả PR sau đó | `.factory/local/history/` |
+| Các quyết định cải tiến đã duyệt | `.factory/local/decisions.md` |
 | Trạng thái điều tra bug (giữa hai pha) | `.factory/local/bugs/N/` |
 | Worktree | `.factory/local/worktrees/feat-N`, `fix-N` |
 | Spec, plan, báo cáo lỗi không muốn commit | `.factory/local/docs/specs`, `plans`, `bugs` |
@@ -683,6 +688,7 @@ rm -rf .factory                          # gỡ hẳn khỏi repo, rồi xoá d�
 ### Hằng ngày
 
 - `/factory-status` hoặc `.factory/bin/factory-status`: thứ cần bạn hiện trước tiên.
+- `/factory-review` khoảng mỗi tháng: xem factory đang tốn công bạn ở đâu và nên đổi gì.
 - Máy được giữ thức (`caffeinate`) suốt lần chạy, có thông báo macOS khi xong. Runner làm
   trong worktree riêng, không đụng checkout chính của bạn.
 
@@ -709,6 +715,7 @@ Danh sách đầy đủ kèm chú thích nằm trong `.factory/defaults.conf`. G
 | `FEATURE_BRANCH_PREFIX` / `BUG_BRANCH_PREFIX` | `factory/feat-` / `factory/fix-` | Tên nhánh |
 | `IMPLEMENT_MODEL` / `VERIFY_MODEL` | rỗng | Ví dụ dùng model mạnh nhất cho verifier |
 | `SUPERPOWERS_SCRIPT_DIRS` | rỗng (tự tìm) | Thư mục script của superpowers |
+| `RUN_RETENTION_DAYS` | 90 | Sau số ngày này, thư mục run chỉ còn `run.json` |
 
 **Quyền cho các skill của superpowers.** Các skill chạy script bằng đường dẫn tuyệt đối:
 `subagent-driven-development` dùng `sdd-workspace`, `task-brief`, `review-package`,
@@ -720,9 +727,10 @@ rồi cho phép đúng từng file, chỉ cho các vai trò làm việc (verifie
 
 ## 12. Khi issue bị trả về
 
-Đọc comment trên issue. Log đầy đủ nằm ở `.factory/local/runs/<run-id>/`: prompt, JSON của
-từng lần gọi claude, log gates, prove-test, test hồi quy, phản hồi giữa các vòng, và guidance
-cho bug. Worktree vẫn còn ở `.factory/local/worktrees/feat-N` hoặc `fix-N`.
+Đọc comment trên issue. Log đầy đủ nằm ở `.factory/local/runs/<run-id>/`: prompt, transcript
+của từng lần gọi claude, log gates, prove-test, test hồi quy, phản hồi giữa các vòng, và
+guidance cho bug. `.factory/bin/factory-history list` cho biết run-id, kết quả và lý do của
+từng lần chạy (xem [mục 13](#13-log-lịch-sử-và-cải-tiến-theo-thời-gian)). Worktree vẫn còn ở `.factory/local/worktrees/feat-N` hoặc `fix-N`.
 
 ```bash
 .factory/bin/factory-release 42             # xoá worktree, nhánh, trạng thái bug; về lại ready
@@ -735,7 +743,114 @@ công cụ đọc, dùng `factory-tools`. Với lệnh làm việc thông thư�
 
 ---
 
-## 13. Giới hạn và an toàn
+## 13. Log, lịch sử và cải tiến theo thời gian
+
+Mỗi lần chạy để lại đủ dữ liệu để trả lời hai câu hỏi: **lần này hỏng ở đâu** (debug), và
+**sau một thời gian, factory nên đổi gì** (cải tiến). Mọi thứ nằm trong `.factory/local/`,
+không lên GitHub, trừ khi bạn tự mang đi.
+
+```mermaid
+flowchart LR
+    RUN["factory-run"] --> DIR["runs/RUN_ID/<br/>prompt, transcript .gz,<br/>checks, gates, verifier"]
+    RUN --> RJ["runs/RUN_ID/run.json<br/>kết quả, lý do, từng vòng,<br/>chi phí, tool bị chặn"]
+    RJ -->|"thêm 1 dòng khi kết thúc"| IDX["history/runs.jsonl"]
+    GH["GitHub: PR merged / closed,<br/>review, commit bạn thêm,<br/>revert, root cause duyệt hay trả"] -->|"factory-history sync"| OUT["history/outcomes.jsonl"]
+    IDX --> STATS["factory-history stats"]
+    OUT --> STATS
+    STATS --> REV["/factory-review<br/>tìm mẫu lặp lại,<br/>đề xuất kèm bằng chứng"]
+    DIR -.->|"đọc transcript của run hỏng"| REV
+    REV -->|"bạn duyệt"| APPLY["sửa trong .factory/local/:<br/>config, prompt, settings, tools"]
+    APPLY --> DEC["decisions.md<br/>đổi gì, vì sao, kỳ vọng gì"]
+    DEC -.->|"lần review sau kiểm tra<br/>thay đổi có hiệu quả không"| REV
+```
+
+**Đọc sơ đồ này thế nào.** Bên trái là dữ liệu mà runner tự ghi trong lúc chạy. Ở giữa là
+dữ liệu chỉ có sau khi bạn đã quyết định trên GitHub: PR có được merge không, bạn phải sửa
+thêm bao nhiêu, có bị revert không. `sync` lấy phần này về. Bên phải là vòng cải tiến: AI
+đọc cả hai nguồn, đề xuất, và **chỉ bạn** quyết định áp dụng. Factory không bao giờ tự nới
+ràng buộc của chính nó.
+
+### Mỗi lần chạy ghi gì
+
+| File | Nội dung | Dùng để |
+|---|---|---|
+| `run.json` | phiên bản kit (commit, có `-dirty` nếu bạn sửa kit), các override đang dùng, config quan trọng, issue, loại, pha, **kết quả + nhóm lý do**, từng vòng (kết quả check theo nhóm, gates, prove-test, repro, diff, verdict của verifier), mọi lần gọi Claude (vai trò, session, model, chi phí, số lượt, tool bị chặn), PR, head sha, thời gian | thống kê, so sánh giữa các phiên bản kit |
+| `*.stream.jsonl.gz` | transcript đầy đủ của từng phiên Claude (`--output-format stream-json`): mọi lời agent nói, mọi tool gọi và kết quả | xem agent đi sai ở bước nào |
+| `checks-N.md`, `gates-N.log`, `prove-N.log`, `verify-*` | đầu ra của các bước kiểm tra tất định và của verifier | debug một vòng cụ thể |
+| `run.log` | toàn bộ log trên terminal | đọc lại như lúc chạy |
+
+Kết quả (`outcome`) và nhóm lý do (`reason_category`) là giá trị cố định, để đếm được:
+
+| `outcome` | Ý nghĩa | Ví dụ `reason_category` |
+|---|---|---|
+| `pr_opened` | đã mở draft PR | |
+| `root_cause_posted` | bug: đã đăng root cause, chờ bạn duyệt | |
+| `parked` | đã claim rồi trả về cho bạn | `check:protected_path`, `check:diff_too_large`, `rounds_exhausted`, `agent_blocked`, `agent_blocked_architecture`, `investigation_not_reproduced`, `claude_call_failed`, `verifier_no_verdict`, `runner_crashed` |
+| `invalid_issue` | issue không hợp lệ, trả về trước khi làm | `missing_handoff`, `hash_mismatch` |
+| `refused` | không chạy, không ghi gì | `untrusted_author`, `untrusted_editor`, `approval_missing`, `public_repo_tools` |
+| `claimed_elsewhere`, `queue_full`, `baseline_red`, `setup_failed`, `preflight_failed` | dừng trước khi làm | |
+
+Mỗi vòng còn ghi các check bị trượt theo nhóm (`existing_test_changed`, `not_proven`,
+`gates_red`, `no_new_test`, `repro_passes_unfixed`…), nên có thể biết check nào làm tốn
+vòng nhiều nhất.
+
+Lần chạy dry-run hoặc không có gì để chạy thì không ghi vào lịch sử.
+
+### `factory-history`
+
+```bash
+.factory/bin/factory-history list --last 20   # mỗi lần chạy một dòng: kết quả, lý do, số vòng, chi phí
+.factory/bin/factory-history show <run-id>    # run.json + danh sách file của lần chạy đó
+.factory/bin/factory-history sync             # lấy kết quả từ GitHub -> history/outcomes.jsonl
+.factory/bin/factory-history stats            # báo cáo; --since 2026-11-01, --json
+.factory/bin/factory-history prune            # dọn thư mục run cũ (runner tự gọi)
+```
+
+`sync` đọc lại mọi PR factory đã mở và mọi root cause đã đăng:
+
+- **PR:** đã merge chưa, bao lâu thì merge, có bị yêu cầu sửa không, bạn phải thêm bao nhiêu
+  commit sau factory (dấu hiệu bạn phải làm lại), có PR revert nào trỏ tới nó không, và nội
+  dung review (đã che bí mật).
+- **Root cause:** đã được duyệt (có lần chạy sửa sau đó), bị trả (issue đóng hoặc chuyển
+  `needs-info`), hay vẫn đang chờ, kèm comment của bạn sau khi root cause được đăng.
+
+Đọc transcript của một lần chạy:
+
+```bash
+gzip -dc .factory/local/runs/<run-id>/implementer-1.stream.jsonl.gz \
+  | jq -c 'select(.type == "assistant") | .message.content[]'
+```
+
+### Lưu giữ
+
+Transcript chiếm phần lớn dung lượng. Sau `RUN_RETENTION_DAYS` ngày (mặc định 90), runner
+xoá mọi thứ trong thư mục run cũ **trừ `run.json`**. `history/runs.jsonl`, `outcomes.jsonl`
+và `decisions.md` nhỏ nên được giữ mãi. Muốn giữ transcript lâu hơn thì tăng
+`RUN_RETENTION_DAYS` trong `.factory/local/config.conf`.
+
+### `/factory-review`: định kỳ xem lại
+
+Khoảng mỗi tháng, hoặc sau 10–20 issue, mở Claude Code ở repo và gõ `/factory-review`. Skill
+này:
+
+1. Chạy `sync` và `stats`, đọc `decisions.md`, kiểm tra các thay đổi trước có hiệu quả không
+   (so số liệu trước và sau ngày quyết định).
+2. Tìm mẫu lặp lại, ưu tiên theo mức độ tốn công của bạn: PR bị revert → PR bạn phải sửa
+   thêm → root cause bị trả → issue bị trả về → vòng lặp tốn kém → tool bị chặn → chi phí.
+3. Mở 2–3 lần chạy tiêu biểu cho mỗi mẫu, đọc check và transcript để thấy agent sai ở đâu.
+4. Đề xuất từng thay đổi kèm bằng chứng (run-id, số lần), kỳ vọng gì, đo bằng số nào. Thay
+   đổi có thể là config, override prompt hoặc quyền trong `.factory/local/`, quyền đọc qua
+   `factory-tools`, quy ước nên ghi vào `CLAUDE.md`, hoặc loại issue không nên gửi cho
+   factory nữa. Thay đổi đáng làm cho mọi repo thì được viết thành issue gợi ý cho
+   `factory-template`.
+5. Chỉ áp dụng những gì bạn duyệt, rồi ghi vào `decisions.md`, cả những đề xuất bạn từ chối,
+   để lần sau không đề xuất lại nếu không có bằng chứng mới.
+
+Skill không bao giờ sửa code của kit, và không tự áp dụng thay đổi.
+
+---
+
+## 14. Giới hạn và an toàn
 
 - **Các lớp bảo vệ, từ mạnh tới yếu:** branch protection trên GitHub và credential chỉ đọc
   → kiểm tra tất định sau mỗi lần chạy → quyền `dontAsk` với allowlist (agent không có
@@ -768,6 +883,7 @@ factory-template/            clone vào <repo>/.factory
   bin/factory-tools          quyền đọc MCP/CLI cho mọi phiên
   bin/factory-status         control room
   bin/factory-release        gỡ claim
+  bin/factory-history        lịch sử, kết quả PR, thống kê, dọn log cũ
   bin/factory-labels         tạo label
   gates.sh                   verdict tất định cho Node/TS
   prove-test.sh              test phải fail khi bỏ phần sửa
@@ -775,9 +891,10 @@ factory-template/            clone vào <repo>/.factory
   settings/*.json            quyền nền của các vai trò làm việc / verifier
   prompts/                   feature-implement, bug-investigate, bug-fix, revise,
                              verify-feature, verify-bug, pr-body-feature, pr-body-bug
-  skills/                    factory-feature, factory-bug, factory-status, factory-setup
+  skills/                    factory-feature, factory-bug, factory-status, factory-setup,
+                             factory-review
   lib/common.sh
-  tests/run.sh               144 kịch bản end-to-end
+  tests/run.sh               167 kịch bản end-to-end
   local/                     (tạo khi cài, không commit) dữ liệu trên máy của bạn
 ```
 
@@ -795,6 +912,8 @@ Dùng `gh` và `claude` giả lập, còn git, node, gates và worktree đều l
   không tái hiện được, điều tra sửa code sản phẩm, test không tái hiện lỗi, hướng sửa chạm
   vùng cấm, sửa test bị khoá.
 - **Quyền đọc và bảo mật:** quyền đọc cho mọi phiên, preflight lỗi, repo public, che bí mật.
+- **Lịch sử:** `run.json` và các nhóm lý do, transcript nén, `runs.jsonl`, `sync` (merge,
+  commit bạn thêm, yêu cầu sửa, revert, root cause duyệt hay bị trả), `stats`, `prune`.
 - **Cài đặt:** ba cách ignore, chạy lại an toàn, không ghi vào `.git`, bản clone kit luôn
   sạch, chạy từ bất kỳ thư mục nào, gỡ skill, override prompt, allowlist superpowers, hook
   theo vai trò.

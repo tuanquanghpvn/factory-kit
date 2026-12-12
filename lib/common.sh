@@ -103,6 +103,7 @@ load_config() {
   SUPERPOWERS_SCRIPT_DIRS=""
   CLAUDE_BIN="claude"; IMPLEMENT_MODEL=""; VERIFY_MODEL=""; CLAUDE_EXTRA_ARGS=""
   USE_CAFFEINATE=true; NOTIFY=true
+  RUN_RETENTION_DAYS=90
   FACTORY_CONFIG_FILES=""
   local f
   for f in "$FACTORY_KIT_DIR/defaults.conf" "$FACTORY_STATE_DIR/config.conf"; do
@@ -117,7 +118,7 @@ load_config() {
 
 # Create <kit>/local/ and its folders (idempotent).
 ensure_state_dirs() {
-  mkdir -p "$FACTORY_STATE_DIR/runs" "$FACTORY_STATE_DIR/bugs" "$FACTORY_WORKTREES" \
+  mkdir -p "$FACTORY_STATE_DIR/runs" "$FACTORY_STATE_DIR/bugs" "$FACTORY_WORKTREES" "$FACTORY_STATE_DIR/history" \
     "$FACTORY_DOCS/specs" "$FACTORY_DOCS/plans" "$FACTORY_DOCS/bugs" \
     "$FACTORY_STATE_DIR/prompts" "$FACTORY_STATE_DIR/settings"
 }
