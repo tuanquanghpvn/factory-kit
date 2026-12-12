@@ -117,11 +117,13 @@ setup; run good
 RD="$(ls -d .factory/local/runs/* | tail -n 1)"
 check "sdd-workspace allowed by absolute path" 'jq -e --arg r "Bash(bash $SP/subagent-driven-development/scripts/sdd-workspace:*)" ".permissions.allow | index(\$r)" "$RD/implementer-settings.json" >/dev/null'
 check "executing-plans task-done allowed" 'jq -e --arg r "Bash(bash $SP/executing-plans/scripts/task-done:*)" ".permissions.allow | index(\$r)" "$RD/implementer-settings.json" >/dev/null'
-check "workspace cleanup allowed inside this worktree only" 'jq -e --arg r "Bash(rm -rf $PWD/.factory/local/worktrees/feat-1/.superpowers/sdd/:*)" ".permissions.allow | index(\$r)" "$RD/implementer-settings.json" >/dev/null'
+check "workspace cleanup allowed inside this worktree only" 'jq -e --arg r "Bash(rm -rf $(pwd -P)/.factory/local/worktrees/feat-1/.superpowers/sdd/:*)" ".permissions.allow | index(\$r)" "$RD/implementer-settings.json" >/dev/null'
 check "git branch --show-current allowed (branch guard)" 'jq -e ".permissions.allow | index(\"Bash(git branch --show-current)\")" "$RD/implementer-settings.json" >/dev/null'
 check "no deny rule that would block the cleanup" '! jq -e ".permissions.deny | map(select(startswith(\"Bash(rm\"))) | length > 0" "$RD/implementer-settings.json" >/dev/null'
 check "verifier gets none of them" '! grep -q "sdd-workspace\|superpowers/sdd" "$RD/verifier-settings.json"'
-check "count logged" 'grep -q "superpowers helper scripts allowed: 6" "$RD/run.log"'
+# 6 scripts; on macOS the temp folder is a symlink, so each is allowed by both paths.
+SP_N=6; [ "$(cd "$SP" && pwd -P)" = "$SP" ] || SP_N=12
+check "count logged" 'grep -q "superpowers helper scripts allowed: $SP_N" "$RD/run.log"'
 check "rendered settings are valid JSON" 'jq empty "$RD/implementer-settings.json" "$RD/verifier-settings.json"'
 
 echo "== superpowers not installed -> run continues with a clear warning"
@@ -342,7 +344,8 @@ check "override used" '[ "$RC" -eq 0 ] && grep -q "REPO-SPECIFIC RULE" "$FAKE_CL
 
 echo "== guard: approved spec/plan context is read-only"
 setup
-check "blocks writes to .factory-context" '[ "$(printf "%s" "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"$PWD/.factory-context/spec.md\"}}" | FACTORY_RUN=1 FACTORY_WORKTREE="$PWD" FACTORY_BASE_SHA="$(git rev-parse HEAD)" bash "$KIT_SRC/hooks/guard.sh" >/dev/null 2>&1; echo $?)" = 2 ]'
+CTX_RC="$(printf '%s' "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"$PWD/.factory-context/spec.md\"}}" | FACTORY_RUN=1 FACTORY_WORKTREE="$PWD" FACTORY_BASE_SHA="$(git rev-parse HEAD)" bash "$KIT_SRC/hooks/guard.sh" >/dev/null 2>&1; echo $?)"
+check "blocks writes to .factory-context" '[ "$CTX_RC" = 2 ]'
 
 echo "== bug: investigate -> root cause posted -> waits for your approval"
 setup; make_bug 7
@@ -529,7 +532,7 @@ run good
 HR="$FACTORY_HUB_DIR/repos/me__demo"
 check "run exported to the hub after the run, tagged with the repo" '[ "$(wc -l < "$HR/runs.jsonl" | tr -d " ")" = 1 ] && [ "$(jq -r .repo "$HR/runs.jsonl")" = me__demo ] && [ "$(jq -r .title "$HR/runs.jsonl")" = "Add mul" ]'
 check "GitHub outcome fetched automatically" '[ "$(jq -r "select(.type == \"pr\") | .state" "$HR/outcomes.jsonl")" = OPEN ]'
-check "hub meta: kit version, repo path" '[ -n "$(jq -r .kit_commit "$HR/meta.json")" ] && [ "$(jq -r .path "$HR/meta.json")" = "$PWD" ]'
+check "hub meta: kit version, repo path" '[ -n "$(jq -r .kit_commit "$HR/meta.json")" ] && [ "$(jq -r .path "$HR/meta.json")" = "$(pwd -P)" ]'
 check "your overrides exported with a diff against the kit" 'grep -q "^+Always use the logger" "$HR/overrides/prompts/feature-implement.md.diff" && grep -q "^TEST_FILES_CMD=" "$HR/config.conf"'
 check "nothing written in the repo for the hub" '[ -z "$(git status --porcelain)" ] && [ -z "$(git -C .factory status --porcelain)" ]'
 HUBLIST="$("${B}factory-history" hub)"; HUBRC=$?
@@ -662,14 +665,18 @@ unset FACTORY_BATCH_POLL
 
 echo "== guard: investigator and fixer roles"
 setup
+# expect_guard / expect_gi EXPECTED ROLE JSON [LOCKED]: compare the hook's exit code
+# here, not inside an eval'd "$(...)": bash 3.2 misparses escaped quotes there.
+expect_guard() { [ "$(guard "$2" "$3")" = "$1" ]; }
+expect_gi() { [ "$(gi "$2" "$3" "${4:-}")" = "$1" ]; }
 gi() { printf '%s' "$2" | FACTORY_RUN=1 FACTORY_ROLE="$1" FACTORY_WORKTREE="$PWD" FACTORY_BASE_SHA="$(git rev-parse HEAD)" \
   FACTORY_LOCKED_FILES="${3:-}" bash "$KIT_SRC/hooks/guard.sh" >/dev/null 2>&1; echo $?; }
-check "investigator may add a new test" '[ "$(gi investigator "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"$PWD/test/new.test.js\"}}")" = 0 ]'
-check "investigator may write its report" '[ "$(gi investigator "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"$PWD/.factory-context/rootcause.md\"}}")" = 0 ]'
-check "investigator may not edit product code" '[ "$(gi investigator "{\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"$PWD/src/math.js\"}}")" = 2 ]'
-check "investigator may not edit the bug report" '[ "$(gi investigator "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"$PWD/.factory-context/bug.md\"}}")" = 2 ]'
-check "fixer may edit product code" '[ "$(gi fixer "{\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"$PWD/src/math.js\"}}" "test/add-strings.test.js")" = 0 ]'
-check "fixer may not edit a locked regression test" '[ "$(gi fixer "{\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"$PWD/test/add-strings.test.js\"}}" "test/add-strings.test.js")" = 2 ]'
+check "investigator may add a new test" 'expect_gi 0 investigator "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"$PWD/test/new.test.js\"}}"'
+check "investigator may write its report" 'expect_gi 0 investigator "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"$PWD/.factory-context/rootcause.md\"}}"'
+check "investigator may not edit product code" 'expect_gi 2 investigator "{\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"$PWD/src/math.js\"}}"'
+check "investigator may not edit the bug report" 'expect_gi 2 investigator "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"$PWD/.factory-context/bug.md\"}}"'
+check "fixer may edit product code" 'expect_gi 0 fixer "{\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"$PWD/src/math.js\"}}" "test/add-strings.test.js"'
+check "fixer may not edit a locked regression test" 'expect_gi 2 fixer "{\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"$PWD/test/add-strings.test.js\"}}" "test/add-strings.test.js"'
 
 echo "== guard hook"
 setup
@@ -679,18 +686,18 @@ guard() { # role json -> exit code
     bash "$G" >/dev/null 2>&1; echo $?
 }
 check "inactive outside runs" '[ "$(printf "{}" | bash "$G"; echo $?)" = 0 ]'
-check "blocks git push" '[ "$(guard implementer "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"npm test && git push origin x\"}}")" = 2 ]'
-check "blocks gh" '[ "$(guard implementer "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"gh pr merge 1\"}}")" = 2 ]'
-check "allows npm test" '[ "$(guard implementer "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"npm test\"}}")" = 0 ]'
-check "blocks editing an existing test" '[ "$(guard implementer "{\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"$PWD/test/add.test.js\"}}")" = 2 ]'
-check "allows a new test file" '[ "$(guard implementer "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"$PWD/test/new.test.js\"}}")" = 0 ]'
-check "blocks protected path" '[ "$(guard implementer "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\".factory/local.conf\"}}")" = 2 ]'
-check "blocks writes outside the worktree" '[ "$(guard implementer "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"/tmp/x.js\"}}")" = 2 ]'
-check "blocks .. escapes" '[ "$(guard implementer "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"$PWD/src/../../x.js\"}}")" = 2 ]'
-check "verifier cannot edit" '[ "$(guard verifier "{\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"$PWD/src/math.js\"}}")" = 2 ]'
-check "allows cleaning the superpowers workspace" '[ "$(guard implementer "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"rm -rf $PWD/.superpowers/sdd/plan\"}}")" = 0 ]'
-check "blocks rm with .. traversal" '[ "$(guard implementer "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"rm -rf $PWD/.superpowers/sdd/../../src\"}}")" = 2 ]'
-check "verifier cannot commit" '[ "$(guard verifier "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"git commit -am x\"}}")" = 2 ]'
+check "blocks git push" 'expect_guard 2 implementer "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"npm test && git push origin x\"}}"'
+check "blocks gh" 'expect_guard 2 implementer "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"gh pr merge 1\"}}"'
+check "allows npm test" 'expect_guard 0 implementer "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"npm test\"}}"'
+check "blocks editing an existing test" 'expect_guard 2 implementer "{\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"$PWD/test/add.test.js\"}}"'
+check "allows a new test file" 'expect_guard 0 implementer "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"$PWD/test/new.test.js\"}}"'
+check "blocks protected path" 'expect_guard 2 implementer "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\".factory/local.conf\"}}"'
+check "blocks writes outside the worktree" 'expect_guard 2 implementer "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"/tmp/x.js\"}}"'
+check "blocks .. escapes" 'expect_guard 2 implementer "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"$PWD/src/../../x.js\"}}"'
+check "verifier cannot edit" 'expect_guard 2 verifier "{\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"$PWD/src/math.js\"}}"'
+check "allows cleaning the superpowers workspace" 'expect_guard 0 implementer "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"rm -rf $PWD/.superpowers/sdd/plan\"}}"'
+check "blocks rm with .. traversal" 'expect_guard 2 implementer "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"rm -rf $PWD/.superpowers/sdd/../../src\"}}"'
+check "verifier cannot commit" 'expect_guard 2 verifier "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"git commit -am x\"}}"'
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]
