@@ -78,7 +78,7 @@ Step by step, including gate setup and multiple machines:
 /factory-run all          run every ready issue, one at a time
 /factory-run status       progress of what is running
 /factory-run stop         finish the current issue, start nothing new
-/factory-run stats        history and numbers
+/factory-run stats        dashboard: what runs, what waits for you, results, cost, what next
 /factory-run review       what to improve in this repository's setup
 /factory-run setup        give the agents read-only access to Sentry, logs, ...
 ```

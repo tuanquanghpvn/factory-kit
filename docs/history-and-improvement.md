@@ -8,12 +8,68 @@ Nothing goes to GitHub.
 
 ## Contents
 
+- [The dashboard: `factory-stats`](#the-dashboard-factory-stats)
 - [The improvement loop](#the-improvement-loop)
 - [What each run records](#what-each-run-records)
 - [`factory-history`](#factory-history)
 - [Retention](#retention)
 - [Reviewing a repository: `/factory-run review`](#reviewing-a-repository-factory-run-review)
 - [The hub: improving the kit across repositories](#the-hub-improving-the-kit-across-repositories)
+
+## The dashboard: `factory-stats`
+
+One screen with what matters, like Claude Code's `/usage`. In Claude Code:
+`/factory-run stats`. In a terminal: `.factory/bin/factory-stats`.
+
+```text
+Factory · you/app · last 30 days (since 2026-11-12)
+
+Now
+  Running                   #12 Add mul · 8.1 deterministic checks (3m)
+  Waiting for you           ██████░░░░  2 / 3  (draft PRs: #9 #11 · root causes: -)
+  Ready 4 · review changes 1 · handed back 1
+
+Delivered                                               vs previous 30 days
+  Runs                      18 (12 issue(s))
+  Draft PRs opened          9                           ▲ +3
+  PRs updated after review  2                           ▲ +2
+  Root causes posted        3                           = same
+  Handed back               4 (22%)                     ▼ -13 pts
+  Accepted in round 1       67%                         ▲ +12 pts
+  Rounds, time per run      1.4 rounds · 14 min
+
+On GitHub (synced within the hour)
+  Merged                    7 of 8 closed (88%)         ▲ +8 pts
+  Hours to merge            5.2
+  You added commits         2 PR(s) · reverted 0
+  Revised after your review 2 PR(s)
+  Root causes               3 approved · 0 rejected · 1 pending
+
+Usage (Claude Code estimate)
+  Cost                      $12.40 · $1.77 per merged PR
+  Claude sessions           61 · 1240 turns
+
+Top problems
+  Handed back               check:diff_too_large ×2 · rounds_exhausted ×1
+  Check failures            not_proven ×5 · gates_red ×3
+  Denied tools              Bash(make build) ×4
+
+Next
+  • Review the draft PRs of #9 #11: merge, or comment and add factory:changes-requested
+  • 18 runs since the review of 2026-10-02: /factory-run review
+```
+
+- **Now** comes from GitHub labels and the runs on this machine (`--no-live` skips it).
+  Numbers are issue numbers.
+- **Delivered** counts the runs in the period, compared with the period before. "Handed
+  back" is the share of runs that did work and were handed back.
+- **On GitHub** comes from `history/outcomes.jsonl`, refreshed after every run.
+- **Usage** adds up Claude Code's own cost estimate per call. It is API-equivalent: on a
+  subscription it shows relative cost, not a bill.
+- **Next** lists what needs you, and suggests `/factory-run review` after
+  `REVIEW_REMINDER_RUNS` (10) runs since the last decision in `decisions.md`.
+
+Options: `--days 7`, `--since 2026-11-01`, `--all`, `--json`.
 
 ## The improvement loop
 

@@ -108,6 +108,7 @@ load_config() {
   MAX_TEST_LINES=800; GENERATED_GLOBS="**/__snapshots__/** **/*.snap"
   HUB_DIR="${HOME:-~}/.factory-hub"; AUTO_EXPORT=true; HUB_INCLUDE_TEXT=true; SYNC_SETTLE_DAYS=30
   CLAUDE_PREFLIGHT=true; CLAUDE_PREFLIGHT_MODEL="haiku"
+  REVIEW_REMINDER_RUNS=10
   FACTORY_CONFIG_FILES=""
   local f
   for f in "$FACTORY_KIT_DIR/defaults.conf" "$FACTORY_STATE_DIR/config.conf"; do

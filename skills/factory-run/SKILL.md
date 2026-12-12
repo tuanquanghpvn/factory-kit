@@ -3,7 +3,7 @@ name: factory-run
 description: Runs and watches the local factory from this Claude session. Discusses with the human which ready GitHub issues to run, starts them in the background one at a time or in parallel, has the factory address the human's review of its draft PRs, reports progress and results, and stops work. Also shows what needs the human, history and statistics, reviews how the factory performs (this repository, or the kit across every repository), and sets up read-only MCP and CLI access for the factory's sessions. Use when the human types /factory-run, alone or with issue numbers or one of all, status, stop, stats, review, kit-review, setup.
 argument-hint: "[issue numbers | all | status | stop | stats | review | kit-review | setup]"
 disable-model-invocation: true
-allowed-tools: Bash(.factory/bin/factory-batch *) Bash(.factory/bin/factory-status *) Bash(.factory/bin/factory-run --dry-run *) Bash(.factory/bin/factory-history *) Bash(./bin/factory-history *) Bash(.factory/bin/factory-tools show *) Bash(.factory/bin/factory-tools check *) Bash(command -v *) Bash(gh repo view *) Bash(git rev-parse *) Bash(gzip -dc *) Bash(jq *) Bash(ls *) Read Glob Grep
+allowed-tools: Bash(.factory/bin/factory-stats *) Bash(.factory/bin/factory-batch *) Bash(.factory/bin/factory-status *) Bash(.factory/bin/factory-run --dry-run *) Bash(.factory/bin/factory-history *) Bash(./bin/factory-history *) Bash(.factory/bin/factory-tools show *) Bash(.factory/bin/factory-tools check *) Bash(command -v *) Bash(gh repo view *) Bash(git rev-parse *) Bash(gzip -dc *) Bash(jq *) Bash(ls *) Read Glob Grep
 ---
 
 # Factory: run and control room
@@ -33,7 +33,8 @@ from minutes to an hour and would block or time out here.
 | "Address my review on 12", "fix the PR comments" | [run.md](run.md), section Review changes |
 | `status`, progress, "how is it going", what needs me, the log of an issue | [status.md](status.md) |
 | `stop`, "stop after this one", "stop now" | [run.md](run.md), section Stop |
-| `stats`, history, "how did it go this month" | [status.md](status.md), section History and statistics |
+| `stats`, "how are we doing", numbers, cost | [status.md](status.md), section Dashboard |
+| History of runs, one run in detail | [status.md](status.md), section History and statistics |
 | `review`, "what should we improve" (this repository) | [review.md](review.md) |
 | `kit-review`, improve the kit from every repository | [kit-review.md](kit-review.md) |
 | `setup`, read access to Sentry, logs, metrics and the like | [setup.md](setup.md) |

@@ -14,6 +14,7 @@ factory-template/            cloned into <repo>/.factory
   bin/factory-run            the runner: feature, bug investigation, bug fix
   bin/factory-batch          background runs (one at a time or parallel), status, wait, stop
   bin/factory-status         the control room
+  bin/factory-stats          the dashboard: now, delivered, GitHub results, cost, next steps
   bin/factory-history        history, GitHub outcomes, statistics, hub export, retention
   bin/factory-tools          read-only MCP/CLI access for every session
   bin/factory-release        release a claim

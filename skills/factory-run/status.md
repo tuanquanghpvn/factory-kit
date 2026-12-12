@@ -1,7 +1,16 @@
 # Status, progress and statistics
 
 Answer from the factory's own commands. Change nothing. Keep answers short: summarize,
-do not paste whole reports.
+do not paste whole reports (the dashboard is the exception).
+
+## Dashboard
+
+For `stats`, "how are we doing", numbers or cost: run `.factory/bin/factory-stats` and
+show its output **verbatim in a code block**: it is designed to be read as is, like
+Claude Code's `/usage`. For another period add `--days 7`, `--since YYYY-MM-DD` or `--all`.
+After it, add at most two lines: what stands out, if anything (a jump in hand-backs, a
+falling merge rate, decisions piling up). For the reasons behind a number, continue with
+History and statistics below, or with [review.md](review.md).
 
 ## What needs the human
 
@@ -33,7 +42,7 @@ Details of one issue: `.factory/bin/factory-batch log N` (add `--lines 200` for 
 ## History and statistics
 
 - Recent runs: `.factory/bin/factory-history list`.
-- Numbers: `.factory/bin/factory-history stats --json` (`--since YYYY-MM-DD` for a period,
+- Detailed numbers: `.factory/bin/factory-history stats --json` (`--since YYYY-MM-DD` for a period,
   `--hub` for every repository on this machine). Run `.factory/bin/factory-history sync`
   first if the human asks about merges or reverts and the last run was long ago.
 - One run in detail: `.factory/bin/factory-history show RUN_ID`.

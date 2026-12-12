@@ -53,6 +53,7 @@ you and summarizes the results. If you close the session, the batch keeps runnin
 | "Two at a time" | `factory-batch start --all --parallel 2` |
 | "How is it going?" | `factory-batch status` |
 | "What is 12 doing?" | `factory-batch log 12` |
+| `/factory-run stats`, "how are we doing?" | `factory-stats`: the dashboard |
 | "Add 15" | `factory-batch add 15` |
 | "Address my review on 12" | adds `factory:changes-requested` to #12, then `factory-batch start 12` |
 | "Stop after this one" / "Stop now" | `factory-batch stop` / `factory-batch stop --now` |

@@ -494,6 +494,12 @@ check "stats: outcomes, merged PRs, reverts" '[ "$(jq .runs <<<"$S")" = 2 ] && [
 check "stats: check failures, verifier rejections, denied tools" 'jq -e ".check_failures | map(.key) | index(\"existing_test_changed\")" <<<"$S" >/dev/null && [ "$(jq .verifier.rejected <<<"$S")" -ge 1 ] && jq -e ".denied_tools | map(.key) | index(\"Bash(aws s3 ls)\")" <<<"$S" >/dev/null'
 REPORT="$("${B}factory-history" stats; "${B}factory-history" list; "${B}factory-history" show "$(jq -r .run_id "$RJ")")"
 check "stats, list and show are readable" 'grep -q "Check failures" <<<"$REPORT" && grep -q "existing_test_changed" <<<"$REPORT" && grep -q "pr_opened" <<<"$REPORT" && grep -q "\"outcome\"" <<<"$REPORT"'
+DASH="$("${B}factory-stats" 2>&1)"; DRC=$?
+check "dashboard: now, delivered, GitHub results, usage, top problems, next" '[ "$DRC" -eq 0 ] && for h in "Now" "Waiting for you" "Delivered" "Draft PRs opened" "On GitHub" "Merged" "Usage (Claude Code estimate)" "Top problems" "Next"; do grep -q "$h" <<<"$DASH" || exit 1; done'
+check "dashboard numbers: merged PR, reverts, rework, cost, denied tool" 'grep -q "Merged  *1 of 1 closed (100%)" <<<"$DASH" && grep -q "reverted 1" <<<"$DASH" && grep -q "You added commits  *1 PR" <<<"$DASH" && grep -q "Cost  *\$1.75" <<<"$DASH" && grep -q "Bash(aws s3 ls) ×3" <<<"$DASH" && grep -q "existing_test_changed ×1" <<<"$DASH"'
+check "dashboard JSON and options" '[ "$("${B}factory-stats" --json | jq .current.runs)" = 2 ] && [ "$("${B}factory-stats" --since 2099-01-01 --json | jq .current.runs)" = 0 ] && ! "${B}factory-stats" --no-live | grep -q "Waiting for you"'
+echo 'REVIEW_REMINDER_RUNS=2' >> .factory/local/config.conf
+check "dashboard suggests a review after enough runs" '"${B}factory-stats" --no-live | grep -q "2 runs since the start, never reviewed: /factory-run review"'
 OLD="$(ls -d .factory/local/runs/* | head -n 1)"; touch -t 202001010000 "$OLD"
 "${B}factory-history" prune --days 90 >/dev/null 2>&1
 check "prune: old run keeps only run.json, recent runs untouched" '[ "$(ls "$OLD")" = run.json ] && [ "$(ls "$(last_run_dir)" | wc -l)" -gt 5 ]'

@@ -39,6 +39,7 @@ it). Put your values in `.factory/local/config.conf`.
 | `CLAUDE_PREFLIGHT` / `CLAUDE_PREFLIGHT_MODEL` | `true` / `haiku` | A tiny `claude -p` call before claiming, so a sign-in or limit problem never leaves an issue stuck |
 | `SUPERPOWERS_SCRIPT_DIRS` | empty (found automatically) | Folders of superpowers helper scripts |
 | `RUN_RETENTION_DAYS` | 90 | After this, a run folder keeps only `run.json` |
+| `REVIEW_REMINDER_RUNS` | 10 | The dashboard suggests `/factory-run review` after this many runs since the last recorded decision |
 | `AUTO_EXPORT` | `true` | After each run: fetch GitHub outcomes and copy the history to the hub |
 | `HUB_DIR` | `~/.factory-hub` | The hub folder; the `FACTORY_HUB_DIR` environment variable overrides it |
 | `HUB_INCLUDE_TEXT` | `true` | `false`: the hub gets numbers and categories only |
