@@ -11,6 +11,10 @@
 #       N ...         these issues, in this order
 #       --parallel K  up to K issues at once (default 1: one after another)
 #   factory-batch add N ...           queue more issues in the running batch
+#   factory-batch review N ...        you reviewed these PRs: label their issues
+#                                     factory:changes-requested and run them (in the
+#                                     running batch, or a new one)
+# N is an issue number, or the number of the factory's PR for it.
 #   factory-batch status [--json]     running (issue, step, time), queued, finished
 #   factory-batch wait [--timeout S]  block until the batch ends, then print its status
 #   factory-batch log N [--lines L]   the end of issue N's log (current or last batch)
@@ -76,7 +80,8 @@ start)
       --all) ALL=1; shift ;;
       --parallel) PAR="${2:-}"; shift 2 ;;
       ''|*[!0-9]*) die "unknown argument: $1" ;;
-      *) LIST="$LIST $1"; shift ;;
+      *) N="$(resolve_issue_number "$1")" || die "#$1 is a pull request the factory did not open"
+         LIST="$LIST $N"; shift ;;
     esac
   done
   case "$PAR" in ''|*[!0-9]*|0) die "--parallel needs a number >= 1" ;; esac
@@ -116,11 +121,31 @@ add)
   [ $# -gt 0 ] || die "usage: factory-batch add N ..."
   worker_alive || die "no batch is running; start one with: factory-batch start N ..."
   B="$BATCHES/$(current_id)"
+  Q=""
   for n in "$@"; do
     case "$n" in ''|*[!0-9]*) die "not an issue number: $n" ;; esac
-    echo "$n" >> "$B/queue"
+    n="$(resolve_issue_number "$n")" || die "#$n is a pull request the factory did not open"
+    echo "$n" >> "$B/queue"; Q="$Q #$n"
   done
-  echo "queued in batch $(current_id): $*" ;;
+  echo "queued in batch $(current_id):$Q" ;;
+
+# ---------------------------------------------------------------------------
+review)
+  [ $# -gt 0 ] || die "usage: factory-batch review N ... (issue or PR numbers)"
+  require_cmd gh
+  ISSUES=""
+  for n in "$@"; do
+    case "$n" in ''|*[!0-9]*) die "not a number: $n" ;; esac
+    i="$(resolve_issue_number "$n")" || die "#$n is a pull request the factory did not open"
+    # The label is the request; it counts because you (this machine's gh account) apply it.
+    gh issue edit "$i" --remove-label "$LABEL_REVIEW" --add-label "$LABEL_CHANGES" >/dev/null \
+      || die "could not label #$i $LABEL_CHANGES"
+    echo "#$i: $LABEL_CHANGES$( [ "$i" = "$n" ] || echo " (PR #$n)")"
+    ISSUES="$ISSUES $i"
+  done
+  # shellcheck disable=SC2086
+  if worker_alive; then "$KIT/bin/factory-batch" add $ISSUES
+  else "$KIT/bin/factory-batch" start $ISSUES; fi ;;
 
 # ---------------------------------------------------------------------------
 stop)
@@ -332,6 +357,6 @@ __worker)
     sleep "$POLL"
   done ;;
 
--h|--help|help) sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//' ;;
+-h|--help|help) sed -n '2,29p' "$0" | sed 's/^# \{0,1\}//' ;;
 *) die "unknown command: $cmd (see --help)" ;;
 esac

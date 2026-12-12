@@ -30,7 +30,7 @@ from minutes to an hour and would block or time out here.
 |---|---|
 | Nothing (bare `/factory-run`) | [status.md](status.md) "What needs the human", then [run.md](run.md) from step 2: propose what to run |
 | Issue numbers, `all`, "run ...", "add 15 to it" | [run.md](run.md): agree first, then start |
-| "Address my review on 12", "fix the PR comments" | [run.md](run.md), section Review changes |
+| "Address the comments on 57" (a PR or issue number), "fix the PR comments" | [run.md](run.md), section Review changes |
 | `status`, progress, "how is it going", what needs me, the log of an issue | [status.md](status.md) |
 | `stop`, "stop after this one", "stop now" | [run.md](run.md), section Stop |
 | `stats`, "how are we doing", numbers, cost | [status.md](status.md), section Dashboard |

@@ -92,9 +92,9 @@ You can also talk normally once it is running: "how is it going?", "stop after t
    approve the plan.
 2. `/factory-new` in the same session. Approve the issue it drafts.
 3. `/factory-run` (any machine with the factory installed).
-4. Review the draft PR `feat: …`. Happy: merge it. Not yet: leave review comments, add
-   `factory:changes-requested` to the issue (or ask `/factory-run` to), and run it again.
-   The factory works through each comment and answers it on the PR.
+4. Review the draft PR `feat: …`. Happy: merge it. Not yet: you and other reviewers
+   comment on it, then tell `/factory-run` "address the comments on 57" (the PR number is
+   fine). The factory works through every comment and answers each on the PR.
 
 **Bug, root cause unknown.**
 1. `/factory-new` with what you know. Confirm the **expected behavior**.

@@ -39,6 +39,8 @@ it). Put your values in `.factory/local/config.conf`.
 | `CLAUDE_PREFLIGHT` / `CLAUDE_PREFLIGHT_MODEL` | `true` / `haiku` | A tiny `claude -p` call before claiming, so a sign-in or limit problem never leaves an issue stuck |
 | `SUPERPOWERS_SCRIPT_DIRS` | empty (found automatically) | Folders of superpowers helper scripts |
 | `RUN_RETENTION_DAYS` | 90 | After this, a run folder keeps only `run.json` |
+| `REVIEW_COMMENTS_FROM` | `everyone` | Whose PR comments the review loop addresses: `everyone` (collaborators only on a public repository), `collaborators` (owners, organization members, collaborators) or `allowed` (`ALLOWED_AUTHORS`). Starting the loop is always `ALLOWED_AUTHORS`' decision |
+| `REVIEW_BOTS` | `false` | Also address comments by bots (GitHub Apps such as AI reviewers or CI, which only repository admins install), whatever `REVIEW_COMMENTS_FROM` says |
 | `REVIEW_REMINDER_RUNS` | 10 | The dashboard suggests `/factory-run review` after this many runs since the last recorded decision |
 | `AUTO_EXPORT` | `true` | After each run: fetch GitHub outcomes and copy the history to the hub |
 | `HUB_DIR` | `~/.factory-hub` | The hub folder; the `FACTORY_HUB_DIR` environment variable overrides it |

@@ -36,9 +36,12 @@ where the limits are.
   `ALLOWED_AUTHORS` put `factory:ready-to-implement` back after the investigation. Only
   their comments reach the fixer.
 - **Review requests are checked the same way.** `factory:changes-requested` counts only
-  when someone in `ALLOWED_AUTHORS` applied it, and only their PR comments reach the
-  agent. A review comment cannot change the rules: an item asking to break one is
-  declined.
+  when someone in `ALLOWED_AUTHORS` applied it. By default every reviewer's PR comments
+  then reach the agent (`REVIEW_COMMENTS_FROM=everyone`), so on a private repository
+  your collaborators can steer a revision you start. On a public repository, where anyone
+  can comment, only collaborators' comments are used. Set `REVIEW_COMMENTS_FROM=allowed`
+  to take only your own. A review comment cannot change the rules: an item asking to break
+  one is declined, and the runner checks the result as strictly as the first run.
 - **The factory never merges.** The result is always a draft PR.
 
 ## What leaves your machine

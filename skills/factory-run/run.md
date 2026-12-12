@@ -96,15 +96,16 @@ Summarize, in this order:
 
 When the human has reviewed a draft PR and wants the factory to address their comments:
 
-1. Their comments must be on the PR: a review, inline comments, or plain comments. Only
-   comments by people in `ALLOWED_AUTHORS`, written after the factory last handed the PR
-   over, are used.
-2. The issue (not the PR) gets the label `factory:changes-requested`. The human adds it on
-   GitHub. If they ask you in this conversation to address their review on a specific
-   issue, that is the explicit request: add the label for that issue
-   (`gh issue edit N --remove-label factory:awaiting-review --add-label factory:changes-requested`).
-3. Start it like any issue (`factory-batch start N`, or it is picked up by `start --all`).
-   Review changes run before new work, and the review limit does not hold them back.
+1. The comments must be on the PR: reviews, inline comments, or plain comments, written
+   after the factory last handed the PR over. By default every reviewer's comments count
+   (`REVIEW_COMMENTS_FROM=everyone`; on a public repository, collaborators only); bots'
+   comments only with `REVIEW_BOTS=true`.
+2. The human starts it. When they ask you to address the review on a PR or an issue
+   ("address the comments on 57"), that is the explicit request: run
+   `.factory/bin/factory-batch review 57`. The number may be the PR's or the issue's; it
+   labels the issue `factory:changes-requested` and starts it (or adds it to the running
+   batch). They can also add the label on GitHub and run `/factory-run`.
+3. Review changes run before new work, and the review limit does not hold them back.
 
 The agent works through the comments with `superpowers:receiving-code-review`: each one is
 fixed, declined with a technical reason, or answered. The runner checks the whole PR

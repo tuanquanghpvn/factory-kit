@@ -283,11 +283,11 @@ sequenceDiagram
     participant A as Agent (receiving-code-review)
     participant V as Verifier
 
-    U->>GH: review comments on the PR
-    U->>GH: label the issue factory:changes-requested
+    U->>GH: you and other reviewers comment on the PR
+    U->>GH: label the issue factory:changes-requested (factory-batch review N)
     U->>R: /factory-run (goes before new work)
     R->>GH: who applied the label? (must be in ALLOWED_AUTHORS)
-    R->>GH: comments by ALLOWED_AUTHORS since the last handover
+    R->>GH: reviewers' comments since the last handover
     R->>R: worktree at the PR's head on origin (keeps commits you pushed)
     loop up to MAX_ROUNDS
         R->>A: the review, numbered R1..Rn
@@ -302,13 +302,18 @@ sequenceDiagram
 ```
 
 1. **You review** on GitHub: a review, inline comments or plain comments on the PR.
-2. **You add `factory:changes-requested` to the issue** (or ask `/factory-run` to).
-   Whoever applies it must be in `ALLOWED_AUTHORS`; the runner checks the label history.
+2. **You start it**: `/factory-run` "address the comments on 57" (the PR's number or the
+   issue's), or `.factory/bin/factory-batch review 57`, or add `factory:changes-requested`
+   to the issue on GitHub. Whoever applies the label must be in `ALLOWED_AUTHORS`; the
+   runner checks the label history. Other reviewers can comment, but only you decide when
+   their review is complete.
 3. **The runner picks it before new work**, and `MAX_REVIEW` does not hold it back. It
-   finds the open PR of the issue's branch, and collects the comments written by people
-   in `ALLOWED_AUTHORS` after the factory last handed the PR over. Nobody else's comments
-   reach the agent. With nothing to address, it puts the label back to `awaiting-review`
-   and says why.
+   finds the open PR of the issue's branch and collects the comments written after the
+   factory last handed the PR over: by default **every reviewer's**
+   (`REVIEW_COMMENTS_FROM=everyone`). On a public repository, where anyone can comment,
+   it takes collaborators' comments only. Bots' comments count only with
+   `REVIEW_BOTS=true`. With nothing to address, it puts the label back to
+   `awaiting-review` and says why.
 4. **It starts from the PR as it is on origin**, including commits you pushed yourself.
    The PR body carries a hidden marker with the commit where the change started, so the
    size limits and the "don't edit existing tests" rule apply to the whole PR, as for the

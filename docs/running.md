@@ -55,7 +55,7 @@ you and summarizes the results. If you close the session, the batch keeps runnin
 | "What is 12 doing?" | `factory-batch log 12` |
 | `/factory-run stats`, "how are we doing?" | `factory-stats`: the dashboard |
 | "Add 15" | `factory-batch add 15` |
-| "Address my review on 12" | adds `factory:changes-requested` to #12, then `factory-batch start 12` |
+| "Address the comments on 57" | `factory-batch review 57`: 57 may be the PR or the issue; labels the issue `factory:changes-requested` and runs it |
 | "Stop after this one" / "Stop now" | `factory-batch stop` / `factory-batch stop --now` |
 
 Progress shows the runner's step for each issue: 3 worktree, 4 claim, 5 and 6 bug
@@ -70,6 +70,7 @@ verifier, 10 draft PR. The number after the dot is the round (`8.2` = checks, ro
 .factory/bin/factory-batch status                  # running: issue, step, time; queue; results
 .factory/bin/factory-batch wait                    # block until the batch ends
 .factory/bin/factory-batch log 12
+.factory/bin/factory-batch review 57               # you reviewed PR 57 (or issue 57): address the comments
 .factory/bin/factory-batch stop [--now]
 
 .factory/bin/factory-run                           # one issue, in the foreground: the oldest ready one

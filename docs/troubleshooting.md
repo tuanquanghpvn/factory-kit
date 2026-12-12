@@ -87,7 +87,8 @@ To skip this check, set `CLAUDE_PREFLIGHT=false`.
 | Already claimed (exit 4) | Another run or machine holds the issue; `factory-release` if that is stale |
 | `factory:changes-requested` not applied by someone in `ALLOWED_AUTHORS` | Only allowed people can ask the factory to revise; apply the label yourself |
 | No open pull request | The PR was merged or closed; nothing to revise |
-| No review comments to address | Comment on the PR first; only comments after the last handover count. The label goes back to `awaiting-review` |
+| No review comments to address | Comment on the PR first; only comments after the last handover count, from the reviewers `REVIEW_COMMENTS_FROM` allows. The label goes back to `awaiting-review` |
+| A pull request the factory did not open | The number given is a PR whose branch is not `factory/feat-N` or `factory/fix-N` |
 
 ## Skills are not this kit's version
 

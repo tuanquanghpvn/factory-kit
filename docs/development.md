@@ -95,8 +95,10 @@ plays scenarios chosen by `FAKE_SCENARIO`. It covers:
   comments, the queue limit not holding it back, a fast-forward push to the same PR, one
   answer per item posted on the PR, an unanswered item costing a round, nothing new since
   the last handover, a batch taking review changes first, a bug PR keeping its test
-  locked, release keeping the PR. Also the verifier's severities and checklist and the TDD
-  prompts.
+  locked, release keeping the PR, every reviewer's comments by default, collaborators only
+  on a public repository, bots only with `REVIEW_BOTS`, `allowed` mode, PR numbers accepted
+  (`factory-run 100`, `factory-batch review 100`), a PR the factory did not open refused.
+  Also the verifier's severities and checklist and the TDD prompts.
 - **Hub:** export after each run, overrides with diffs, numbers-only mode, `AUTO_EXPORT`
   off, settled PRs not fetched again, two repositories and their shared failures.
 - **Install:** the three ignore modes, safe re-runs, nothing written in `.git`, a clean kit

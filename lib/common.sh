@@ -109,6 +109,7 @@ load_config() {
   HUB_DIR="${HOME:-~}/.factory-hub"; AUTO_EXPORT=true; HUB_INCLUDE_TEXT=true; SYNC_SETTLE_DAYS=30
   CLAUDE_PREFLIGHT=true; CLAUDE_PREFLIGHT_MODEL="haiku"
   REVIEW_REMINDER_RUNS=10
+  REVIEW_COMMENTS_FROM=everyone; REVIEW_BOTS=false
   FACTORY_CONFIG_FILES=""
   local f
   for f in "$FACTORY_KIT_DIR/defaults.conf" "$FACTORY_STATE_DIR/config.conf"; do
@@ -434,6 +435,22 @@ gh_last_labeled() { # $1 issue, $2 label
 }
 
 gh_repo_visibility() { gh repo view --json visibility | jq -r '.visibility // "UNKNOWN"'; }
+
+# resolve_issue_number N : N may be an issue or the factory's pull request for it
+# (issues and PRs share GitHub's numbering). Prints the issue number; fails for a PR
+# the factory did not open.
+resolve_issue_number() {
+  local head m
+  head="$(gh pr view "$1" --json headRefName 2>/dev/null | jq -r '.headRefName // empty' 2>/dev/null || true)"
+  [ -n "$head" ] || { printf '%s\n' "$1"; return 0; }
+  case "$head" in
+    "$FEATURE_BRANCH_PREFIX"*) m="${head#"$FEATURE_BRANCH_PREFIX"}" ;;
+    "$BUG_BRANCH_PREFIX"*) m="${head#"$BUG_BRANCH_PREFIX"}" ;;
+    *) return 1 ;;
+  esac
+  case "$m" in ''|*[!0-9]*) return 1 ;; esac
+  printf '%s\n' "$m"
+}
 
 word_in_list() { # $1 word, $2 space-separated list
   case " $2 " in *" $1 "*) return 0 ;; esac
