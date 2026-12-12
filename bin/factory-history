@@ -3,14 +3,21 @@
 #
 #   factory-history list [--last N]          recent runs, one line each
 #   factory-history show RUN_ID              one run's run.json and its files
-#   factory-history sync                     fetch what happened next on GitHub:
+#   factory-history sync [--quiet]           fetch what happened next on GitHub:
 #                                            PR merged/closed, review feedback, commits
 #                                            you added, reverts, root causes approved
 #                                            or rejected -> history/outcomes.jsonl
-#   factory-history stats [--since DATE] [--json]
+#                                            (PRs settled for SYNC_SETTLE_DAYS are kept as is)
+#   factory-history export [--quiet]         copy this repo's history into the hub
+#                                            (HUB_DIR, default ~/.factory-hub)
+#   factory-history hub                      repositories in the hub, last export
+#   factory-history stats [--hub] [--since DATE] [--json]
 #                                            success rates, rounds, failure categories,
 #                                            verifier rejections, denied tools, cost,
-#                                            time to merge, rework, reverts
+#                                            time to merge, rework, reverts;
+#                                            --hub: every repo in the hub, by repo,
+#                                            by kit version, failures shared by repos
+# AUTO_EXPORT=true (the default) runs sync and export after every run.
 #   factory-history prune [--days N]         keep only run.json in run folders older than
 #                                            N days (default RUN_RETENTION_DAYS)
 #
@@ -19,6 +26,9 @@
 #   runs/<run-id>/run.json      structured summary of that run
 #   history/runs.jsonl          one line per run (copy of run.json), kept forever
 #   history/outcomes.jsonl      what happened on GitHub afterwards (rewritten by sync)
+# Hub (HUB_DIR, outside every repo):
+#   repos/<owner__repo>/        runs.jsonl, outcomes.jsonl, config.conf, overrides/, meta.json
+#   kit-decisions.md            changes made to the kit itself (/factory-kit-review)
 
 set -euo pipefail
 # Resolve symlinks (global install links these scripts into ~/.local/bin).
@@ -37,7 +47,26 @@ H="$FACTORY_STATE_DIR/history"
 RUNS="$H/runs.jsonl"
 OUTCOMES="$H/outcomes.jsonl"
 RUNS_DIR="$FACTORY_STATE_DIR/runs"
-mkdir -p "$H"
+QUIET=0
+say() { [ "$QUIET" -eq 1 ] || log "$@"; }
+
+kit_commit() {
+  local c; c="$(git -C "$KIT" rev-parse --short=12 HEAD 2>/dev/null || echo unknown)"
+  [ -z "$(git -C "$KIT" status --porcelain -- . ':!local' 2>/dev/null)" ] || c="$c-dirty"
+  printf '%s' "$c"
+}
+
+# Folder name of this repository in the hub: owner__repo, cached in local/hub-id.
+hub_repo_id() {
+  local f="$FACTORY_STATE_DIR/hub-id" id=""
+  if [ -s "$f" ]; then cat "$f"; return 0; fi
+  id="$(gh repo view --json nameWithOwner 2>/dev/null | jq -r '.nameWithOwner // empty' 2>/dev/null || true)"
+  if [ -z "$id" ]; then
+    id="$(basename "$1")-$(printf '%s' "$1" | cksum | cut -d' ' -f1)"
+  fi
+  id="$(printf '%s' "$id" | sed 's#/#__#g; s#[^A-Za-z0-9._-]#_#g')"
+  printf '%s\n' "$id" > "$f"; printf '%s' "$id"
+}
 
 cmd="${1:-list}"; [ $# -gt 0 ] && shift
 
@@ -79,24 +108,34 @@ prune)
 
 # ---------------------------------------------------------------------------
 sync)
+  [ "${1:-}" = "--quiet" ] && QUIET=1
   require_cmd gh
   ROOT="$(main_root)"; cd "$ROOT"
+  [ -s "$RUNS" ] || { say "no runs recorded yet"; exit 0; }
   gh auth status >/dev/null 2>&1 || die "gh is not authenticated (gh auth login)"
-  [ -s "$RUNS" ] || { log "no runs recorded yet"; exit 0; }
+  PREV="$H/outcomes.prev.jsonl"
+  if [ -f "$OUTCOMES" ]; then cp "$OUTCOMES" "$PREV"; else : > "$PREV"; fi
   OK="$ALLOWED_AUTHORS"; [ -n "$OK" ] || OK="$(gh_me)"
   NOW="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   TMP="$(mktemp "${TMPDIR:-/tmp}/factory-history.XXXXXX")"
-  trap 'rm -f "$TMP" "$TMP".*' EXIT
+  trap 'rm -f "$TMP" "$TMP".* "$PREV"' EXIT
+  # A PR merged or closed more than SYNC_SETTLE_DAYS ago will not change: keep its line.
+  jq -c --argjson days "$SYNC_SETTLE_DAYS" 'select(.type == "pr" and (.state == "MERGED" or .state == "CLOSED")
+      and (((.merged_at // .closed_at // "2999-01-01T00:00:00Z") | fromdateiso8601) < (now - $days * 86400)))' \
+    "$PREV" > "$TMP.settled" 2>/dev/null || : > "$TMP.settled"
 
   # Reverts: merged PRs whose title starts with "Revert", matched to factory PRs below.
+  : > "$TMP.reverts"
   gh pr list --state merged --search "Revert in:title" --limit 200 --json number,title,body,url,mergedAt \
     > "$TMP.reverts" 2>/dev/null || echo '[]' > "$TMP.reverts"
 
-  prs=0
+  prs=0; kept=0
   while IFS="$(printf '\t')" read -r url issue kind head run; do
     [ -n "$url" ] || continue
+    old="$(jq -c --arg u "$url" 'select(.pr_url == $u)' "$TMP.settled" | head -n 1)"
+    if [ -n "$old" ]; then printf '%s\n' "$old" >> "$TMP"; kept=$((kept + 1)); continue; fi
     gh pr view "$url" --json number,url,title,state,createdAt,mergedAt,closedAt,reviews,comments,commits \
-      > "$TMP.pr" 2>/dev/null || { log "could not read $url"; continue; }
+      > "$TMP.pr" 2>/dev/null || { say "could not read $url"; continue; }
     jq -c --arg issue "$issue" --arg kind "$kind" --arg head "$head" --arg run "$run" --arg now "$NOW" \
       --slurpfile rv "$TMP.reverts" '
       . as $p
@@ -126,6 +165,9 @@ sync)
   rcs=0
   while IFS="$(printf '\t')" read -r issue at run; do
     [ -n "$issue" ] || continue
+    # An approved root cause stays approved.
+    old="$(jq -c --arg r "$run" 'select(.type == "root_cause" and .run_id == $r and .state == "approved")' "$PREV" | head -n 1)"
+    if [ -n "$old" ]; then printf '%s\n' "$old" >> "$TMP"; kept=$((kept + 1)); continue; fi
     approved_by_run="$(jq -s --argjson n "$issue" --arg at "$at" \
       'map(select(.issue == $n and (.phases | index("fix")) and .started_at >= $at)) | length' "$RUNS")"
     gh issue view "$issue" --json state,labels,comments > "$TMP.issue" 2>/dev/null || echo '{}' > "$TMP.issue"
@@ -148,18 +190,82 @@ sync)
     rcs=$((rcs + 1))
   done < <(jq -r 'select(.outcome == "root_cause_posted") | [(.issue | tostring), .ended_at, .run_id] | @tsv' "$RUNS")
 
-  mv "$TMP" "$OUTCOMES"
-  log "synced $prs PR(s) and $rcs root cause(s) -> $OUTCOMES" ;;
+  : >> "$TMP"; mv "$TMP" "$OUTCOMES"
+  say "synced $prs PR(s) and $rcs root cause(s), kept $kept settled -> $OUTCOMES" ;;
+
+# ---------------------------------------------------------------------------
+export)
+  [ "${1:-}" = "--quiet" ] && QUIET=1
+  ROOT="$(main_root)"; cd "$ROOT"
+  [ -s "$RUNS" ] || { say "no runs recorded yet"; exit 0; }
+  ID="$(hub_repo_id "$ROOT")"
+  mkdir -p "$HUB_DIR/repos"; chmod 700 "$HUB_DIR" 2>/dev/null || true
+  DEST="$HUB_DIR/repos/$ID"; NEW="$HUB_DIR/repos/.$ID.tmp.$$"
+  rm -rf "$NEW"; mkdir -p "$NEW"
+  if [ "$HUB_INCLUDE_TEXT" = true ]; then STRIP='.'; else STRIP='del(.title, .reason, .feedback)'; fi
+  jq -c --arg repo "$ID" ". + {repo: \$repo} | $STRIP" "$RUNS" > "$NEW/runs.jsonl"
+  if [ -s "$OUTCOMES" ]; then jq -c --arg repo "$ID" ". + {repo: \$repo} | $STRIP" "$OUTCOMES" > "$NEW/outcomes.jsonl"
+  else : > "$NEW/outcomes.jsonl"; fi
+  # Your settings for this repo: which defaults did not fit, and what you told the agents.
+  if [ -f "$FACTORY_STATE_DIR/config.conf" ]; then
+    if [ "$HUB_INCLUDE_TEXT" = true ]; then
+      grep -E '^[A-Z_][A-Z0-9_]*=' "$FACTORY_STATE_DIR/config.conf" | scrub_secrets > "$NEW/config.conf" || true
+    else
+      grep -oE '^[A-Z_][A-Z0-9_]*=' "$FACTORY_STATE_DIR/config.conf" | sed 's/=$//' > "$NEW/config.conf" || true
+    fi
+  fi
+  n_over=0
+  if [ "$HUB_INCLUDE_TEXT" = true ]; then
+    for d in prompts settings; do
+      for f in "$FACTORY_STATE_DIR/$d"/*; do
+        [ -f "$f" ] || continue
+        mkdir -p "$NEW/overrides/$d"; b="$(basename "$f")"
+        scrub_secrets < "$f" > "$NEW/overrides/$d/$b"
+        if [ -f "$KIT/$d/$b" ]; then diff -u "$KIT/$d/$b" "$f" | scrub_secrets > "$NEW/overrides/$d/$b.diff" || true
+        else echo "(no file of this name in the kit: added by this repo)" > "$NEW/overrides/$d/$b.diff"; fi
+        n_over=$((n_over + 1))
+      done
+    done
+  fi
+  jq -n --arg id "$ID" --arg root "$ROOT" --arg kit "$(kit_commit)" \
+     --arg remote "$(git -C "$KIT" remote get-url origin 2>/dev/null || true)" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+     --argjson runs "$(wc -l < "$NEW/runs.jsonl" | tr -d ' ')" --argjson outs "$(wc -l < "$NEW/outcomes.jsonl" | tr -d ' ')" \
+     --argjson over "$n_over" --arg text "$HUB_INCLUDE_TEXT" \
+     '{repo: $id, path: $root, kit_commit: $kit, kit_remote: $remote, exported_at: $at,
+       runs: $runs, outcomes: $outs, overrides: $over, include_text: ($text == "true")}' > "$NEW/meta.json"
+  rm -rf "$DEST.old"; [ -d "$DEST" ] && mv "$DEST" "$DEST.old"
+  mv "$NEW" "$DEST"; rm -rf "$DEST.old"
+  say "exported $(jq .runs "$DEST/meta.json") run(s) to $DEST" ;;
+
+# ---------------------------------------------------------------------------
+hub)
+  echo "hub: $HUB_DIR"
+  [ -d "$HUB_DIR/repos" ] || { echo "(empty: runs are exported here after each run when AUTO_EXPORT=true)"; exit 0; }
+  printf '%-40s %6s %9s %-18s %s\n' REPO RUNS OUTCOMES KIT EXPORTED
+  for m in "$HUB_DIR"/repos/*/meta.json; do
+    [ -f "$m" ] || continue
+    jq -r '[.repo, (.runs | tostring), (.outcomes | tostring), .kit_commit, .exported_at] | @tsv' "$m" \
+      | while IFS="$(printf '\t')" read -r a b c d e; do printf '%-40s %6s %9s %-18s %s\n' "$a" "$b" "$c" "$d" "$e"; done
+  done
+  if [ -f "$HUB_DIR/kit-decisions.md" ]; then echo "kit decisions: $HUB_DIR/kit-decisions.md"; fi ;;
 
 # ---------------------------------------------------------------------------
 stats)
-  SINCE=""; AS_JSON=0
+  SINCE=""; AS_JSON=0; HUB=0
   while [ $# -gt 0 ]; do
-    case "$1" in --since) SINCE="$2"; shift 2 ;; --json) AS_JSON=1; shift ;; *) die "unknown argument: $1" ;; esac
+    case "$1" in --since) SINCE="$2"; shift 2 ;; --json) AS_JSON=1; shift ;; --hub) HUB=1; shift ;; *) die "unknown argument: $1" ;; esac
   done
-  [ -s "$RUNS" ] || { echo "no runs recorded yet"; exit 0; }
-  [ -f "$OUTCOMES" ] || : > "$OUTCOMES"
-  STATS="$(jq -n --arg since "$SINCE" --slurpfile runs "$RUNS" --slurpfile outs "$OUTCOMES" '
+  if [ "$HUB" -eq 1 ]; then
+    TMPS="$(mktemp -d "${TMPDIR:-/tmp}/factory-hub.XXXXXX")"; trap 'rm -rf "$TMPS"' EXIT
+    cat "$HUB_DIR"/repos/*/runs.jsonl > "$TMPS/runs.jsonl" 2>/dev/null || true
+    cat "$HUB_DIR"/repos/*/outcomes.jsonl > "$TMPS/outcomes.jsonl" 2>/dev/null || true
+    RUNS="$TMPS/runs.jsonl"; OUTCOMES="$TMPS/outcomes.jsonl"
+    [ -s "$RUNS" ] || { echo "the hub $HUB_DIR has no runs yet"; exit 0; }
+  else
+    [ -s "$RUNS" ] || { echo "no runs recorded yet"; exit 0; }
+    [ -f "$OUTCOMES" ] || : > "$OUTCOMES"
+  fi
+  STATS="$(jq -n --arg since "$SINCE" --argjson hub "$HUB" --slurpfile runs "$RUNS" --slurpfile outs "$OUTCOMES" '
     def count_by(f): group_by(f) | map({key: (.[0] | f), count: length}) | sort_by(-.count);
     def avg: if length > 0 then (add / length * 10 | round / 10) else null end;
     def pct(a; b): if b > 0 then (a / b * 100 | round) else null end;
@@ -200,7 +306,36 @@ stats)
               reverted: ($P | map(select(.reverted)) | length)},
         root_causes: ($RC | count_by(.state)),
         kit_versions: ($R | count_by(.kit.commit))
-      }')"
+      }
+      | if $hub == 1 then . + {
+          repos: ($R | map(.repo) | unique | length),
+          by_repo: ($R | group_by(.repo) | map(. as $g | ($g[0].repo) as $repo
+            | ($P | map(select(.repo == $repo))) as $gp
+            | {repo: $repo, runs: length,
+               pr_opened: (map(select(.outcome == "pr_opened")) | length),
+               parked: (map(select(.outcome == "parked")) | length),
+               merged: ($gp | map(select(.merged)) | length),
+               merge_pct: pct($gp | map(select(.merged)) | length; $gp | map(select(.state != "OPEN")) | length),
+               reworked: ($gp | map(select((.commits_after_factory // 0) > 0)) | length),
+               reverted: ($gp | map(select(.reverted)) | length),
+               cost_usd: (map(.claude.cost_usd // 0) | add * 100 | round / 100)})),
+          by_kit: ($R | group_by(.kit.commit) | map(. as $g | ($g | map(.run_id)) as $kids
+            | ($P | map(select(.run_id as $r | $kids | index($r)))) as $gp
+            | ($g | map(select(.outcome == "pr_opened"))) as $go
+            | {kit: $g[0].kit.commit, first_run: ($g | map(.started_at) | min), runs: length,
+               repos: ($g | map(.repo) | unique | length),
+               parked_pct: pct($g | map(select(.outcome == "parked")) | length; $g | map(select(.outcome as $o | ["pr_opened","parked","root_cause_posted"] | index($o))) | length),
+               first_round_accept_pct: pct($go | map(select(.rounds_to_accept == 1)) | length; $go | length),
+               merge_pct: pct($gp | map(select(.merged)) | length; $gp | map(select(.state != "OPEN")) | length),
+               reworked: ($gp | map(select((.commits_after_factory // 0) > 0)) | length)}) | sort_by(.first_run)),
+          # The same failure in several repositories points at the kit, not at one repo.
+          shared_failures: ([$R[] | .repo as $repo
+              | ((.rounds[]?.categories[]? | {key: ("check:" + .), repo: $repo}),
+                 (select(.outcome == "parked") | {key: ("parked:" + (.reason_category // "-")), repo: $repo}),
+                 (.claude.calls[]?.denied[]? | {key: ("denied:" + .), repo: $repo}))]
+            | group_by(.key) | map({key: .[0].key, count: length, repos: (map(.repo) | unique)})
+            | map(select((.repos | length) > 1)) | sort_by(-(.repos | length), -.count))
+        } else . end')"
   if [ "$AS_JSON" -eq 1 ]; then printf '%s\n' "$STATS"; exit 0; fi
   jq -r '
     def rows(t): if length == 0 then "  (none)" else (.[] | "  \(.count | tostring | .[0:6])  \(.key // "-")") end;
@@ -218,9 +353,17 @@ stats)
     "", "PRs (after sync): \(.prs.tracked) tracked, \(.prs.merged) merged, \(.prs.closed_unmerged) closed unmerged, \(.prs.open) open; merge rate \(.prs.merge_pct // "-")%",
     "  avg hours to merge \(.prs.avg_hours_to_merge // "-"), changes requested on \(.prs.changes_requested), you added commits to \(.prs.reworked_after_factory), reverted \(.prs.reverted)",
     "", "Root causes (after sync):", (.root_causes | rows("")),
-    "", "Kit versions used:", (.kit_versions | rows(""))' <<<"$STATS"
+    "", "Kit versions used:", (.kit_versions | rows("")),
+    (if .repos then
+      ("", "Repositories in the hub: \(.repos)",
+       (.by_repo[] | "  \(.repo): \(.runs) run(s), \(.pr_opened) PR(s), \(.parked) handed back, \(.merged) merged (\(.merge_pct // "-")%), reworked \(.reworked), reverted \(.reverted), $\(.cost_usd)"),
+       "", "By kit version (oldest first):",
+       (.by_kit[] | "  \(.kit) from \(.first_run): \(.runs) run(s) in \(.repos) repo(s), handed back \(.parked_pct // "-")%, round-1 accept \(.first_round_accept_pct // "-")%, merged \(.merge_pct // "-")%, reworked \(.reworked)"),
+       "", "Failures shared by several repositories (likely the kit):",
+       (if (.shared_failures | length) == 0 then "  (none)" else (.shared_failures[] | "  \(.count | tostring | .[0:6])  \(.key)  in \(.repos | join(", "))") end))
+     else empty end)' <<<"$STATS"
   [ -s "$OUTCOMES" ] || echo $'\n(no GitHub outcomes yet: run factory-history sync)' ;;
 
--h|--help|help) sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//' ;;
+-h|--help|help) sed -n '2,36p' "$0" | sed 's/^# \{0,1\}//' ;;
 *) die "unknown command: $cmd (see --help)" ;;
 esac

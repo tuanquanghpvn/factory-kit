@@ -103,7 +103,12 @@ finalize_run() { # exit code
   for f in "$RUN_DIR"/*.stream.jsonl; do [ -f "$f" ] && gzip -q -f "$f"; done
   case "$OUTCOME_SET" in
     nothing_to_do|dry_run) ;;
-    *) mkdir -p "$ST/history"; jq -c . "$RJ" >> "$ST/history/runs.jsonl" ;;
+    *) mkdir -p "$ST/history"; jq -c . "$RJ" >> "$ST/history/runs.jsonl"
+       if [ "$AUTO_EXPORT" = true ]; then
+         # Read-only GitHub calls, then a local copy into the hub. Never fails the run.
+         "$KIT/bin/factory-history" sync --quiet || log "history sync failed (run $KIT/bin/factory-history sync to see why)"
+         "$KIT/bin/factory-history" export --quiet || log "export to the hub failed (run $KIT/bin/factory-history export to see why)"
+       fi ;;
   esac
 }
 

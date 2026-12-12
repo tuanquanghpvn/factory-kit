@@ -104,6 +104,7 @@ load_config() {
   CLAUDE_BIN="claude"; IMPLEMENT_MODEL=""; VERIFY_MODEL=""; CLAUDE_EXTRA_ARGS=""
   USE_CAFFEINATE=true; NOTIFY=true
   RUN_RETENTION_DAYS=90
+  HUB_DIR="${HOME:-~}/.factory-hub"; AUTO_EXPORT=true; HUB_INCLUDE_TEXT=true; SYNC_SETTLE_DAYS=30
   FACTORY_CONFIG_FILES=""
   local f
   for f in "$FACTORY_KIT_DIR/defaults.conf" "$FACTORY_STATE_DIR/config.conf"; do
@@ -113,6 +114,7 @@ load_config() {
     FACTORY_CONFIG_FILES="$FACTORY_CONFIG_FILES $f"
   done
   [ -n "${FACTORY_CLAUDE_BIN:-}" ] && CLAUDE_BIN="$FACTORY_CLAUDE_BIN"
+  [ -n "${FACTORY_HUB_DIR:-}" ] && HUB_DIR="$FACTORY_HUB_DIR"
   return 0
 }
 

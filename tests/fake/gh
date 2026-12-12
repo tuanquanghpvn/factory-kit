@@ -44,7 +44,7 @@ case "$1 ${2:-}" in
   "api repos/"*)
     n="$(printf '%s' "$2" | sed -E 's|.*/issues/([0-9]+)/events$|\1|')"
     jq --argjson n "$n" 'map(select(.number == $n))[0].events // []' "$I" ;;
-  "repo view") jq -n --arg v "${FAKE_GH_VISIBILITY:-PRIVATE}" '{nameWithOwner: "me/demo", visibility: $v}' ;;
+  "repo view") jq -n --arg v "${FAKE_GH_VISIBILITY:-PRIVATE}" '{nameWithOwner: $r, visibility: $v}' --arg r "${FAKE_GH_REPO:-me/demo}" ;;
   "label list")
     jq -n '[ "factory:ready-to-implement","factory:in-progress","factory:awaiting-review","factory:needs-info",
              "factory:verified","factory:rejected","factory:fix-review","factory:feature","factory:bug" ] | map({name: .})' ;;

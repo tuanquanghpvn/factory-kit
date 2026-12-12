@@ -23,6 +23,7 @@ setup() { # [exclude|gitignore|no-ignore] -> fresh world in $W, cwd = repo, $B =
   local mode="${1:-exclude}"
   W="$(mktemp -d)"
   export FAKE_GH_DIR="$W/gh" FAKE_CLAUDE_DIR="$W/claude"
+  export FACTORY_HUB_DIR="${HUB_OVERRIDE:-$W/hub}"   # never the real ~/.factory-hub
   mkdir -p "$FAKE_GH_DIR" "$FAKE_CLAUDE_DIR"; echo '[]' > "$FAKE_GH_DIR/issues.json"
   export PATH="$HERE/fake:$PATH"
   # A superpowers plugin laid out like Claude Code's plugin cache.
@@ -229,7 +230,7 @@ check "local data folders created inside .factory/local" 'for d in runs bugs his
 check "personal config created, defaults commented out" 'grep -q "^# MAX_REVIEW=3" .factory/local/config.conf && grep -q "^TEST_FILES_CMD" .factory/local/config.conf'
 check "nothing of the factory inside .git" '[ ! -e .git/factory ]'
 check "kit clone ignores its local data" '[ -z "$(git -C .factory status --porcelain)" ]'
-check "skills installed with the kit marker" 'for n in factory-feature factory-bug factory-status factory-setup factory-review; do grep -q "installed by factory-template" "$W/skills/$n/SKILL.md" || exit 1; done'
+check "skills installed with the kit marker" 'for n in factory-feature factory-bug factory-status factory-setup factory-review factory-kit-review; do grep -q "installed by factory-template" "$W/skills/$n/SKILL.md" || exit 1; done'
 check "decisions log created for /factory-review" '[ -f .factory/local/decisions.md ]'
 check "skills call .factory/bin" 'grep -q ".factory/bin/factory-feature" "$W/skills/factory-feature/SKILL.md" && ! grep -q "command -v factory-feature" "$W/skills/factory-feature/SKILL.md"'
 check "labels created" 'grep -q "factory:fix-review" "$FAKE_GH_DIR/labels.log"'
@@ -473,6 +474,53 @@ approve "$BUG_N"
 run bug-good "$BUG_N"
 "${B}factory-history" sync >/dev/null 2>&1
 check "sync: root cause approved once the fix ran" '[ "$(jq -r "select(.type == \"root_cause\") | .state" "$H/outcomes.jsonl")" = approved ] && [ "$(jq -r .phases[0] "$(last_run_dir)/run.json")" = fix ]'
+
+echo "== hub: each run is copied to ~/.factory-hub automatically"
+setup
+run good --dry-run
+check "dry run exports nothing" '[ ! -e "$FACTORY_HUB_DIR/repos" ]'
+cp .factory/prompts/feature-implement.md .factory/local/prompts/feature-implement.md
+echo "Always use the logger in src/log.js, never console.log." >> .factory/local/prompts/feature-implement.md
+run good
+HR="$FACTORY_HUB_DIR/repos/me__demo"
+check "run exported to the hub after the run, tagged with the repo" '[ "$(wc -l < "$HR/runs.jsonl" | tr -d " ")" = 1 ] && [ "$(jq -r .repo "$HR/runs.jsonl")" = me__demo ] && [ "$(jq -r .title "$HR/runs.jsonl")" = "Add mul" ]'
+check "GitHub outcome fetched automatically" '[ "$(jq -r "select(.type == \"pr\") | .state" "$HR/outcomes.jsonl")" = OPEN ]'
+check "hub meta: kit version, repo path" '[ -n "$(jq -r .kit_commit "$HR/meta.json")" ] && [ "$(jq -r .path "$HR/meta.json")" = "$PWD" ]'
+check "your overrides exported with a diff against the kit" 'grep -q "^+Always use the logger" "$HR/overrides/prompts/feature-implement.md.diff" && grep -q "^TEST_FILES_CMD=" "$HR/config.conf"'
+check "nothing written in the repo for the hub" '[ -z "$(git status --porcelain)" ] && [ -z "$(git -C .factory status --porcelain)" ]'
+HUBLIST="$("${B}factory-history" hub)"; HUBRC=$?
+check "hub lists the repository" '[ "$HUBRC" -eq 0 ] && grep -q "me__demo" <<<"$HUBLIST"'
+echo 'HUB_INCLUDE_TEXT=false' >> .factory/local/config.conf
+"${B}factory-history" export >/dev/null 2>&1
+check "HUB_INCLUDE_TEXT=false: numbers and categories only" '[ "$(jq -r .title "$HR/runs.jsonl")" = null ] && [ ! -e "$HR/overrides" ] && grep -qx "TEST_FILES_CMD" "$HR/config.conf" && [ "$(jq .outcome "$HR/runs.jsonl")" = "\"pr_opened\"" ]'
+# A PR merged long ago is settled: sync keeps its line and no longer asks GitHub.
+P="$FAKE_GH_DIR/prs.json"
+jq '.[0] |= (.state = "MERGED" | .mergedAt = "2020-01-02T00:00:00Z" | .createdAt = "2020-01-01T00:00:00Z")' "$P" > "$P.tmp" && mv "$P.tmp" "$P"
+"${B}factory-history" sync >/dev/null 2>&1
+jq '.[0].commits += [{oid: "later"}]' "$P" > "$P.tmp" && mv "$P.tmp" "$P"
+V1="$(grep -c "^gh pr view" "$FAKE_GH_DIR/calls.log")"
+"${B}factory-history" sync >/dev/null 2>&1
+check "sync: settled PR kept, not fetched again" '[ "$(grep -c "^gh pr view" "$FAKE_GH_DIR/calls.log")" = "$V1" ] && [ "$(jq "select(.type == \"pr\") | .commits_after_factory" .factory/local/history/outcomes.jsonl)" = 0 ] && [ "$(jq -r "select(.type == \"pr\") | .state" .factory/local/history/outcomes.jsonl)" = MERGED ]'
+printf 'AUTO_EXPORT=false\n' >> .factory/local/config.conf
+rm -rf "$FACTORY_HUB_DIR"
+run good 1
+check "AUTO_EXPORT=false: recorded locally, hub untouched" '[ "$(wc -l < .factory/local/history/runs.jsonl | tr -d " ")" = 2 ] && [ ! -e "$FACTORY_HUB_DIR" ]'
+
+echo "== hub: several repositories, failures they share"
+export HUB_OVERRIDE; HUB_OVERRIDE="$(mktemp -d)"
+FAKE_GH_REPO=me/alpha; export FAKE_GH_REPO
+setup
+FAKE_DENY="Bash(pnpm why)" run protected
+FAKE_GH_REPO=me/beta
+setup
+FAKE_DENY="Bash(pnpm why)" run protected
+run good --dry-run
+S="$("${B}factory-history" stats --hub --json)"
+check "stats --hub: both repositories, by repo and by kit version" '[ "$(jq .repos <<<"$S")" = 2 ] && [ "$(jq "[.by_repo[].repo] | sort | join(\",\")" -r <<<"$S")" = "me__alpha,me__beta" ] && [ "$(jq ".by_kit | length" <<<"$S")" -ge 1 ]'
+check "stats --hub: a failure seen in both repos is flagged as shared" '[ "$(jq -r ".shared_failures[] | select(.key == \"parked:check:protected_path\") | .repos | join(\",\")" <<<"$S")" = "me__alpha,me__beta" ] && jq -e ".shared_failures | map(.key) | index(\"denied:Bash(pnpm why)\")" <<<"$S" >/dev/null'
+REPORT="$("${B}factory-history" stats --hub; "${B}factory-history" hub)"
+check "stats --hub and hub are readable" 'grep -q "Failures shared by several repositories" <<<"$REPORT" && grep -q "me__alpha" <<<"$REPORT" && grep -q "me__beta" <<<"$REPORT"'
+unset HUB_OVERRIDE FAKE_GH_REPO
 
 echo "== guard: investigator and fixer roles"
 setup

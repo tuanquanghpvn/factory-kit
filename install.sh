@@ -52,6 +52,7 @@ if [ "$UNINSTALL" -eq 1 ]; then
     fi
   done
   log "to remove the factory from this repository: rm -rf .factory, and drop /.factory/ from .gitignore or .git/info/exclude"
+  log "the hub keeps this repository's history: ${FACTORY_HUB_DIR:-$HOME/.factory-hub}/repos/ (delete its folder if you want it gone)"
   exit 0
 fi
 
@@ -136,7 +137,7 @@ chmod +x "$HERE"/bin/* "$HERE/gates.sh" "$HERE/prove-test.sh" "$HERE/hooks/guard
 
 # --- 2. Claude Code skills -------------------------------------------------------
 if [ -z "$SKILLS" ]; then
-  case "$(ask "Install the factory skills (/factory-feature, /factory-bug, /factory-status, /factory-setup, /factory-review) into $SKILL_DIR? [Y/n]" y)" in
+  case "$(ask "Install the factory skills (/factory-feature, /factory-bug, /factory-status, /factory-setup, /factory-review, /factory-kit-review) into $SKILL_DIR? [Y/n]" y)" in
     n|N|no) SKILLS=no ;; *) SKILLS=yes ;;
   esac
 fi
@@ -173,6 +174,7 @@ Done. Next:
   3. optional, once, in Claude Code: /factory-setup   read-only MCP/CLI access for every session
   4. feature: brainstorm -> plan -> /factory-feature -> $REL/bin/factory-run
      bug:     /factory-bug -> $REL/bin/factory-run -> approve root cause -> $REL/bin/factory-run
-  5. now and then: $REL/bin/factory-history stats, and /factory-review to decide what to improve
+  5. now and then: /factory-review (this repo) and /factory-kit-review (the kit, from every repo)
+History of each run is copied to the hub ${FACTORY_HUB_DIR:-~/.factory-hub} after every run (AUTO_EXPORT).
 Update the kit later with: git -C $REL pull
 EOF

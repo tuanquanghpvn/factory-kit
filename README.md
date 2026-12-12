@@ -116,11 +116,13 @@ khác hẳn để verify. Bug được chia hai pha, với một điểm dừng 
 | Cài đặt hoặc cài lại (một lần, chạy lại được) | | `.factory/install.sh` |
 | Gỡ claim của một issue để chạy lại | | `.factory/bin/factory-release N` |
 | Xem lịch sử chạy, kết quả PR, thống kê | | `.factory/bin/factory-history` |
-| Định kỳ xem lại và cải tiến factory | `/factory-review` | |
+| Định kỳ xem lại và cải tiến factory cho repo này | `/factory-review` | |
+| Cải tiến chính kit, dựa trên mọi repo | `/factory-kit-review` | `.factory/bin/factory-history stats --hub` |
 
 Gõ lệnh dài quá thì thêm alias, ví dụ `alias fr=.factory/bin/factory-run` trong `~/.zshrc`.
 
-`/factory-feature`, `/factory-bug`, `/factory-status`, `/factory-setup` và `/factory-review` là **skill**,
+`/factory-feature`, `/factory-bug`, `/factory-status`, `/factory-setup`, `/factory-review` và
+`/factory-kit-review` là **skill**,
 được `install.sh` copy vào `~/.claude/skills/`. Đây là nơi duy nhất ngoài repo mà installer
 ghi vào: Claude Code chỉ tìm skill ở đó hoặc ở `.claude/skills/` của repo. Skill luôn gọi
 `.factory/bin/…` của repo bạn đang mở, nên một bản dùng chung được cho mọi repo. Bạn gọi
@@ -689,6 +691,7 @@ rm -rf .factory                          # gỡ hẳn khỏi repo, rồi xoá d�
 
 - `/factory-status` hoặc `.factory/bin/factory-status`: thứ cần bạn hiện trước tiên.
 - `/factory-review` khoảng mỗi tháng: xem factory đang tốn công bạn ở đâu và nên đổi gì.
+- `/factory-kit-review` khi đã dùng factory ở vài repo: sửa chính kit dựa trên lỗi chung.
 - Máy được giữ thức (`caffeinate`) suốt lần chạy, có thông báo macOS khi xong. Runner làm
   trong worktree riêng, không đụng checkout chính của bạn.
 
@@ -716,6 +719,10 @@ Danh sách đầy đủ kèm chú thích nằm trong `.factory/defaults.conf`. G
 | `IMPLEMENT_MODEL` / `VERIFY_MODEL` | rỗng | Ví dụ dùng model mạnh nhất cho verifier |
 | `SUPERPOWERS_SCRIPT_DIRS` | rỗng (tự tìm) | Thư mục script của superpowers |
 | `RUN_RETENTION_DAYS` | 90 | Sau số ngày này, thư mục run chỉ còn `run.json` |
+| `AUTO_EXPORT` | `true` | Sau mỗi lần chạy: lấy kết quả từ GitHub và copy lịch sử vào hub |
+| `HUB_DIR` | `~/.factory-hub` | Thư mục hub; biến môi trường `FACTORY_HUB_DIR` ghi đè |
+| `HUB_INCLUDE_TEXT` | `true` | `false`: hub chỉ có số liệu và nhóm lý do |
+| `SYNC_SETTLE_DAYS` | 30 | PR đã merge/đóng quá số ngày này thì không hỏi lại GitHub |
 
 **Quyền cho các skill của superpowers.** Các skill chạy script bằng đường dẫn tuyệt đối:
 `subagent-driven-development` dùng `sdd-workspace`, `task-brief`, `review-package`,
@@ -746,8 +753,10 @@ công cụ đọc, dùng `factory-tools`. Với lệnh làm việc thông thư�
 ## 13. Log, lịch sử và cải tiến theo thời gian
 
 Mỗi lần chạy để lại đủ dữ liệu để trả lời hai câu hỏi: **lần này hỏng ở đâu** (debug), và
-**sau một thời gian, factory nên đổi gì** (cải tiến). Mọi thứ nằm trong `.factory/local/`,
-không lên GitHub, trừ khi bạn tự mang đi.
+**sau một thời gian, factory nên đổi gì** (cải tiến). Dữ liệu của từng repo nằm trong
+`.factory/local/`. Sau mỗi lần chạy, nó được tự động copy vào **hub** `~/.factory-hub`, một
+thư mục trên máy giống `~/.claude`, để cải tiến chính kit dựa trên nhiều project (xem
+[phần Hub](#hub-cải-tiến-kit-từ-nhiều-project)). Không có gì lên GitHub.
 
 ```mermaid
 flowchart LR
@@ -802,11 +811,19 @@ Lần chạy dry-run hoặc không có gì để chạy thì không ghi vào l�
 .factory/bin/factory-history list --last 20   # mỗi lần chạy một dòng: kết quả, lý do, số vòng, chi phí
 .factory/bin/factory-history show <run-id>    # run.json + danh sách file của lần chạy đó
 .factory/bin/factory-history sync             # lấy kết quả từ GitHub -> history/outcomes.jsonl
-.factory/bin/factory-history stats            # báo cáo; --since 2026-11-01, --json
+.factory/bin/factory-history export           # copy lịch sử repo này vào hub
+.factory/bin/factory-history hub              # các repo trong hub, lần export gần nhất
+.factory/bin/factory-history stats            # báo cáo; --since 2026-11-01, --json, --hub
 .factory/bin/factory-history prune            # dọn thư mục run cũ (runner tự gọi)
 ```
 
-`sync` đọc lại mọi PR factory đã mở và mọi root cause đã đăng:
+Khi `AUTO_EXPORT=true` (mặc định), runner tự chạy `sync` rồi `export` ở cuối mỗi lần chạy,
+nên bạn không phải chạy tay. Nếu bước này lỗi (mất mạng, `gh` hết phiên) thì lần chạy vẫn
+thành công, log ghi lại lỗi và lần sau sẽ đồng bộ bù.
+
+`sync` đọc lại các PR factory đã mở và các root cause đã đăng. PR đã merge hoặc đóng quá
+`SYNC_SETTLE_DAYS` ngày (mặc định 30) được giữ nguyên, không hỏi lại GitHub, để việc chạy tự
+động sau mỗi lượt vẫn nhanh. Dữ liệu lấy về gồm:
 
 - **PR:** đã merge chưa, bao lâu thì merge, có bị yêu cầu sửa không, bạn phải thêm bao nhiêu
   commit sau factory (dấu hiệu bạn phải làm lại), có PR revert nào trỏ tới nó không, và nội
@@ -841,12 +858,63 @@ này:
 4. Đề xuất từng thay đổi kèm bằng chứng (run-id, số lần), kỳ vọng gì, đo bằng số nào. Thay
    đổi có thể là config, override prompt hoặc quyền trong `.factory/local/`, quyền đọc qua
    `factory-tools`, quy ước nên ghi vào `CLAUDE.md`, hoặc loại issue không nên gửi cho
-   factory nữa. Thay đổi đáng làm cho mọi repo thì được viết thành issue gợi ý cho
-   `factory-template`.
+   factory nữa. Nếu hub có repo khác, skill so repo này với chúng: vấn đề repo nào cũng gặp
+   là của kit, được chuyển sang `/factory-kit-review`.
 5. Chỉ áp dụng những gì bạn duyệt, rồi ghi vào `decisions.md`, cả những đề xuất bạn từ chối,
    để lần sau không đề xuất lại nếu không có bằng chứng mới.
 
 Skill không bao giờ sửa code của kit, và không tự áp dụng thay đổi.
+
+### Hub: cải tiến kit từ nhiều project
+
+Một mẫu lỗi chỉ thấy ở một repo thường do repo đó (test chậm, thiếu quy ước). Mẫu lặp lại ở
+nhiều repo với cùng phiên bản kit thì do kit: prompt thiếu bước, check sai, giá trị mặc định
+không hợp. Hub gom dữ liệu của mọi repo trên máy để phân biệt hai loại này.
+
+```mermaid
+flowchart LR
+    HA["repo A/.factory/local<br/>history, config, prompts"] -->|"sau mỗi lần chạy"| R
+    HB["repo B/.factory/local<br/>history, config, prompts"] -->|"sau mỗi lần chạy"| R
+    subgraph HUB["~/.factory-hub"]
+        R["repos/owner__repo/<br/>runs.jsonl, outcomes.jsonl,<br/>config.conf, overrides/*.diff, meta.json"]
+        KD["kit-decisions.md"]
+    end
+    R --> ST["factory-history stats --hub<br/>theo repo, theo phiên bản kit,<br/>lỗi chung của nhiều repo"]
+    ST --> KR["/factory-kit-review<br/>đề xuất sửa kit kèm bằng chứng"]
+    KR -->|"bạn duyệt"| BR["nhánh mới trong bản clone<br/>factory-template, chạy test, commit"]
+    BR -->|"ghi quyết định"| KD
+    BR --> PULL["mỗi repo cập nhật kit:<br/>git -C .factory pull"]
+```
+
+**Đọc sơ đồ này thế nào.** Mỗi repo vẫn giữ dữ liệu của mình trong `.factory/local/`. Sau mỗi
+lần chạy, runner ghi đè bản copy của repo đó trong hub, nên hub luôn khớp với repo. Từ hub,
+`stats --hub` cho ba góc nhìn:
+
+- **Theo repo:** repo nào hay bị trả về, merge ít, phải sửa nhiều.
+- **Theo phiên bản kit:** mỗi commit của kit tốt hơn hay tệ hơn bản trước. Các repo cập nhật
+  kit vào lúc khác nhau, nên so theo phiên bản chứ không theo ngày.
+- **Lỗi chung** (`shared_failures`): check trượt, lý do bị trả về, tool bị chặn xuất hiện ở
+  từ hai repo trở lên.
+
+`/factory-kit-review` còn đọc `overrides/*.diff`: nếu hai repo cùng phải thêm một quy tắc vào
+cùng một prompt, quy tắc đó nên nằm trong kit. Skill chỉ sửa kit khi bạn duyệt, trên một nhánh
+mới trong bản clone `factory-template` (không sửa `.factory/` đã cài), chạy `tests/run.sh`,
+commit, và chỉ push khi bạn yêu cầu. Quyết định được ghi vào `~/.factory-hub/kit-decisions.md`
+kèm phiên bản kit, để lần review sau kiểm tra thay đổi có hiệu quả không.
+
+| Hub chứa | Nội dung |
+|---|---|
+| `repos/<owner__repo>/runs.jsonl` | mọi lần chạy của repo, như `run.json`, thêm trường `repo` |
+| `repos/<owner__repo>/outcomes.jsonl` | kết quả trên GitHub |
+| `repos/<owner__repo>/config.conf` | các cấu hình repo đã đổi |
+| `repos/<owner__repo>/overrides/` | prompt và quyền repo đã sửa, kèm `.diff` so với kit |
+| `repos/<owner__repo>/meta.json` | phiên bản kit, đường dẫn repo, lần export gần nhất |
+| `kit-decisions.md` | các thay đổi đã làm cho kit |
+
+Hub không bao giờ chứa transcript hay code. Đặt `HUB_INCLUDE_TEXT=false` nếu chỉ muốn số liệu
+và nhóm lý do, không có tiêu đề issue, comment review hay override. `FACTORY_HUB_DIR` đổi vị
+trí hub, `AUTO_EXPORT=false` tắt việc tự động copy. Gỡ factory khỏi một repo không xoá dữ
+liệu của repo đó trong hub.
 
 ---
 
@@ -883,7 +951,7 @@ factory-template/            clone vào <repo>/.factory
   bin/factory-tools          quyền đọc MCP/CLI cho mọi phiên
   bin/factory-status         control room
   bin/factory-release        gỡ claim
-  bin/factory-history        lịch sử, kết quả PR, thống kê, dọn log cũ
+  bin/factory-history        lịch sử, kết quả PR, thống kê, export vào hub, dọn log cũ
   bin/factory-labels         tạo label
   gates.sh                   verdict tất định cho Node/TS
   prove-test.sh              test phải fail khi bỏ phần sửa
@@ -892,9 +960,9 @@ factory-template/            clone vào <repo>/.factory
   prompts/                   feature-implement, bug-investigate, bug-fix, revise,
                              verify-feature, verify-bug, pr-body-feature, pr-body-bug
   skills/                    factory-feature, factory-bug, factory-status, factory-setup,
-                             factory-review
+                             factory-review, factory-kit-review
   lib/common.sh
-  tests/run.sh               167 kịch bản end-to-end
+  tests/run.sh               180 kịch bản end-to-end
   local/                     (tạo khi cài, không commit) dữ liệu trên máy của bạn
 ```
 
@@ -914,6 +982,8 @@ Dùng `gh` và `claude` giả lập, còn git, node, gates và worktree đều l
 - **Quyền đọc và bảo mật:** quyền đọc cho mọi phiên, preflight lỗi, repo public, che bí mật.
 - **Lịch sử:** `run.json` và các nhóm lý do, transcript nén, `runs.jsonl`, `sync` (merge,
   commit bạn thêm, yêu cầu sửa, revert, root cause duyệt hay bị trả), `stats`, `prune`.
+- **Hub:** tự export sau mỗi lần chạy, override kèm diff, chế độ chỉ số liệu, tắt
+  `AUTO_EXPORT`, PR đã ổn định không bị hỏi lại, gộp hai repo và phát hiện lỗi chung.
 - **Cài đặt:** ba cách ignore, chạy lại an toàn, không ghi vào `.git`, bản clone kit luôn
   sạch, chạy từ bất kỳ thư mục nào, gỡ skill, override prompt, allowlist superpowers, hook
   theo vai trò.

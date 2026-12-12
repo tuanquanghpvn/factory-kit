@@ -23,6 +23,11 @@ and full transcripts `*.stream.jsonl.gz`), `decisions.md` (past decisions). If
 .factory/bin/factory-history stats --json
 ```
 
+If the hub has other repositories (`.factory/bin/factory-history hub`), also run
+`.factory/bin/factory-history stats --hub --json` and compare this repository's row in
+`by_repo` with the others: a problem every repository has is the kit's, and belongs in
+`/factory-kit-review`, not in this repository's overrides.
+
 Read `.factory/local/decisions.md`. For each past decision with a "check again" date that
 has passed, compare the numbers since that decision with the numbers before it
 (`factory-history stats --since <decision date> --json`), and say whether it worked.
@@ -68,9 +73,9 @@ change you may propose, all inside this repository's `.factory/local/`:
   instead (split them, keep them interactive).
 - Suggestions for the repository itself (a missing test command, flaky tests that make
   gates unreliable, conventions worth writing in `CLAUDE.md`).
-- Changes that belong in the kit for every repository: write them as a suggested issue for
-  github.com/tuanquanghpvn/factory-template. Do not edit files under `.factory/` outside
-  `.factory/local/`.
+- Changes that belong in the kit for every repository: say so and suggest
+  `/factory-kit-review`, which looks at every repository in the hub. Do not edit files under
+  `.factory/` outside `.factory/local/`.
 
 Prefer few, well-evidenced proposals over many speculative ones. If the history is too
 short to conclude anything (for example fewer than about 10 runs), say so and propose at
