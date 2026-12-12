@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # factory-tools - grant read-only MCP tools and CLI commands to every factory
-# session in this repository. Done once, usually through the factory-setup skill.
+# session in this repository. Done once, usually through `/factory-run setup`.
 #
 #   factory-tools show
 #   factory-tools add-mcp mcp__sentry__get_issue_details mcp__sentry__search_events

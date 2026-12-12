@@ -1,10 +1,4 @@
----
-name: factory-review
-description: Use when the human wants to review how the local factory has been doing over a period (for example monthly) and decide what to improve - reads the run history and GitHub outcomes, finds patterns, and proposes evidence-backed changes to config, prompts, permissions and what work to send to the factory. Proposes only; applies nothing without approval.
-allowed-tools: Bash(.factory/bin/factory-history:*), Bash(.factory/bin/factory-tools show:*), Bash(gzip -dc:*), Bash(jq:*), Bash(ls:*), Bash(git -C .factory log:*), Read, Glob, Grep, Write, Edit
----
-
-# Factory: periodic review
+# Review this repository's factory (periodic)
 
 Look back over what the factory did, find what is costing the human time or trust, and
 propose specific changes, each with its evidence. **Never apply a change the human has not
@@ -13,8 +7,14 @@ approved**: a factory that rewrites its own constraints has no constraints.
 **Where things are:** commands in `.factory/bin/`; data in `.factory/local/`:
 `history/runs.jsonl` (one line per run), `history/outcomes.jsonl` (what happened on
 GitHub), `runs/<run-id>/` (each run's prompts, `run.json`, check logs, verifier output,
-and full transcripts `*.stream.jsonl.gz`), `decisions.md` (past decisions). If
-`.factory/bin` does not exist, the factory is not installed here: say so and stop.
+and full transcripts `*.stream.jsonl.gz`), `decisions.md` (past decisions).
+
+## Contents
+
+- 1. Refresh and measure
+- 2. Find patterns
+- 3. Propose
+- 4. Apply what is approved, and record it
 
 ## 1. Refresh and measure
 
@@ -26,7 +26,7 @@ and full transcripts `*.stream.jsonl.gz`), `decisions.md` (past decisions). If
 If the hub has other repositories (`.factory/bin/factory-history hub`), also run
 `.factory/bin/factory-history stats --hub --json` and compare this repository's row in
 `by_repo` with the others: a problem every repository has is the kit's, and belongs in
-`/factory-kit-review`, not in this repository's overrides.
+a kit review ([kit-review.md](kit-review.md)), not in this repository's overrides.
 
 Read `.factory/local/decisions.md`. For each past decision with a "check again" date that
 has passed, compare the numbers since that decision with the numbers before it
@@ -68,13 +68,13 @@ change you may propose, all inside this repository's `.factory/local/`:
 - `prompts/<name>.md` overrides: copy the kit's prompt from `.factory/prompts/` and add the
   repo-specific rule or convention the agents keep missing.
 - `settings/implementer.json` override: a legitimate command the agents keep being denied.
-- Read-only tools, via `factory-tools` (see the factory-setup skill).
+- Read-only tools, via `factory-tools` (see [setup.md](setup.md)).
 - **Work to stop sending:** kinds of issues with a poor success rate. Say what to do
   instead (split them, keep them interactive).
 - Suggestions for the repository itself (a missing test command, flaky tests that make
   gates unreliable, conventions worth writing in `CLAUDE.md`).
 - Changes that belong in the kit for every repository: say so and suggest
-  `/factory-kit-review`, which looks at every repository in the hub. Do not edit files under
+  a kit review (`/factory-run kit-review`), which looks at every repository in the hub. Do not edit files under
   `.factory/` outside `.factory/local/`.
 
 Prefer few, well-evidenced proposals over many speculative ones. If the history is too

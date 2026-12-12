@@ -25,6 +25,11 @@ git clone https://github.com/tuanquanghpvn/factory-template.git .factory
 .factory/install.sh
 ```
 
+Sau đó, trong Claude Code bạn chỉ dùng hai lệnh:
+
+- **`/factory-new`**: đưa việc mới vào hàng đợi (feature sau khi brainstorm + plan, hoặc bug).
+- **`/factory-run`**: trao đổi xem chạy gì, cho chạy ở nền, hỏi tiến độ, xem thống kê.
+
 > **Hướng dẫn chi tiết:** [mục 9](#9-thêm-factory-vào-một-repo-có-sẵn).
 
 ---
@@ -32,7 +37,7 @@ git clone https://github.com/tuanquanghpvn/factory-template.git .factory
 ## Mục lục
 
 1. [Toàn cảnh](#1-toàn-cảnh)
-2. [Các lệnh và skill](#2-các-lệnh-và-skill)
+2. [Hai lệnh trong Claude Code](#2-hai-lệnh-trong-claude-code)
 3. [Vòng đời của một issue (labels)](#3-vòng-đời-của-một-issue-labels)
 4. [Luồng feature](#4-luồng-feature)
 5. [Luồng bug, điều tra rồi mới sửa](#5-luồng-bug-điều-tra-rồi-mới-sửa)
@@ -53,8 +58,8 @@ git clone https://github.com/tuanquanghpvn/factory-template.git .factory
 ```mermaid
 flowchart TB
     subgraph YOU1["Bạn, tương tác trong Claude Code"]
-        BR["superpowers:brainstorming<br/>+ writing-plans"] --> FF["/factory-feature<br/>spec + plan đã duyệt"]
-        BUGIN["Bug: mô tả, issue gốc,<br/>Sentry, log"] --> FB["/factory-bug<br/>bạn xác nhận hành vi đúng"]
+        BR["superpowers:brainstorming<br/>+ writing-plans"] --> FF["/factory-new<br/>feature: spec + plan đã duyệt"]
+        BUGIN["Bug: mô tả, issue gốc,<br/>Sentry, log"] --> FB["/factory-new<br/>bug: bạn xác nhận hành vi đúng"]
     end
 
     subgraph GH["GitHub"]
@@ -88,8 +93,8 @@ flowchart TB
 **Đọc sơ đồ này thế nào.** Công việc đi qua bốn "nơi". Hai trong số đó là bạn.
 
 **Bạn, tương tác.** Với feature, luồng hiện tại của bạn gần như không đổi: brainstorm, viết
-plan, rồi gõ `/factory-feature` để đóng gói spec và plan thành issue. Với bug, bạn gõ
-`/factory-bug`. Claude giúp bạn viết báo cáo lỗi và lấy bằng chứng production (đã che dữ
+plan, rồi gõ `/factory-new` để đóng gói spec và plan thành issue. Với bug, bạn cũng gõ
+`/factory-new`, kèm mô tả hay link. Claude giúp bạn viết báo cáo lỗi và lấy bằng chứng production (đã che dữ
 liệu nhạy cảm) trong lúc bạn đang ngồi ở máy. Có một điều chỉ bạn quyết được: **hành vi
 đúng là gì**.
 
@@ -104,32 +109,49 @@ khác hẳn để verify. Bug được chia hai pha, với một điểm dừng 
 
 ---
 
-## 2. Các lệnh và skill
+## 2. Hai lệnh trong Claude Code
 
-| Bạn muốn | Trong Claude Code (skill) | Ở terminal, từ gốc repo |
+Bạn chỉ cần nhớ hai lệnh. Mỗi lệnh tự hiểu bạn muốn gì và chọn đúng quy trình.
+
+| Lệnh | Dùng khi | Lệnh tự chọn |
 |---|---|---|
-| Đưa feature đã có spec + plan vào hàng đợi | `/factory-feature` | `.factory/bin/factory-feature` |
-| Đưa một bug vào hàng đợi | `/factory-bug` | `.factory/bin/factory-bug` |
-| Chạy issue ở nền, hỏi tiến độ, dừng (làm hết trong một phiên Claude) | `/factory-run` | `.factory/bin/factory-batch` |
-| Chạy một issue ngay trong terminal | | `.factory/bin/factory-run [N]` |
-| Xem cái gì đang chờ bạn | `/factory-status` | `.factory/bin/factory-status` |
-| Cấp quyền đọc MCP/CLI cho mọi phiên (một lần) | `/factory-setup` | `.factory/bin/factory-tools` |
-| Cài đặt hoặc cài lại (một lần, chạy lại được) | | `.factory/install.sh` |
-| Gỡ claim của một issue để chạy lại | | `.factory/bin/factory-release N` |
-| Xem lịch sử chạy, kết quả PR, thống kê | | `.factory/bin/factory-history` |
-| Định kỳ xem lại và cải tiến factory cho repo này | `/factory-review` | |
-| Cải tiến chính kit, dựa trên mọi repo | `/factory-kit-review` | `.factory/bin/factory-history stats --hub` |
+| **`/factory-new`** | Có việc mới cho factory: vừa xong `brainstorming` + `writing-plans`, hoặc gặp một bug (mô tả, link issue, Sentry, log) | **feature** hoặc **bug**. Chưa rõ thì hỏi một câu. Mới có ý tưởng thì gợi ý brainstorm trước. Luôn chờ bạn duyệt rồi mới tạo issue |
+| **`/factory-run`** | Muốn factory làm việc, hoặc muốn biết nó đang làm gì | Gõ không kèm gì: xem cái gì đang chờ bạn rồi đề xuất chạy gì. Hoặc kèm số issue, `all`, `status`, `stop`, `stats`, `review`, `kit-review`, `setup` |
 
-Gõ lệnh dài quá thì thêm alias, ví dụ `alias fr=.factory/bin/factory-run` trong `~/.zshrc`.
+Ví dụ: `/factory-run 12 14`, `/factory-run all`, `/factory-run status`, `/factory-run review`.
+Cũng có thể nói tự nhiên sau khi đã gọi lệnh: "tới đâu rồi?", "dừng sau cái này".
 
-`/factory-feature`, `/factory-bug`, `/factory-run`, `/factory-status`, `/factory-setup`,
-`/factory-review` và `/factory-kit-review` là **skill**,
-được `install.sh` copy vào `~/.claude/skills/`. Đây là nơi duy nhất ngoài repo mà installer
-ghi vào: Claude Code chỉ tìm skill ở đó hoặc ở `.claude/skills/` của repo. Skill luôn gọi
-`.factory/bin/…` của repo bạn đang mở, nên một bản dùng chung được cho mọi repo. Bạn gọi
-chúng bằng slash command. Claude cũng có thể tự đề nghị dùng khi thấy hợp, ví dụ
-gợi ý `/factory-feature` ngay sau khi xong `writing-plans`. Skill nào cũng hỏi bạn duyệt
-trước khi tạo issue hay ghi cấu hình.
+**Theo chuẩn skill của Claude Code.** Mỗi lệnh là một skill: một thư mục có `SKILL.md`
+ngắn (mô tả, khi nào dùng, bảng điều hướng) và các file quy trình nằm cùng thư mục, chỉ
+được đọc khi cần.
+
+```
+skills/factory-new/    SKILL.md, feature.md, bug.md
+skills/factory-run/    SKILL.md, run.md, status.md, setup.md, review.md, kit-review.md
+```
+
+- `install.sh` copy hai thư mục này vào `~/.claude/skills/`. Đó là nơi duy nhất ngoài
+  repo mà installer ghi vào, và repo không có thêm file nào.
+- Skill luôn gọi `.factory/bin/…` của repo bạn đang mở, nên một bản cài dùng chung được
+  cho mọi repo.
+- **Chỉ bạn bắt đầu được `/factory-run`** (`disable-model-invocation`), vì nó tốn usage và
+  claim issue. **`/factory-new` thì Claude có thể tự đề nghị**, ví dụ ngay sau
+  `writing-plans`.
+- Sau `git -C .factory pull`, chạy `.factory/install.sh --skills-only` để cập nhật skill.
+  Nếu bạn quên, `factory-status` và runner sẽ nhắc.
+
+Các lệnh terminal bên dưới vẫn dùng được trực tiếp:
+
+| Bạn muốn | Ở terminal, từ gốc repo |
+|---|---|
+| Chạy issue ở nền, theo dõi, dừng | `.factory/bin/factory-batch` |
+| Chạy một issue ngay trong terminal | `.factory/bin/factory-run [N]` |
+| Xem cái gì đang chờ bạn | `.factory/bin/factory-status` |
+| Tạo issue từ spec + plan, hoặc từ báo cáo lỗi | `.factory/bin/factory-feature`, `.factory/bin/factory-bug` |
+| Cấp quyền đọc MCP/CLI cho mọi phiên | `.factory/bin/factory-tools` |
+| Lịch sử, kết quả PR, thống kê, hub | `.factory/bin/factory-history` |
+| Gỡ claim của một issue để chạy lại | `.factory/bin/factory-release N` |
+| Cài đặt, cài lại, cập nhật skill | `.factory/install.sh` (`--skills-only`) |
 
 | Loại | Nhánh | Worktree | Tiêu đề PR |
 |---|---|---|---|
@@ -256,7 +278,7 @@ một điểm dừng chờ bạn ở giữa.
 
 ```mermaid
 flowchart TD
-    A["/factory-bug<br/>báo cáo + hành vi đúng<br/>+ bằng chứng đã che"] --> B["Issue bug<br/>ready-to-implement"]
+    A["/factory-new (bug)<br/>báo cáo + hành vi đúng<br/>+ bằng chứng đã che"] --> B["Issue bug<br/>ready-to-implement"]
     B --> C["factory-run, pha 1: điều tra<br/>systematic-debugging, phase 1-3"]
     C --> D{"Kiểm tra tất định"}
     D -->|"chỉ thêm test mới?<br/>test fail trên code chưa sửa?<br/>báo cáo đủ mục?"| E["Đăng root cause lên issue<br/>label: fix-review"]
@@ -398,7 +420,7 @@ investigator, fixer, verifier) đều nhận được.
 
 ```mermaid
 flowchart LR
-    S["/factory-setup<br/>trong Claude Code"] --> P["Đề xuất công cụ chỉ đọc<br/>bạn duyệt"]
+    S["/factory-run setup<br/>trong Claude Code"] --> P["Đề xuất công cụ chỉ đọc<br/>bạn duyệt"]
     P --> T["factory-tools<br/>ghi .factory/local/tools.json"]
     T --> R["factory-run, mỗi lần chạy"]
     R --> PF{"Preflight<br/>ví dụ aws sts get-caller-identity"}
@@ -406,7 +428,7 @@ flowchart LR
     PF -->|"ok"| ALL["Mọi phiên nhận<br/>MCP tool theo tên<br/>+ lệnh CLI theo tiền tố<br/>+ biến môi trường"]
 ```
 
-**Cách setup.** Trong Claude Code, gõ `/factory-setup`. Skill sẽ:
+**Cách setup.** Trong Claude Code, gõ `/factory-run setup`. Claude sẽ:
 1. Xem các MCP server bạn đang có và các CLI mà repo dùng.
 2. Đề xuất **chỉ những thứ đọc**: MCP tool ghi đúng tên (`mcp__sentry__get_issue_details`),
    lệnh CLI dạng tiền tố hẹp (`aws logs filter-log-events`, `aws logs tail`).
@@ -507,9 +529,9 @@ trong body PR.
 
 ### Tài liệu chỉ để ở local
 
-- `/factory-bug` lưu báo cáo lỗi vào `.factory/local/docs/bugs/`.
+- `/factory-new` lưu báo cáo lỗi vào `.factory/local/docs/bugs/`.
 - Với superpowers, dặn Claude khi brainstorm: *"Lưu design vào `.factory/local/docs/specs/`
-  và plan vào `.factory/local/docs/plans/`, không commit."* `/factory-feature` tự tìm ở đó.
+  và plan vào `.factory/local/docs/plans/`, không commit."* `/factory-new` tự tìm ở đó.
   Khi `SPEC_IN_PR=true`, hai file này được đặt vào PR ở `docs/superpowers/specs|plans/`.
 
 ### Tuỳ biến cho repo này
@@ -585,13 +607,15 @@ Installer hỏi ba câu:
 | `2` — `.git/info/exclude` | Chỉ ignore trên máy này | Không muốn thay đổi bất kỳ file nào trong repo |
 | `3` — để nguyên | `.factory/` hiện là untracked | Bạn sẽ dùng submodule (mục 8) |
 
-**2. Cài skill vào `~/.claude/skills/`?** (mặc định có)
+**2. Cài hai skill `/factory-new` và `/factory-run` vào `~/.claude/skills/`?** (mặc định có.
+Nếu máy có skill cũ của bản kit trước, như `/factory-feature`, installer gỡ chúng; skill
+không do kit cài thì giữ nguyên.)
 
 **3. Tạo các label `factory:*` trên GitHub?** (mặc định có, chỉ cần một lần cho mỗi repo
 GitHub)
 
 Muốn trả lời trước, ví dụ khi viết script: `--gitignore | --exclude | --no-ignore`,
-`--no-skills`, `--labels | --no-labels`, `--yes`.
+`--no-skills`, `--labels | --no-labels`, `--yes`. Chỉ cập nhật skill: `--skills-only`.
 
 Installer tạo `.factory/local/` cùng `config.conf` (mọi dòng comment sẵn). Chạy lại an
 toàn: config và dữ liệu của bạn được giữ nguyên.
@@ -601,7 +625,7 @@ Kiểm tra:
 ```bash
 git status                    # chỉ thấy .gitignore nếu chọn 1; sạch nếu chọn 2
 git -C .factory status        # luôn sạch: kit tự ignore local/
-ls ~/.claude/skills | grep factory
+ls ~/.claude/skills | grep factory   # factory-new, factory-run
 ```
 
 Factory **không đụng** tới `CLAUDE.md`, `.claude/settings.json` hay file nào khác đang có.
@@ -639,7 +663,7 @@ REMOTE_CLAIM=false
 
 ### 9.5 Cấp quyền đọc MCP/CLI (tuỳ chọn)
 
-Trong Claude Code, ở repo này: `/factory-setup`. Xem [mục 7](#7-quyền-đọc-mcp-và-cli-setup-một-lần).
+Trong Claude Code, ở repo này: `/factory-run setup`. Xem [mục 7](#7-quyền-đọc-mcp-và-cli-setup-một-lần).
 
 ### 9.6 Bảo vệ nhánh chính (nên làm)
 
@@ -659,7 +683,7 @@ Chọn một việc nhỏ, ví dụ "thêm hàm `formatBytes` kèm test", và đ
 
 ```bash
 git -C .factory pull                     # cập nhật kit; .factory/local/ giữ nguyên
-.factory/install.sh --yes --no-labels    # copy lại skill nếu skill có thay đổi
+.factory/install.sh --skills-only        # cập nhật hai skill (status nhắc nếu bạn quên)
 .factory/install.sh --uninstall          # gỡ skill khỏi ~/.claude/skills
 rm -rf .factory                          # gỡ hẳn khỏi repo, rồi xoá dòng /.factory/ đã thêm
 ```
@@ -672,7 +696,7 @@ rm -rf .factory                          # gỡ hẳn khỏi repo, rồi xoá d�
 
 1. `superpowers:brainstorming` → duyệt design → `superpowers:writing-plans` → duyệt plan,
    chọn cách thực thi.
-2. `/factory-feature` trong cùng phiên. Claude soạn `title` và `done_when`, chờ bạn duyệt,
+2. `/factory-new` trong cùng phiên. Claude soạn `title` và `done_when`, chờ bạn duyệt,
    rồi tạo issue.
 3. `/factory-run` ("chạy issue 12", "chạy hết issue đang chờ"), hoặc
    `.factory/bin/factory-run N` trong terminal.
@@ -680,7 +704,7 @@ rm -rf .factory                          # gỡ hẳn khỏi repo, rồi xoá d�
 
 ### Bug
 
-1. `/factory-bug`, kèm mô tả, link issue gốc, hoặc link Sentry. Claude viết báo cáo, lấy bằng
+1. `/factory-new`, kèm mô tả, link issue gốc, hoặc link Sentry. Claude viết báo cáo, lấy bằng
    chứng production đã che dữ liệu nhạy cảm, và hỏi bạn xác nhận **hành vi đúng**. Bạn duyệt
    thì issue được tạo.
 2. `/factory-run` (hoặc `.factory/bin/factory-run N`): điều tra, rồi đăng root cause lên issue.
@@ -779,10 +803,10 @@ Cách batch hoạt động:
 
 ### Hằng ngày
 
-- `/factory-status` hoặc `.factory/bin/factory-status`: thứ cần bạn hiện trước tiên, kèm
+- `/factory-run` (không kèm gì) hoặc `.factory/bin/factory-status`: thứ cần bạn hiện trước tiên, kèm
   những gì đang chạy trên máy này.
-- `/factory-review` khoảng mỗi tháng: xem factory đang tốn công bạn ở đâu và nên đổi gì.
-- `/factory-kit-review` khi đã dùng factory ở vài repo: sửa chính kit dựa trên lỗi chung.
+- `/factory-run review` khoảng mỗi tháng: xem factory đang tốn công bạn ở đâu và nên đổi gì.
+- `/factory-run kit-review` khi đã dùng factory ở vài repo: sửa chính kit dựa trên lỗi chung.
 - Máy được giữ thức (`caffeinate`) suốt lần chạy, có thông báo macOS khi xong. Runner làm
   trong worktree riêng, không đụng checkout chính của bạn.
 
@@ -858,7 +882,7 @@ flowchart LR
     GH["GitHub: PR merged / closed,<br/>review, commit bạn thêm,<br/>revert, root cause duyệt hay trả"] -->|"factory-history sync"| OUT["history/outcomes.jsonl"]
     IDX --> STATS["factory-history stats"]
     OUT --> STATS
-    STATS --> REV["/factory-review<br/>tìm mẫu lặp lại,<br/>đề xuất kèm bằng chứng"]
+    STATS --> REV["/factory-run review<br/>tìm mẫu lặp lại,<br/>đề xuất kèm bằng chứng"]
     DIR -.->|"đọc transcript của run hỏng"| REV
     REV -->|"bạn duyệt"| APPLY["sửa trong .factory/local/:<br/>config, prompt, settings, tools"]
     APPLY --> DEC["decisions.md<br/>đổi gì, vì sao, kỳ vọng gì"]
@@ -939,10 +963,10 @@ xoá mọi thứ trong thư mục run cũ **trừ `run.json`**. `history/runs.js
 và `decisions.md` nhỏ nên được giữ mãi. Muốn giữ transcript lâu hơn thì tăng
 `RUN_RETENTION_DAYS` trong `.factory/local/config.conf`.
 
-### `/factory-review`: định kỳ xem lại
+### `/factory-run review`: định kỳ xem lại
 
-Khoảng mỗi tháng, hoặc sau 10–20 issue, mở Claude Code ở repo và gõ `/factory-review`. Skill
-này:
+Khoảng mỗi tháng, hoặc sau 10–20 issue, mở Claude Code ở repo và gõ `/factory-run review`.
+Claude sẽ:
 
 1. Chạy `sync` và `stats`, đọc `decisions.md`, kiểm tra các thay đổi trước có hiệu quả không
    (so số liệu trước và sau ngày quyết định).
@@ -953,7 +977,7 @@ này:
    đổi có thể là config, override prompt hoặc quyền trong `.factory/local/`, quyền đọc qua
    `factory-tools`, quy ước nên ghi vào `CLAUDE.md`, hoặc loại issue không nên gửi cho
    factory nữa. Nếu hub có repo khác, skill so repo này với chúng: vấn đề repo nào cũng gặp
-   là của kit, được chuyển sang `/factory-kit-review`.
+   là của kit, được chuyển sang `/factory-run kit-review`.
 5. Chỉ áp dụng những gì bạn duyệt, rồi ghi vào `decisions.md`, cả những đề xuất bạn từ chối,
    để lần sau không đề xuất lại nếu không có bằng chứng mới.
 
@@ -974,7 +998,7 @@ flowchart LR
         KD["kit-decisions.md"]
     end
     R --> ST["factory-history stats --hub<br/>theo repo, theo phiên bản kit,<br/>lỗi chung của nhiều repo"]
-    ST --> KR["/factory-kit-review<br/>đề xuất sửa kit kèm bằng chứng"]
+    ST --> KR["/factory-run kit-review<br/>đề xuất sửa kit kèm bằng chứng"]
     KR -->|"bạn duyệt"| BR["nhánh mới trong bản clone<br/>factory-template, chạy test, commit"]
     BR -->|"ghi quyết định"| KD
     BR --> PULL["mỗi repo cập nhật kit:<br/>git -C .factory pull"]
@@ -990,7 +1014,7 @@ lần chạy, runner ghi đè bản copy của repo đó trong hub, nên hub lu�
 - **Lỗi chung** (`shared_failures`): check trượt, lý do bị trả về, tool bị chặn xuất hiện ở
   từ hai repo trở lên.
 
-`/factory-kit-review` còn đọc `overrides/*.diff`: nếu hai repo cùng phải thêm một quy tắc vào
+`/factory-run kit-review` còn đọc `overrides/*.diff`: nếu hai repo cùng phải thêm một quy tắc vào
 cùng một prompt, quy tắc đó nên nằm trong kit. Skill chỉ sửa kit khi bạn duyệt, trên một nhánh
 mới trong bản clone `factory-template` (không sửa `.factory/` đã cài), chạy `tests/run.sh`,
 commit, và chỉ push khi bạn yêu cầu. Quyết định được ghi vào `~/.factory-hub/kit-decisions.md`
@@ -1054,10 +1078,11 @@ factory-template/            clone vào <repo>/.factory
   settings/*.json            quyền nền của các vai trò làm việc / verifier
   prompts/                   feature-implement, bug-investigate, bug-fix, revise,
                              verify-feature, verify-bug, pr-body-feature, pr-body-bug
-  skills/                    factory-feature, factory-bug, factory-run, factory-status,
-                             factory-setup, factory-review, factory-kit-review
+  skills/factory-new/        SKILL.md (điều hướng) + feature.md, bug.md
+  skills/factory-run/        SKILL.md (điều hướng) + run.md, status.md, setup.md,
+                             review.md, kit-review.md
   lib/common.sh
-  tests/run.sh               203 kịch bản end-to-end
+  tests/run.sh               222 kịch bản end-to-end
   local/                     (tạo khi cài, không commit) dữ liệu trên máy của bạn
 ```
 
@@ -1085,5 +1110,6 @@ Dùng `gh` và `claude` giả lập, còn git, node, gates và worktree đều l
 - **Hub:** tự export sau mỗi lần chạy, override kèm diff, chế độ chỉ số liệu, tắt
   `AUTO_EXPORT`, PR đã ổn định không bị hỏi lại, gộp hai repo và phát hiện lỗi chung.
 - **Cài đặt:** ba cách ignore, chạy lại an toàn, không ghi vào `.git`, bản clone kit luôn
-  sạch, chạy từ bất kỳ thư mục nào, gỡ skill, override prompt, allowlist superpowers, hook
+  sạch, chạy từ bất kỳ thư mục nào, nâng cấp từ 6 skill cũ lên 2, nhắc cập nhật skill,
+  skill đúng định dạng Claude Code (frontmatter, độ dài, link một cấp), gỡ skill, override prompt, allowlist superpowers, hook
   theo vai trò.

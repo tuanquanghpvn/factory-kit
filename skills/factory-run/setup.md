@@ -1,16 +1,9 @@
----
-name: factory-setup
-description: Use once per repository, when the human wants the local factory's unattended sessions to read from MCP servers or CLIs the repo relies on (Sentry, AWS logs, Datadog, kubectl...). Proposes read-only tools and commands, and records the approved list with factory-tools.
-allowed-tools: Bash(.factory/bin/factory-tools:*), Bash(command -v:*), Bash(gh repo view:*), Bash(git rev-parse:*), Read, Glob, Grep
----
-
-# Factory: one-time read-only tools setup
+# Read-only tools for every session (once per repository)
 
 Every factory session in this repository (feature implementer, bug investigator, bug
-fixer, verifier) can be given read access to MCP tools and CLI commands. This skill
-decides, with the human, exactly which ones. It runs once; change it later the same way.
+fixer, verifier) can be given read access to MCP tools and CLI commands. Decide with the
+human exactly which ones. This is done once; change it later the same way.
 
-**Where the commands are:** `.factory/bin/` at the root of the current repository. If `.factory/bin` does not exist, the factory is not installed here: tell the human to run `git clone https://github.com/tuanquanghpvn/factory-template.git .factory && .factory/install.sh` in the repository root, and stop.
 
 1. **Current state.** Run `.factory/bin/factory-tools show`. Check visibility with
    `gh repo view --json visibility`. On a PUBLIC repository warn the human: what the

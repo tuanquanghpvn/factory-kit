@@ -453,3 +453,33 @@ claude_smoke() {
   printf '%s\n' "$why" | head -c 300; echo
   return 1
 }
+
+# --- Claude Code skills (installed copies of <kit>/skills/) ------------------------
+FACTORY_SKILLS="factory-new factory-run"
+# Skills an older kit installed; install.sh removes them (only copies it marked).
+FACTORY_LEGACY_SKILLS="factory-feature factory-bug factory-status factory-setup factory-review factory-kit-review"
+FACTORY_SKILL_MARK="<!-- installed by factory-template -->"
+
+# Fingerprint of the kit's skill files: an installed copy with another one is stale.
+skills_stamp() {
+  (cd "$FACTORY_KIT_DIR/skills" && find . -type f | LC_ALL=C sort | while IFS= read -r f; do
+     printf '%s\n' "$f"; cat "$f"; done) | cksum | cut -d' ' -f1
+}
+
+# Prints a one-line warning when the installed skills differ from this kit's
+# (for example after `git -C .factory pull`). Silent when skills were not installed.
+skills_check() {
+  local dir n stamp
+  [ -f "$FACTORY_STATE_DIR/skills-dir" ] || return 0
+  dir="$(cat "$FACTORY_STATE_DIR/skills-dir")"
+  stamp="$(skills_stamp)"
+  for n in $FACTORY_SKILLS; do
+    [ -f "$dir/$n/SKILL.md" ] && grep -Fq "$FACTORY_SKILL_MARK" "$dir/$n/SKILL.md" || continue
+    if [ "$(cat "$dir/$n/.kit-stamp" 2>/dev/null)" != "$stamp" ]; then
+      local root; root="$(cd "$FACTORY_KIT_DIR/.." && pwd -P)"
+      echo "the installed /factory-new and /factory-run skills are not this kit's version: run ${FACTORY_KIT_DIR#"$root"/}/install.sh --skills-only"
+      return 0
+    fi
+  done
+  return 0
+}

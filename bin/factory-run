@@ -76,7 +76,7 @@ now_utc() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 # --------------------------------------------------------------------------
 # History. Every run, whatever its end, leaves a structured run.json in its
 # folder and one line in history/runs.jsonl, so later reviews (factory-history,
-# the factory-review skill) can see what happened across many runs.
+# /factory-run review) can see what happened across many runs.
 RJ="$RUN_DIR/run.json"
 STARTED_EPOCH="$(date +%s)"
 OUTCOME_SET=""
@@ -171,6 +171,7 @@ trap 'on_signal 129' HUP
 
 log "run: $RUN_ID | kit: $KIT ($KIT_COMMIT) | local data: $FACTORY_STATE_DIR"
 log "config:${FACTORY_CONFIG_FILES:- (defaults only)}"
+STALE="$(skills_check)"; [ -z "$STALE" ] || log "note: $STALE"
 log "spec in PR: $SPEC_IN_PR | remote claim: $REMOTE_CLAIM | bug fix review: $BUG_FIX_REVIEW"
 TOOLS="$(tools_json)"
 log "read-only tools: $(jq -r '"\(.mcp | length) MCP tool(s), \(.bash | length) CLI prefix(es), env: \(.env | keys | join(",") | if . == "" then "-" else . end)"' <<<"$TOOLS")"

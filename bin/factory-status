@@ -25,6 +25,8 @@ list() { # label heading
   return 0
 }
 
+STALE="$(skills_check)"; [ -z "$STALE" ] || printf 'Note: %s\n\n' "$STALE"
+
 REVIEW=$(( $(gh_count_label "$LABEL_REVIEW") + $(gh_count_label "$LABEL_FIX_REVIEW") ))
 printf 'Decisions waiting for you: %s / %s' "$REVIEW" "$MAX_REVIEW"
 [ "$REVIEW" -ge "$MAX_REVIEW" ] && printf '  <- FULL: factory-run will refuse to start'

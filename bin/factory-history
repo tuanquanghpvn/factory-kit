@@ -28,7 +28,7 @@
 #   history/outcomes.jsonl      what happened on GitHub afterwards (rewritten by sync)
 # Hub (HUB_DIR, outside every repo):
 #   repos/<owner__repo>/        runs.jsonl, outcomes.jsonl, config.conf, overrides/, meta.json
-#   kit-decisions.md            changes made to the kit itself (/factory-kit-review)
+#   kit-decisions.md            changes made to the kit itself (/factory-run kit-review)
 
 set -euo pipefail
 # Resolve symlinks (global install links these scripts into ~/.local/bin).

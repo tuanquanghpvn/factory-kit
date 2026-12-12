@@ -10,9 +10,11 @@
 #        --gitignore     add "/.factory/" to .gitignore (default; commit that one line)
 #        --exclude       add it to .git/info/exclude (this machine only, nothing to commit)
 #        --no-ignore     leave it (it shows as untracked; see the note it prints)
-#   2. install the Claude Code skills into ~/.claude/skills   (--skills-dir DIR, --no-skills)
+#   2. install the two Claude Code skills, /factory-new and /factory-run, into
+#      ~/.claude/skills                                        (--skills-dir DIR, --no-skills)
 #   3. create the factory:* labels on GitHub                  (--labels, --no-labels)
 #   --yes         take the default answer to every question
+#   --skills-only update the installed skills and nothing else (after git -C .factory pull)
 #   --uninstall   remove the skills this kit installed
 #
 # Machine-local data (config, read-only tools, logs, bug investigations,
@@ -24,7 +26,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 # shellcheck source=lib/common.sh
 . "$HERE/lib/common.sh"
 
-IGNORE=""; SKILLS=""; LABELS=""; YES=0; UNINSTALL=0
+IGNORE=""; SKILLS=""; LABELS=""; YES=0; UNINSTALL=0; SKILLS_ONLY=0
 SKILL_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills"
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -37,24 +39,48 @@ while [ $# -gt 0 ]; do
     --no-labels) LABELS=no; shift ;;
     --yes|-y)    YES=1; shift ;;
     --uninstall) UNINSTALL=1; shift ;;
-    -h|--help)   sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --skills-only) SKILLS_ONLY=1; SKILLS=yes; shift ;;
+    -h|--help)   sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) die "unknown argument: $1 (see --help)" ;;
   esac
 done
 
 MARK="<!-- installed by factory-template -->"
 
-if [ "$UNINSTALL" -eq 1 ]; then
-  for d in "$HERE"/skills/*/; do
-    n="$(basename "$d")"
-    if [ -f "$SKILL_DIR/$n/SKILL.md" ] && grep -Fq "$MARK" "$SKILL_DIR/$n/SKILL.md"; then
-      rm -rf "${SKILL_DIR:?}/$n"; log "removed skill $SKILL_DIR/$n"
+# Removes an installed skill folder, but only one this kit marked as its own.
+remove_skill() {
+  if [ -f "$SKILL_DIR/$1/SKILL.md" ] && grep -Fq "$MARK" "$SKILL_DIR/$1/SKILL.md"; then
+    rm -rf "${SKILL_DIR:?}/$1"; log "removed skill $SKILL_DIR/$1"
+  fi
+}
+# Copies <kit>/skills/<name>/ (SKILL.md and its supporting files) to the skills folder.
+install_skills() {
+  local n src dst stamp
+  stamp="$(skills_stamp)"
+  for n in $FACTORY_LEGACY_SKILLS; do remove_skill "$n"; done
+  for n in $FACTORY_SKILLS; do
+    src="$HERE/skills/$n"; dst="$SKILL_DIR/$n"
+    if [ -f "$dst/SKILL.md" ] && ! grep -Fq "$MARK" "$dst/SKILL.md"; then
+      log "skip skill $n: $dst exists and was not installed by this kit"; continue
     fi
+    rm -rf "$dst"; mkdir -p "$dst"
+    cp -R "$src/." "$dst/"
+    printf '\n%s\n' "$MARK" >> "$dst/SKILL.md"
+    echo "$stamp" > "$dst/.kit-stamp"
+    log "skill /$n -> $dst"
   done
+  mkdir -p "$FACTORY_STATE_DIR"; echo "$SKILL_DIR" > "$FACTORY_STATE_DIR/skills-dir"
+}
+
+if [ "$UNINSTALL" -eq 1 ]; then
+  for n in $FACTORY_SKILLS $FACTORY_LEGACY_SKILLS; do remove_skill "$n"; done
+  rm -f "$FACTORY_STATE_DIR/skills-dir"
   log "to remove the factory from this repository: rm -rf .factory, and drop /.factory/ from .gitignore or .git/info/exclude"
   log "the hub keeps this repository's history: ${FACTORY_HUB_DIR:-$HOME/.factory-hub}/repos/ (delete its folder if you want it gone)"
   exit 0
 fi
+
+if [ "$SKILLS_ONLY" -eq 1 ]; then install_skills; exit 0; fi
 
 ROOT="$(main_root)" || exit 1
 cd "$ROOT"
@@ -122,7 +148,7 @@ if [ ! -f "$FACTORY_STATE_DIR/decisions.md" ]; then
 # Factory decisions
 
 Changes to this repository's factory setup (config, prompt overrides, permissions, what
-work to send), each with the evidence behind it. Written by the factory-review skill after
+work to send), each with the evidence behind it. Written by `/factory-run review` after
 you approve a proposal, or by you. Newest first.
 
 <!-- ## YYYY-MM-DD short title
@@ -137,23 +163,15 @@ chmod +x "$HERE"/bin/* "$HERE/gates.sh" "$HERE/prove-test.sh" "$HERE/hooks/guard
 
 # --- 2. Claude Code skills -------------------------------------------------------
 if [ -z "$SKILLS" ]; then
-  case "$(ask "Install the factory skills (/factory-feature, /factory-bug, /factory-run, /factory-status, /factory-setup, /factory-review, /factory-kit-review) into $SKILL_DIR? [Y/n]" y)" in
+  case "$(ask "Install the two factory skills (/factory-new, /factory-run) into $SKILL_DIR? [Y/n]" y)" in
     n|N|no) SKILLS=no ;; *) SKILLS=yes ;;
   esac
 fi
 if [ "$SKILLS" = yes ]; then
-  # Skills live at user level because Claude Code only looks there or in the
-  # repository's .claude/skills. They call .factory/bin/... of whatever
+  # Personal skills (~/.claude/skills) rather than the repository's .claude/skills,
+  # so nothing is added to the repository. They call .factory/bin/... of whatever
   # repository you are in, so one copy serves every repository.
-  for d in "$HERE"/skills/*/; do
-    n="$(basename "$d")"; dst="$SKILL_DIR/$n/SKILL.md"
-    if [ -f "$dst" ] && ! grep -Fq "$MARK" "$dst"; then
-      log "skip skill $n: $dst exists and was not installed by this kit"; continue
-    fi
-    mkdir -p "$SKILL_DIR/$n"
-    { cat "$d/SKILL.md"; echo; echo "$MARK"; } > "$dst"
-    log "skill /$n -> $dst"
-  done
+  install_skills
 fi
 
 # --- 3. GitHub labels ------------------------------------------------------------
@@ -171,11 +189,11 @@ cat <<EOF
 Done. Next:
   1. $REL/gates.sh full                     must print status=GREEN on your base branch
   2. \$EDITOR $REL/local/config.conf        e.g. TEST_FILES_CMD, PROTECTED_GLOBS
-  3. optional, once, in Claude Code: /factory-setup   read-only MCP/CLI access for every session
-  4. feature: brainstorm -> plan -> /factory-feature -> /factory-run (in Claude) or $REL/bin/factory-run
-     bug:     /factory-bug -> /factory-run -> approve root cause -> /factory-run
-     /factory-run starts the work in the background; ask it for progress at any time
-  5. now and then: /factory-review (this repo) and /factory-kit-review (the kit, from every repo)
+  3. optional, once, in Claude Code: /factory-run setup   read-only MCP/CLI access for every session
+  4. in Claude Code, two commands:
+       /factory-new   after brainstorming + writing-plans (feature), or with a bug report
+       /factory-run   talk about what to run, start it in the background, ask for progress
+  5. now and then: /factory-run review (this repo) and /factory-run kit-review (every repo)
 History of each run is copied to the hub ${FACTORY_HUB_DIR:-~/.factory-hub} after every run (AUTO_EXPORT).
-Update the kit later with: git -C $REL pull
+Update the kit later with: git -C $REL pull && $REL/install.sh --skills-only
 EOF

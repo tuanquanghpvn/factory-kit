@@ -1,15 +1,17 @@
----
-name: factory-kit-review
-description: Use when the human wants to improve the factory kit itself (factory-template) from how it has performed across all their repositories - reads the hub (~/.factory-hub), separates failures shared by several repositories (the kit's fault) from repo-specific ones, and proposes evidence-backed changes to the kit's prompts, checks and defaults. Proposes only; changes the kit only after approval, on a branch.
-allowed-tools: Bash(*/bin/factory-history:*), Bash(gzip -dc:*), Bash(jq:*), Bash(ls:*), Bash(cat:*), Bash(git status:*), Bash(git log:*), Bash(git diff:*), Bash(git -C:*), Read, Glob, Grep, Write, Edit
----
-
-# Factory: improve the kit from every repository
+# Improve the kit from every repository
 
 Each repository using the factory copies its history into the **hub**, a folder on this
 machine (default `~/.factory-hub`, or `HUB_DIR` / `FACTORY_HUB_DIR`), automatically after
 every run. Your job: find what the **kit** gets wrong across projects, and propose changes to
 the kit with evidence. **Apply nothing the human has not approved.**
+
+## Contents
+
+- 0. Find the tools and the hub
+- 1. Measure
+- 2. Separate the kit's problems from a repository's
+- 3. Propose
+- 4. Apply what is approved
 
 ## 0. Find the tools and the hub
 
@@ -51,7 +53,7 @@ so compare per version, not per date, and note when a version has too few runs t
 - **Converging overrides:** read `overrides/*/*.diff` and `config.conf` across repositories.
   The same rule added to a prompt in two or more repos, or the same setting changed, is a
   candidate for the kit's prompt or `defaults.conf`. A rule specific to one codebase is not.
-- **One repository only:** not the kit's problem. Point the human to `/factory-review` in
+- **One repository only:** not the kit's problem. Point the human to `/factory-run review` in
   that repository (its path is in `meta.json`).
 
 Signals that matter most, in order: merged PRs later reverted, PRs the human reworked

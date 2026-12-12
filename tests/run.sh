@@ -230,9 +230,9 @@ check "local data folders created inside .factory/local" 'for d in runs bugs his
 check "personal config created, defaults commented out" 'grep -q "^# MAX_REVIEW=3" .factory/local/config.conf && grep -q "^TEST_FILES_CMD" .factory/local/config.conf'
 check "nothing of the factory inside .git" '[ ! -e .git/factory ]'
 check "kit clone ignores its local data" '[ -z "$(git -C .factory status --porcelain)" ]'
-check "skills installed with the kit marker" 'for n in factory-feature factory-bug factory-status factory-setup factory-review factory-kit-review; do grep -q "installed by factory-template" "$W/skills/$n/SKILL.md" || exit 1; done'
+check "two skills installed with their supporting files and the kit marker" 'for n in factory-new factory-run; do grep -q "installed by factory-template" "$W/skills/$n/SKILL.md" || exit 1; done && [ -f "$W/skills/factory-new/bug.md" ] && [ -f "$W/skills/factory-run/kit-review.md" ] && [ "$(ls "$W/skills" | sort | tr "\n" " ")" = "factory-new factory-run " ]'
 check "decisions log created for /factory-review" '[ -f .factory/local/decisions.md ]'
-check "skills call .factory/bin" 'grep -q ".factory/bin/factory-feature" "$W/skills/factory-feature/SKILL.md" && ! grep -q "command -v factory-feature" "$W/skills/factory-feature/SKILL.md"'
+check "skills call .factory/bin" 'grep -q ".factory/bin/factory-feature" "$W/skills/factory-new/feature.md" && grep -q ".factory/bin/factory-batch start" "$W/skills/factory-run/run.md"'
 check "labels created" 'grep -q "factory:fix-review" "$FAKE_GH_DIR/labels.log"'
 run good
 check "run works; PR body names the kit paths" '[ "$RC" -eq 0 ] && grep -q "local data: .*/.factory/local" <<<"$OUT"'
@@ -263,11 +263,46 @@ MISPLACED="$(sub/kit/bin/factory-status 2>&1)"; MISPLACED_RC=$?
 check "a kit not at the repository top refuses" '[ "$MISPLACED_RC" -ne 0 ] && grep -q "top of the repository" <<<"$MISPLACED"'
 rm -rf sub
 
+echo "== upgrade: the six old skills are replaced by two"
+setup
+for n in factory-feature factory-bug factory-status factory-review; do mkdir -p "$W/skills/$n"; printf 'old\n<!-- installed by factory-template -->\n' > "$W/skills/$n/SKILL.md"; done
+mkdir -p "$W/skills/factory-setup"; echo "my own skill" > "$W/skills/factory-setup/SKILL.md"
+bash .factory/install.sh --skills-only --skills-dir "$W/skills" >/dev/null 2>&1
+check "old skills this kit installed are removed, someone else's kept" '[ ! -e "$W/skills/factory-feature" ] && [ ! -e "$W/skills/factory-status" ] && [ -f "$W/skills/factory-setup/SKILL.md" ] && [ -f "$W/skills/factory-new/SKILL.md" ]'
+check "--skills-only touches nothing else" '[ -z "$(git status --porcelain)" ]'
+STS="$("${B}factory-status" 2>/dev/null)"
+check "no note while skills match the kit" '! grep -q "not this kit.s version" <<<"$STS"'
+echo "<!-- local change -->" >> .factory/skills/factory-run/status.md
+STS="$("${B}factory-status" 2>/dev/null)"
+check "after the kit changes (git pull), status says to update the skills" 'grep -q "not this kit.s version: run .factory/install.sh --skills-only" <<<"$STS"'
+bash .factory/install.sh --skills-only --skills-dir "$W/skills" >/dev/null 2>&1
+STS="$("${B}factory-status" 2>/dev/null)"
+check "--skills-only brings them up to date" '! grep -q "not this kit.s version" <<<"$STS" && grep -q "local change" "$W/skills/factory-run/status.md"'
+
+echo "== skills follow the Claude Code skill format"
+SK="$KIT_SRC/skills"
+check "exactly two skills: factory-new and factory-run" '[ "$(ls "$SK" | tr "\n" " ")" = "factory-new factory-run " ]'
+for d in "$SK"/*/; do
+  n="$(basename "$d")"; f="$d/SKILL.md"
+  fm="$(awk 'NR == 1 && $0 != "---" { exit 1 } NR > 1 && $0 == "---" { exit } NR > 1 { print }' "$f")"
+  desc="$(sed -n 's/^description: //p' <<<"$fm")"
+  check "$n: frontmatter on line 1, name matches folder (a-z, 0-9, -, max 64)" '[ -n "$fm" ] && [ "$(sed -n "s/^name: //p" <<<"$fm")" = "$n" ] && grep -Eq "^[a-z0-9-]{1,64}$" <<<"$n"'
+  check "$n: description says what and when, under 1024 characters, no angle brackets" '[ -n "$desc" ] && [ "${#desc}" -le 1024 ] && grep -q "Use " <<<"$desc" && ! grep -q "[<>]" <<<"$desc"'
+  check "$n: SKILL.md under 500 lines" '[ "$(wc -l < "$f")" -lt 500 ]'
+  missing=""; for l in $(grep -o "](\([a-z0-9-]*\.md\))" "$f" | sed "s/^](//; s/)$//" | sort -u); do [ -f "$d/$l" ] || missing="$missing $l"; done
+  check "$n: every linked file exists" '[ -z "$missing" ]'
+  unlinked=""; for g in "$d"*.md; do b="$(basename "$g")"; [ "$b" = SKILL.md ] && continue; grep -q "]($b)" "$f" || unlinked="$unlinked $b"; done
+  check "$n: every supporting file is linked from SKILL.md (one level deep)" '[ -z "$unlinked" ]'
+  nested=""; for g in "$d"*.md; do b="$(basename "$g")"; [ "$b" = SKILL.md ] && continue; head -n 1 "$g" | grep -q "^---$" && nested="$nested $b"; [ "$(wc -l < "$g")" -le 100 ] || grep -q "^## Contents" "$g" || nested="$nested $b(no contents)"; done
+  check "$n: supporting files are plain markdown; long ones start with contents" '[ -z "$nested" ]'
+done
+check "factory-run is only started by the human" 'grep -qx "disable-model-invocation: true" "$SK/factory-run/SKILL.md" && ! grep -q "disable-model-invocation" "$SK/factory-new/SKILL.md"'
+
 echo "== uninstall removes only the skills this kit installed"
 setup
 mkdir -p "$W/skills/someone-else" && echo "x" > "$W/skills/someone-else/SKILL.md"
 bash .factory/install.sh --uninstall --skills-dir "$W/skills" >/dev/null 2>&1
-check "factory skills gone, others kept" '[ ! -e "$W/skills/factory-feature" ] && [ -f "$W/skills/someone-else/SKILL.md" ]'
+check "factory skills gone, others kept" '[ ! -e "$W/skills/factory-new" ] && [ ! -e "$W/skills/factory-run" ] && [ -f "$W/skills/someone-else/SKILL.md" ]'
 
 echo "== SPEC_IN_PR=false + REMOTE_CLAIM=false: only the code change leaves the machine"
 setup
