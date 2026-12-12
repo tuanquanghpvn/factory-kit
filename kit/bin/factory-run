@@ -1,0 +1,544 @@
+#!/usr/bin/env bash
+# factory-run - take ONE ready issue from GitHub to a verified draft PR, on this machine.
+#
+#   factory-run                 # oldest issue labeled factory:ready-to-implement
+#   factory-run 42              # a specific issue
+#   factory-run --dry-run [42]  # validate and show the pick; change nothing
+#
+# Stages: back-pressure -> validate issue -> worktree + baseline gates -> claim ->
+# implement (headless Claude Code) -> deterministic checks -> fresh verifier ->
+# push + draft PR. It never merges.
+#
+# Exit codes: 0 PR opened (or nothing to do), 1 error, 3 review queue full,
+#             4 already claimed, 5 setup or baseline failed, 6 parked for a human.
+
+set -euo pipefail
+# Resolve symlinks (global install links these scripts into ~/.local/bin).
+SELF="$0"
+while [ -L "$SELF" ]; do
+  LINK="$(readlink "$SELF")"
+  case "$LINK" in /*) SELF="$LINK" ;; *) SELF="$(dirname "$SELF")/$LINK" ;; esac
+done
+KIT="$(cd "$(dirname "$SELF")/.." && pwd)"
+# shellcheck source=../lib/common.sh
+. "$KIT/lib/common.sh"
+load_config
+
+# Keep the Mac awake for the whole run (a sleeping laptop stalls a long session).
+if [ "$(uname -s)" = Darwin ] && [ "$USE_CAFFEINATE" = true ] && [ -z "${FACTORY_CAFFEINATED:-}" ] \
+   && command -v caffeinate >/dev/null 2>&1; then
+  export FACTORY_CAFFEINATED=1
+  exec caffeinate -i "$0" "$@"
+fi
+
+ISSUE=""; DRY=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --dry-run) DRY=1; shift ;;
+    -h|--help) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    ''|*[!0-9]*) die "unknown argument: $1" ;;
+    *) ISSUE="$1"; shift ;;
+  esac
+done
+
+require_cmd git gh jq node "$CLAUDE_BIN"
+ROOT="$(main_root)"
+cd "$ROOT"
+gh auth status >/dev/null 2>&1 || die "gh is not authenticated (gh auth login)"
+
+RUN_ID="$(date -u +%Y%m%dT%H%M%SZ)-$$"
+RUN_DIR="$(factory_state_dir)/runs/$RUN_ID"
+mkdir -p "$RUN_DIR"
+exec > >(tee -a "$RUN_DIR/run.log") 2>&1
+
+step() { printf '\n[factory] == %s\n' "$*"; }
+
+log "mode: $(factory_mode) | kit: $KIT"
+log "config:${FACTORY_CONFIG_FILES:- (defaults only)}"
+log "spec in PR: $SPEC_IN_PR | remote claim: $REMOTE_CLAIM"
+
+ME="$(gh_me)"
+[ -n "$ALLOWED_AUTHORS" ] || ALLOWED_AUTHORS="$ME"
+
+# --------------------------------------------------------------------------
+step "1. back-pressure"
+PENDING="$(gh_count_label "$LABEL_REVIEW")"
+log "awaiting your review: $PENDING (limit $MAX_REVIEW)"
+if [ "$PENDING" -ge "$MAX_REVIEW" ]; then
+  log "review queue is full. Review, merge or close factory PRs first; producing more is not progress."
+  notify "Factory stopped" "Review queue full ($PENDING/$MAX_REVIEW)"
+  exit 3
+fi
+
+# --------------------------------------------------------------------------
+step "2. pick"
+[ -n "$ISSUE" ] || ISSUE="$(gh_issue_numbers_with_label "$LABEL_READY" | awk 'NR == 1')"
+if [ -z "$ISSUE" ]; then log "nothing labeled $LABEL_READY"; exit 0; fi
+
+gh issue view "$ISSUE" --json number,title,body,author,labels,state,url > "$RUN_DIR/issue.json"
+TITLE="$(jq -r '.title' "$RUN_DIR/issue.json")"
+
+AUTHOR="$(jq -r '.author.login' "$RUN_DIR/issue.json")"
+jq -r '.body' "$RUN_DIR/issue.json" > "$RUN_DIR/body.md"
+log "#$ISSUE $TITLE"
+
+[ "$(jq -r '.state' "$RUN_DIR/issue.json")" = OPEN ] || die "#$ISSUE is not open"
+gh_issue_has_label "$RUN_DIR/issue.json" "$LABEL_READY" \
+  || die "#$ISSUE is not labeled $LABEL_READY (claimed, parked, or never queued)"
+
+# Issue text becomes instructions to an agent with a shell on this Mac.
+# Untrusted authors are refused without the runner writing anything back.
+word_in_list "$AUTHOR" "$ALLOWED_AUTHORS" \
+  || { log "#$ISSUE was written by '$AUTHOR', who is not in ALLOWED_AUTHORS. Refusing."; exit 6; }
+EDITOR_LOGIN="$(gh_issue_editor "$ISSUE")"
+if [ -n "$EDITOR_LOGIN" ] && ! word_in_list "$EDITOR_LOGIN" "$ALLOWED_AUTHORS"; then
+  log "#$ISSUE was last edited by '$EDITOR_LOGIN', who is not in ALLOWED_AUTHORS. Refusing."; exit 6
+fi
+
+park_unclaimed() { # reason
+  log "parking #$ISSUE: $1"
+  [ "$DRY" -eq 1 ] && exit 6
+  printf '**Factory could not start this issue.**\n\n%s\n\nFix the issue (or recreate it with `%s`), then put the `%s` label back.\n\n<sub>run %s</sub>\n' \
+    "$1" "$(fcmd factory-issue)" "$LABEL_READY" "$RUN_ID" > "$RUN_DIR/park.md"
+  gh issue comment "$ISSUE" --body-file "$RUN_DIR/park.md" >/dev/null || true
+  gh_set_label "$ISSUE" "$LABEL_READY" "$LABEL_NEEDS_INFO" || true
+  exit 6
+}
+
+has_block "$HANDOFF_BEGIN" "$HANDOFF_END" < "$RUN_DIR/body.md" || park_unclaimed "No \`factory-handoff:v1\` block. Create issues with \`$(fcmd factory-issue)\`."
+has_block "$SPEC_BEGIN" "$SPEC_END" < "$RUN_DIR/body.md" || park_unclaimed "The spec block is missing or broken."
+has_block "$PLAN_BEGIN" "$PLAN_END" < "$RUN_DIR/body.md" || park_unclaimed "The plan block is missing or broken."
+
+extract_block "$HANDOFF_BEGIN" "$HANDOFF_END" < "$RUN_DIR/body.md" > "$RUN_DIR/handoff.txt"
+field() { handoff_field "$1" < "$RUN_DIR/handoff.txt"; }
+SPEC_PATH="$(field spec_path)"; PLAN_PATH="$(field plan_path)"; DONE_WHEN="$(field done_when)"
+GATE_LEVEL="$(field gate_level)"; EXECUTION="$(field execution)"; REQUIRES_TEST="$(field requires_test)"
+ISSUE_BASE="$(field base_branch)"; WANT_HASH="$(field content_sha256)"
+
+GOT_HASH="$(content_hash_of_body "$RUN_DIR/body.md")"
+[ -n "$WANT_HASH" ] && [ "$GOT_HASH" = "$WANT_HASH" ] \
+  || park_unclaimed "The spec or plan changed after the issue was created (content hash mismatch). Re-approve it and recreate the issue with \`factory-issue\`."
+
+valid_doc_path() {
+  case "$1" in ''|/*|*..*|.git/*|"$CONTEXT_DIR"/*) return 1 ;; esac
+  ! protected_match "$1" >/dev/null
+}
+valid_doc_path "$SPEC_PATH" || park_unclaimed "spec_path '$SPEC_PATH' is empty, absolute, contains '..', is under .git/ or $CONTEXT_DIR/, or is protected."
+valid_doc_path "$PLAN_PATH" || park_unclaimed "plan_path '$PLAN_PATH' is empty, absolute, contains '..', or is protected."
+[ -n "$DONE_WHEN" ] || park_unclaimed "done_when is empty."
+case "$GATE_LEVEL" in fast|full) ;; *) park_unclaimed "gate_level must be fast or full." ;; esac
+case "$EXECUTION" in subagent-driven) EXEC_SKILL="subagent-driven-development" ;;
+                     native) EXEC_SKILL="executing-plans" ;;
+                     *) park_unclaimed "execution must be subagent-driven or native." ;; esac
+case "$REQUIRES_TEST" in true|false) ;; *) park_unclaimed "requires_test must be true or false." ;; esac
+
+BASE="${ISSUE_BASE:-${BASE_BRANCH:-$(default_base_branch)}}"
+BRANCH="${BRANCH_PREFIX}${ISSUE}"
+WT="$ROOT/$WORKTREE_DIR/fq-$ISSUE"
+
+log "spec: $SPEC_PATH"
+log "plan: $PLAN_PATH"
+log "done_when: $DONE_WHEN"
+log "gate: $GATE_LEVEL | execution: $EXECUTION | requires_test: $REQUIRES_TEST | base: $BASE | branch: $BRANCH"
+if [ "$DRY" -eq 1 ]; then log "dry run: issue is valid; nothing claimed or changed"; exit 0; fi
+
+# --------------------------------------------------------------------------
+# From here on a failure must leave things tidy:
+#   STAGE=local    only local worktree/branch exist -> remove them
+#   STAGE=claimed  the remote claim exists          -> park the issue for a human
+STAGE=none
+
+cleanup_local() {
+  git worktree remove --force "$WT" >/dev/null 2>&1 || true
+  git branch -D "$BRANCH" >/dev/null 2>&1 || true
+}
+
+park_claimed() { # reason (markdown)
+  log "parking #$ISSUE for a human"
+  {
+    printf '**Factory handed this issue back to you.**\n\n%s\n\n' "$1"
+    if [ "$REMOTE_CLAIM" = true ]; then
+      printf -- '- Branch `%s` (claim pushed to origin) and worktree `%s` were kept for inspection.\n' "$BRANCH" "$WT"
+    else
+      printf -- '- Branch `%s` (local only, nothing pushed) and worktree `%s` were kept for inspection.\n' "$BRANCH" "$WT"
+    fi
+    printf -- '- Logs: `%s`\n' "$RUN_DIR"
+    printf -- '- Retry after fixing the cause: `%s %s --to ready` then `%s %s`\n' \
+      "$(fcmd factory-release)" "$ISSUE" "$(fcmd factory-run)" "$ISSUE"
+  } > "$RUN_DIR/park.md"
+  gh issue comment "$ISSUE" --body-file "$RUN_DIR/park.md" >/dev/null || true
+  gh_set_label "$ISSUE" "$LABEL_PROGRESS" "$LABEL_NEEDS_INFO" || true
+  STAGE=parked
+  notify "Factory: #$ISSUE needs you" "$TITLE"
+}
+
+on_exit() {
+  local rc=$?
+  [ "$rc" -eq 0 ] && return
+  case "$STAGE" in
+    local)   log "cleaning up local worktree and branch"; cleanup_local ;;
+    claimed) park_claimed "The runner stopped unexpectedly (exit $rc). See the log." ;;
+  esac
+}
+trap on_exit EXIT
+
+# --------------------------------------------------------------------------
+step "3. worktree + baseline"
+# Local-only ignore rules (.git/info/exclude): nothing to commit, shared by all worktrees.
+ensure_excluded "/$WORKTREE_DIR/"
+ensure_excluded "/$CONTEXT_DIR/"
+
+git fetch -q origin "$BASE"
+BASE_SHA="$(git rev-parse "origin/$BASE")"
+if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null 2>&1; then
+  log "origin already has $BRANCH: another run owns #$ISSUE"; exit 4
+fi
+if [ -e "$WT" ] || ! git worktree add -q -b "$BRANCH" "$WT" "$BASE_SHA" 2>"$RUN_DIR/worktree.err"; then
+  cat "$RUN_DIR/worktree.err" 2>/dev/null || true
+  log "a local worktree or branch for #$ISSUE already exists: another run owns it"; exit 4
+fi
+STAGE=local
+log "worktree $WT at $BASE@${BASE_SHA:0:12}"
+
+setup_cmd() {
+  if [ -n "$SETUP_CMD" ]; then printf '%s\n' "$SETUP_CMD"
+  elif [ -f "$WT/pnpm-lock.yaml" ]; then echo "pnpm install --frozen-lockfile"
+  elif [ -f "$WT/yarn.lock" ]; then echo "yarn install --immutable || yarn install --frozen-lockfile"
+  elif [ -f "$WT/bun.lockb" ] || [ -f "$WT/bun.lock" ]; then echo "bun install --frozen-lockfile"
+  elif [ -f "$WT/package-lock.json" ]; then echo "npm ci"
+  elif [ -f "$WT/package.json" ]; then echo "npm install"
+  fi
+}
+SETUP="$(setup_cmd)"
+if [ -n "$SETUP" ]; then
+  log "setup: $SETUP"
+  (cd "$WT" && bash -c "$SETUP") > "$RUN_DIR/setup.log" 2>&1 \
+    || { tail -n 30 "$RUN_DIR/setup.log"; log "dependency install failed"; exit 5; }
+fi
+
+if [ "$BASELINE_GATES" != none ]; then
+  (cd "$WT" && bash "$KIT/gates.sh" "$BASELINE_GATES") > "$RUN_DIR/baseline.log" 2>&1 || true
+  BASELINE_LINE="$(grep '^FACTORY_GATES:' "$RUN_DIR/baseline.log" | tail -n 1)"
+  log "baseline: $BASELINE_LINE"
+  case "$BASELINE_LINE" in
+    *status=GREEN*) ;;
+    *) tail -n 30 "$RUN_DIR/baseline.log"
+       log "$BASE is not green before any change. Fix the base branch first: every verdict would be measured against a broken baseline."
+       notify "Factory stopped" "Baseline gates not green on $BASE"
+       exit 5 ;;
+  esac
+fi
+
+# Setup and gates must not leave files behind, or the agent would be blamed for them.
+LEFTOVERS="$(git -C "$WT" status --porcelain)"
+if [ -n "$LEFTOVERS" ]; then
+  printf '%s\n' "$LEFTOVERS" | head -n 20
+  log "setup or baseline gates changed the fresh worktree (above). Commit the lockfile to $BASE, add build output to .gitignore, or set SETUP_CMD."
+  exit 5
+fi
+
+# --------------------------------------------------------------------------
+step "4. claim"
+if [ "$REMOTE_CLAIM" = true ]; then
+  # The first non-forced push of this branch wins; a label alone is not a lock.
+  # This guards against a second machine; the cost is one empty commit in the PR.
+  git -C "$WT" commit -q --allow-empty -m "factory: claim #$ISSUE (run $RUN_ID)"
+  if ! git -C "$WT" push -q origin "HEAD:refs/heads/$BRANCH" 2>"$RUN_DIR/claim.err"; then
+    cat "$RUN_DIR/claim.err"; log "lost the claim race for #$ISSUE"; exit 4
+  fi
+else
+  # Local claim only: the local branch made by `git worktree add -b` is the lock.
+  # Nothing reaches origin until the draft PR.
+  log "REMOTE_CLAIM=false: claimed locally only"
+fi
+STAGE=claimed
+gh_set_label "$ISSUE" "$LABEL_READY" "$LABEL_PROGRESS"
+gh issue view "$ISSUE" --json labels > "$RUN_DIR/labels.json"
+gh_issue_has_label "$RUN_DIR/labels.json" "$LABEL_PROGRESS" || { log "could not confirm $LABEL_PROGRESS"; exit 1; }
+log "claimed: $BRANCH, #$ISSUE -> $LABEL_PROGRESS"
+
+if [ "$SPEC_IN_PR" = true ]; then
+  # The approved spec and plan travel with the PR, exactly as hashed.
+  mkdir -p "$WT/$(dirname "$SPEC_PATH")" "$WT/$(dirname "$PLAN_PATH")"
+  extract_block "$SPEC_BEGIN" "$SPEC_END" < "$RUN_DIR/body.md" > "$WT/$SPEC_PATH"
+  extract_block "$PLAN_BEGIN" "$PLAN_END" < "$RUN_DIR/body.md" > "$WT/$PLAN_PATH"
+  git -C "$WT" add -- "$SPEC_PATH" "$PLAN_PATH"
+  git -C "$WT" diff --cached --quiet \
+    || git -C "$WT" commit -q -m "docs(factory): approved spec and plan for #$ISSUE"
+  SPEC_NOTE="Spec \`$SPEC_PATH\` and plan \`$PLAN_PATH\` are committed in this PR; their hash \`${WANT_HASH:0:12}\` matches the approved issue."
+else
+  # Keep them out of git: an ignored folder in the worktree the agents can read.
+  mkdir -p "$WT/$CONTEXT_DIR"
+  extract_block "$SPEC_BEGIN" "$SPEC_END" < "$RUN_DIR/body.md" > "$WT/$CONTEXT_DIR/spec.md"
+  extract_block "$PLAN_BEGIN" "$PLAN_END" < "$RUN_DIR/body.md" > "$WT/$CONTEXT_DIR/plan.md"
+  SPEC_PATH="$CONTEXT_DIR/spec.md"; PLAN_PATH="$CONTEXT_DIR/plan.md"
+  SPEC_NOTE="Spec and plan are not committed (SPEC_IN_PR=false); they live in issue #$ISSUE, hash \`${WANT_HASH:0:12}\`."
+fi
+IMPL_BASE="$(git -C "$WT" rev-parse HEAD)"
+
+# --------------------------------------------------------------------------
+GATES="$KIT/gates.sh"
+HOOK="$KIT/hooks/guard.sh"
+for role in implementer verifier; do
+  render "$(kit_file "settings/$role.json")" "GATES=$GATES" "HOOK=$HOOK" > "$RUN_DIR/$role-settings.json"
+  jq empty "$RUN_DIR/$role-settings.json" || die "could not render $role settings"
+done
+
+if [ "$TESTS_ARE_LOAD_BEARING" = true ]; then
+  TEST_RULE="Do not modify, rename or delete any existing test file. Add new test files instead."
+else
+  TEST_RULE="You may change existing tests only where the spec changes the behavior they pin; say which and why."
+fi
+[ "$REQUIRES_TEST" = true ] || TEST_RULE="$TEST_RULE This item needs no new test (requires_test: false)."
+
+COMMON_VARS=("ISSUE=$ISSUE" "TITLE=$TITLE" "SPEC_PATH=$SPEC_PATH" "PLAN_PATH=$PLAN_PATH"
+  "DONE_WHEN=$DONE_WHEN" "BRANCH=$BRANCH" "IMPL_BASE=$IMPL_BASE" "GATES=$GATES"
+  "GATE_LEVEL=$GATE_LEVEL" "EXEC_SKILL=$EXEC_SKILL" "TEST_RULE=$TEST_RULE"
+  "PROTECTED=$PROTECTED_GLOBS" "MAX_LINES=$MAX_CHANGED_LINES" "MAX_ROUNDS=$MAX_ROUNDS")
+
+# claude_call ROLE PROMPT_FILE OUT_JSON [RESUME_SESSION] -> sets RESULT, SESSION_ID, CALL_OK
+claude_call() {
+  local role="$1" prompt="$2" out="$3" resume="${4:-}" model="" extra
+  [ "$role" = implementer ] && model="$IMPLEMENT_MODEL"
+  [ "$role" = verifier ] && model="$VERIFY_MODEL"
+  # Positional parameters instead of an array: safe with paths containing
+  # spaces, and never empty (bash 3.2 + set -u dislikes empty arrays).
+  set -- -p --output-format json --permission-mode dontAsk --settings "$RUN_DIR/$role-settings.json"
+  [ -n "$model" ] && set -- "$@" --model "$model"
+  [ -n "$resume" ] && set -- "$@" --resume "$resume"
+  set -f
+  for extra in $CLAUDE_EXTRA_ARGS; do set -- "$@" "$extra"; done
+  set +f
+  log "claude ($role${resume:+, resumed}) ... this can take a while"
+  (cd "$WT" && FACTORY_RUN=1 FACTORY_ROLE="$role" FACTORY_WORKTREE="$WT" FACTORY_BASE_SHA="$BASE_SHA" \
+     FACTORY_CONTEXT_DIR="$CONTEXT_DIR" \
+     "$CLAUDE_BIN" "$@" < "$prompt" > "$out" 2> "$out.err") || true
+  CALL_OK=0; RESULT=""; SESSION_ID=""
+  if jq -e 'type == "object"' "$out" >/dev/null 2>&1; then
+    RESULT="$(jq -r '.result // empty' "$out")"
+    SESSION_ID="$(jq -r '.session_id // empty' "$out")"
+    [ "$(jq -r '.is_error // false' "$out")" = false ] && [ -n "$RESULT" ] && CALL_OK=1
+    log "  done: $(jq -r '"\(.subtype // "?") turns=\(.num_turns // "?") cost=$\(.total_cost_usd // "?") permission_denials=\(.permission_denials // [] | length)"' "$out")"
+    [ "$(jq -r '.permission_denials // [] | length' "$out")" -eq 0 ] \
+      || log "  denied tool calls (if legitimate: copy $KIT/settings/$role.json to $(factory_state_dir)/settings/ and widen it): $(jq -c '[.permission_denials[]? | .tool_name] | unique' "$out")"
+    [ "$CALL_OK" -eq 1 ] || [ "$(jq -r '.is_error // false' "$out")" = false ] \
+      || log "  error: $(jq -r '.result // "?"' "$out" | head -c 300)"
+  else
+    log "  claude produced no JSON result; see $out.err"
+  fi
+}
+
+last_line_matching() { printf '%s\n' "$2" | grep -E "^$1" | tail -n 1 || true; }
+
+# run_checks ROUND -> CHECK_RESULT=pass|fix|fatal, CHECK_REPORT, GATES_LINE, PROOF_LINE, DIFF_STATS
+run_checks() {
+  local round="$1" report="$RUN_DIR/checks-$1.md" ns="$RUN_DIR/name-status-$1.txt"
+  local st a b p g adds dels files new_tests="" bad_tests="" prot=""
+  : > "$report"; CHECK_RESULT=pass; PROOF_LINE="PROVE_TEST: status=SKIPPED reason=not-run"
+  fix()   { printf -- '- %s\n' "$1" >> "$report"; [ "$CHECK_RESULT" = fatal ] || CHECK_RESULT=fix; }
+  fatal() { printf -- '- %s\n' "$1" >> "$report"; CHECK_RESULT=fatal; }
+
+  local dirty; dirty="$(git -C "$WT" status --porcelain)"
+  if [ -n "$dirty" ]; then
+    fix "Uncommitted changes remain. Commit what belongs to the change and discard the rest:
+\`\`\`
+$(printf '%s\n' "$dirty" | head -n 20)
+\`\`\`"
+  fi
+  if [ "$(git -C "$WT" rev-list --count "$IMPL_BASE..HEAD")" -eq 0 ]; then
+    fix "No commits were made on top of the approved spec and plan."
+  fi
+  if [ "$CHECK_RESULT" != pass ]; then CHECK_REPORT="$(cat "$report")"; return; fi
+
+  git -C "$WT" diff --name-status -M "$IMPL_BASE" HEAD > "$ns"
+  while IFS="$(printf '\t')" read -r st a b; do
+    [ -n "$st" ] || continue
+    for p in "$a" ${b:+"$b"}; do
+      if g="$(protected_match "$p")"; then prot="$prot $p($g)"; fi
+    done
+    case "$st" in
+      A)   is_test_file "$a" && new_tests="$new_tests$a"$'\n' ;;
+      R*)  if is_test_file "$a" && git -C "$WT" cat-file -e "$BASE_SHA:$a" 2>/dev/null \
+              && [ "$TESTS_ARE_LOAD_BEARING" = true ]; then bad_tests="$bad_tests $a"
+           elif is_test_file "$b"; then new_tests="$new_tests$b"$'\n'; fi ;;
+      M|D|T)
+           if is_test_file "$a"; then
+             if [ "$TESTS_ARE_LOAD_BEARING" = true ] && git -C "$WT" cat-file -e "$BASE_SHA:$a" 2>/dev/null; then
+               bad_tests="$bad_tests $a"
+             elif [ "$st" != D ]; then new_tests="$new_tests$a"$'\n'; fi
+           fi ;;
+    esac
+  done < "$ns"
+
+  files="$(grep -c . "$ns" || true)"
+  # shellcheck disable=SC2046
+  set -- $(git -C "$WT" diff --numstat "$IMPL_BASE" HEAD -- . \
+      ':(glob,exclude)**/package-lock.json' ':(glob,exclude)**/pnpm-lock.yaml' \
+      ':(glob,exclude)**/yarn.lock' ':(glob,exclude)**/bun.lock' ':(glob,exclude)**/bun.lockb' \
+    | awk '$1 != "-" { a += $1; d += $2 } END { print a + 0, d + 0 }')
+  adds="$1"; dels="$2"
+  DIFF_STATS="$files file(s) changed, +$adds/-$dels lines (lockfiles excluded)"
+  log "  diff: $DIFF_STATS"
+
+  [ -z "$prot" ] || fatal "The change touches protected paths:$prot. Protected paths need a human, not an unattended run."
+  [ $((adds + dels)) -le "$MAX_CHANGED_LINES" ] \
+    || fatal "The diff is $((adds + dels)) changed lines; the limit is $MAX_CHANGED_LINES. The spec is too large for one unattended run: split it into smaller issues."
+  if [ "$CHECK_RESULT" = fatal ]; then CHECK_REPORT="$(cat "$report")"; return; fi
+
+  [ -z "$bad_tests" ] || fix "Existing test files were modified, renamed or deleted:$bad_tests. Restore them (\`git checkout $IMPL_BASE -- <file>\`) and put new cases in new test files."
+  if [ "$REQUIRES_TEST" = true ] && [ -z "$new_tests" ]; then
+    fix "No new test file. Add a test that fails without the change and passes with it."
+  fi
+  if [ "$CHECK_RESULT" != pass ]; then CHECK_REPORT="$(cat "$report")"; return; fi
+
+  (cd "$WT" && bash "$GATES" "$GATE_LEVEL") > "$RUN_DIR/gates-$round.log" 2>&1 || true
+  GATES_LINE="$(grep '^FACTORY_GATES:' "$RUN_DIR/gates-$round.log" | tail -n 1)"
+  log "  $GATES_LINE"
+  case "$GATES_LINE" in
+    *status=GREEN*) ;;
+    *status=MISCONFIGURED*)
+      fatal "Gates are misconfigured in the worktree: \`$GATES_LINE\`. This is a setup problem, not the agent's."
+      CHECK_REPORT="$(cat "$report")"; return ;;
+    *) fix "Gates are not green: \`${GATES_LINE:-no FACTORY_GATES line}\`. Last output:
+\`\`\`
+$(tail -n 60 "$RUN_DIR/gates-$round.log")
+\`\`\`"
+       CHECK_REPORT="$(cat "$report")"; return ;;
+  esac
+
+  if [ "$REQUIRES_TEST" = true ]; then
+    local head_before old_ifs; head_before="$(git -C "$WT" rev-parse HEAD)"
+    old_ifs="$IFS"; IFS=$'\n'; set -f
+    # shellcheck disable=SC2086
+    (cd "$WT" && bash "$KIT/prove-test.sh" "$IMPL_BASE" "$TEST_FILES_CMD" $new_tests) \
+      > "$RUN_DIR/prove-$round.log" 2>&1 || true
+    IFS="$old_ifs"; set +f
+    PROOF_LINE="$(grep '^PROVE_TEST:' "$RUN_DIR/prove-$round.log" | tail -n 1)"
+    log "  $PROOF_LINE"
+    if [ "$(git -C "$WT" rev-parse HEAD)" != "$head_before" ] || [ -n "$(git -C "$WT" status --porcelain)" ]; then
+      fatal "prove-test.sh did not restore the worktree cleanly; inspect it by hand."
+    fi
+    case "$PROOF_LINE" in
+      *status=PROVEN*|*status=SKIPPED*) ;;
+      *status=NOT_PROVEN*)
+        fix "The new tests still pass with every non-test change reverted, so they do not test the change. Make them assert the new behavior. Output:
+\`\`\`
+$(tail -n 30 "$RUN_DIR/prove-$round.log")
+\`\`\`" ;;
+      *) fatal "prove-test.sh failed: \`${PROOF_LINE:-no result}\`. See $RUN_DIR/prove-$round.log." ;;
+    esac
+  else
+    PROOF_LINE="PROVE_TEST: status=SKIPPED reason=requires_test=false"
+  fi
+  CHECK_REPORT="$(cat "$report")"
+}
+
+# --------------------------------------------------------------------------
+ROUND=1; FEEDBACK=""; SESSION=""; ACCEPTED=0
+IMPL_SUMMARY=""; VERIFY_TEXT=""; GATES_LINE=""; PROOF_LINE=""; DIFF_STATS=""
+
+while [ "$ROUND" -le "$MAX_ROUNDS" ]; do
+  step "5.$ROUND implement (round $ROUND/$MAX_ROUNDS)"
+  if [ "$ROUND" -eq 1 ]; then
+    render "$(kit_file prompts/implement.md)" "${COMMON_VARS[@]}" > "$RUN_DIR/implement-$ROUND.prompt.md"
+  else
+    render "$(kit_file prompts/fix.md)" "${COMMON_VARS[@]}" "ROUND=$ROUND" "FEEDBACK=$FEEDBACK" \
+      > "$RUN_DIR/implement-$ROUND.prompt.md"
+  fi
+  claude_call implementer "$RUN_DIR/implement-$ROUND.prompt.md" "$RUN_DIR/implement-$ROUND.json" "$SESSION"
+  if [ "$CALL_OK" -ne 1 ] && [ -n "$SESSION" ]; then
+    log "  resume failed; retrying with a fresh session"
+    claude_call implementer "$RUN_DIR/implement-$ROUND.prompt.md" "$RUN_DIR/implement-$ROUND.json" ""
+  fi
+  if [ "$CALL_OK" -ne 1 ]; then
+    # Sign-in, quota or network trouble: nothing the agent can fix by trying again.
+    park_claimed "The Claude Code call failed, so nothing was judged:
+
+\`\`\`
+$(jq -r '.result // empty' "$RUN_DIR/implement-$ROUND.json" 2>/dev/null | head -c 500; tail -n 5 "$RUN_DIR/implement-$ROUND.json.err" 2>/dev/null)
+\`\`\`
+
+Check \`claude\` works in a terminal (sign-in, usage limits), then release and rerun."
+    exit 6
+  fi
+  [ -n "$SESSION_ID" ] && SESSION="$SESSION_ID"
+  IMPL_LINE="$(last_line_matching 'FACTORY_IMPLEMENT:' "$RESULT")"
+  log "  ${IMPL_LINE:-no FACTORY_IMPLEMENT line}"
+  case "$IMPL_LINE" in
+    *status=blocked*)
+      park_claimed "The implementer stopped: \`${IMPL_LINE#*reason=}\`
+
+Its summary:
+
+$(printf '%s\n' "$RESULT" | sanitize_agent_text)"
+      exit 6 ;;
+  esac
+  [ -n "$RESULT" ] && IMPL_SUMMARY="$(printf '%s\n' "$RESULT" | sanitize_agent_text)"
+
+  step "6.$ROUND deterministic checks"
+  run_checks "$ROUND"
+  if [ "$CHECK_RESULT" = fatal ]; then
+    park_claimed "Deterministic checks found a problem an unattended run must not work around:
+
+$CHECK_REPORT"
+    exit 6
+  fi
+  if [ "$CHECK_RESULT" = fix ]; then
+    log "  not accepted; feeding the findings back"
+    FEEDBACK="$CHECK_REPORT"; ROUND=$((ROUND + 1)); continue
+  fi
+
+  step "7.$ROUND fresh verifier"
+  HEAD_BEFORE="$(git -C "$WT" rev-parse HEAD)"
+  render "$(kit_file prompts/verify.md)" "${COMMON_VARS[@]}" "GATES_LINE=$GATES_LINE" \
+    "PROOF_LINE=$PROOF_LINE" "DIFF_STATS=$DIFF_STATS" > "$RUN_DIR/verify-$ROUND.prompt.md"
+  VERDICT=""
+  for attempt in 1 2; do
+    claude_call verifier "$RUN_DIR/verify-$ROUND.prompt.md" "$RUN_DIR/verify-$ROUND-$attempt.json" ""
+    VERDICT="$(last_line_matching 'FACTORY_VERIFY:' "$RESULT")"
+    [ -n "$VERDICT" ] && break
+    log "  no verdict from the verifier (attempt $attempt)"
+  done
+  if [ "$(git -C "$WT" rev-parse HEAD)" != "$HEAD_BEFORE" ] || [ -n "$(git -C "$WT" status --porcelain)" ]; then
+    park_claimed "The verifier changed the branch or left files behind. That should be impossible; inspect the worktree."
+    exit 6
+  fi
+  [ -n "$VERDICT" ] || { park_claimed "The verifier produced no verdict twice. See the logs."; exit 6; }
+  VERIFY_TEXT="$(printf '%s\n' "$RESULT" | sanitize_agent_text)"
+  log "  $VERDICT"
+  case "$VERDICT" in
+    *verdict=accepted*) ACCEPTED=1; break ;;
+  esac
+  FEEDBACK="An independent verifier rejected the change. Its findings:
+
+$VERIFY_TEXT"
+  ROUND=$((ROUND + 1))
+done
+
+if [ "$ACCEPTED" -ne 1 ]; then
+  park_claimed "Not accepted after $MAX_ROUNDS round(s). The last findings were:
+
+$FEEDBACK"
+  exit 6
+fi
+
+# --------------------------------------------------------------------------
+step "8. draft pull request"
+git -C "$WT" push -q origin "HEAD:refs/heads/$BRANCH"
+render "$(kit_file prompts/pr-body.md)" "${COMMON_VARS[@]}" "ROUND=$ROUND" "GATES_LINE=$GATES_LINE" \
+  "PROOF_LINE=$PROOF_LINE" "DIFF_STATS=$DIFF_STATS" "SPEC_NOTE=$SPEC_NOTE" "RUN_ID=$RUN_ID" \
+  "RUN_DIR=$RUN_DIR" "VERIFY_FINDINGS=$VERIFY_TEXT" "IMPL_SUMMARY=${IMPL_SUMMARY:-_(none)_}" \
+  > "$RUN_DIR/pr-body.md"
+PR_URL="$(gh pr create --draft --base "$BASE" --head "$BRANCH" --title "$TITLE" --body-file "$RUN_DIR/pr-body.md")"
+gh pr edit "$PR_URL" --add-label "$LABEL_VERIFIED" >/dev/null 2>&1 || log "  (could not add $LABEL_VERIFIED to the PR)"
+gh_set_label "$ISSUE" "$LABEL_PROGRESS" "$LABEL_REVIEW"
+STAGE="done"
+
+if [ "$REMOVE_WORKTREE_ON_SUCCESS" = true ]; then
+  git worktree remove --force "$WT" >/dev/null 2>&1 || true
+fi
+
+log "draft PR: $PR_URL"
+log "issue #$ISSUE -> $LABEL_REVIEW. Your move: review, then merge, request changes, or close."
+notify "Factory: draft PR ready" "#$ISSUE $TITLE"
+printf '%s\n' "$PR_URL"

@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# factory-labels - create (or update) the labels that make up the live queue.
+#   factory-labels           # preview
+#   factory-labels --apply   # create them on the GitHub repo
+
+set -euo pipefail
+# Resolve symlinks (global install links these scripts into ~/.local/bin).
+SELF="$0"
+while [ -L "$SELF" ]; do
+  LINK="$(readlink "$SELF")"
+  case "$LINK" in /*) SELF="$LINK" ;; *) SELF="$(dirname "$SELF")/$LINK" ;; esac
+done
+KIT="$(cd "$(dirname "$SELF")/.." && pwd)"
+# shellcheck source=../lib/common.sh
+. "$KIT/lib/common.sh"
+
+LABELS="
+$LABEL_READY|0E8A16|Approved spec and plan; eligible for one factory run
+$LABEL_PROGRESS|1D76DB|Claimed by a factory run
+$LABEL_REVIEW|5319E7|Draft PR open; your decision
+$LABEL_NEEDS_INFO|D93F0B|Handed back to a human with a reason
+$LABEL_VERIFIED|0E8A16|PR passed the runner's checks and a fresh verifier
+$LABEL_REJECTED|B60205|PR rejected on review
+"
+
+if [ "${1:-}" != "--apply" ]; then
+  echo "Would create or update:"
+  printf '%s\n' "$LABELS" | awk -F'|' 'NF { print "  " $1 }'
+  echo "Re-run with --apply."
+  exit 0
+fi
+
+require_cmd gh
+printf '%s\n' "$LABELS" | while IFS='|' read -r name color desc; do
+  [ -n "$name" ] || continue
+  gh label create "$name" --color "$color" --description "$desc" --force >/dev/null
+  echo "  ok  $name"
+done

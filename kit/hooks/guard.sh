@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# PreToolUse guard for unattended factory runs. Exit 2 blocks the tool call and
+# shows the reason to the agent.
+#
+# Active only when the runner sets FACTORY_RUN=1, so your interactive sessions
+# are unaffected. This is defense in depth: the runner re-checks the finished
+# diff deterministically, and GitHub branch protection is the merge boundary.
+
+set -uo pipefail
+[ "${FACTORY_RUN:-}" = 1 ] || exit 0
+
+KIT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=../lib/common.sh
+. "$KIT/lib/common.sh"
+load_config
+
+ROLE="${FACTORY_ROLE:-implementer}"
+WT="${FACTORY_WORKTREE:?}"
+WT_REAL="$(cd "$WT" && pwd -P)"
+BASE="${FACTORY_BASE_SHA:?}"
+
+block() { printf 'BLOCKED by factory guard (%s): %s\n' "$ROLE" "$1" >&2; exit 2; }
+
+input="$(cat)"
+tool="$(jq -r '.tool_name // empty' <<<"$input")"
+
+case "$tool" in
+  Bash)
+    cmd="$(jq -r '.tool_input.command // empty' <<<"$input")"
+    sep='(^|[;&|(`[:space:]])'
+    grep -Eq "${sep}git[[:space:]]+push"  <<<"$cmd" && block "git push is done by the runner, not the agent"
+    grep -Eq "${sep}gh[[:space:]]"        <<<"$cmd" && block "GitHub access is done by the runner, not the agent"
+    grep -Eq "${sep}git[[:space:]]+(merge|rebase|worktree|switch|checkout[[:space:]]+-[bB])" <<<"$cmd" \
+      && block "stay on the claimed branch; no merge, rebase, worktree or branch switching"
+    grep -Eq "${sep}git[[:space:]]+branch[[:space:]]+-[dDmMf]" <<<"$cmd" && block "branch deletion or renaming"
+    grep -Eq -- "--no-verify" <<<"$cmd" && block "--no-verify skips the repository's own hooks"
+    if [ "$ROLE" = verifier ]; then
+      grep -Eq "${sep}git[[:space:]]+(add|commit|reset|checkout|restore|stash|clean|rm|mv|apply|am|cherry-pick|revert|tag)" <<<"$cmd" \
+        && block "the verifier reads and runs; it never changes the branch"
+    fi
+    ;;
+  Edit|Write|MultiEdit|NotebookEdit)
+    [ "$ROLE" = verifier ] && block "the verifier does not edit files"
+    path="$(jq -r '.tool_input.file_path // .tool_input.notebook_path // empty' <<<"$input")"
+    [ -n "$path" ] || exit 0
+    case "$path" in /*) ;; *) path="$WT/$path" ;; esac
+    case "$path" in *'/../'*|*'/..') block "path with '..': $path" ;; esac
+    case "$path" in
+      "$WT"/*)      rel="${path#"$WT"/}" ;;
+      "$WT_REAL"/*) rel="${path#"$WT_REAL"/}" ;;
+      *) block "outside the worktree: $path" ;;
+    esac
+    case "$rel" in "${FACTORY_CONTEXT_DIR:-.factory-context}"/*) block "$rel is the approved spec/plan; it is read-only" ;; esac
+    if g="$(protected_match "$rel")"; then
+      block "$rel is protected ($g); this needs a human"
+    fi
+    if [ "$TESTS_ARE_LOAD_BEARING" = true ] && is_test_file "$rel" \
+       && git -C "$WT" cat-file -e "$BASE:$rel" 2>/dev/null; then
+      block "$rel is an existing test file; add a new test file instead"
+    fi
+    ;;
+esac
+exit 0

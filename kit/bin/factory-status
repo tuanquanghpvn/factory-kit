@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# factory-status - the control room: what needs you first, then what is queued.
+
+set -euo pipefail
+# Resolve symlinks (global install links these scripts into ~/.local/bin).
+SELF="$0"
+while [ -L "$SELF" ]; do
+  LINK="$(readlink "$SELF")"
+  case "$LINK" in /*) SELF="$LINK" ;; *) SELF="$(dirname "$SELF")/$LINK" ;; esac
+done
+KIT="$(cd "$(dirname "$SELF")/.." && pwd)"
+# shellcheck source=../lib/common.sh
+. "$KIT/lib/common.sh"
+load_config
+require_cmd gh jq git
+cd "$(main_root)"
+
+list() { # label heading
+  local rows
+  rows="$(gh issue list --state open --label "$1" --limit 100 --json number,title,updatedAt \
+    | jq -r 'sort_by(.updatedAt) | .[] | "  #\(.number)  \(.title)  (updated \(.updatedAt[0:10]))"')"
+  printf '\n%s (%s)\n' "$2" "$(printf '%s' "$rows" | grep -c . || true)"
+  [ -n "$rows" ] && printf '%s\n' "$rows"
+  return 0
+}
+
+REVIEW="$(gh_count_label "$LABEL_REVIEW")"
+printf 'Review queue: %s / %s' "$REVIEW" "$MAX_REVIEW"
+[ "$REVIEW" -ge "$MAX_REVIEW" ] && printf '  <- FULL: factory-run will refuse to start'
+printf '\n'
+
+list "$LABEL_REVIEW"     "Needs your review"
+list "$LABEL_NEEDS_INFO" "Handed back to you"
+list "$LABEL_PROGRESS"   "In progress"
+list "$LABEL_READY"      "Ready to run"
+
+printf '\nOpen factory PRs\n'
+gh pr list --state open --limit 50 --json number,title,headRefName,isDraft,url \
+  | jq -r --arg p "$BRANCH_PREFIX" '.[] | select(.headRefName | startswith($p))
+      | "  #\(.number)  \(if .isDraft then "[draft] " else "" end)\(.title)  \(.url)"'
+
+printf '\nLocal worktrees\n'
+git worktree list | grep -F "/$WORKTREE_DIR/fq-" | sed 's/^/  /' || echo "  (none)"

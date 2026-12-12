@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# factory-release - undo a claim so an issue can be run again, or parked for good.
+#
+#   factory-release 42              # back to factory:ready-to-implement
+#   factory-release 42 --to info    # park as factory:needs-info instead
+#   factory-release 42 --yes        # no confirmation prompt
+#
+# Removes the local worktree, the local branch and the remote claim branch
+# factory/fq-42. Commits on that branch are lost unless a PR or another ref holds them.
+
+set -euo pipefail
+# Resolve symlinks (global install links these scripts into ~/.local/bin).
+SELF="$0"
+while [ -L "$SELF" ]; do
+  LINK="$(readlink "$SELF")"
+  case "$LINK" in /*) SELF="$LINK" ;; *) SELF="$(dirname "$SELF")/$LINK" ;; esac
+done
+KIT="$(cd "$(dirname "$SELF")/.." && pwd)"
+# shellcheck source=../lib/common.sh
+. "$KIT/lib/common.sh"
+load_config
+
+ISSUE=""; TO="ready"; YES=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --to)  [ $# -ge 2 ] || die "--to needs ready or info"; TO="$2"; shift 2 ;;
+    --yes|-y) YES=1; shift ;;
+    -h|--help) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    ''|*[!0-9]*) die "unknown argument: $1" ;;
+    *) ISSUE="$1"; shift ;;
+  esac
+done
+[ -n "$ISSUE" ] || die "usage: factory-release ISSUE [--to ready|info] [--yes]"
+case "$TO" in ready) NEW="$LABEL_READY" ;; info) NEW="$LABEL_NEEDS_INFO" ;; *) die "--to must be ready or info" ;; esac
+
+require_cmd git gh jq
+ROOT="$(main_root)"; cd "$ROOT"
+BRANCH="${BRANCH_PREFIX}${ISSUE}"
+WT="$ROOT/$WORKTREE_DIR/fq-$ISSUE"
+
+echo "This will remove:"
+[ -e "$WT" ] && echo "  worktree  $WT"
+git show-ref --verify --quiet "refs/heads/$BRANCH" && echo "  branch    $BRANCH (local)"
+git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null 2>&1 && echo "  branch    origin/$BRANCH"
+echo "and set #$ISSUE to $NEW."
+if [ "$YES" -ne 1 ]; then
+  printf 'Continue? [y/N] '; read -r answer
+  case "$answer" in y|Y|yes) ;; *) echo "aborted"; exit 1 ;; esac
+fi
+
+git worktree remove --force "$WT" >/dev/null 2>&1 || true
+git branch -D "$BRANCH" >/dev/null 2>&1 || true
+git push -q origin --delete "$BRANCH" >/dev/null 2>&1 || true
+
+for l in "$LABEL_PROGRESS" "$LABEL_NEEDS_INFO" "$LABEL_REVIEW" "$LABEL_READY"; do
+  [ "$l" = "$NEW" ] || gh issue edit "$ISSUE" --remove-label "$l" >/dev/null 2>&1 || true
+done
+gh issue edit "$ISSUE" --add-label "$NEW" >/dev/null
+log "#$ISSUE released -> $NEW"

@@ -1,0 +1,32 @@
+{
+  "permissions": {
+    "allow": [
+      "Read", "Edit", "Write", "MultiEdit", "Glob", "Grep", "LS",
+      "TodoWrite", "Task", "Agent", "Skill",
+      "Bash(bash {{GATES}}:*)",
+      "Bash(git status:*)", "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)",
+      "Bash(git add:*)", "Bash(git commit:*)", "Bash(git restore:*)", "Bash(git rm:*)",
+      "Bash(git mv:*)", "Bash(git stash:*)", "Bash(git rev-parse:*)", "Bash(git ls-files:*)",
+      "Bash(npm run:*)", "Bash(npm test:*)", "Bash(npm install:*)", "Bash(npm ci:*)",
+      "Bash(pnpm:*)", "Bash(yarn:*)", "Bash(bun:*)",
+      "Bash(npx tsc:*)", "Bash(npx vitest:*)", "Bash(npx jest:*)", "Bash(npx eslint:*)",
+      "Bash(npx prettier:*)", "Bash(npx biome:*)", "Bash(npx playwright test:*)",
+      "Bash(node:*)", "Bash(ls:*)", "Bash(cat:*)", "Bash(head:*)", "Bash(tail:*)",
+      "Bash(wc:*)", "Bash(grep:*)", "Bash(rg:*)", "Bash(find:*)", "Bash(mkdir:*)",
+      "Bash(sort:*)", "Bash(diff:*)", "Bash(echo:*)", "Bash(pwd)"
+    ],
+    "deny": [
+      "Bash(git push:*)", "Bash(gh:*)", "Bash(git merge:*)", "Bash(git rebase:*)",
+      "Bash(git worktree:*)", "Bash(git switch:*)", "Bash(curl:*)", "Bash(wget:*)",
+      "Bash(sudo:*)", "Bash(rm -rf /:*)", "WebFetch", "WebSearch"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Edit|Write|MultiEdit|NotebookEdit",
+        "hooks": [ { "type": "command", "command": "bash \"{{HOOK}}\"" } ]
+      }
+    ]
+  }
+}

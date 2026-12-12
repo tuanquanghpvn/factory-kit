@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# Minimal stand-in for the GitHub CLI, backed by JSON files in $FAKE_GH_DIR.
+# Implements only the calls the local factory makes.
+set -euo pipefail
+S="${FAKE_GH_DIR:?}"
+echo "gh $*" >> "$S/calls.log"
+I="$S/issues.json"
+save() { jq "$@" "$I" > "$I.tmp" && mv "$I.tmp" "$I"; }
+
+opt() { # opt NAME args... -> value of --NAME
+  local name="$1"; shift
+  while [ $# -gt 0 ]; do
+    if [ "$1" = "--$name" ]; then printf '%s' "$2"; return 0; fi
+    shift
+  done
+  return 1
+}
+
+case "$1 ${2:-}" in
+  "auth status") exit 0 ;;
+  "api user") echo '{"login":"me"}' ;;
+  "api graphql")
+    n=""; for a in "$@"; do case "$a" in n=*) n="${a#n=}" ;; esac; done
+    jq --argjson n "$n" '{data:{repository:{issue:{editor:
+       (map(select(.number == $n))[0].editor | if . then {login: .} else null end)}}}}' "$I" ;;
+  "repo view") echo '{"nameWithOwner":"me/demo"}' ;;
+  "label list") jq -n '[{name:"factory:ready-to-implement"},{name:"factory:in-progress"},{name:"factory:awaiting-review"},{name:"factory:needs-info"},{name:"factory:verified"}]' ;;
+  "label create") echo "label $3" >> "$S/labels.log" ;;
+  "issue list")
+    label="$(opt label "$@")"
+    jq --arg l "$label" '[.[] | select(.state == "OPEN" and ([.labels[].name] | index($l) != null))
+       | {number, title, createdAt, updatedAt}]' "$I" ;;
+  "issue view")
+    jq --argjson n "$3" 'map(select(.number == $n))[0]
+       | {number, title, body, author, labels, state, url}' "$I" ;;
+  "issue edit")
+    n="$3"; shift 3
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --add-label)    save --argjson n "$n" --arg l "$2" 'map(if .number == $n then .labels = ((.labels | map(select(.name != $l))) + [{name: $l}]) else . end)' ;;
+        --remove-label) save --argjson n "$n" --arg l "$2" 'map(if .number == $n then .labels = (.labels | map(select(.name != $l))) else . end)' ;;
+      esac
+      shift 2
+    done ;;
+  "issue comment")
+    mkdir -p "$S/comments"; cat "$(opt body-file "$@")" >> "$S/comments/$3.md"; echo "---" >> "$S/comments/$3.md" ;;
+  "issue create")
+    title="$(opt title "$@")"; body="$(cat "$(opt body-file "$@")")"; label="$(opt label "$@" || true)"
+    n="$(jq 'map(.number) | max // 0 | . + 1' "$I")"
+    save --argjson n "$n" --arg t "$title" --arg b "$body" --arg l "$label" \
+      '. + [{number: $n, title: $t, body: $b, author: {login: "me"}, editor: null, state: "OPEN",
+             labels: (if $l == "" then [] else [{name: $l}] end), url: "https://github.com/me/demo/issues/\($n)",
+             createdAt: "2026-12-12T00:00:\($n | tostring | if length < 2 then "0" + . else . end)Z", updatedAt: "2026-12-12T00:00:00Z"}]'
+    echo "https://github.com/me/demo/issues/$n" ;;
+  "pr create")
+    mkdir -p "$S/prs"
+    cp "$(opt body-file "$@")" "$S/prs/body.md"
+    printf '%s\n%s\n%s\n' "$(opt title "$@")" "$(opt base "$@")" "$(opt head "$@")" > "$S/prs/meta.txt"
+    grep -q -- '--draft' <<<"$*" && echo draft >> "$S/prs/meta.txt"
+    echo "https://github.com/me/demo/pull/100" ;;
+  "pr edit") echo "pr edit $*" >> "$S/prs/edits.log" ;;
+  "pr list") echo '[]' ;;
+  *) echo "fake gh: unsupported: $*" >&2; exit 1 ;;
+esac
