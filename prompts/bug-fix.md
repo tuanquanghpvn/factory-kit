@@ -22,7 +22,8 @@ Fix the bug in GitHub issue #{{ISSUE}} "{{TITLE}}" at its root cause, in this wo
 Use `superpowers:systematic-debugging`, Phase 4, steps 2 to 5:
 
 1. Implement a single fix at the root cause. One change, no "while I'm here" improvements,
-   no bundled refactoring.
+   no bundled refactoring. The locked regression test is your failing test
+   (`superpowers:test-driven-development`): watch it fail, fix, watch it pass.
 2. Run the locked regression tests, then the whole suite. Use
    `superpowers:verification-before-completion` before you claim it works.
 3. If a fix does not work, return to the evidence before trying another. After three

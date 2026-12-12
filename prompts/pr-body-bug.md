@@ -30,3 +30,5 @@ FACTORY_VERIFY: verdict=accepted (fresh session, round {{ROUND}} of {{MAX_ROUNDS
 ## Fixer's summary (the author's own account: weigh it accordingly)
 
 {{IMPL_SUMMARY}}
+
+<!-- factory-pr:v1 impl_base={{IMPL_BASE}} base_sha={{BASE_SHA}} locked_tests={{LOCKED_CSV}} -->

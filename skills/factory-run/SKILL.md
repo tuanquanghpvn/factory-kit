@@ -1,6 +1,6 @@
 ---
 name: factory-run
-description: Runs and watches the local factory from this Claude session. Discusses with the human which ready GitHub issues to run, starts them in the background one at a time or in parallel, reports progress and results, and stops work. Also shows what needs the human, history and statistics, reviews how the factory performs (this repository, or the kit across every repository), and sets up read-only MCP and CLI access for the factory's sessions. Use when the human types /factory-run, alone or with issue numbers or one of all, status, stop, stats, review, kit-review, setup.
+description: Runs and watches the local factory from this Claude session. Discusses with the human which ready GitHub issues to run, starts them in the background one at a time or in parallel, has the factory address the human's review of its draft PRs, reports progress and results, and stops work. Also shows what needs the human, history and statistics, reviews how the factory performs (this repository, or the kit across every repository), and sets up read-only MCP and CLI access for the factory's sessions. Use when the human types /factory-run, alone or with issue numbers or one of all, status, stop, stats, review, kit-review, setup.
 argument-hint: "[issue numbers | all | status | stop | stats | review | kit-review | setup]"
 disable-model-invocation: true
 allowed-tools: Bash(.factory/bin/factory-batch *) Bash(.factory/bin/factory-status *) Bash(.factory/bin/factory-run --dry-run *) Bash(.factory/bin/factory-history *) Bash(./bin/factory-history *) Bash(.factory/bin/factory-tools show *) Bash(.factory/bin/factory-tools check *) Bash(command -v *) Bash(gh repo view *) Bash(git rev-parse *) Bash(gzip -dc *) Bash(jq *) Bash(ls *) Read Glob Grep
@@ -30,6 +30,7 @@ from minutes to an hour and would block or time out here.
 |---|---|
 | Nothing (bare `/factory-run`) | [status.md](status.md) "What needs the human", then [run.md](run.md) from step 2: propose what to run |
 | Issue numbers, `all`, "run ...", "add 15 to it" | [run.md](run.md): agree first, then start |
+| "Address my review on 12", "fix the PR comments" | [run.md](run.md), section Review changes |
 | `status`, progress, "how is it going", what needs me, the log of an issue | [status.md](status.md) |
 | `stop`, "stop after this one", "stop now" | [run.md](run.md), section Stop |
 | `stats`, history, "how did it go this month" | [status.md](status.md), section History and statistics |

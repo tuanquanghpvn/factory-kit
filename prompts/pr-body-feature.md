@@ -27,3 +27,5 @@ FACTORY_VERIFY: verdict=accepted (fresh session, round {{ROUND}} of {{MAX_ROUNDS
 <!-- Rulings the implementer made where the plan was silent are listed in it. -->
 
 {{IMPL_SUMMARY}}
+
+<!-- factory-pr:v1 impl_base={{IMPL_BASE}} base_sha={{BASE_SHA}} locked_tests={{LOCKED_CSV}} -->

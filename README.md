@@ -74,6 +74,7 @@ Step by step, including gate setup and multiple machines:
 ```text
 /factory-run              what needs me, and what should run next
 /factory-run 12 14        run these issues
+/factory-run 12           ... including an issue whose PR you asked changes on
 /factory-run all          run every ready issue, one at a time
 /factory-run status       progress of what is running
 /factory-run stop         finish the current issue, start nothing new
@@ -91,7 +92,9 @@ You can also talk normally once it is running: "how is it going?", "stop after t
    approve the plan.
 2. `/factory-new` in the same session. Approve the issue it drafts.
 3. `/factory-run` (any machine with the factory installed).
-4. Review the draft PR `feat: …` and merge it.
+4. Review the draft PR `feat: …`. Happy: merge it. Not yet: leave review comments, add
+   `factory:changes-requested` to the issue (or ask `/factory-run` to), and run it again.
+   The factory works through each comment and answers it on the PR.
 
 **Bug, root cause unknown.**
 1. `/factory-new` with what you know. Confirm the **expected behavior**.

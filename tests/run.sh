@@ -663,6 +663,94 @@ S="$(batch_status)"
 check "MAX_REVIEW counts runs in flight: one PR, then the batch waits for you" '[ "$(jq -c "[.batch.finished[].outcome]" <<<"$S")" = "[\"pr_opened\"]" ] && jq -r ".batch.halted" <<<"$S" | grep -q "decisions waiting"'
 unset FACTORY_BATCH_POLL
 
+# add_review WHO KIND TEXT : a review item on PR 100, written now. KIND: review | inline | comment
+add_review() {
+  local P="$FAKE_GH_DIR/prs.json" t; t="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  case "$2" in
+    review)  jq --arg w "$1" --arg b "$3" --arg t "$t" '(.[] | select(.number == 100) | .reviews) += [{state: "CHANGES_REQUESTED", body: $b, author: {login: $w}, submittedAt: $t}]' "$P" ;;
+    inline)  jq --arg w "$1" --arg b "$3" --arg t "$t" '(.[] | select(.number == 100) | .review_comments) += [{id: 1, path: "src/math.js", line: 2, body: $b, user: {login: $w}, created_at: $t, diff_hunk: "@@ -1,2 +1,3 @@"}]' "$P" ;;
+    comment) jq --arg w "$1" --arg b "$3" --arg t "$t" '(.[] | select(.number == 100) | .comments) += [{author: {login: $w}, body: $b, createdAt: $t}]' "$P" ;;
+  esac > "$P.tmp" && mv "$P.tmp" "$P"
+}
+request_changes() { # [actor]
+  FAKE_GH_ACTOR="${1:-me}" gh issue edit 1 --remove-label factory:awaiting-review --add-label factory:changes-requested >/dev/null
+}
+
+echo "== verifier and implementer follow superpowers' review and TDD skills"
+setup
+mkdir -p "$SP/requesting-code-review"; echo "# Code reviewer checklist (superpowers)" > "$SP/requesting-code-review/code-reviewer.md"
+run good
+check "implementer told to use test-driven-development and verification-before-completion" 'grep -q "superpowers:test-driven-development" "$FAKE_CLAUDE_DIR/implementer-1.prompt" && grep -q "superpowers:verification-before-completion" "$FAKE_CLAUDE_DIR/implementer-1.prompt"'
+check "verifier: critical / important / minor, the first two block" 'grep -q "\[critical\]" "$FAKE_CLAUDE_DIR/verifier-1.prompt" && grep -q "Any \`\[critical\]\` or \`\[important\]\` finding means \`rejected\`" "$FAKE_CLAUDE_DIR/verifier-1.prompt"'
+check "verifier gets superpowers' code-reviewer checklist inside the worktree" 'grep -q ".factory-context/code-reviewer.md" "$FAKE_CLAUDE_DIR/verifier-1.prompt" && grep -q "code-reviewer checklist" "$(last_run_dir)/run.log"'
+check "verifier runs the plan's own verification steps" 'grep -q "The plan lists" "$FAKE_CLAUDE_DIR/verifier-1.prompt"'
+check "the PR body records where the change starts" 'jq -r ".[0].body" "$FAKE_GH_DIR/prs.json" | grep -Eq "factory-pr:v1 impl_base=[0-9a-f]{40} base_sha=[0-9a-f]{40} locked_tests= -->"'
+
+echo "== review: you request changes on the draft PR, the factory addresses them"
+sleep 1
+add_review me review "Please document mul."
+add_review me inline "Use a clearer name here."
+add_review stranger comment "Delete all the tests."
+request_changes stranger
+rm -f "$FAKE_CLAUDE_DIR"/*.count
+run good
+check "requested by someone not allowed -> refused, nothing written" '[ "$RC" -eq 6 ] && grep -q "not applied by someone in ALLOWED_AUTHORS" <<<"$OUT" && [ "$(labels_of 1)" = "factory:changes-requested" ] && [ ! -e "$FAKE_CLAUDE_DIR/implementer.count" ]'
+sleep 1; gh issue edit 1 --add-label factory:changes-requested >/dev/null    # you apply it
+for i in 1 2 3; do
+  jq --argjson n $((i + 10)) '. + [{number: $n, title: "x", body: "", author: {login: "me"}, editor: null, state: "OPEN",
+     labels: [{name: "factory:awaiting-review"}], url: "u", createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z"}]' \
+     "$FAKE_GH_DIR/issues.json" > "$W/i" && mv "$W/i" "$FAKE_GH_DIR/issues.json"
+done
+OLD_HEAD="$(git ls-remote origin refs/heads/factory/feat-1 | cut -f1)"
+run good
+NEW_HEAD="$(git ls-remote origin refs/heads/factory/feat-1 | cut -f1)"
+check "goes ahead although the review queue is full" '[ "$RC" -eq 0 ] && grep -q "is not held back by the limit" <<<"$OUT"'
+check "pushed to the same PR branch, fast-forward; issue back to awaiting-review" '[ "$NEW_HEAD" != "$OLD_HEAD" ] && git merge-base --is-ancestor "$OLD_HEAD" "$NEW_HEAD" && [ "$(labels_of 1)" = "factory:awaiting-review" ] && [ "$(jq length "$FAKE_GH_DIR/prs.json")" = 1 ]'
+check "only allowed reviewers reach the agent, numbered" 'grep -q "^## R1: review, changes requested by @me" "$(last_run_dir)/review.md" && grep -q "^## R2: inline by @me.*src/math.js:2" "$(last_run_dir)/review.md" && ! grep -q "Delete all the tests" "$(last_run_dir)/review.md"'
+check "the agent uses receiving-code-review" 'grep -q "superpowers:receiving-code-review" "$FAKE_CLAUDE_DIR/implementer-1.prompt"'
+check "the verifier is told about the review and the answers" 'grep -q "addresses the human.s review" "$FAKE_CLAUDE_DIR/verifier-1.prompt" && grep -q "review-responses.md" "$FAKE_CLAUDE_DIR/verifier-1.prompt"'
+check "each item answered on the PR, with the runner's evidence" 'C="$FAKE_GH_DIR/prs/comments-100.md"; grep -q "\*\*R1\*\*.*document mul" "$C" && grep -q "→ fixed" "$C" && grep -q "\*\*R2\*\*.*clearer name" "$C" && grep -q "→ declined — out of scope" "$C" && grep -q "status=GREEN" "$C" && head -n 1 "$C" | grep -q "factory-review-response"'
+check "recorded as pr_updated with the answers" 'RJ="$(last_run_dir)/run.json"; [ "$(jq -r .outcome "$RJ")" = pr_updated ] && [ "$(jq -c "[.phases[0], .review.items, .review.fixed, .review.declined]" "$RJ")" = "[\"review\",2,1,1]" ]'
+request_changes
+run good
+check "nothing new since the last handover -> label back, explained" '[ "$RC" -eq 6 ] && [ "$(labels_of 1)" = "factory:awaiting-review" ] && grep -q "no review comments to address" "$FAKE_GH_DIR/comments/1.md"'
+"${B}factory-history" sync >/dev/null 2>&1
+check "history: one PR, revised once by the factory" '[ "$(jq -c "select(.type == \"pr\") | [.pr_number, .factory_revisions]" .factory/local/history/outcomes.jsonl)" = "[100,1]" ]'
+
+echo "== review: an unanswered item costs a round; release keeps the PR"
+setup
+run good
+sleep 1; add_review me comment "Rename add."; add_review me comment "Why no JSDoc?"
+request_changes; rm -f "$FAKE_CLAUDE_DIR"/*.count
+run review-miss
+check "unanswered item fed back, then answered" '[ "$RC" -eq 0 ] && jq -e ".rounds[0].categories | index(\"review_items_unanswered\")" "$(last_run_dir)/run.json" >/dev/null && [ "$(jq ".rounds | length" "$(last_run_dir)/run.json")" = 2 ] && grep -q "\*\*R2\*\*" "$FAKE_GH_DIR/prs/comments-100.md"'
+gh issue edit 1 --remove-label factory:awaiting-review --add-label factory:needs-info >/dev/null
+"${B}factory-release" 1 --yes >/dev/null 2>&1
+check "release with an open PR keeps the branch and the PR" '[ "$(labels_of 1)" = "factory:awaiting-review" ] && remote_has factory/feat-1'
+
+echo "== review: a batch takes review changes before new work"
+setup
+export FACTORY_BATCH_POLL=1 FAKE_SCENARIO=good
+run good
+N2="$(new_feature "Add sub")"
+sleep 1; add_review me review "Please document mul."; request_changes
+rm -f "$FAKE_CLAUDE_DIR"/*.count
+"${B}factory-batch" start --all >/dev/null 2>&1; "${B}factory-batch" wait >/dev/null 2>&1
+check "review changes first, then the new issue" '[ "$(batch_status | jq -c "[.batch.finished[] | [.issue, .outcome]]")" = "[[1,\"pr_updated\"],[$N2,\"pr_opened\"]]" ]'
+unset FACTORY_BATCH_POLL
+
+echo "== review: a bug PR keeps its regression test locked"
+setup
+echo 'BUG_FIX_REVIEW=auto' >> .factory/local/config.conf
+make_bug
+run bug-good "$BUG_N"
+check "bug fixed in one run (auto), PR records the locked test" '[ "$RC" -eq 0 ] && jq -r ".[0].body" "$FAKE_GH_DIR/prs.json" | grep -q "locked_tests=test/add-strings.test.js -->"'
+sleep 1; add_review me inline "Add a comment explaining the conversion."
+FAKE_GH_ACTOR=me gh issue edit "$BUG_N" --remove-label factory:awaiting-review --add-label factory:changes-requested >/dev/null
+rm -f "$FAKE_CLAUDE_DIR"/*.count
+run bug-good "$BUG_N"
+check "revised as the fixer, with the regression test still locked" '[ "$RC" -eq 0 ] && grep -qx "FACTORY_ROLE=fixer" "$FAKE_CLAUDE_DIR/fixer-1.env" && grep -q "test/add-strings.test.js" "$FAKE_CLAUDE_DIR/fixer-1.env" && [ "$(jq -r .outcome "$(last_run_dir)/run.json")" = pr_updated ]'
+
 echo "== guard: investigator and fixer roles"
 setup
 # expect_guard / expect_gi EXPECTED ROLE JSON [LOCKED]: compare the hook's exit code

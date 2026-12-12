@@ -121,6 +121,24 @@ good_fix() {
 reply="Changed src/math.js and added test/mul.test.js.
 FACTORY_IMPLEMENT: status=done"
 
+# A review round (prompts/address-review.md): answer every item of the review file.
+#   review-miss: round 1 leaves the last item unanswered.
+if [ "$role" != verifier ] && grep -q -e "asked for changes" -e "answer each as R" "$D/$role-$n.prompt"; then
+  ids="$(grep -oE '^## R[0-9]+' "$CTX/review.md" | sed 's/^## //')"
+  printf '%s\n' "$ids" > "$D/review-ids-$n"
+  echo "// R1: addressed in review" >> src/math.js; commit "R1: address the review"
+  reply=""; last="$(printf '%s\n' "$ids" | tail -n 1)"
+  for id in $ids; do
+    [ "$SC" = review-miss ] && [ ! -e "$D/review-miss.done" ] && [ "$id" = "$last" ] && continue
+    case "$id" in R1) reply="$reply$id: fixed — added the comment in src/math.js"$'\n' ;;
+                  *) reply="$reply$id: declined — out of scope for this issue; the spec does not ask for it"$'\n' ;; esac
+  done
+  [ "$SC" = review-miss ] && touch "$D/review-miss.done"
+  reply="${reply}FACTORY_IMPLEMENT: status=done"
+  reply_json "$reply"
+  exit 0
+fi
+
 case "$role" in
   implementer)
     case "$SC:$n" in

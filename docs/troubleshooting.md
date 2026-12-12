@@ -39,6 +39,7 @@ Common reasons:
 | `investigation_not_reproduced` | Add reproduction steps or data to the report, then put `ready-to-implement` back |
 | `hash_mismatch` | The issue was edited after approval: create it again with `/factory-new` |
 | `stopped_by_user` | You stopped it; release and run again when ready |
+| `branch_moved` | Someone pushed to the PR while the factory revised it. Release (the PR is kept) and put `factory:changes-requested` back |
 
 ## Run it again
 
@@ -46,6 +47,10 @@ Common reasons:
 .factory/bin/factory-release 42             # remove worktree, branch and bug state; back to ready
 .factory/bin/factory-release 42 --to info   # or leave it in needs-info
 ```
+
+If the issue has an open PR (a review run was handed back), release keeps the branch and
+the PR, removes only the local worktree, and puts the issue back to
+`factory:awaiting-review`.
 
 Then `/factory-run 42`.
 
@@ -80,6 +85,9 @@ To skip this check, set `CLAUDE_PREFLIGHT=false`.
 | Setup left files behind (exit 5) | Commit the lockfile, ignore build output |
 | Preflight failed (exit 5) | A read-only tool's login expired, for example `aws sso login` |
 | Already claimed (exit 4) | Another run or machine holds the issue; `factory-release` if that is stale |
+| `factory:changes-requested` not applied by someone in `ALLOWED_AUTHORS` | Only allowed people can ask the factory to revise; apply the label yourself |
+| No open pull request | The PR was merged or closed; nothing to revise |
+| No review comments to address | Comment on the PR first; only comments after the last handover count. The label goes back to `awaiting-review` |
 
 ## Skills are not this kit's version
 

@@ -22,6 +22,7 @@ $LABEL_NEEDS_INFO|D93F0B|Handed back to a human with a reason
 $LABEL_VERIFIED|0E8A16|PR passed the runner's checks and a fresh verifier
 $LABEL_REJECTED|B60205|PR rejected on review
 $LABEL_FIX_REVIEW|FBCA04|Bug: root cause posted; approve by putting ready-to-implement back
+$LABEL_CHANGES|C5DEF5|You reviewed the draft PR; the factory addresses your comments
 $LABEL_KIND_FEATURE|A2EEEF|Factory feature (spec + plan)
 $LABEL_KIND_BUG|D73A4A|Factory bug (investigate, then fix)
 "

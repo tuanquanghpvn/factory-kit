@@ -16,6 +16,7 @@ LABEL_NEEDS_INFO="factory:needs-info"
 LABEL_VERIFIED="factory:verified"
 LABEL_REJECTED="factory:rejected"
 LABEL_FIX_REVIEW="factory:fix-review"     # bug: root cause posted, waiting for your approval
+LABEL_CHANGES="factory:changes-requested" # you reviewed the draft PR: the factory addresses your comments
 LABEL_KIND_FEATURE="factory:feature"
 LABEL_KIND_BUG="factory:bug"
 
@@ -155,6 +156,16 @@ superpowers_script_dirs() {
       [ "$real" = "$d" ] || printf '%s\n' "$real"
     done
   done
+}
+
+# superpowers_file SUFFIX : path of a file shipped with superpowers, such as
+# requesting-code-review/code-reviewer.md (newest version if several are cached).
+superpowers_file() {
+  local root
+  for root in "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills"; do
+    [ -d "$root" ] || continue
+    find "$root" -maxdepth 12 -type f -path "*/$1" 2>/dev/null
+  done | LC_ALL=C sort | tail -n 1
 }
 
 default_base_branch() {

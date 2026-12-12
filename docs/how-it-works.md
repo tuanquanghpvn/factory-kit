@@ -9,6 +9,8 @@ checks and verification that both flows share.
 - [Feature flow](#feature-flow)
 - [Bug flow: investigate, then fix](#bug-flow-investigate-then-fix)
 - [The work, check, verify loop](#the-work-check-verify-loop)
+- [Review loop: you request changes on the PR](#review-loop-you-request-changes-on-the-pr)
+- [How the superpowers workflow maps onto the factory](#how-the-superpowers-workflow-maps-onto-the-factory)
 
 ## Issue lifecycle (labels)
 
@@ -20,6 +22,7 @@ stateDiagram-v2
     state "factory:fix-review" as FIXREVIEW
     state "factory:awaiting-review" as REVIEW
     state "factory:needs-info" as INFO
+    state "factory:changes-requested" as CHANGES
     state "Closed" as CLOSED
 
     [*] --> READY: /factory-new
@@ -30,6 +33,8 @@ stateDiagram-v2
     PROGRESS --> REVIEW: draft PR opened
     PROGRESS --> INFO: serious problem, blocked, out of rounds
     INFO --> READY: factory-release --to ready
+    REVIEW --> CHANGES: you comment on the PR and ask for changes
+    CHANGES --> PROGRESS: a run claims it, before new work
     REVIEW --> CLOSED: you merge the PR
     CLOSED --> [*]
 ```
@@ -43,6 +48,7 @@ or `factory:bug`) for filtering.
 | `factory:in-progress` | A run holds this issue | the runner |
 | `factory:fix-review` | Bug: root cause posted, waiting for your approval | the runner, after the investigation |
 | `factory:awaiting-review` | Draft PR open, your turn | the runner, on success |
+| `factory:changes-requested` | You reviewed the PR; the factory addresses your comments | you (or `/factory-run`, when you ask) |
 | `factory:needs-info` | Handed back to you, with a comment saying why | the runner, when it stops |
 | `factory:verified` (on the PR) | Passed the deterministic checks and the verifier | the runner |
 
@@ -50,7 +56,8 @@ Three details matter:
 
 - **Back-pressure.** `awaiting-review` plus `fix-review` is the number of decisions
   waiting for you. When it reaches `MAX_REVIEW` (default 3), nothing new starts. The real
-  limit of a factory is not how many agents can run but how much you can review.
+  limit of a factory is not how many agents can run but how much you can review. Review
+  changes you asked for are not held back: they finish work already in flight.
 - **Approving a root cause is putting `ready-to-implement` back.** The runner checks the
   label history: whoever applied it must be in `ALLOWED_AUTHORS`, and must have applied it
   **after** the investigation finished.
@@ -258,7 +265,81 @@ Problems fall into two kinds:
 | Features add a test | `done_when` must be proven by a test |
 | `gates.sh` | Types, lint, tests, build; its `FACTORY_GATES:` line is the verdict nobody argues with |
 | `prove-test.sh` | Reverts every non-test file and runs the new tests: they **must fail** |
-| Verifier | Reads the diff cold, without the author's story; rejects when unsure |
+| Verifier | Reads the diff cold, without the author's story; rejects when unsure. Findings are `[critical]`, `[important]` or `[minor]`, as in `superpowers:requesting-code-review`: any critical or important finding rejects. When superpowers is installed, it also reviews against that skill's `code-reviewer.md` checklist, and for features it runs the plan's own verification steps |
 
 The implementer, fixer, investigator and verifier are **separate `claude` processes**, not
 subagents of one session.
+
+## Review loop: you request changes on the PR
+
+A draft PR is where you review. When it is not right yet, the factory can address your
+comments instead of you fixing them by hand.
+
+```mermaid
+sequenceDiagram
+    actor U as You
+    participant GH as GitHub
+    participant R as Runner
+    participant A as Agent (receiving-code-review)
+    participant V as Verifier
+
+    U->>GH: review comments on the PR
+    U->>GH: label the issue factory:changes-requested
+    U->>R: /factory-run (goes before new work)
+    R->>GH: who applied the label? (must be in ALLOWED_AUTHORS)
+    R->>GH: comments by ALLOWED_AUTHORS since the last handover
+    R->>R: worktree at the PR's head on origin (keeps commits you pushed)
+    loop up to MAX_ROUNDS
+        R->>A: the review, numbered R1..Rn
+        A-->>R: commits + one answer per item: fixed, declined, answered
+        R->>R: every item answered? checks on the whole PR
+        R->>V: fresh review, told about the comments and the answers
+        V-->>R: accepted or rejected
+    end
+    R->>GH: push to the same branch (no force)
+    R->>GH: one comment answering each item, with evidence
+    R->>GH: issue -> awaiting-review
+```
+
+1. **You review** on GitHub: a review, inline comments or plain comments on the PR.
+2. **You add `factory:changes-requested` to the issue** (or ask `/factory-run` to).
+   Whoever applies it must be in `ALLOWED_AUTHORS`; the runner checks the label history.
+3. **The runner picks it before new work**, and `MAX_REVIEW` does not hold it back. It
+   finds the open PR of the issue's branch, and collects the comments written by people
+   in `ALLOWED_AUTHORS` after the factory last handed the PR over. Nobody else's comments
+   reach the agent. With nothing to address, it puts the label back to `awaiting-review`
+   and says why.
+4. **It starts from the PR as it is on origin**, including commits you pushed yourself.
+   The PR body carries a hidden marker with the commit where the change started, so the
+   size limits and the "don't edit existing tests" rule apply to the whole PR, as for the
+   first run. A bug's regression test stays locked.
+5. **The agent uses `superpowers:receiving-code-review`**: it checks each comment against
+   the code, fixes it with a failing test first when behavior changes, or declines it with
+   the technical reason. It must not agree performatively, nor go beyond what the comments
+   ask. Every item needs an answer; a missing one costs a round
+   (`review_items_unanswered`).
+6. **The usual checks run on the whole PR, then a fresh verifier**, told about the comments
+   and given the one-line answers so it can judge what was declined. A weak reason for not
+   doing what you asked is an important finding.
+7. **The runner pushes to the same branch** (never forced; if someone pushed meanwhile it
+   hands the issue back), posts one comment on the PR answering each item with the
+   evidence, and the issue goes back to `factory:awaiting-review`.
+
+If you still are not satisfied, comment again and put the label back: the next run only
+sees comments written after this handover.
+
+## How the superpowers workflow maps onto the factory
+
+| superpowers step | In the factory |
+|---|---|
+| `brainstorming` | You, before `/factory-new` |
+| `writing-plans` | You; the issue carries the whole plan, and `/factory-new` sizes it |
+| `using-git-worktrees` | The runner: a worktree per issue, project setup, a green baseline |
+| `subagent-driven-development` / `executing-plans` | The implementer, the method you chose in `writing-plans` |
+| `test-driven-development` | Named in every implement, fix and review prompt; `prove-test.sh` checks the tests fail without the change |
+| `verification-before-completion` | Named before the agent reports done; the runner's gates and verifier check again |
+| `requesting-code-review` | The fresh verifier: same severities, and its `code-reviewer.md` checklist when installed |
+| `receiving-code-review` | The review loop above |
+| `finishing-a-development-branch` | The runner: push, draft PR, worktree cleanup. Merging is yours |
+| `systematic-debugging` | The two-phase bug flow |
+

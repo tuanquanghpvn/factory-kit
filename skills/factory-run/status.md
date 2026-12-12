@@ -12,6 +12,8 @@ Run `.factory/bin/factory-status`. Lead with what needs the human, in this order
    steer the fix, put `factory:ready-to-implement` back to approve.
 3. Issues handed back (`factory:needs-info`), with the reason from the latest factory
    comment.
+4. Review changes waiting for the factory (`factory:changes-requested`): they run before
+   new work.
 
 Then what runs on this machine right now, what is queued, and what is ready to run. If the
 decisions waiting have reached the limit, say so plainly: nothing new starts until the

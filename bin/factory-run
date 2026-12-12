@@ -14,6 +14,11 @@
 #                factory:ready-to-implement back (that is the approval).
 #   fix          fix at the root cause with the regression test locked -> checks ->
 #                fresh verifier -> draft PR "fix: ..."
+# Review (an open draft PR whose issue you labeled factory:changes-requested):
+#   address your review comments on the same branch with
+#   superpowers:receiving-code-review -> checks -> fresh verifier -> push to the PR
+#   and answer each comment. Goes before new work, and the review limit does not
+#   hold it back: it finishes work you already asked for.
 # It never merges.
 #
 # Exit codes: 0 done (PR opened, root cause posted, or nothing to do), 1 error,
@@ -40,6 +45,7 @@ if [ "$(uname -s)" = Darwin ] && [ "$USE_CAFFEINATE" = true ] && [ -z "${FACTORY
 fi
 
 ISSUE=""; DRY=0
+unset REVIEW_CHECKLIST
 while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run) DRY=1; shift ;;
@@ -183,7 +189,16 @@ ME="$(gh_me)"
 step "1. back-pressure"
 PENDING=$(( $(gh_count_label "$LABEL_REVIEW") + $(gh_count_label "$LABEL_FIX_REVIEW") ))
 log "decisions waiting for you (PRs + bug root causes): $PENDING (limit $MAX_REVIEW)"
-if [ "$PENDING" -ge "$MAX_REVIEW" ]; then
+# Review changes you asked for finish work already in flight: they go first, and the
+# limit does not hold them back.
+[ -n "$ISSUE" ] || ISSUE="$(gh_issue_numbers_with_label "$LABEL_CHANGES" | awk 'NR == 1')"
+IS_REVISION=0
+if [ -n "$ISSUE" ] && gh issue view "$ISSUE" --json labels > "$RUN_DIR/labels-pick.json" 2>/dev/null \
+   && gh_issue_has_label "$RUN_DIR/labels-pick.json" "$LABEL_CHANGES"; then
+  IS_REVISION=1
+  log "#$ISSUE: you requested changes on its PR; that goes first and is not held back by the limit"
+fi
+if [ "$PENDING" -ge "$MAX_REVIEW" ] && [ "$IS_REVISION" -eq 0 ]; then
   log "too many decisions are waiting for you. Review PRs or approve root causes first; producing more is not progress."
   notify "Factory stopped" "Decisions waiting: $PENDING/$MAX_REVIEW"
   outcome queue_full back_pressure "$PENDING decisions waiting, limit $MAX_REVIEW"
@@ -207,8 +222,13 @@ jq -r '.body' "$RUN_DIR/issue.json" > "$RUN_DIR/body.md"
 log "#$ISSUE $TITLE"
 
 [ "$(jq -r '.state' "$RUN_DIR/issue.json")" = OPEN ] || { outcome refused not_open "#$ISSUE is not open"; die "#$ISSUE is not open"; }
-gh_issue_has_label "$RUN_DIR/issue.json" "$LABEL_READY" \
-  || { outcome refused not_ready "not labeled $LABEL_READY"; die "#$ISSUE is not labeled $LABEL_READY (claimed, parked, waiting for review, or never queued)"; }
+REVIEW_MODE=0; FROM_LABEL="$LABEL_READY"
+if gh_issue_has_label "$RUN_DIR/issue.json" "$LABEL_CHANGES"; then
+  REVIEW_MODE=1; FROM_LABEL="$LABEL_CHANGES"
+elif ! gh_issue_has_label "$RUN_DIR/issue.json" "$LABEL_READY"; then
+  outcome refused not_ready "not labeled $LABEL_READY or $LABEL_CHANGES"
+  die "#$ISSUE is not labeled $LABEL_READY or $LABEL_CHANGES (claimed, parked, waiting for review, or never queued)"
+fi
 
 # Issue text becomes instructions to an agent with a shell on this Mac.
 # Untrusted authors are refused without the runner writing anything back.
@@ -272,9 +292,71 @@ case "$GATE_LEVEL" in fast|full) ;; *) park_unclaimed "gate_level must be fast o
 BASE="${ISSUE_BASE:-${BASE_BRANCH:-$(default_base_branch)}}"
 BUG_DIR="$ST/bugs/$ISSUE"
 LOCK="$ST/bugs/$ISSUE.lock"
-ROOTCAUSE_STATUS=""; LOCKED_TESTS=""; REPRO_LINE=""
+ROOTCAUSE_STATUS=""; LOCKED_TESTS=""; REPRO_LINE=""; REVIEW_NOTE=""
 
-if [ "$KIND" = feature ]; then
+# gather_review SINCE : the review of the open PR by people in ALLOWED_AUTHORS, written
+# after SINCE (when the factory last handed the PR over), numbered R1..Rn
+# -> $RUN_DIR/review-items.json. Review summaries, inline comments and conversation.
+gather_review() {
+  local nwo
+  nwo="$(gh repo view --json nameWithOwner | jq -r '.nameWithOwner')"
+  gh pr view "$PR_URL" --json reviews,comments > "$RUN_DIR/pr-review.json"
+  gh api "repos/$nwo/pulls/$PR_NUMBER/comments" --paginate > "$RUN_DIR/pr-inline.json" 2>/dev/null \
+    || echo '[]' > "$RUN_DIR/pr-inline.json"
+  jq -n --arg since "$1" --arg ok "$ALLOWED_AUTHORS" \
+     --slurpfile pr "$RUN_DIR/pr-review.json" --slurpfile inl "$RUN_DIR/pr-inline.json" '
+    ($ok | split(" ")) as $allowed
+    | ([$pr[0].reviews[]? | {kind: (if .state == "CHANGES_REQUESTED" then "review, changes requested" else "review" end),
+                            by: .author.login, at: .submittedAt, where: null, hunk: null, body: (.body // "")}]
+       + [$pr[0].comments[]? | {kind: "comment", by: .author.login, at: .createdAt, where: null, hunk: null, body: (.body // "")}]
+       + [($inl | add // [])[] | {kind: "inline", by: .user.login, at: .created_at,
+                                  where: "\(.path):\(.line // .original_line // "?")", hunk: .diff_hunk, body: (.body // "")}])
+    | map(select(.at >= $since and (.by as $a | $allowed | index($a) != null)
+                 and (.body | test("\\S")) and (.body | contains("<!-- factory-") | not)))
+    | sort_by(.at) | to_entries | map(.value + {id: "R\(.key + 1)"})' > "$RUN_DIR/review-items.json"
+}
+
+if [ "$REVIEW_MODE" -eq 1 ]; then
+  PHASE=review
+  if [ "$KIND" = feature ]; then BRANCH="${FEATURE_BRANCH_PREFIX}${ISSUE}"; WT="$FACTORY_WORKTREES/feat-$ISSUE"
+  else BRANCH="${BUG_BRANCH_PREFIX}${ISSUE}"; WT="$FACTORY_WORKTREES/fix-$ISSUE"; fi
+  # Asking for changes is a decision: it counts only from someone in ALLOWED_AUTHORS.
+  LAST="$(gh_last_labeled "$ISSUE" "$LABEL_CHANGES")"
+  REQUESTER="${LAST%%$'\t'*}"
+  if [ -z "$LAST" ] || ! word_in_list "$REQUESTER" "$ALLOWED_AUTHORS"; then
+    log "#$ISSUE: $LABEL_CHANGES was not applied by someone in ALLOWED_AUTHORS (by '${REQUESTER:-?}'). Refusing."
+    outcome refused untrusted_requester "${REQUESTER:-unknown}"
+    exit 6
+  fi
+  gh pr list --head "$BRANCH" --state open --json number,url,body,createdAt > "$RUN_DIR/pr.json"
+  PR_URL="$(jq -r '.[0].url // empty' "$RUN_DIR/pr.json")"; PR_NUMBER="$(jq -r '.[0].number // empty' "$RUN_DIR/pr.json")"
+  if [ -z "$PR_URL" ]; then
+    log "#$ISSUE has no open pull request from $BRANCH: nothing to revise. Refusing."
+    outcome refused no_open_pr "$BRANCH"
+    exit 6
+  fi
+  # Written in the PR body when the factory opened it: where the change starts.
+  PR_MARK="$(jq -r '.[0].body // ""' "$RUN_DIR/pr.json" | grep -o '<!-- factory-pr:v1 [^>]*-->' | tail -n 1 || true)"
+  MARK_IMPL_BASE="$(printf '%s' "$PR_MARK" | sed -n 's/.* impl_base=\([0-9a-f]*\).*/\1/p')"
+  MARK_BASE_SHA="$(printf '%s' "$PR_MARK" | sed -n 's/.* base_sha=\([0-9a-f]*\).*/\1/p')"
+  LOCKED_TESTS="$(printf '%s' "$PR_MARK" | sed -n 's/.* locked_tests=\([^ ]*\) -->.*/\1/p' | tr ',' '\n' | grep -v '^$' || true)"
+  SINCE="$(gh_last_labeled "$ISSUE" "$LABEL_REVIEW")"; SINCE="${SINCE#*$'\t'}"
+  [ -n "$SINCE" ] || SINCE="$(jq -r '.[0].createdAt' "$RUN_DIR/pr.json")"
+  gather_review "$SINCE"
+  REVIEW_COUNT="$(jq 'length' "$RUN_DIR/review-items.json")"
+  log "PR $PR_URL: $REVIEW_COUNT review item(s) from ALLOWED_AUTHORS since $SINCE (requested by @$REQUESTER)"
+  if [ "$REVIEW_COUNT" -eq 0 ]; then
+    log "nothing to address: no review comments by ALLOWED_AUTHORS since the factory handed the PR over"
+    outcome refused no_review_comments "since $SINCE"
+    if [ "$DRY" -ne 1 ]; then
+      printf '**Factory found no review comments to address** on %s since it handed the PR over (%s).\n\nLeave your comments on the PR (a review, inline comments or a comment), then put `%s` back.\n\n<sub>run %s</sub>\n' \
+        "$PR_URL" "$SINCE" "$LABEL_CHANGES" "$RUN_ID" > "$RUN_DIR/no-review.md"
+      gh issue comment "$ISSUE" --body-file "$RUN_DIR/no-review.md" >/dev/null || true
+      gh_set_label "$ISSUE" "$LABEL_CHANGES" "$LABEL_REVIEW" || true
+    fi
+    exit 6
+  fi
+elif [ "$KIND" = feature ]; then
   PHASE=feature
   BRANCH="${FEATURE_BRANCH_PREFIX}${ISSUE}"; WT="$FACTORY_WORKTREES/feat-$ISSUE"
 else
@@ -303,6 +385,8 @@ log "kind: $KIND | phase: $PHASE | done_when: $DONE_WHEN"
 log "gate: $GATE_LEVEL | execution: $EXECUTION | base: $BASE | branch: $BRANCH"
 [ "$KIND" = feature ] && log "spec: $SPEC_PATH | plan: $PLAN_PATH"
 [ "$PHASE" = fix ] && log "root cause $ROOTCAUSE_STATUS | locked regression tests: $(printf '%s' "$LOCKED_TESTS" | tr '\n' ' ')"
+[ "$PHASE" = review ] && rj --arg url "$PR_URL" --argjson n "$REVIEW_COUNT" '.pr_url = $url | .review = {items: $n}'
+true
 
 # --------------------------------------------------------------------------
 # Read-only tools: never on a public repository unless you said so, and only
@@ -397,7 +481,38 @@ no_leftovers() {
 # --------------------------------------------------------------------------
 step "3. worktree"
 
-if [ "$PHASE" = fix ]; then
+if [ "$PHASE" = review ]; then
+  take_lock
+  # Start from the PR as it is on origin, including any commits you pushed to it.
+  git fetch -q origin "+refs/heads/$BASE:refs/remotes/origin/$BASE" "+refs/heads/$BRANCH:refs/remotes/origin/$BRANCH"
+  REVIEW_HEAD="$(git rev-parse "refs/remotes/origin/$BRANCH")"
+  if [ -d "$WT" ]; then
+    if [ -n "$(git -C "$WT" status --porcelain)" ] || ! git merge-base --is-ancestor "$(git -C "$WT" rev-parse HEAD)" "$REVIEW_HEAD"; then
+      log "$WT has local changes or commits that are not on the PR. Clean it up, or release the issue (the PR is kept)."
+      outcome refused worktree_changed "$WT"
+      exit 6
+    fi
+    git -C "$WT" reset -q --hard "$REVIEW_HEAD"
+  else
+    if git show-ref --verify --quiet "refs/heads/$BRANCH" && ! git merge-base --is-ancestor "refs/heads/$BRANCH" "$REVIEW_HEAD"; then
+      log "the local branch $BRANCH has commits that are not on the PR. Push or delete them first."
+      outcome refused worktree_changed "$BRANCH"
+      exit 6
+    fi
+    git worktree add -q -B "$BRANCH" "$WT" "$REVIEW_HEAD"
+    run_setup; no_leftovers
+  fi
+  # Where the change starts, from the PR marker; for a PR without one, its merge base.
+  if [ -n "$MARK_IMPL_BASE" ] && git merge-base --is-ancestor "$MARK_IMPL_BASE" "$REVIEW_HEAD" 2>/dev/null; then
+    IMPL_BASE="$MARK_IMPL_BASE"
+  else
+    IMPL_BASE="$(git merge-base "refs/remotes/origin/$BASE" "$REVIEW_HEAD")"
+    log "no factory marker in the PR body: measuring the change from the merge base ${IMPL_BASE:0:12}"
+  fi
+  BASE_SHA="${MARK_BASE_SHA:-$IMPL_BASE}"
+  git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null || BASE_SHA="$IMPL_BASE"
+  log "revising PR $PR_URL from ${REVIEW_HEAD:0:12} (change starts at ${IMPL_BASE:0:12})"
+elif [ "$PHASE" = fix ]; then
   take_lock
   BASE_SHA="$SAVED_BASE_SHA"
   git show-ref --verify --quiet "refs/heads/$BRANCH" \
@@ -444,7 +559,7 @@ fi
 
 # --------------------------------------------------------------------------
 step "4. claim"
-if [ "$PHASE" != fix ]; then
+if [ "$PHASE" != fix ] && [ "$PHASE" != review ]; then
   if [ "$REMOTE_CLAIM" = true ]; then
     # The first non-forced push of this branch wins; a label alone is not a lock.
     git -C "$WT" commit -q --allow-empty -m "factory: claim #$ISSUE (run $RUN_ID)"
@@ -456,7 +571,7 @@ if [ "$PHASE" != fix ]; then
   fi
 fi
 STAGE=claimed
-gh_set_label "$ISSUE" "$LABEL_READY" "$LABEL_PROGRESS"
+gh_set_label "$ISSUE" "$FROM_LABEL" "$LABEL_PROGRESS"
 gh issue view "$ISSUE" --json labels > "$RUN_DIR/labels.json"
 gh_issue_has_label "$RUN_DIR/labels.json" "$LABEL_PROGRESS" || { log "could not confirm $LABEL_PROGRESS"; exit 1; }
 log "claimed: $BRANCH, #$ISSUE -> $LABEL_PROGRESS"
@@ -469,7 +584,9 @@ make_self_ignoring "$CTX"   # hidden from git by its own .gitignore; nothing wri
 SPEC_NOTE=""; BUG_PATH=""; ROOTCAUSE_PATH="$CONTEXT_DIR/rootcause.md"; GUIDANCE_PATH="$CONTEXT_DIR/guidance.md"
 
 if [ "$KIND" = feature ]; then
-  if [ "$SPEC_IN_PR" = true ]; then
+  if [ "$SPEC_IN_PR" = true ] && [ "$PHASE" = review ]; then
+    SPEC_NOTE="Spec \`$SPEC_PATH\` and plan \`$PLAN_PATH\` are committed in this PR."   # already on the branch
+  elif [ "$SPEC_IN_PR" = true ]; then
     mkdir -p "$WT/$(dirname "$SPEC_PATH")" "$WT/$(dirname "$PLAN_PATH")"
     extract_block "$SPEC_BEGIN" "$SPEC_END" < "$RUN_DIR/body.md" > "$WT/$SPEC_PATH"
     extract_block "$PLAN_BEGIN" "$PLAN_END" < "$RUN_DIR/body.md" > "$WT/$PLAN_PATH"
@@ -483,12 +600,27 @@ if [ "$KIND" = feature ]; then
     SPEC_PATH="$CONTEXT_DIR/spec.md"; PLAN_PATH="$CONTEXT_DIR/plan.md"
     SPEC_NOTE="Spec and plan are not committed (SPEC_IN_PR=false); they live in issue #$ISSUE, hash \`${WANT_HASH:0:12}\`."
   fi
-  IMPL_BASE="$(git -C "$WT" rev-parse HEAD)"
+  [ "$PHASE" = review ] || IMPL_BASE="$(git -C "$WT" rev-parse HEAD)"
 else
   extract_block "$BUG_BEGIN" "$BUG_END" < "$RUN_DIR/body.md" > "$CTX/bug.md"
   BUG_PATH="$CONTEXT_DIR/bug.md"
   if [ "$PHASE" = investigate ]; then
     IMPL_BASE="$(git -C "$WT" rev-parse HEAD)"; INVESTIGATE_BASE="$IMPL_BASE"
+  fi
+fi
+
+if [ "$PHASE" = review ]; then
+  {
+    printf '# Review of the draft PR\n\n'
+    printf 'Written by the human (people in ALLOWED_AUTHORS) after the factory handed the PR over. Address every item; answer each one as R<n> in your reply.\n\n'
+    jq -r '.[] | "## \(.id): \(.kind) by @\(.by), \(.at)\(if .where then ", at `\(.where)`" else "" end)\n\n\(if .hunk then "```diff\n\(.hunk)\n```\n\n" else "" end)\(.body)\n"' "$RUN_DIR/review-items.json"
+  } > "$CTX/review.md"
+  cp "$CTX/review.md" "$RUN_DIR/review.md"
+  if [ "$KIND" = bug ]; then
+    # The investigation state is gone once the PR opened; the PR description has the root cause.
+    { printf '# The pull request description, with the root cause report\n\n'; jq -r '.[0].body // ""' "$RUN_DIR/pr.json"; } > "$CTX/rootcause.md"
+    printf 'No separate guidance: the review comments in %s are the guidance.\n' "$CONTEXT_DIR/review.md" > "$CTX/guidance.md"
+    INVESTIGATE_BASE="$IMPL_BASE"; ROOTCAUSE_STATUS="approved earlier; see the PR description"
   fi
 fi
 
@@ -564,7 +696,8 @@ render_prompt() {
   set -- "ISSUE=$ISSUE" "TITLE=$TITLE" "DONE_WHEN=$DONE_WHEN" "BRANCH=$BRANCH" \
     "IMPL_BASE=$IMPL_BASE" "GATES=$GATES" "GATE_LEVEL=$GATE_LEVEL" "TEST_RULE=$TEST_RULE" \
     "PROTECTED=$PROTECTED_GLOBS" "MAX_LINES=$MAX_CHANGED_LINES" "MAX_TEST_LINES=$MAX_TEST_LINES" "MAX_ROUNDS=$MAX_ROUNDS" \
-    "CONTEXT_DIR=$CONTEXT_DIR" "TOOLS_NOTE=$TOOLS_NOTE" "$@"
+    "CONTEXT_DIR=$CONTEXT_DIR" "TOOLS_NOTE=$TOOLS_NOTE" "BASE_SHA=${BASE_SHA:-}" \
+    "LOCKED_CSV=$(printf '%s' "${LOCKED_TESTS:-}" | paste -sd ',' -)" "$@"
   render "$(kit_file "$tpl")" "$@" > "$out"
 }
 
@@ -872,11 +1005,23 @@ $(tail -n 40 "$RUN_DIR/gates-$round.log")
   done_
 }
 
+# The code reviewer checklist of superpowers:requesting-code-review, when installed, is
+# copied into the context folder: the verifier may read only inside the worktree.
+review_checklist_note() {
+  local f
+  f="$(superpowers_file requesting-code-review/code-reviewer.md)"
+  if [ -n "$f" ] && cp "$f" "$CTX/code-reviewer.md" 2>/dev/null; then
+    printf '%s' "Also review against the checklist in \`$CONTEXT_DIR/code-reviewer.md\` (the code reviewer of \`superpowers:requesting-code-review\`). Use it as a checklist only: reply in the format below, and edit nothing."
+  fi
+}
+
 # verify ROUND TEMPLATE KEY=VALUE... -> VERDICT, VERIFY_TEXT (hands back on anomalies)
 verify() {
   local round="$1" tpl="$2" head_before attempt; shift 2
   head_before="$(git -C "$WT" rev-parse HEAD)"
-  render_prompt "$tpl" "$RUN_DIR/verify-$round.prompt.md" "$@"
+  [ -n "${REVIEW_CHECKLIST+x}" ] || REVIEW_CHECKLIST="$(review_checklist_note)"
+  [ -z "$REVIEW_CHECKLIST" ] || log "  verifier also uses superpowers' code-reviewer checklist"
+  render_prompt "$tpl" "$RUN_DIR/verify-$round.prompt.md" "REVIEW_CHECKLIST=$REVIEW_CHECKLIST" "$@"
   VERDICT=""
   for attempt in 1 2; do
     claude_call verifier "$RUN_DIR/verify-$round.prompt.md" "$RUN_DIR/verify-$round-$attempt.json" ""
@@ -986,8 +1131,26 @@ $FEEDBACK" rounds_exhausted
 fi
 
 # --------------------------------------------------------------------------
-# Bug, phase 2 (and features): build, check, verify.
-if [ "$PHASE" = fix ]; then
+# Bug, phase 2 (and features, and review rounds): build, check, verify.
+if [ "$PHASE" = review ]; then
+  FIRST_TPL=prompts/address-review.md
+  LOCKED_LIST="$(printf '%s' "$LOCKED_TESTS" | sed 's/.*/`&`/' | paste -sd ',' - | sed 's/,/, /g')"
+  if [ "$KIND" = bug ]; then
+    ROLE=fixer; VERIFY_TPL=prompts/verify-bug.md
+    WHAT_FOR="a fix for the bug in \`$BUG_PATH\` (root cause in the PR description: \`$ROOTCAUSE_PATH\`)"
+    [ -z "$LOCKED_LIST" ] || WHAT_FOR="$WHAT_FOR; the regression tests $LOCKED_LIST stay locked"
+    set -- "BUG_PATH=$BUG_PATH" "ROOTCAUSE_PATH=$ROOTCAUSE_PATH" "GUIDANCE_PATH=$GUIDANCE_PATH" \
+      "ROOTCAUSE_STATUS=$ROOTCAUSE_STATUS" "LOCKED_TESTS=${LOCKED_LIST:-none}" "INVESTIGATE_BASE=$INVESTIGATE_BASE"
+  else
+    ROLE=implementer; VERIFY_TPL=prompts/verify-feature.md
+    WHAT_FOR="the spec \`$SPEC_PATH\` and the plan \`$PLAN_PATH\`"
+    set -- "SPEC_PATH=$SPEC_PATH" "PLAN_PATH=$PLAN_PATH" "EXEC_SKILL=$EXEC_SKILL"
+  fi
+  TEST_RULE="$TEST_RULE Test files this PR added (absent at \`${BASE_SHA:0:12}\`) may be changed where the review asks."
+  INPUTS="the review comments \`$CONTEXT_DIR/review.md\` (answer each as R<n>), and $WHAT_FOR"
+  set -- "$@" "WHAT_FOR=$WHAT_FOR" "REVIEW_PATH=$CONTEXT_DIR/review.md" "PR_URL=$PR_URL" "REVIEW_HEAD=$REVIEW_HEAD"
+  REVIEW_NOTE="**This change addresses the human's review of the draft PR.** Their comments are in \`$CONTEXT_DIR/review.md\`, and the author's one-line response to each in \`$CONTEXT_DIR/review-responses.md\` (the only part of the author's account you get, so you can judge what was declined). Also check: every item marked fixed is actually fixed, correctly, with a test where behavior changed; every item declined has a sound technical reason, and a weak reason for not doing what the human asked is \`[important]\`; nothing changed beyond what the comments ask. Review the whole PR (\`git diff $IMPL_BASE..HEAD\`), not only this round (\`git diff $REVIEW_HEAD..HEAD\`)."
+elif [ "$PHASE" = fix ]; then
   IMPL_BASE="$INVESTIGATED_SHA"
   cp "$BUG_DIR/rootcause.md" "$CTX/rootcause.md"
   write_guidance "$INVESTIGATED_AT"
@@ -1032,6 +1195,20 @@ $(printf '%s\n' "$RESULT" | sanitize_agent_text)" "$BLOCK_CAT"
 
   step "8.$ROUND deterministic checks"
   run_checks "$ROUND"
+  if [ "$PHASE" = review ]; then
+    # Every review item gets an answer: fixed, declined (with the reason) or answered.
+    REVIEW_RESPONSES="$(printf '%s\n' "$RESULT" | grep -E '^R[0-9]+: (fixed|declined|answered)( |$)' || true)"
+    [ -z "$REVIEW_RESPONSES" ] || printf '%s\n' "$REVIEW_RESPONSES" | sanitize_agent_text > "$CTX/review-responses.md"
+    MISSING=""
+    for rid in $(jq -r '.[].id' "$RUN_DIR/review-items.json"); do
+      printf '%s\n' "$REVIEW_RESPONSES" | grep -q "^$rid: " || MISSING="$MISSING $rid"
+    done
+    if [ -n "$MISSING" ] && [ "$CHECK_RESULT" != fatal ]; then
+      CHECK_RESULT=fix; CHECK_CATS="$CHECK_CATS review_items_unanswered"
+      CHECK_REPORT="${CHECK_REPORT:+$CHECK_REPORT
+}- Answer every review item in your reply, one line each (\`R1: fixed — ...\`, \`R2: declined — <reason>\`, \`R3: answered — ...\`). Missing:$MISSING."
+    fi
+  fi
   record_round "$PHASE" "$ROUND" "${IMPL_STATUS:-none}"
   if [ "$CHECK_RESULT" = fatal ]; then
     park_claimed "Deterministic checks found a problem an unattended run must not work around:
@@ -1046,7 +1223,7 @@ $CHECK_REPORT" "check:$FATAL_CAT"
 
   step "9.$ROUND fresh verifier"
   verify "$ROUND" "$VERIFY_TPL" "${PV[@]}" "GATES_LINE=$GATES_LINE" "PROOF_LINE=$PROOF_LINE" \
-    "DIFF_STATS=$DIFF_STATS" "REPRO_LINE=$REPRO_LINE"
+    "DIFF_STATS=$DIFF_STATS" "REPRO_LINE=$REPRO_LINE" "REVIEW_NOTE=$REVIEW_NOTE"
   case "$VERDICT" in *verdict=accepted*) record_verdict accepted; ACCEPTED=1; break ;; esac
   record_verdict rejected
   FEEDBACK="An independent verifier rejected the change. Its findings:
@@ -1063,6 +1240,43 @@ $FEEDBACK" rounds_exhausted
 fi
 
 # --------------------------------------------------------------------------
+if [ "$PHASE" = review ]; then
+  step "10. update the pull request"
+  if ! git -C "$WT" push -q origin "HEAD:refs/heads/$BRANCH" 2>"$RUN_DIR/push.err"; then
+    cat "$RUN_DIR/push.err"
+    park_claimed "Could not push to \`$BRANCH\`: it moved on origin while the factory worked (someone pushed to the PR). The PR is unchanged. To retry: \`$(fcmd factory-release) $ISSUE\` (keeps the PR), then put \`$LABEL_CHANGES\` back." branch_moved
+    exit 6
+  fi
+  NEW_HEAD="$(git -C "$WT" rev-parse HEAD)"
+  {
+    printf '<!-- factory-review-response -->\n**Factory addressed your review.**\n\n'
+    jq -r --arg resp "$REVIEW_RESPONSES" '
+      ($resp | split("\n") | map(select(. != "") | capture("^(?<id>R[0-9]+): (?<text>.*)$")) | map({(.id): .text}) | add // {}) as $r
+      | .[] | "- **\(.id)** \(.kind) by @\(.by)\(if .where then " at `\(.where)`" else "" end): " +
+              "_\(.body | split("\n")[0] | if length > 120 then .[0:117] + "..." else . end)_\n  → \($r[.id] // "no answer")"' \
+      "$RUN_DIR/review-items.json"
+    printf '\n**Evidence** (runner, not agent):\n\n```text\n%s\n%s\nFACTORY_VERIFY: verdict=accepted (fresh session, round %s of %s)\n```\n\n' "$GATES_LINE" "$PROOF_LINE" "$ROUND" "$MAX_ROUNDS"
+    printf -- '- Whole PR: %s\n- This round: `%s..%s`\n- Run `%s`\n\nIf this settles your review, approve or merge as usual. If not, comment again and put `%s` back.\n' \
+      "$DIFF_STATS" "${REVIEW_HEAD:0:12}" "${NEW_HEAD:0:12}" "$RUN_ID" "$LABEL_CHANGES"
+  } | scrub_secrets > "$RUN_DIR/review-reply.md"   # keeps its marker: never read back as review
+  gh pr comment "$PR_URL" --body-file "$RUN_DIR/review-reply.md" >/dev/null || log "  (could not comment on the PR)"
+  gh pr edit "$PR_URL" --add-label "$LABEL_VERIFIED" >/dev/null 2>&1 || true
+  gh_set_label "$ISSUE" "$LABEL_PROGRESS" "$LABEL_REVIEW"
+  STAGE="done"
+  rj --arg sha "$NEW_HEAD" --argjson rounds "$ROUND" --arg d "$DIFF_STATS" --arg resp "$REVIEW_RESPONSES" \
+     '.head_sha = $sha | .rounds_to_accept = $rounds | .diff = $d
+      | .review.fixed = ([$resp | split("\n")[] | select(test(": fixed"))] | length)
+      | .review.declined = ([$resp | split("\n")[] | select(test(": declined"))] | length)
+      | .review.answered = ([$resp | split("\n")[] | select(test(": answered"))] | length)'
+  outcome pr_updated none "$PR_URL"
+  [ "$REMOVE_WORKTREE_ON_SUCCESS" = true ] && git worktree remove --force "$WT" >/dev/null 2>&1 || true
+  log "PR updated: $PR_URL"
+  log "issue #$ISSUE -> $LABEL_REVIEW. Your move: read the answers on the PR, then merge, comment again, or close."
+  notify "Factory: review addressed" "#$ISSUE $TITLE"
+  printf '%s\n' "$PR_URL"
+  exit 0
+fi
+
 step "10. draft pull request"
 git -C "$WT" push -q origin "HEAD:refs/heads/$BRANCH"
 if [ "$KIND" = bug ]; then

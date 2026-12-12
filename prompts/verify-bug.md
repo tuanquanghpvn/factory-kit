@@ -20,6 +20,10 @@ not reach a human reviewer yet.
 
 {{TOOLS_NOTE}}
 
+{{REVIEW_CHECKLIST}}
+
+{{REVIEW_NOTE}}
+
 You are deliberately not given the fixer's account of what they did. Judge the code.
 
 ## Check, in this order
@@ -42,9 +46,16 @@ Standing bias: **reject when uncertain.**
 
 ## Your reply
 
-A numbered list of findings. Each one: `[blocker]` or `[minor]`, `file:line`, what is
-wrong, and what would fix it. Minor findings alone do not block. If you accept, say in
-one or two lines what you checked and found sound.
+A numbered list of findings, most severe first. Each one: a severity, `file:line`, what is
+wrong, and what would fix it. Severities, as in `superpowers:requesting-code-review`:
+
+- `[critical]`: wrong behavior, data loss, a security problem, or `done_when` not true.
+- `[important]`: a real defect or gap that must be fixed before a human reviews it: a
+  missed requirement, a weak or misleading test, an unhandled error path, scope creep.
+- `[minor]`: style, naming, small improvements. Noted, never blocking.
+
+Any `[critical]` or `[important]` finding means `rejected`. If you accept, say in one or
+two lines what you checked and found sound.
 
 Then, as the very last line, exactly one of:
 

@@ -17,6 +17,7 @@ from minutes to an hour and would block or time out here. Always go through
 - 4. Start
 - 5. Watch
 - 6. When the batch ends
+- Review changes
 - Stop
 
 ## Steps
@@ -82,13 +83,34 @@ running, and a later session picks it up with `factory-batch status`.
 
 Summarize, in this order:
 
-1. Draft PRs to review, with links.
+1. Draft PRs to review, with links, including PRs updated after the human's review
+   (outcome `pr_updated`: the answers to each comment are on the PR).
 2. Bug root causes waiting for approval. The human approves by putting
    `factory:ready-to-implement` back on the issue, and can comment first to steer the fix.
 3. Issues handed back, each with its reason (`outcome` and `reason_category`; the issue
    comment has the details).
 4. Why the batch stopped early, if it did (`halted`: too many decisions waiting, or a red
    base branch).
+
+## Review changes
+
+When the human has reviewed a draft PR and wants the factory to address their comments:
+
+1. Their comments must be on the PR: a review, inline comments, or plain comments. Only
+   comments by people in `ALLOWED_AUTHORS`, written after the factory last handed the PR
+   over, are used.
+2. The issue (not the PR) gets the label `factory:changes-requested`. The human adds it on
+   GitHub. If they ask you in this conversation to address their review on a specific
+   issue, that is the explicit request: add the label for that issue
+   (`gh issue edit N --remove-label factory:awaiting-review --add-label factory:changes-requested`).
+3. Start it like any issue (`factory-batch start N`, or it is picked up by `start --all`).
+   Review changes run before new work, and the review limit does not hold them back.
+
+The agent works through the comments with `superpowers:receiving-code-review`: each one is
+fixed, declined with a technical reason, or answered. The runner checks the whole PR
+again, a fresh verifier checks that the comments were really addressed, the commits go to
+the same PR, and the runner posts one comment on the PR answering each item. The issue goes
+back to `factory:awaiting-review`.
 
 ## Stop
 

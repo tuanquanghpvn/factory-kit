@@ -5,7 +5,9 @@
 #
 #   factory-batch start [--all] [N ...] [--parallel K]
 #       --all         every issue labeled ready now, and those that become ready
-#                     while the batch runs (an approved root cause, say)
+#                     while the batch runs (an approved root cause, say); issues
+#                     whose PR you requested changes on (factory:changes-requested)
+#                     go first
 #       N ...         these issues, in this order
 #       --parallel K  up to K issues at once (default 1: one after another)
 #   factory-batch add N ...           queue more issues in the running batch
@@ -236,7 +238,7 @@ __worker)
     rm -rf "$WLOCK"
     local n_ok n_all
     n_all="$(wc -l < "$B/results.jsonl" | tr -d ' ')"
-    n_ok="$(jq -s 'map(select(.outcome == "pr_opened" or .outcome == "root_cause_posted")) | length' "$B/results.jsonl")"
+    n_ok="$(jq -s 'map(select(.outcome == "pr_opened" or .outcome == "pr_updated" or .outcome == "root_cause_posted")) | length' "$B/results.jsonl")"
     wlog "batch done: $n_all issue(s), $n_ok PR(s) or root cause(s)"
     notify "Factory batch done" "$n_all issue(s): $n_ok PR(s) or root cause(s) ready for you"
   }
@@ -246,9 +248,10 @@ __worker)
 
   running_count() { local c=0 f; for f in "$B"/running/*; do [ -f "$f" ] && c=$((c + 1)); done; echo "$c"; }
   is_running() { [ -f "$B/running/$1" ] || active_alive "$1"; }
-  # An issue is tried once per batch, except a bug whose root cause was posted:
-  # once you approve it, it becomes ready again and the batch does the fix.
-  tried() { grep -v ' root_cause_posted$' "$B/attempted" | cut -d' ' -f1 | grep -qx "$1"; }
+  # An issue is tried once per batch, except when it came back to you on purpose: a
+  # root cause you approve, or a PR you request changes on, makes it runnable again.
+  tried() { grep -Ev ' (root_cause_posted|pr_opened|pr_updated)$' "$B/attempted" | cut -d' ' -f1 | grep -qx "$1"; }
+  is_revision() { gh issue view "$1" --json labels 2>/dev/null | jq -e --arg l "$LABEL_CHANGES" '[.labels[].name] | index($l) != null' >/dev/null 2>&1; }
   pop_queue() {
     local n rest
     while :; do
@@ -258,14 +261,14 @@ __worker)
       echo "$n"; return 0
     done
   }
-  refill() { # --all: issues that are ready now and not tried in this batch
+  refill() { # --all: runnable issues not tried in this batch; review changes first
     local n
     while IFS= read -r n; do
       [ -n "$n" ] || continue
       tried "$n" && continue
       is_running "$n" && continue
       grep -qx "$n" "$B/queue" || echo "$n" >> "$B/queue"
-    done < <(gh_issue_numbers_with_label "$LABEL_READY" 2>/dev/null || true)
+    done < <({ gh_issue_numbers_with_label "$LABEL_CHANGES"; gh_issue_numbers_with_label "$LABEL_READY"; } 2>/dev/null || true)
   }
   launch() {
     local n="$1"
@@ -308,8 +311,9 @@ __worker)
           next="$(pop_queue)" || break
         fi
         # Back-pressure counts the runs in flight too, so parallel runs cannot overshoot.
+        # Review changes you asked for are not held back: they finish work in flight.
         waiting=$(( $(gh_count_label "$LABEL_REVIEW") + $(gh_count_label "$LABEL_FIX_REVIEW") + $(running_count) ))
-        if [ "$waiting" -ge "$MAX_REVIEW" ]; then
+        if [ "$waiting" -ge "$MAX_REVIEW" ] && ! is_revision "$next"; then
           { echo "$next"; cat "$B/queue"; } > "$B/queue.tmp" && mv "$B/queue.tmp" "$B/queue"
           if [ "$(running_count)" -eq 0 ]; then
             echo "too many decisions waiting for you (MAX_REVIEW=$MAX_REVIEW)" > "$B/halt"

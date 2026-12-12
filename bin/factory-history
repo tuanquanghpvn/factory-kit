@@ -130,13 +130,13 @@ sync)
     > "$TMP.reverts" 2>/dev/null || echo '[]' > "$TMP.reverts"
 
   prs=0; kept=0
-  while IFS="$(printf '\t')" read -r url issue kind head run; do
+  while IFS="$(printf '\t')" read -r url issue kind head run revs; do
     [ -n "$url" ] || continue
     old="$(jq -c --arg u "$url" 'select(.pr_url == $u)' "$TMP.settled" | head -n 1)"
     if [ -n "$old" ]; then printf '%s\n' "$old" >> "$TMP"; kept=$((kept + 1)); continue; fi
     gh pr view "$url" --json number,url,title,state,createdAt,mergedAt,closedAt,reviews,comments,commits \
       > "$TMP.pr" 2>/dev/null || { say "could not read $url"; continue; }
-    jq -c --arg issue "$issue" --arg kind "$kind" --arg head "$head" --arg run "$run" --arg now "$NOW" \
+    jq -c --arg issue "$issue" --arg kind "$kind" --arg head "$head" --arg run "$run" --arg now "$NOW" --argjson nrev "${revs:-0}" \
       --slurpfile rv "$TMP.reverts" '
       . as $p
       | ([$p.commits[]?.oid]) as $oids
@@ -154,13 +154,18 @@ sync)
          changes_requested: ([$p.reviews[]? | select(.state == "CHANGES_REQUESTED")] | length),
          review_comments: (([$p.reviews[]? | select((.body // "") != "")] | length) + ([$p.comments[]?] | length)),
          commits_after_factory: (if $i == null then null else ($oids | length) - $i - 1 end),
+         factory_revisions: $nrev,
          reverted: ($revs | length > 0), revert_pr: ($revs[0].url // null),
          feedback: ([($p.reviews[]? | select((.body // "") != "") | {by: .author.login, at: .submittedAt, kind: .state, text: .body[0:600]}),
                      ($p.comments[]? | {by: .author.login, at: .createdAt, kind: "comment", text: .body[0:600]})]),
          synced_at: $now}' "$TMP.pr" | scrub_secrets 2>/dev/null >> "$TMP"
     prs=$((prs + 1))
-  done < <(jq -r 'select(.outcome == "pr_opened" and .pr_url != null)
-                  | [.pr_url, (.issue | tostring), (.kind // "-"), (.head_sha // ""), .run_id] | @tsv' "$RUNS" | sort -u -t "$(printf '\t')" -k1,1)
+  done < <(jq -s -r 'map(select((.outcome == "pr_opened" or .outcome == "pr_updated") and .pr_url != null))
+                  | group_by(.pr_url)[]
+                  # one line per PR: its first run, and the head of the latest factory push
+                  | (.[0]) as $first | (last) as $last
+                  | [$last.pr_url, ($first.issue | tostring), ($first.kind // "-"), ($last.head_sha // ""), $first.run_id,
+                     (map(select(.outcome == "pr_updated")) | length | tostring)] | @tsv' "$RUNS")
 
   rcs=0
   while IFS="$(printf '\t')" read -r issue at run; do
@@ -303,6 +308,8 @@ stats)
               avg_hours_to_merge: ($merged | map(.hours_to_merge // empty) | avg),
               changes_requested: ($P | map(select(.changes_requested > 0)) | length),
               reworked_after_factory: ($merged | map(select((.commits_after_factory // 0) > 0)) | length),
+              revised_by_factory: ($P | map(select((.factory_revisions // 0) > 0)) | length),
+              factory_revisions: ($P | map(.factory_revisions // 0) | add // 0),
               reverted: ($P | map(select(.reverted)) | length)},
         root_causes: ($RC | count_by(.state)),
         kit_versions: ($R | count_by(.kit.commit))
@@ -352,6 +359,7 @@ stats)
     "", "Cost: $\(.cost_usd.total) total, $\(.cost_usd.per_pr_opened // "-") per PR opened, $\(.cost_usd.per_merged // "-") per PR merged",
     "", "PRs (after sync): \(.prs.tracked) tracked, \(.prs.merged) merged, \(.prs.closed_unmerged) closed unmerged, \(.prs.open) open; merge rate \(.prs.merge_pct // "-")%",
     "  avg hours to merge \(.prs.avg_hours_to_merge // "-"), changes requested on \(.prs.changes_requested), you added commits to \(.prs.reworked_after_factory), reverted \(.prs.reverted)",
+    "  revised by the factory after your review: \(.prs.revised_by_factory) PR(s), \(.prs.factory_revisions) revision(s)",
     "", "Root causes (after sync):", (.root_causes | rows("")),
     "", "Kit versions used:", (.kit_versions | rows("")),
     (if .repos then

@@ -45,12 +45,18 @@ case "$1 ${2:-}" in
     jq --argjson n "$n" '{data:{repository:{issue:{editor:
        (map(select(.number == $n))[0].editor | if . then {login: .} else null end)}}}}' "$I" ;;
   "api repos/"*)
-    n="$(printf '%s' "$2" | sed -E 's|.*/issues/([0-9]+)/events$|\1|')"
-    jq --argjson n "$n" 'map(select(.number == $n))[0].events // []' "$I" ;;
+    case "$2" in
+      */pulls/*/comments)   # inline review comments
+        n="$(printf '%s' "$2" | sed -E 's|.*/pulls/([0-9]+)/comments$|\1|')"
+        jq --argjson n "$n" 'map(select(.number == $n))[0].review_comments // []' "$S/prs.json" ;;
+      *)
+        n="$(printf '%s' "$2" | sed -E 's|.*/issues/([0-9]+)/events$|\1|')"
+        jq --argjson n "$n" 'map(select(.number == $n))[0].events // []' "$I" ;;
+    esac ;;
   "repo view") jq -n --arg v "${FAKE_GH_VISIBILITY:-PRIVATE}" '{nameWithOwner: $r, visibility: $v}' --arg r "${FAKE_GH_REPO:-me/demo}" ;;
   "label list")
     jq -n '[ "factory:ready-to-implement","factory:in-progress","factory:awaiting-review","factory:needs-info",
-             "factory:verified","factory:rejected","factory:fix-review","factory:feature","factory:bug" ] | map({name: .})' ;;
+             "factory:verified","factory:rejected","factory:fix-review","factory:changes-requested","factory:feature","factory:bug" ] | map({name: .})' ;;
   "label create") echo "label $3" >> "$S/labels.log" ;;
   "issue list")
     label="$(opt label "$@")"
@@ -93,19 +99,27 @@ case "$1 ${2:-}" in
     num="$(jq 'map(.number) | max // 99 | . + 1' "$P")"
     sha="$(git ls-remote origin "refs/heads/$head" 2>/dev/null | cut -f1)"
     jq --argjson n "$num" --arg t "$(opt title "$@")" --arg h "$head" --arg sha "$sha" --arg now "$NOW" --argjson d "$draft" \
+      --rawfile body "$S/prs/body.md" \
       '. + [{number: $n, url: "https://github.com/me/demo/pull/\($n)", title: $t, headRefName: $h, isDraft: $d,
              state: "OPEN", createdAt: $now, mergedAt: null, closedAt: null, reviews: [], comments: [],
-             commits: [{oid: $sha}]}]' "$P" > "$P.tmp" && mv "$P.tmp" "$P"
+             review_comments: [], body: $body, commits: [{oid: $sha}]}]' "$P" > "$P.tmp" && mv "$P.tmp" "$P"
     echo "https://github.com/me/demo/pull/$num" ;;
   "pr view")
     P="$S/prs.json"; [ -f "$P" ] || echo '[]' > "$P"
     n="$(printf '%s' "$3" | sed -E 's|.*/pull/([0-9]+)$|\1|')"
     jq -e --argjson n "$n" 'map(select(.number == $n))[0] // error("no such pr")' "$P" ;;
   "pr edit") mkdir -p "$S/prs"; echo "pr edit $*" >> "$S/prs/edits.log" ;;
+  "pr comment")
+    P="$S/prs.json"; mkdir -p "$S/prs"
+    n="$(printf '%s' "$3" | sed -E 's|.*/pull/([0-9]+)$|\1|')"; f="$(opt body-file "$@")"
+    cat "$f" >> "$S/prs/comments-$n.md"; echo "---" >> "$S/prs/comments-$n.md"
+    jq --argjson n "$n" --rawfile b "$f" --arg a "$ACTOR" --arg t "$NOW" \
+      'map(if .number == $n then .comments += [{author: {login: $a}, body: $b, createdAt: $t}] else . end)' "$P" > "$P.tmp" && mv "$P.tmp" "$P" ;;
   "pr list")
     P="$S/prs.json"; [ -f "$P" ] || echo '[]' > "$P"
-    st="$(opt state "$@" || echo open)"; q="$(opt search "$@" || true)"
-    jq --arg st "$st" --arg q "$q" '[.[] | select(($st == "all") or (.state | ascii_downcase) == $st)
+    st="$(opt state "$@" || echo open)"; q="$(opt search "$@" || true)"; hd="$(opt head "$@" || true)"
+    jq --arg st "$st" --arg q "$q" --arg hd "$hd" '[.[] | select(($st == "all") or (.state | ascii_downcase) == $st)
+       | select($hd == "" or .headRefName == $hd)
        | select($q == "" or ($q | startswith("Revert") | not) or (.title | startswith("Revert")))
        | . + {body: (.body // "")}]' "$P" ;;
   *) echo "fake gh: unsupported: $*" >&2; exit 1 ;;

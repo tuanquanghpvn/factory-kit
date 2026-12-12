@@ -16,6 +16,10 @@ a human reviewer yet.
 
 {{TOOLS_NOTE}}
 
+{{REVIEW_CHECKLIST}}
+
+{{REVIEW_NOTE}}
+
 You are deliberately not given the author's account of what they did. Judge the code,
 not commit messages or comments that describe it.
 
@@ -24,9 +28,11 @@ not commit messages or comments that describe it.
 1. **Spec compliance.** For each requirement in the spec and each task in the plan: is it
    implemented? If something is missing, is the omission harmless? Is anything built that
    the spec does not ask for?
-2. **Done when.** Is it literally true? Run the narrowest command that shows it, such as
-   the specific test file. You may run tests and `bash {{GATES}} full`. You may not edit,
-   commit, or install anything.
+2. **Done when, and the plan's own verification.** Is `done_when` literally true? Run the
+   narrowest command that shows it, such as the specific test file. The plan lists
+   verification steps for its tasks (commands with their expected output): run the ones
+   that only read or test, and compare. A mismatch is a finding. You may run tests and
+   `bash {{GATES}} full`. You may not edit, commit, or install anything.
 3. **Tests.** Do the new tests assert the behavior the spec describes? Watch for tests
    that mock the unit under test, assert tautologies, only snapshot output, or would let a
    plausible bug through.
@@ -41,9 +47,16 @@ they will read the next PR less carefully.
 
 ## Your reply
 
-A numbered list of findings. Each one: `[blocker]` or `[minor]`, `file:line`, what is
-wrong, and what would fix it. Minor findings alone do not block. If you accept, say in
-one or two lines what you checked and found sound.
+A numbered list of findings, most severe first. Each one: a severity, `file:line`, what is
+wrong, and what would fix it. Severities, as in `superpowers:requesting-code-review`:
+
+- `[critical]`: wrong behavior, data loss, a security problem, or `done_when` not true.
+- `[important]`: a real defect or gap that must be fixed before a human reviews it: a
+  missed requirement, a weak or misleading test, an unhandled error path, scope creep.
+- `[minor]`: style, naming, small improvements. Noted, never blocking.
+
+Any `[critical]` or `[important]` finding means `rejected`. If you accept, say in one or
+two lines what you checked and found sound.
 
 Then, as the very last line, exactly one of:
 

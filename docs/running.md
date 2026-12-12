@@ -54,6 +54,7 @@ you and summarizes the results. If you close the session, the batch keeps runnin
 | "How is it going?" | `factory-batch status` |
 | "What is 12 doing?" | `factory-batch log 12` |
 | "Add 15" | `factory-batch add 15` |
+| "Address my review on 12" | adds `factory:changes-requested` to #12, then `factory-batch start 12` |
 | "Stop after this one" / "Stop now" | `factory-batch stop` / `factory-batch stop --now` |
 
 Progress shows the runner's step for each issue: 3 worktree, 4 claim, 5 and 6 bug
@@ -85,7 +86,8 @@ checkout.
   worktree. Claude usage then goes K times faster, and test suites that share ports or a
   database may collide.
 - **`--all`** takes every ready issue, and also picks up issues that become ready while it
-  runs (a root cause you approve, for example). Each issue is tried once per batch, except
+  runs (a root cause you approve, for example). Issues whose PR you asked changes on
+  (`factory:changes-requested`) go first, and the review limit does not hold them back. Each issue is tried once per batch, except
   a bug whose root cause was just posted, so a refused issue is not retried forever.
 - **It stops starting issues** when the decisions waiting for you reach `MAX_REVIEW`,
   counting the runs in flight, so parallel runs can't overshoot. It stops altogether when

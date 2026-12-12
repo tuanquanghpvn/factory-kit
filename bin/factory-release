@@ -8,6 +8,10 @@
 # Removes the local worktree, the local branch and the remote branch
 # (factory/feat-42 or factory/fix-42), and a bug's saved investigation.
 # Commits on that branch are lost unless a PR or another ref holds them.
+#
+# If the branch has an open pull request (for example after a review run was
+# handed back), only the local worktree and lock are removed: the branch and the
+# PR stay, and the issue goes back to factory:awaiting-review (or --to info).
 
 set -euo pipefail
 # Resolve symlinks (global install links these scripts into ~/.local/bin).
@@ -21,12 +25,12 @@ KIT="$(cd "$(dirname "$SELF")/.." && pwd)"
 . "$KIT/lib/common.sh"
 load_config
 
-ISSUE=""; TO="ready"; YES=0
+ISSUE=""; TO="ready"; YES=0; TO_GIVEN=0
 while [ $# -gt 0 ]; do
   case "$1" in
-    --to)  [ $# -ge 2 ] || die "--to needs ready or info"; TO="$2"; shift 2 ;;
+    --to)  [ $# -ge 2 ] || die "--to needs ready or info"; TO="$2"; TO_GIVEN=1; shift 2 ;;
     --yes|-y) YES=1; shift ;;
-    -h|--help) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     ''|*[!0-9]*) die "unknown argument: $1" ;;
     *) ISSUE="$1"; shift ;;
   esac
@@ -39,6 +43,34 @@ ROOT="$(main_root)"; cd "$ROOT"
 ST="$(factory_state_dir)"
 PAIRS="${FEATURE_BRANCH_PREFIX}${ISSUE}|$FACTORY_WORKTREES/feat-$ISSUE
 ${BUG_BRANCH_PREFIX}${ISSUE}|$FACTORY_WORKTREES/fix-$ISSUE"
+
+# An open PR on the issue's branch: deleting the branch would close it.
+PR_URL=""
+while IFS='|' read -r b w; do
+  [ -n "$PR_URL" ] || PR_URL="$(gh pr list --head "$b" --state open --json url 2>/dev/null | jq -r '.[0].url // empty' 2>/dev/null || true)"
+done <<EOF
+$PAIRS
+EOF
+if [ -n "$PR_URL" ]; then
+  [ "$TO_GIVEN" -eq 1 ] || NEW="$LABEL_REVIEW"
+  echo "#$ISSUE has an open pull request: $PR_URL"
+  echo "Its branch and the PR are kept. This removes only the local worktree(s) and the lock,"
+  echo "and sets #$ISSUE to $NEW."
+  if [ "$YES" -ne 1 ]; then
+    printf 'Continue? [y/N] '; read -r answer
+    case "$answer" in y|Y|yes) ;; *) echo "aborted"; exit 1 ;; esac
+  fi
+  while IFS='|' read -r b w; do git worktree remove --force "$w" >/dev/null 2>&1 || true; done <<EOF
+$PAIRS
+EOF
+  rm -rf "$ST/bugs/$ISSUE.lock"
+  for l in "$LABEL_PROGRESS" "$LABEL_NEEDS_INFO" "$LABEL_REVIEW" "$LABEL_FIX_REVIEW" "$LABEL_READY" "$LABEL_CHANGES"; do
+    [ "$l" = "$NEW" ] || gh issue edit "$ISSUE" --remove-label "$l" >/dev/null 2>&1 || true
+  done
+  gh issue edit "$ISSUE" --add-label "$NEW" >/dev/null
+  log "#$ISSUE released -> $NEW (PR kept: $PR_URL)"
+  exit 0
+fi
 
 echo "This will remove, where present:"
 while IFS='|' read -r b w; do
@@ -64,7 +96,7 @@ $PAIRS
 EOF
 rm -rf "$ST/bugs/$ISSUE" "$ST/bugs/$ISSUE.lock"
 
-for l in "$LABEL_PROGRESS" "$LABEL_NEEDS_INFO" "$LABEL_REVIEW" "$LABEL_FIX_REVIEW" "$LABEL_READY"; do
+for l in "$LABEL_PROGRESS" "$LABEL_NEEDS_INFO" "$LABEL_REVIEW" "$LABEL_FIX_REVIEW" "$LABEL_READY" "$LABEL_CHANGES"; do
   [ "$l" = "$NEW" ] || gh issue edit "$ISSUE" --remove-label "$l" >/dev/null 2>&1 || true
 done
 gh issue edit "$ISSUE" --add-label "$NEW" >/dev/null

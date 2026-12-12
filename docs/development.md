@@ -22,8 +22,8 @@ factory-template/            cloned into <repo>/.factory
   prove-test.sh              the new tests must fail without the change
   hooks/guard.sh             role-aware PreToolUse hook
   settings/*.json            base permissions for the working roles and the verifier
-  prompts/                   feature-implement, bug-investigate, bug-fix, revise,
-                             verify-feature, verify-bug, pr-body-feature, pr-body-bug
+  prompts/                   feature-implement, bug-investigate, bug-fix, address-review,
+                             revise, verify-feature, verify-bug, pr-body-feature, pr-body-bug
   skills/factory-new/        SKILL.md + feature.md, bug.md
   skills/factory-run/        SKILL.md + run.md, status.md, setup.md, review.md, kit-review.md
   lib/common.sh              shared functions
@@ -90,6 +90,12 @@ plays scenarios chosen by `FAKE_SCENARIO`. It covers:
 - **Batches:** started from a Claude session, status by step, one at a time and parallel,
   refused issues not retried, `stop` and `stop --now`, halting on a red base or a full
   queue.
+- **Review loop:** changes requested by someone not allowed, only allowed reviewers'
+  comments, the queue limit not holding it back, a fast-forward push to the same PR, one
+  answer per item posted on the PR, an unanswered item costing a round, nothing new since
+  the last handover, a batch taking review changes first, a bug PR keeping its test
+  locked, release keeping the PR. Also the verifier's severities and checklist and the TDD
+  prompts.
 - **Hub:** export after each run, overrides with diffs, numbers-only mode, `AUTO_EXPORT`
   off, settled PRs not fetched again, two repositories and their shared failures.
 - **Install:** the three ignore modes, safe re-runs, nothing written in `.git`, a clean kit

@@ -35,6 +35,10 @@ where the limits are.
 - **Approvals are checked.** A root cause counts as approved only if someone in
   `ALLOWED_AUTHORS` put `factory:ready-to-implement` back after the investigation. Only
   their comments reach the fixer.
+- **Review requests are checked the same way.** `factory:changes-requested` counts only
+  when someone in `ALLOWED_AUTHORS` applied it, and only their PR comments reach the
+  agent. A review comment cannot change the rules: an item asking to break one is
+  declined.
 - **The factory never merges.** The result is always a draft PR.
 
 ## What leaves your machine
