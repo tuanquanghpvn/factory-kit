@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+# factory-bug - package a bug report you approved as a factory-ready bug issue.
+#
+#   factory-bug \
+#     --report .factory-docs/bugs/2026-12-12-add-concatenates.md \
+#     --title "add() concatenates numeric strings" \
+#     --done-when "a new regression test fails on main and passes after the fix; npm test is green"
+#
+# Options:
+#   --origin N       the issue the bug was originally reported in (the PR will say "Fixes #N")
+#   --gate fast|full gate level the fix must reach (default: full)
+#   --base BRANCH    branch to build on (default: local.conf or origin HEAD)
+#   --hold           create the issue without queueing it
+#   --dry-run        print the issue body, create nothing
+#
+# The report must say what correct behavior is. That is the one judgment the
+# factory cannot make for you: everything else (reproducing, finding the root
+# cause, fixing) is investigated by the runner. The report is pinned by a
+# SHA-256, so editing it on GitHub later invalidates the issue.
+
+set -euo pipefail
+# Resolve symlinks (global install links these scripts into ~/.local/bin).
+SELF="$0"
+while [ -L "$SELF" ]; do
+  LINK="$(readlink "$SELF")"
+  case "$LINK" in /*) SELF="$LINK" ;; *) SELF="$(dirname "$SELF")/$LINK" ;; esac
+done
+KIT="$(cd "$(dirname "$SELF")/.." && pwd)"
+# shellcheck source=../lib/common.sh
+. "$KIT/lib/common.sh"
+load_config
+
+REPORT=""; TITLE=""; DONE_WHEN=""; ORIGIN=""; GATE="full"; BASE="$BASE_BRANCH"; HOLD=0; DRY=0
+
+usage() { sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; }
+need_value() { [ $# -ge 2 ] && [ -n "$2" ] || die "$1 needs a value"; }
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --report)    need_value "$@"; REPORT="$2"; shift 2 ;;
+    --title)     need_value "$@"; TITLE="$2"; shift 2 ;;
+    --done-when) need_value "$@"; DONE_WHEN="$2"; shift 2 ;;
+    --origin)    need_value "$@"; ORIGIN="${2#\#}"; shift 2 ;;
+    --gate)      need_value "$@"; GATE="$2"; shift 2 ;;
+    --base)      need_value "$@"; BASE="$2"; shift 2 ;;
+    --hold)      HOLD=1; shift ;;
+    --dry-run)   DRY=1; shift ;;
+    -h|--help)   usage; exit 0 ;;
+    *)           die "unknown argument: $1 (see --help)" ;;
+  esac
+done
+
+[ -n "$REPORT" ] && [ -n "$TITLE" ] && [ -n "$DONE_WHEN" ] \
+  || { usage >&2; die "--report, --title and --done-when are required"; }
+case "$GATE" in fast|full) ;; *) die "--gate must be fast or full" ;; esac
+case "$ORIGIN" in ''|*[!0-9]*) [ -z "$ORIGIN" ] || die "--origin must be an issue number" ;; esac
+
+ROOT="$(git rev-parse --show-toplevel)"
+[ -n "$BASE" ] || BASE="$(default_base_branch)"
+REPORT_ABS="$(abs_existing "$REPORT" "$ROOT")"
+TITLE="$(one_line "$TITLE")"; DONE_WHEN="$(one_line "$DONE_WHEN")"
+refuse_marker_comments "$REPORT_ABS"
+
+# The one field the factory cannot invent.
+grep -Eiq '^#+ *(expected|hành vi đúng|correct behavio)' "$REPORT_ABS" \
+  || die "the report needs an 'Expected behavior' section: what correct looks like is your call, not the agent's"
+
+BODY="$(mktemp "${TMPDIR:-/tmp}/factory-bug.XXXXXX")"
+trap 'rm -f "$BODY" "$BODY.tmp"' EXIT
+
+{
+  printf '> Created by `factory-bug` from a bug report the human approved.\n'
+  printf '> Editing the report below invalidates the hash; the runner will then refuse this issue.\n\n'
+  printf '%s\n' "$HANDOFF_BEGIN"
+  printf '```yaml\n'
+  printf 'kind: bug\n'
+  printf 'origin_issue: %s\n' "$ORIGIN"
+  printf 'done_when: %s\n' "$DONE_WHEN"
+  printf 'gate_level: %s\n' "$GATE"
+  printf 'base_branch: %s\n' "$BASE"
+  printf 'content_sha256: PENDING\n'
+  printf 'created_at: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  printf '```\n'
+  printf '%s\n\n' "$HANDOFF_END"
+  [ -z "$ORIGIN" ] || printf 'Originally reported in #%s.\n\n' "$ORIGIN"
+  printf '## Bug report\n\n'
+  printf '%s\n' "$BUG_BEGIN"; emit_doc "$REPORT_ABS"; printf '%s\n' "$BUG_END"
+} > "$BODY"
+
+finish_issue_body "$BODY" bug
+SIZE="$(wc -c < "$BODY" | tr -d ' ')"
+
+if [ "$DRY" -eq 1 ]; then
+  cat "$BODY"
+  printf '\n[factory] dry run: title "%s", %s bytes, not created\n' "$TITLE" "$SIZE" >&2
+  exit 0
+fi
+
+create_factory_issue "$TITLE" "$BODY" "$LABEL_KIND_BUG" "$HOLD"

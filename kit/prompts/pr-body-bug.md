@@ -1,27 +1,32 @@
-Closes #{{ISSUE}}
+Closes #{{ISSUE}}{{ORIGIN_LINE}}
 
 > Draft opened by the local factory. A human reviews it and decides; the factory never merges.
 
-## Done when
+## Bug
 
-{{DONE_WHEN}}
+{{TITLE}}. Done when: {{DONE_WHEN}}
+
+## Root cause ({{ROOTCAUSE_STATUS}})
+
+{{ROOTCAUSE}}
 
 ## Evidence (produced by the runner, not by the agent)
 
 ```text
+{{REPRO_LINE}}
 {{GATES_LINE}}
 {{PROOF_LINE}}
 FACTORY_VERIFY: verdict=accepted (fresh session, round {{ROUND}} of {{MAX_ROUNDS}})
 ```
 
-- Diff: {{DIFF_STATS}}
-- {{SPEC_NOTE}}
+- Regression tests (added before the fix, locked while fixing): {{LOCKED_TESTS}}
+- Fix diff: {{DIFF_STATS}}
 - Run `{{RUN_ID}}`, logs on the machine that ran it: `{{RUN_DIR}}`
 
 ## Verifier findings
 
 {{VERIFY_FINDINGS}}
 
-## Implementer's summary (the author's own account: weigh it accordingly)
+## Fixer's summary (the author's own account: weigh it accordingly)
 
 {{IMPL_SUMMARY}}

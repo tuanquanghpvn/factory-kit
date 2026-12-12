@@ -14,6 +14,8 @@ a human reviewer yet.
   - `{{PROOF_LINE}}`
   - {{DIFF_STATS}}
 
+{{TOOLS_NOTE}}
+
 You are deliberately not given the author's account of what they did. Judge the code,
 not commit messages or comments that describe it.
 
@@ -32,6 +34,7 @@ not commit messages or comments that describe it.
    unsafe input handling, secrets, public API or exported types changed without the spec
    asking for it.
 5. **Scope.** Unrelated edits, refactors, formatting churn.
+6. **Data.** No production data (personal data, tokens, real payloads) committed.
 
 Standing bias: **reject when uncertain.** A false accept spends the human's trust, and
 they will read the next PR less carefully.

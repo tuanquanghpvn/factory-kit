@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # PreToolUse guard for unattended factory runs. Exit 2 blocks the tool call and
-# shows the reason to the agent.
+# shows the reason to the agent. Roles: implementer (feature), investigator and
+# fixer (bug), verifier (read-only).
 #
 # Active only when the runner sets FACTORY_RUN=1, so your interactive sessions
 # are unaffected. This is defense in depth: the runner re-checks the finished
@@ -53,7 +54,21 @@ case "$tool" in
       "$WT_REAL"/*) rel="${path#"$WT_REAL"/}" ;;
       *) block "outside the worktree: $path" ;;
     esac
-    case "$rel" in "${FACTORY_CONTEXT_DIR:-.factory-context}"/*) block "$rel is the approved spec/plan; it is read-only" ;; esac
+    CTX="${FACTORY_CONTEXT_DIR:-.factory-context}"
+    if [ "$ROLE" = investigator ]; then
+      # Investigation writes only: new test files, its report, scratch files,
+      # and the superpowers workspace. Product code waits for the fix stage.
+      case "$rel" in
+        "$CTX/rootcause.md"|"$CTX"/scratch/*|.superpowers/sdd/*) exit 0 ;;
+      esac
+      if ! is_test_file "$rel"; then
+        block "investigation stage: only new test files, $CTX/rootcause.md and $CTX/scratch/ may be written; the fix comes later"
+      fi
+    fi
+    case "$rel" in "$CTX"/*) block "$rel is approved input (spec, plan, bug report, root cause); it is read-only" ;; esac
+    if [ -n "${FACTORY_LOCKED_FILES:-}" ] && printf '%s\n' "$FACTORY_LOCKED_FILES" | grep -Fxq -- "$rel"; then
+      block "$rel is a locked regression test: it must pass unchanged after the fix"
+    fi
     if g="$(protected_match "$rel")"; then
       block "$rel is protected ($g); this needs a human"
     fi

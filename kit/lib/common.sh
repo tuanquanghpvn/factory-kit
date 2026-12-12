@@ -15,6 +15,9 @@ LABEL_REVIEW="factory:awaiting-review"
 LABEL_NEEDS_INFO="factory:needs-info"
 LABEL_VERIFIED="factory:verified"
 LABEL_REJECTED="factory:rejected"
+LABEL_FIX_REVIEW="factory:fix-review"     # bug: root cause posted, waiting for your approval
+LABEL_KIND_FEATURE="factory:feature"
+LABEL_KIND_BUG="factory:bug"
 
 HANDOFF_BEGIN='<!-- factory-handoff:v1 -->'
 HANDOFF_END='<!-- /factory-handoff -->'
@@ -22,6 +25,9 @@ SPEC_BEGIN='<!-- factory-spec:begin -->'
 SPEC_END='<!-- factory-spec:end -->'
 PLAN_BEGIN='<!-- factory-plan:begin -->'
 PLAN_END='<!-- factory-plan:end -->'
+BUG_BEGIN='<!-- factory-bug:begin -->'
+BUG_END='<!-- factory-bug:end -->'
+ROOTCAUSE_MARK='<!-- factory-rootcause:v1 -->'
 
 log()  { printf '[factory] %s\n' "$*" >&2; }
 die()  { printf '[factory] error: %s\n' "$*" >&2; exit 1; }
@@ -92,7 +98,9 @@ load_config() {
   REQUIRED_FAST="types lint"; REQUIRED_FULL="types lint test"
   GATE_CMD_TYPES=""; GATE_CMD_LINT=""; GATE_CMD_TEST=""; GATE_CMD_BUILD=""
   BASELINE_GATES=full; SETUP_CMD=""
-  WORKTREE_DIR=".worktrees"; BRANCH_PREFIX="factory/fq-"; REMOVE_WORKTREE_ON_SUCCESS=true
+  WORKTREE_DIR=".worktrees"; REMOVE_WORKTREE_ON_SUCCESS=true
+  FEATURE_BRANCH_PREFIX="factory/feat-"; BUG_BRANCH_PREFIX="factory/fix-"
+  BUG_FIX_REVIEW=human; LOCAL_DOCS_DIR=".factory-docs"; ALLOW_TOOLS_ON_PUBLIC_REPO=false
   SPEC_IN_PR=true; REMOTE_CLAIM=true; CONTEXT_DIR=".factory-context"
   SUPERPOWERS_SCRIPT_DIRS=""
   CLAUDE_BIN="claude"; IMPLEMENT_MODEL=""; VERIFY_MODEL=""; CLAUDE_EXTRA_ARGS=""
@@ -115,7 +123,8 @@ load_config() {
 
 # The superpowers execution skills run helper scripts by absolute path
 # (subagent-driven-development: sdd-workspace, task-brief, review-package,
-# sdd-repo; executing-plans: task-start, task-done). Headless runs deny any
+# sdd-repo; executing-plans: task-start, task-done; systematic-debugging:
+# find-polluter.sh). Headless runs deny any
 # command not pre-approved, so the runner finds these directories and allows
 # exactly those files. Set SUPERPOWERS_SCRIPT_DIRS to override the search.
 superpowers_script_dirs() {
@@ -127,7 +136,7 @@ superpowers_script_dirs() {
   for root in "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills"; do
     [ -d "$root" ] || continue
     find "$root" -maxdepth 10 -type d \( -path '*/subagent-driven-development/scripts' \
-      -o -path '*/executing-plans/scripts' \) 2>/dev/null | while IFS= read -r d; do
+      -o -path '*/executing-plans/scripts' -o -path '*/skills/systematic-debugging' \) 2>/dev/null | while IFS= read -r d; do
       printf '%s\n' "$d"
       real="$(cd "$d" && pwd -P)"
       [ "$real" = "$d" ] || printf '%s\n' "$real"
@@ -176,12 +185,17 @@ has_block() {
     END { exit ok ? 0 : 1 }'
 }
 
-# The hash pins the spec and plan the human approved. Any later edit to either
-# block in the issue body changes it, and the runner refuses the issue.
-content_hash_of_body() { # $1 = body file
-  { extract_block "$SPEC_BEGIN" "$SPEC_END" < "$1"
-    printf '\n--factory-plan--\n'
-    extract_block "$PLAN_BEGIN" "$PLAN_END" < "$1"; } | sha256_stdin
+# The hash pins what the human approved: spec + plan for a feature, the bug
+# report for a bug. Any later edit to those blocks in the issue body changes
+# it, and the runner refuses the issue.
+content_hash_of_body() { # $1 = kind (feature|bug), $2 = body file
+  if [ "$1" = bug ]; then
+    extract_block "$BUG_BEGIN" "$BUG_END" < "$2" | sha256_stdin
+  else
+    { extract_block "$SPEC_BEGIN" "$SPEC_END" < "$2"
+      printf '\n--factory-plan--\n'
+      extract_block "$PLAN_BEGIN" "$PLAN_END" < "$2"; } | sha256_stdin
+  fi
 }
 
 # handoff_field KEY < handoff-block
@@ -229,12 +243,137 @@ render() {
     'reduce ($v | to_entries[]) as $e (.; gsub("\\{\\{" + $e.key + "\\}\\}"; $e.value))' < "$tpl"
 }
 
-# Text in an issue or agent reply must not be able to forge the runner's
-# machine-readable lines or close a marker block early.
+# Everything the runner posts to GitHub goes through this first: agents may
+# have read production data through the read-only tools, and an issue comment
+# or PR body is far more visible than a log line. Pattern-based, so it is a
+# net, not a guarantee. Prints the scrubbed text; logs how many were replaced.
+scrub_secrets() {
+  perl -0777 -pe '
+    my $n = 0;
+    $n += s/-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----/[REDACTED PRIVATE KEY]/gs;
+    $n += s/\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/[REDACTED AWS KEY]/g;
+    $n += s/\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36,}\b/[REDACTED TOKEN]/g;
+    $n += s/\bgithub_pat_[A-Za-z0-9_]{20,}/[REDACTED TOKEN]/g;
+    $n += s/\bxox[abprs]-[A-Za-z0-9-]{10,}/[REDACTED TOKEN]/g;
+    $n += s/\bsk-(?:ant-)?[A-Za-z0-9_-]{20,}/[REDACTED TOKEN]/g;
+    $n += s/\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/[REDACTED JWT]/g;
+    $n += s/\b(Bearer|Basic)\s+[A-Za-z0-9._~+\/-]{16,}=*/$1 [REDACTED]/g;
+    $n += s/\b((?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key)["\x27]?\s*[:=]\s*["\x27]?)[^\s"\x27,;]{6,}/$1\[REDACTED]/gi;
+    $n += s/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/[REDACTED EMAIL]/g;
+    print STDERR "[factory]   scrubbed $n secret-like value(s)\n" if $n;
+  '
+}
+
+# Text from an agent reply must not be able to forge the runner's
+# machine-readable lines or close a marker block early. Also scrubbed.
 sanitize_agent_text() {
   # awk reads all input, so a long reply cannot SIGPIPE the writer under pipefail.
-  grep -v -E '^(FACTORY_[A-Z]+:|PROVE_TEST:|<!-- /?factory-)' \
-    | awk 'n + length($0) < 20000 { print; n += length($0) + 1 }' || true
+  grep -v -E '^(FACTORY_[A-Z]+:|PROVE_TEST:|REPRODUCE:|<!-- /?factory-)' \
+    | awk 'n + length($0) < 20000 { print; n += length($0) + 1 }' | scrub_secrets || true
+}
+
+# Conventional Commits title: keep one the human already wrote.
+conventional_title() { # $1 type (feat|fix), $2 title
+  case "$2" in
+    [a-z]*:\ *|[a-z]*\(*\):\ *|[a-z]*!:\ *) printf '%s\n' "$2" ;;
+    *) printf '%s: %s\n' "$1" "$2" ;;
+  esac
+}
+
+# --- shared by factory-feature and factory-bug --------------------------------
+
+one_line() { printf '%s' "$1" | tr '\r\n' '  ' | sed 's/  */ /g; s/^ //; s/ $//'; }
+
+# abs_existing FILE ROOT : absolute path of an existing file (cwd first, then ROOT).
+abs_existing() {
+  local f="$1"
+  [ -f "$f" ] || f="$2/$1"
+  [ -f "$f" ] || die "no such file: $1"
+  printf '%s/%s\n' "$(cd "$(dirname "$f")" && pwd -P)" "$(basename "$f")"
+}
+
+# emit_doc FILE : contents, CR stripped, guaranteed to end with a newline.
+emit_doc() {
+  tr -d '\r' < "$1"
+  [ -z "$(tail -c 1 "$1")" ] || printf '\n'
+}
+
+refuse_marker_comments() { # files...
+  local f
+  for f in "$@"; do
+    if grep -Fq '<!-- factory-' "$f" || grep -Fq '<!-- /factory-' "$f"; then
+      die "$f contains a factory marker comment; remove it first"
+    fi
+  done
+}
+
+# finish_issue_body BODY KIND : fill in the content hash, check the size.
+finish_issue_body() {
+  local hash size
+  hash="$(content_hash_of_body "$2" "$1")"
+  awk -v h="$hash" '!done && $0 == "content_sha256: PENDING" { print "content_sha256: " h; done = 1; next } { print }' \
+    "$1" > "$1.tmp" && mv "$1.tmp" "$1"
+  size="$(wc -c < "$1" | tr -d ' ')"
+  [ "$size" -le 65000 ] || die "issue body is $size bytes; GitHub allows 65536. Split the work into smaller issues."
+}
+
+# create_factory_issue TITLE BODY KIND_LABEL HOLD(0|1) : prints the issue URL.
+create_factory_issue() {
+  local url
+  require_cmd gh jq
+  gh auth status >/dev/null 2>&1 || die "gh is not authenticated (gh auth login)"
+  gh label list --limit 200 --json name \
+    | jq -e --arg a "$LABEL_READY" --arg b "$3" 'map(.name) | (index($a) != null) and (index($b) != null)' >/dev/null \
+    || die "factory labels are missing; run $(fcmd factory-labels) --apply first"
+  if [ "$4" -eq 1 ]; then
+    url="$(gh issue create --title "$1" --body-file "$2" --label "$3")"
+    log "created (not queued): $url"
+    log "queue it later with: gh issue edit ${url##*/} --add-label $LABEL_READY"
+  else
+    url="$(gh issue create --title "$1" --body-file "$2" --label "$3" --label "$LABEL_READY")"
+    log "created and queued: $url"
+    log "run it with: $(fcmd factory-run) ${url##*/}"
+  fi
+  printf '%s\n' "$url"
+}
+
+# --- read-only tools granted once per repo (factory-tools / factory-setup) ---
+
+tools_file() { printf '%s/tools.json\n' "$(factory_state_dir)"; }
+
+# Prints the tools JSON ({mcp:[],bash:[],env:{},preflight:[]}), empty object if none.
+tools_json() {
+  local f; f="$(tools_file 2>/dev/null)" || { echo '{}'; return; }
+  if [ -f "$f" ]; then jq -c '{mcp: (.mcp // []), bash: (.bash // []), env: (.env // {}), preflight: (.preflight // [])}' "$f"
+  else echo '{"mcp":[],"bash":[],"env":{},"preflight":[]}'; fi
+}
+
+# KEY=VALUE lines for the session environment.
+tools_env_lines() { tools_json | jq -r '.env | to_entries[] | "\(.key)=\(.value)"'; }
+
+# Run one preflight command with the tools' environment. Word-split, no shell.
+tools_run_preflight() {
+  local kv
+  set -f
+  # shellcheck disable=SC2086
+  set -- $1
+  set +f
+  while IFS= read -r kv; do [ -n "$kv" ] && set -- "$kv" "$@"; done < <(tools_env_lines)
+  env "$@"
+}
+
+tools_configured() { [ "$(tools_json | jq '(.mcp | length) + (.bash | length)')" -gt 0 ]; }
+
+valid_mcp_tool()   { printf '%s' "$1" | grep -Eq '^mcp__[A-Za-z0-9_.-]+__[A-Za-z0-9_.-]+$'; }
+valid_env_key()    { printf '%s' "$1" | grep -Eq '^[A-Z_][A-Z0-9_]*$'; }
+# A command prefix: plain words only. No shell syntax, and nothing that writes
+# to GitHub, the network or the disk in ways the rest of the factory forbids.
+valid_cli_prefix() {
+  printf '%s' "$1" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9 ._/=:@,+-]*$' || return 1
+  case "$1" in
+    gh|gh\ *|git\ push*|curl*|wget*|rm\ *|sudo*|bash*|sh\ *|zsh*|env*|eval*|xargs*|node\ -e*|python*) return 1 ;;
+  esac
+  return 0
 }
 
 # --- GitHub (all reads parsed with jq here) --------------------------------
@@ -268,6 +407,17 @@ gh_issue_editor() { # $1 issue -> login or empty
     -f o="$owner" -f r="$name" -F n="$1" \
     | jq -r '.data.repository.issue.editor.login // empty'
 }
+
+# The latest time LABEL was added to ISSUE, and by whom: "login<TAB>time".
+gh_last_labeled() { # $1 issue, $2 label
+  local nwo
+  nwo="$(gh repo view --json nameWithOwner | jq -r '.nameWithOwner')"
+  gh api "repos/$nwo/issues/$1/events" --paginate \
+    | jq -s -r --arg l "$2" 'add // [] | map(select(.event == "labeled" and .label.name == $l))
+        | last // empty | "\(.actor.login)\t\(.created_at)"'
+}
+
+gh_repo_visibility() { gh repo view --json visibility | jq -r '.visibility // "UNKNOWN"'; }
 
 word_in_list() { # $1 word, $2 space-separated list
   case " $2 " in *" $1 "*) return 0 ;; esac

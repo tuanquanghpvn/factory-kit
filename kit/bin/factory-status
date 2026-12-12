@@ -24,20 +24,26 @@ list() { # label heading
   return 0
 }
 
-REVIEW="$(gh_count_label "$LABEL_REVIEW")"
-printf 'Review queue: %s / %s' "$REVIEW" "$MAX_REVIEW"
+REVIEW=$(( $(gh_count_label "$LABEL_REVIEW") + $(gh_count_label "$LABEL_FIX_REVIEW") ))
+printf 'Decisions waiting for you: %s / %s' "$REVIEW" "$MAX_REVIEW"
 [ "$REVIEW" -ge "$MAX_REVIEW" ] && printf '  <- FULL: factory-run will refuse to start'
 printf '\n'
 
-list "$LABEL_REVIEW"     "Needs your review"
+list "$LABEL_REVIEW"     "Draft PRs waiting for your review"
+list "$LABEL_FIX_REVIEW" "Bug root causes waiting for your approval (put ready-to-implement back to approve)"
 list "$LABEL_NEEDS_INFO" "Handed back to you"
 list "$LABEL_PROGRESS"   "In progress"
 list "$LABEL_READY"      "Ready to run"
 
 printf '\nOpen factory PRs\n'
 gh pr list --state open --limit 50 --json number,title,headRefName,isDraft,url \
-  | jq -r --arg p "$BRANCH_PREFIX" '.[] | select(.headRefName | startswith($p))
+  | jq -r --arg f "$FEATURE_BRANCH_PREFIX" --arg b "$BUG_BRANCH_PREFIX" \
+      '.[] | select((.headRefName | startswith($f)) or (.headRefName | startswith($b)))
       | "  #\(.number)  \(if .isDraft then "[draft] " else "" end)\(.title)  \(.url)"'
 
 printf '\nLocal worktrees\n'
-git worktree list | grep -F "/$WORKTREE_DIR/fq-" | sed 's/^/  /' || echo "  (none)"
+git worktree list | grep -E "/$WORKTREE_DIR/(feat|fix)-" | sed 's/^/  /' || echo "  (none)"
+
+printf '\nRead-only tools for every session\n'
+tools_json | jq -r '"  MCP tools: \(.mcp | length)  CLI prefixes: \(.bash | length)  env: \(.env | keys | join(", "))"'
+

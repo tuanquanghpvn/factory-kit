@@ -1,0 +1,108 @@
+#!/usr/bin/env bash
+# factory-tools - grant read-only MCP tools and CLI commands to every factory
+# session in this repository. Done once, usually through the factory-setup skill.
+#
+#   factory-tools show
+#   factory-tools add-mcp mcp__sentry__get_issue_details mcp__sentry__search_events
+#   factory-tools add-cli "aws logs filter-log-events" "aws logs tail"
+#   factory-tools set-env AWS_PROFILE=factory-readonly
+#   factory-tools add-preflight "aws sts get-caller-identity"
+#   factory-tools remove mcp|cli|env|preflight VALUE
+#   factory-tools check          # run the preflight commands now
+#   factory-tools clear
+#
+# Stored in .git/factory/tools.json: local to this machine, never committed.
+# Every session (feature implementer, bug investigator, bug fixer, verifier)
+# gets exactly these, on top of its normal permissions:
+#   - MCP tools by full name. No server-wide wildcards: list each read tool.
+#   - CLI commands as prefixes ("aws logs tail" allows "aws logs tail ...").
+#   - Environment variables (e.g. a read-only AWS profile) for the session.
+#   - Preflight commands the runner must see succeed before it claims an issue
+#     (e.g. an expired SSO login stops the run before any work starts).
+#
+# "Read-only" is enforced by the credentials, not by this list: give the
+# factory a read-only AWS role and a Sentry token with read scopes only.
+
+set -euo pipefail
+# Resolve symlinks (global install links these scripts into ~/.local/bin).
+SELF="$0"
+while [ -L "$SELF" ]; do
+  LINK="$(readlink "$SELF")"
+  case "$LINK" in /*) SELF="$LINK" ;; *) SELF="$(dirname "$SELF")/$LINK" ;; esac
+done
+KIT="$(cd "$(dirname "$SELF")/.." && pwd)"
+# shellcheck source=../lib/common.sh
+. "$KIT/lib/common.sh"
+load_config
+require_cmd jq
+git rev-parse --git-dir >/dev/null 2>&1 || die "not inside a git repository"
+
+F="$(tools_file)"
+mkdir -p "$(dirname "$F")"
+[ -f "$F" ] || echo '{"mcp":[],"bash":[],"env":{},"preflight":[]}' > "$F"
+save() { jq "$@" "$F" > "$F.tmp" && mv "$F.tmp" "$F"; }
+
+cmd="${1:-show}"; [ $# -gt 0 ] && shift
+case "$cmd" in
+  show)
+    jq -r '
+      "MCP tools (\(.mcp | length)):", (.mcp[] | "  " + .),
+      "CLI command prefixes (\(.bash | length)):", (.bash[] | "  " + .),
+      "Environment (\(.env | length)):", (.env | to_entries[] | "  \(.key)=\(.value)"),
+      "Preflight (\(.preflight | length)):", (.preflight[] | "  " + .)' "$F"
+    echo "file: $F" ;;
+  add-mcp)
+    [ $# -gt 0 ] || die "usage: factory-tools add-mcp mcp__server__tool ..."
+    for t in "$@"; do
+      valid_mcp_tool "$t" || die "'$t' is not a full MCP tool name (mcp__<server>__<tool>); wildcards are not accepted"
+      save --arg t "$t" '.mcp = ((.mcp + [$t]) | unique)'
+      log "allowed MCP tool: $t"
+    done ;;
+  add-cli)
+    [ $# -gt 0 ] || die "usage: factory-tools add-cli \"aws logs tail\" ..."
+    for c in "$@"; do
+      c="$(one_line "$c")"
+      valid_cli_prefix "$c" || die "'$c' is not accepted: plain words only, and not gh, git push, curl, wget, rm, sudo, a shell or an interpreter"
+      save --arg c "$c" '.bash = ((.bash + [$c]) | unique)'
+      log "allowed command prefix: $c"
+    done ;;
+  set-env)
+    [ $# -gt 0 ] || die "usage: factory-tools set-env KEY=VALUE ..."
+    for kv in "$@"; do
+      k="${kv%%=*}"; v="${kv#*=}"
+      [ "$k" != "$kv" ] && valid_env_key "$k" || die "'$kv' is not KEY=VALUE with an upper-case KEY"
+      case "$k" in FACTORY_*|PATH|HOME|GH_TOKEN|GITHUB_TOKEN) die "$k cannot be set here" ;; esac
+      save --arg k "$k" --arg v "$v" '.env[$k] = $v'
+      log "session environment: $k=$v"
+    done ;;
+  add-preflight)
+    [ $# -gt 0 ] || die "usage: factory-tools add-preflight \"aws sts get-caller-identity\" ..."
+    for c in "$@"; do
+      c="$(one_line "$c")"
+      valid_cli_prefix "$c" || die "'$c' is not accepted as a preflight command"
+      save --arg c "$c" '.preflight = ((.preflight + [$c]) | unique)'
+      log "preflight: $c"
+    done ;;
+  remove)
+    [ $# -eq 2 ] || die "usage: factory-tools remove mcp|cli|env|preflight VALUE"
+    case "$1" in
+      mcp)       save --arg v "$2" '.mcp -= [$v]' ;;
+      cli)       save --arg v "$2" '.bash -= [$v]' ;;
+      env)       save --arg v "$2" 'del(.env[$v])' ;;
+      preflight) save --arg v "$2" '.preflight -= [$v]' ;;
+      *) die "remove what? mcp, cli, env or preflight" ;;
+    esac
+    log "removed $1 $2" ;;
+  check)
+    rc=0
+    while IFS= read -r c; do
+      [ -n "$c" ] || continue
+      if tools_run_preflight "$c" >/dev/null 2>&1; then log "ok    $c"; else log "FAIL  $c"; rc=1; fi
+    done < <(jq -r '.preflight[]' "$F")
+    exit "$rc" ;;
+  clear)
+    echo '{"mcp":[],"bash":[],"env":{},"preflight":[]}' > "$F"; log "cleared $F" ;;
+  -h|--help|help)
+    sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *) die "unknown command: $cmd (see --help)" ;;
+esac

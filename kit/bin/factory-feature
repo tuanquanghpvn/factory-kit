@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# factory-issue - package an approved superpowers spec + plan as a factory-ready GitHub issue.
+# factory-feature - package an approved superpowers spec + plan as a factory-ready
+# feature issue.
 #
-#   factory-issue \
+#   factory-feature \
 #     --spec docs/superpowers/specs/2026-12-12-csv-export-design.md \
 #     --plan docs/superpowers/plans/2026-12-12-csv-export.md \
 #     --title "Add CSV export to the reports page" \
@@ -62,49 +63,33 @@ case "$EXECUTION" in subagent-driven|native) ;; *) die "--execution must be suba
 ROOT="$(git rev-parse --show-toplevel)"
 [ -n "$BASE" ] || BASE="$(default_base_branch)"
 
-abspath() { # absolute path of an existing file (relative paths: cwd, then repo root)
-  local f="$1"
-  [ -f "$f" ] || f="$ROOT/$1"
-  [ -f "$f" ] || die "no such file: $1"
-  printf '%s/%s\n' "$(cd "$(dirname "$f")" && pwd -P)" "$(basename "$f")"
-}
 # Where the document lands in the PR when SPEC_IN_PR=true. Files you keep out
-# of the repository (anywhere outside it, or under .git/) go to the superpowers
-# default location in the PR; inside the repo they keep their own path.
+# of git (outside the repo, under .git/, or in LOCAL_DOCS_DIR) go to the
+# superpowers default location; files inside the repo keep their own path.
 pr_path() { # abs default-dir
   local root_real; root_real="$(cd "$ROOT" && pwd -P)"
   case "$1" in
-    "$root_real"/.git/*) printf '%s/%s\n' "$2" "$(basename "$1")" ;;
-    "$root_real"/*)      printf '%s\n' "${1#"$root_real"/}" ;;
-    *)                   printf '%s/%s\n' "$2" "$(basename "$1")" ;;
+    "$root_real"/.git/*|"$root_real/$LOCAL_DOCS_DIR"/*) printf '%s/%s\n' "$2" "$(basename "$1")" ;;
+    "$root_real"/*) printf '%s\n' "${1#"$root_real"/}" ;;
+    *)              printf '%s/%s\n' "$2" "$(basename "$1")" ;;
   esac
 }
-SPEC_ABS="$(abspath "$SPEC")"; PLAN_ABS="$(abspath "$PLAN")"
+SPEC_ABS="$(abs_existing "$SPEC" "$ROOT")"; PLAN_ABS="$(abs_existing "$PLAN" "$ROOT")"
 SPEC_REL="$(pr_path "$SPEC_ABS" docs/superpowers/specs)"
 PLAN_REL="$(pr_path "$PLAN_ABS" docs/superpowers/plans)"
 
-one_line() { printf '%s' "$1" | tr '\r\n' '  ' | sed 's/  */ /g; s/^ //; s/ $//'; }
 TITLE="$(one_line "$TITLE")"; DONE_WHEN="$(one_line "$DONE_WHEN")"
+refuse_marker_comments "$SPEC_ABS" "$PLAN_ABS"
 
-for f in "$SPEC_ABS" "$PLAN_ABS"; do
-  if grep -Fq '<!-- factory-' "$f" || grep -Fq '<!-- /factory-' "$f"; then
-    die "$f contains a factory marker comment; remove it first"
-  fi
-done
-
-emit_file() { # file contents, guaranteed to end with a newline, CR stripped
-  tr -d '\r' < "$1"
-  [ -z "$(tail -c 1 "$1")" ] || printf '\n'
-}
-
-BODY="$(mktemp "${TMPDIR:-/tmp}/factory-issue.XXXXXX")"
+BODY="$(mktemp "${TMPDIR:-/tmp}/factory-feature.XXXXXX")"
 trap 'rm -f "$BODY" "$BODY.tmp"' EXIT
 
 {
-  printf '> Created by `factory-issue` from an approved superpowers spec and plan.\n'
+  printf '> Created by `factory-feature` from an approved superpowers spec and plan.\n'
   printf '> Editing the spec or plan below invalidates the hash; the runner will then refuse this issue.\n\n'
   printf '%s\n' "$HANDOFF_BEGIN"
   printf '```yaml\n'
+  printf 'kind: feature\n'
   printf 'spec_path: %s\n' "$SPEC_REL"
   printf 'plan_path: %s\n' "$PLAN_REL"
   printf 'done_when: %s\n' "$DONE_WHEN"
@@ -117,19 +102,15 @@ trap 'rm -f "$BODY" "$BODY.tmp"' EXIT
   printf '```\n'
   printf '%s\n\n' "$HANDOFF_END"
   printf '## Spec\n\n<details><summary><code>%s</code></summary>\n\n' "$SPEC_REL"
-  printf '%s\n' "$SPEC_BEGIN"; emit_file "$SPEC_ABS"; printf '%s\n' "$SPEC_END"
+  printf '%s\n' "$SPEC_BEGIN"; emit_doc "$SPEC_ABS"; printf '%s\n' "$SPEC_END"
   printf '\n</details>\n\n## Plan\n\n<details><summary><code>%s</code></summary>\n\n' "$PLAN_REL"
-  printf '%s\n' "$PLAN_BEGIN"; emit_file "$PLAN_ABS"; printf '%s\n' "$PLAN_END"
+  printf '%s\n' "$PLAN_BEGIN"; emit_doc "$PLAN_ABS"; printf '%s\n' "$PLAN_END"
   printf '\n</details>\n'
 } > "$BODY"
 
 # Hash exactly what the runner will extract, so the two can never disagree.
-HASH="$(content_hash_of_body "$BODY")"
-awk -v h="$HASH" '!done && $0 == "content_sha256: PENDING" { print "content_sha256: " h; done = 1; next } { print }' \
-  "$BODY" > "$BODY.tmp" && mv "$BODY.tmp" "$BODY"
-
+finish_issue_body "$BODY" feature
 SIZE="$(wc -c < "$BODY" | tr -d ' ')"
-[ "$SIZE" -le 65000 ] || die "issue body is $SIZE bytes; GitHub allows 65536. Split the feature into smaller specs."
 
 if [ "$DRY" -eq 1 ]; then
   cat "$BODY"
@@ -137,18 +118,4 @@ if [ "$DRY" -eq 1 ]; then
   exit 0
 fi
 
-require_cmd gh jq
-gh auth status >/dev/null 2>&1 || die "gh is not authenticated (gh auth login)"
-gh label list --limit 200 --json name | jq -e --arg l "$LABEL_READY" 'map(.name) | index($l) != null' >/dev/null \
-  || die "factory labels are missing; run $(fcmd factory-labels) --apply first"
-
-if [ "$HOLD" -eq 1 ]; then
-  URL="$(gh issue create --title "$TITLE" --body-file "$BODY")"
-  log "created (not queued): $URL"
-  log "queue it later with: gh issue edit ${URL##*/} --add-label $LABEL_READY"
-else
-  URL="$(gh issue create --title "$TITLE" --body-file "$BODY" --label "$LABEL_READY")"
-  log "created and queued: $URL"
-  log "run it with: $(fcmd factory-run) ${URL##*/}"
-fi
-printf '%s\n' "$URL"
+create_factory_issue "$TITLE" "$BODY" "$LABEL_KIND_FEATURE" "$HOLD"

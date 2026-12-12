@@ -1,15 +1,29 @@
 #!/usr/bin/env bash
 # Stand-in for `claude -p --output-format json`. Behaviour is chosen by
-# FAKE_SCENARIO and by how many times each role has been called.
+# FAKE_SCENARIO, by the role the runner sets (FACTORY_ROLE) and by how many
+# times that role has been called.
 set -euo pipefail
 D="${FAKE_CLAUDE_DIR:?}"
 role="${FACTORY_ROLE:?}"
 n=$(( $(cat "$D/$role.count" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$D/$role.count"
 cat > "$D/$role-$n.prompt"
 printf '%s\n' "$*" > "$D/$role-$n.args"
+env | grep -E '^(AWS_PROFILE|FACTORY_ROLE|FACTORY_LOCKED_FILES)=' > "$D/$role-$n.env" || true
+SC="${FAKE_SCENARIO:?}"
+CTX="${FACTORY_CONTEXT_DIR:-.factory-context}"
+
+reply_json() { jq -n --arg r "$1" '{type: "result", subtype: "success", is_error: false, result: $r,
+  session_id: "sess-fake", num_turns: 3, total_cost_usd: 0}'; }
+
+if [ "$SC" = api-error ]; then
+  jq -n '{type: "result", subtype: "success", is_error: true, result: "Authentication error", session_id: "s", num_turns: 1}'
+  exit 1
+fi
 
 base() { git merge-base HEAD origin/main; }
+commit() { git add -A && git commit -q -m "$1" >/dev/null || true; }
 
+# --- feature -----------------------------------------------------------------
 good_impl() {
   cat > src/math.js <<'EOF'
 function add(a, b) { return a + b; }
@@ -24,54 +38,101 @@ const { mul } = require('../src/math.js');
 test('mul multiplies', () => { assert.strictEqual(mul(2, 3), 6); });
 EOF
   git checkout -q "$(base)" -- test/add.test.js
-  git add -A && git commit -q -m "feat: add mul" >/dev/null || true
+  commit "feat: add mul"
+}
+
+# --- bug: add('2', '3') returns '23' instead of 5 ------------------------------
+write_rootcause() { # files-to-change
+  mkdir -p "$CTX"
+  cat > "$CTX/rootcause.md" <<EOF
+## Reproduction
+test/add-strings.test.js calls add('2', '3') and expects 5.
+## Root cause
+add() uses + on its arguments, which concatenates strings.
+## Evidence
+src/math.js:1 returns a + b without converting.
+## Hypotheses ruled out
+Not a caller bug: the report shows strings arrive from form input by design.
+## Proposed fix
+Convert both arguments with Number() inside add().
+## Files to change
+\`$1\`
+## Blast radius
+Every caller of add(); all pass numbers or numeric strings.
+## Open questions
+none
+EOF
+}
+regression_test() { # assertion
+  mkdir -p test
+  cat > test/add-strings.test.js <<EOF
+const test = require('node:test');
+const assert = require('node:assert');
+const { add } = require('../src/math.js');
+test('add converts numeric strings', () => { $1 });
+EOF
+}
+good_investigation() {
+  regression_test "assert.strictEqual(add('2', '3'), 5);"
+  write_rootcause src/math.js
+  commit "test: reproduce add() concatenating numeric strings"
+}
+good_fix() {
+  git checkout -q "$(base)" -- test/add.test.js 2>/dev/null || true
+  printf 'function add(a, b) { return Number(a) + Number(b); }\nmodule.exports = { add };\n' > src/math.js
+  commit "fix: convert add() arguments to numbers"
 }
 
 reply="Changed src/math.js and added test/mul.test.js.
 FACTORY_IMPLEMENT: status=done"
 
-if [ "${FAKE_SCENARIO:-}" = api-error ]; then
-  jq -n '{type: "result", subtype: "success", is_error: true, result: "Authentication error", session_id: "s", num_turns: 1}'
-  exit 1
-fi
-
-if [ "$role" = implementer ]; then
-  case "${FAKE_SCENARIO:?}:$n" in
-    modify-test:1)
-      good_impl
-      echo "// tweaked" >> test/add.test.js; git commit -q -am "tweak existing test" ;;
-    weak-test:1)
-      cat > src/math.js <<'EOF'
-function add(a, b) { return a + b; }
-function mul(a, b) { return a * b; }
-module.exports = { add, mul };
-EOF
-      mkdir -p test
-      printf "const test = require('node:test');\ntest('always', () => {});\n" > test/mul.test.js
-      git add -A; git commit -q -m "weak" ;;
-    blocked:*)
-      reply="The spec does not say which rounding mode to use.
+case "$role" in
+  implementer)
+    case "$SC:$n" in
+      modify-test:1) good_impl; echo "// tweaked" >> test/add.test.js; commit "tweak existing test" ;;
+      weak-test:1)
+        printf 'function add(a, b) { return a + b; }\nfunction mul(a, b) { return a * b; }\nmodule.exports = { add, mul };\n' > src/math.js
+        mkdir -p test; printf "const test = require('node:test');\ntest('always', () => {});\n" > test/mul.test.js
+        commit "weak" ;;
+      blocked:*) reply="The spec does not say which rounding mode to use.
 FACTORY_IMPLEMENT: status=blocked reason=rounding mode undecided" ;;
-    protected:*)
-      good_impl; mkdir -p .github/workflows; echo "on: push" > .github/workflows/x.yml
-      git add -A; git commit -q -m "ci" ;;
-    big:*)
-      good_impl; seq 1 600 | sed 's/^/\/\/ line /' >> src/math.js; git commit -q -am "big" ;;
-    dirty:1)
-      good_impl; echo "scratch" > notes.txt ;;
-    dirty:*)
-      rm -f notes.txt; good_impl ;;
-    *)
-      good_impl ;;
-  esac
-else
-  reply="1. [minor] src/math.js:2 fine.
+      protected:*) good_impl; mkdir -p .github/workflows; echo "on: push" > .github/workflows/x.yml; commit "ci" ;;
+      big:*) good_impl; seq 1 600 | sed 's/^/\/\/ line /' >> src/math.js; commit "big" ;;
+      dirty:1) good_impl; echo "scratch" > notes.txt ;;
+      dirty:*) rm -f notes.txt; good_impl ;;
+      leaky:*) good_impl; reply="Done. Found key AKIAABCDEFGHIJKLMNOP for ops@example.com in the logs.
+FACTORY_IMPLEMENT: status=done" ;;
+      *) good_impl ;;
+    esac ;;
+  investigator)
+    reply="Reproduced: add() concatenates numeric strings.
+FACTORY_INVESTIGATE: status=reproduced"
+    case "$SC:$n" in
+      bug-not-repro:*) write_rootcause src/math.js
+        reply="Could not reproduce with the data in the report.
+FACTORY_INVESTIGATE: status=not_reproduced reason=need a real failing input" ;;
+      bug-touches-product:1) good_investigation; printf '// debug\n' >> src/math.js; commit "instrument" ;;
+      bug-test-passes:1) regression_test "assert.strictEqual(add(2, 3), 5);"; write_rootcause src/math.js; commit "test" ;;
+      bug-test-passes:*) rm -f test/add-strings.test.js; good_investigation ;;
+      bug-protected-plan:*) regression_test "assert.strictEqual(add('2', '3'), 5);"; write_rootcause .github/workflows/ci.yml; commit "test" ;;
+      bug-touches-product:*) git checkout -q "$(base)" -- src/math.js; commit "undo instrumentation" ;;
+      *) good_investigation ;;
+    esac ;;
+  fixer)
+    reply="Converted both arguments with Number() in add(), at the root cause.
+FACTORY_IMPLEMENT: status=done"
+    case "$SC:$n" in
+      bug-fix-edits-locked:1) good_fix; echo "// loosened" >> test/add-strings.test.js; commit "loosen test" ;;
+      bug-fix-edits-locked:*) git checkout -q HEAD~2 -- test/add-strings.test.js 2>/dev/null || true; commit "restore test"; good_fix ;;
+      *) good_fix ;;
+    esac ;;
+  verifier)
+    reply="1. [minor] src/math.js:2 fine.
 FACTORY_VERIFY: verdict=accepted"
-  if [ "$FAKE_SCENARIO" = reject-once ] && [ "$n" -eq 1 ]; then
-    reply="1. [blocker] src/math.js:2 mul ignores the overflow case named in the spec.
+    if [ "$SC" = reject-once ] && [ "$n" -eq 1 ]; then
+      reply="1. [blocker] src/math.js:2 mul ignores the overflow case named in the spec.
 FACTORY_VERIFY: verdict=rejected"
-  fi
-fi
+    fi ;;
+esac
 
-jq -n --arg r "$reply" '{type: "result", subtype: "success", is_error: false, result: $r,
-  session_id: "sess-fake", num_turns: 3, total_cost_usd: 0}'
+reply_json "$reply"

@@ -5,8 +5,9 @@
 #   factory-release 42 --to info    # park as factory:needs-info instead
 #   factory-release 42 --yes        # no confirmation prompt
 #
-# Removes the local worktree, the local branch and the remote claim branch
-# factory/fq-42. Commits on that branch are lost unless a PR or another ref holds them.
+# Removes the local worktree, the local branch and the remote branch
+# (factory/feat-42 or factory/fix-42), and a bug's saved investigation.
+# Commits on that branch are lost unless a PR or another ref holds them.
 
 set -euo pipefail
 # Resolve symlinks (global install links these scripts into ~/.local/bin).
@@ -35,24 +36,35 @@ case "$TO" in ready) NEW="$LABEL_READY" ;; info) NEW="$LABEL_NEEDS_INFO" ;; *) d
 
 require_cmd git gh jq
 ROOT="$(main_root)"; cd "$ROOT"
-BRANCH="${BRANCH_PREFIX}${ISSUE}"
-WT="$ROOT/$WORKTREE_DIR/fq-$ISSUE"
+ST="$(factory_state_dir)"
+PAIRS="${FEATURE_BRANCH_PREFIX}${ISSUE}|$ROOT/$WORKTREE_DIR/feat-$ISSUE
+${BUG_BRANCH_PREFIX}${ISSUE}|$ROOT/$WORKTREE_DIR/fix-$ISSUE"
 
-echo "This will remove:"
-[ -e "$WT" ] && echo "  worktree  $WT"
-git show-ref --verify --quiet "refs/heads/$BRANCH" && echo "  branch    $BRANCH (local)"
-git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null 2>&1 && echo "  branch    origin/$BRANCH"
+echo "This will remove, where present:"
+while IFS='|' read -r b w; do
+  [ -e "$w" ] && echo "  worktree  $w"
+  git show-ref --verify --quiet "refs/heads/$b" && echo "  branch    $b (local)"
+  git ls-remote --exit-code --heads origin "$b" >/dev/null 2>&1 && echo "  branch    origin/$b"
+done <<EOF
+$PAIRS
+EOF
+[ -d "$ST/bugs/$ISSUE" ] && echo "  bug state $ST/bugs/$ISSUE (regression test commit and root cause report)"
 echo "and set #$ISSUE to $NEW."
 if [ "$YES" -ne 1 ]; then
   printf 'Continue? [y/N] '; read -r answer
   case "$answer" in y|Y|yes) ;; *) echo "aborted"; exit 1 ;; esac
 fi
 
-git worktree remove --force "$WT" >/dev/null 2>&1 || true
-git branch -D "$BRANCH" >/dev/null 2>&1 || true
-git push -q origin --delete "$BRANCH" >/dev/null 2>&1 || true
+while IFS='|' read -r b w; do
+  git worktree remove --force "$w" >/dev/null 2>&1 || true
+  git branch -D "$b" >/dev/null 2>&1 || true
+  git push -q origin --delete "$b" >/dev/null 2>&1 || true
+done <<EOF
+$PAIRS
+EOF
+rm -rf "$ST/bugs/$ISSUE" "$ST/bugs/$ISSUE.lock"
 
-for l in "$LABEL_PROGRESS" "$LABEL_NEEDS_INFO" "$LABEL_REVIEW" "$LABEL_READY"; do
+for l in "$LABEL_PROGRESS" "$LABEL_NEEDS_INFO" "$LABEL_REVIEW" "$LABEL_FIX_REVIEW" "$LABEL_READY"; do
   [ "$l" = "$NEW" ] || gh issue edit "$ISSUE" --remove-label "$l" >/dev/null 2>&1 || true
 done
 gh issue edit "$ISSUE" --add-label "$NEW" >/dev/null
