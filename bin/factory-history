@@ -23,8 +23,9 @@
 #                                            N days (default RUN_RETENTION_DAYS)
 #   factory history prune --orphans [--yes]  what nothing uses any more: data of
 #                                            repositories whose checkout is gone, folders
-#                                            in WORKTREE_ROOT git does not know, exports
-#                                            from before the plugin (--yes deletes those)
+#                                            in WORKTREE_ROOT git does not know, old kits
+#                                            and exports from before the plugin (--yes
+#                                            deletes the exports only)
 # AUTO_SYNC=true (the default) runs sync after every run.
 #
 # Files, in the hub (~/.factory-hub/repos/<owner__repo>/, never committed):
@@ -96,6 +97,10 @@ prune)
       if [ -n "$co" ] && [ ! -e "$co/.git" ]; then
         found=1; echo "gone      $(basename "$d"): checkout $co no longer exists; data kept in $d (delete it by hand if unwanted)"
       fi
+    done
+    for d in "$HUB_DIR"/old-installs/*/; do
+      d="${d%/}"; [ -d "$d" ] || continue
+      found=1; echo "old kit   $d (moved out of a repository by the migration; delete it by hand once v1 works)"
     done
     for r in "$WORKTREE_ROOT"/*/; do
       r="${r%/}"; [ -d "$r" ] || continue

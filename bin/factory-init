@@ -51,9 +51,9 @@ if [ "$MIGRATE" -eq 1 ]; then
   # shellcheck source=../lib/migrate.sh
   . "$KIT/lib/migrate.sh"
   migrate_old_install "$DRY"
-  exit $?
-fi
-if [ -d "$ROOT/.factory/local" ] && [ -e "$ROOT/.factory/bin/factory-run" ]; then
+  [ "$DRY" -eq 0 ] || exit 0
+  # then the usual set-up below: it keeps the migrated config and adds what is missing
+elif [ -d "$ROOT/.factory/local" ] && [ -e "$ROOT/.factory/bin/factory-run" ]; then
   die "an install from before the plugin is in $ROOT/.factory: run \`factory init --migrate\` first (it moves your config and history; see docs/migrating.md)"
 fi
 
