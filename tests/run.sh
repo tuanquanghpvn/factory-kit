@@ -1044,8 +1044,12 @@ check "blocks git push" 'expect_guard 2 implementer "{\"tool_name\":\"Bash\",\"t
 check "blocks gh" 'expect_guard 2 implementer "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"gh pr merge 1\"}}"'
 check "allows npm test" 'expect_guard 0 implementer "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"npm test\"}}"'
 check "blocks editing an existing test" 'expect_guard 2 implementer "{\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"$PWD/test/add.test.js\"}}"'
-check "an existing test the issue lists may be edited by the implementer and the fixer" 'gl() { printf "%s" "$2" | FACTORY_RUN=1 FACTORY_ROLE="$1" FACTORY_WORKTREE="$PWD" FACTORY_BASE_SHA="$(git rev-parse HEAD)" FACTORY_TEST_CHANGES="test/add.test.js" bash "$G" >/dev/null 2>&1; echo $?; }; [ "$(gl implementer "{\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"$PWD/test/add.test.js\"}}")" = 0 ] && [ "$(gl fixer "{\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"$PWD/test/add.test.js\"}}")" = 0 ]'
-check "...but not by the investigator, even with the list set" '[ "$(printf "%s" "{\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"$PWD/test/add.test.js\"}}" | FACTORY_RUN=1 FACTORY_ROLE=investigator FACTORY_WORKTREE="$PWD" FACTORY_BASE_SHA="$(git rev-parse HEAD)" FACTORY_TEST_CHANGES="test/add.test.js" bash "$G" >/dev/null 2>&1; echo $?)" = 2 ]'
+gt() { printf '%s' "$2" | FACTORY_RUN=1 FACTORY_ROLE="$1" FACTORY_WORKTREE="$PWD" FACTORY_BASE_SHA="$(git rev-parse HEAD)" \
+  FACTORY_TEST_CHANGES="test/add.test.js" bash "$KIT_SRC/hooks/guard.sh" >/dev/null 2>&1; echo $?; }
+expect_gt() { [ "$(gt "$2" "$3")" = "$1" ]; }
+check "an existing test the issue lists may be edited by the implementer" 'expect_gt 0 implementer "{\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"$PWD/test/add.test.js\"}}"'
+check "...and by the fixer" 'expect_gt 0 fixer "{\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"$PWD/test/add.test.js\"}}"'
+check "...but not by the investigator, even with the list set" 'expect_gt 2 investigator "{\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"$PWD/test/add.test.js\"}}"'
 check "allows a new test file" 'expect_guard 0 implementer "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"$PWD/test/new.test.js\"}}"'
 check "blocks protected path" 'expect_guard 2 implementer "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\".factory/local.conf\"}}"'
 check "blocks writes outside the worktree" 'expect_guard 2 implementer "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"/tmp/x.js\"}}"'
