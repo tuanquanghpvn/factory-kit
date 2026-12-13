@@ -2,7 +2,6 @@
 # factory-status - the control room: what needs you first, then what is queued.
 
 set -euo pipefail
-# Resolve symlinks (global install links these scripts into ~/.local/bin).
 SELF="$0"
 while [ -L "$SELF" ]; do
   LINK="$(readlink "$SELF")"
@@ -12,9 +11,31 @@ KIT="$(cd "$(dirname "$SELF")/.." && pwd)"
 # shellcheck source=../lib/common.sh
 . "$KIT/lib/common.sh"
 load_config
+
+# --paths: where everything is, as JSON (for skills: they never build paths themselves).
+# --check: exit 0 when this repository is set up, 3 with a one-line reason when not.
+case "${1:-}" in
+  --paths)
+    jq -n --arg kit "$FACTORY_KIT_DIR" --arg version "$(kit_version)" --arg repo "$FACTORY_REPO" \
+      --arg key "$FACTORY_REPO_KEY" --arg hub "$HUB_DIR" --arg data "$FACTORY_STATE_DIR" \
+      --arg worktrees "$FACTORY_WORKTREES" --arg set_up "$([ -n "$FACTORY_STATE_DIR" ] && [ -f "$FACTORY_STATE_DIR/config.conf" ] && echo true || echo false)" \
+      '{kit: $kit, version: $version, repo: $repo, key: $key, hub: $hub, data: $data, worktrees: $worktrees,
+        docs: {specs: ($data + "/docs/specs"), plans: ($data + "/docs/plans"), bugs: ($data + "/docs/bugs")},
+        set_up: ($set_up == "true")}'
+    exit 0 ;;
+  --check)
+    main_root >/dev/null 2>"${TMPDIR:-/tmp}/factory-check.$$" || { sed 's/^\[factory\] error: //' "${TMPDIR:-/tmp}/factory-check.$$"; rm -f "${TMPDIR:-/tmp}/factory-check.$$"; exit 3; }
+    rm -f "${TMPDIR:-/tmp}/factory-check.$$"
+    [ -f "$FACTORY_STATE_DIR/config.conf" ] || { echo "not set up: run /factory:setup in Claude Code (or \`factory init\`) in $FACTORY_REPO"; exit 3; }
+    echo "set up: $FACTORY_REPO_KEY ($FACTORY_REPO), data in $FACTORY_STATE_DIR"
+    exit 0 ;;
+esac
+
 require_cmd gh jq git
 ROOT="$(main_root)" || exit 1
 cd "$ROOT"
+require_setup
+printf 'Factory %s · %s\n\n' "$(kit_version)" "$FACTORY_REPO_KEY"
 
 list() { # label heading
   local rows
@@ -25,7 +46,6 @@ list() { # label heading
   return 0
 }
 
-STALE="$(skills_check)"; [ -z "$STALE" ] || printf 'Note: %s\n\n' "$STALE"
 
 REVIEW=$(( $(gh_count_label "$LABEL_REVIEW") + $(gh_count_label "$LABEL_FIX_REVIEW") ))
 printf 'Decisions waiting for you: %s / %s' "$REVIEW" "$MAX_REVIEW"

@@ -41,6 +41,7 @@ require_cmd jq perl
 unset CLAUDECODE CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_SESSION_ID CLAUDE_CODE_SSE_PORT 2>/dev/null || true
 
 ROOT="$(main_root)" || exit 1
+require_setup
 cd "$ROOT"
 ensure_state_dirs
 ST="$(factory_state_dir)"
@@ -106,8 +107,13 @@ nothing was started or claimed. Check \`$CLAUDE_BIN\` in a terminal (sign-in, us
   mkdir -p "$B/running"
   : > "$B/queue"; : > "$B/attempted"; : > "$B/results.jsonl"
   for n in $LIST; do echo "$n" >> "$B/queue"; done
+  # The kit, repository and data folder are pinned here: the worker and its runs use
+  # these, so a plugin update during the batch leaves it on the version it started with.
   jq -n --arg id "$ID" --arg at "$(now)" --argjson all "$ALL" --argjson par "$PAR" --arg list "$LIST" \
-    '{id: $id, started_at: $at, all: ($all == 1), parallel: $par, issues: ($list | split(" ") | map(select(. != "") | tonumber))}' > "$B/meta.json"
+    --arg kit "$KIT" --arg version "$(kit_version)" --arg repo "$ROOT" --arg data "$ST" --arg wt "$FACTORY_WORKTREES" \
+    '{id: $id, started_at: $at, all: ($all == 1), parallel: $par, issues: ($list | split(" ") | map(select(. != "") | tonumber)),
+      kit: $kit, kit_version: $version, repo: $repo, data: $data, worktrees: $wt}' > "$B/meta.json"
+  export FACTORY_REPO="$ROOT"
   echo running > "$B/state"
   echo "$ID" > "$BATCHES/current"
   detach "$KIT/bin/factory-batch" __worker "$ID" > "$B/worker.log" 2>&1 < /dev/null &

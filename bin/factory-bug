@@ -56,6 +56,7 @@ case "$GATE" in fast|full) ;; *) die "--gate must be fast or full" ;; esac
 case "$ORIGIN" in ''|*[!0-9]*) [ -z "$ORIGIN" ] || die "--origin must be an issue number" ;; esac
 
 ROOT="$(main_root)"
+require_setup
 REPORT_ABS="$(abs_existing "$REPORT" "$ROOT")"
 cd "$ROOT"
 [ -n "$BASE" ] || BASE="$(default_base_branch)"

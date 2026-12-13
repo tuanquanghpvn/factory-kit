@@ -73,7 +73,7 @@ REPO=""
 STATS="$(jq -n --slurpfile runs "$TMP/runs.jsonl" --slurpfile outs "$TMP/outs.jsonl" --argjson live "$LIVEJ" \
   --argjson days "$DAYS" --arg since_arg "$SINCE" --argjson all "$ALL" --argjson maxrev "$MAX_REVIEW" \
   --arg last_review "$LAST_REVIEW" --argjson remind "$REVIEW_REMINDER_RUNS" --arg repo "$REPO" \
-  --arg stale "$(skills_check)" '
+  --arg stale "" '
   def pct(a; b): if b > 0 then (a * 100 / b | round) else null end;
   def top(f): map(f) | group_by(.) | map({k: .[0], n: length}) | sort_by(-.n) | .[0:3];
   def worked: map(select(.outcome as $o | ["pr_opened", "pr_updated", "root_cause_posted", "parked"] | index($o)));

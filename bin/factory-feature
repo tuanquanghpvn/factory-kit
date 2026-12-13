@@ -61,11 +61,13 @@ case "$GATE" in fast|full) ;; *) die "--gate must be fast or full" ;; esac
 case "$EXECUTION" in subagent-driven|native) ;; *) die "--execution must be subagent-driven or native" ;; esac
 
 ROOT="$(main_root)"
+require_setup
 
 # Where the document lands in the PR when SPEC_IN_PR=true. Files kept out of
-# git (outside the repo, under .git/, or anywhere in the kit, e.g.
-# .factory/local/docs) go to the superpowers default location; files inside
-# the repo keep their own path.
+# git (outside the repository, such as the data folder's docs/specs, or under
+# .git/) go to the superpowers default location; files inside the repository
+# keep their own path. Paths are read relative to where you are first, so a
+# spec in a linked worktree (Orca) works too.
 pr_path() { # abs default-dir
   local root_real; root_real="$(cd "$ROOT" && pwd -P)"
   case "$1" in

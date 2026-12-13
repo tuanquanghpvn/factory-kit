@@ -40,53 +40,127 @@ require_cmd() {
   done
 }
 
-# Layout. The kit is a clone of factory-template inside the repository it
-# serves, normally <repo>/.factory. Everything machine-local lives in
-# <kit>/local/, which the kit's own .gitignore excludes: personal config,
-# read-only tools, run logs, bug investigations, worktrees, local docs.
-# Nothing is written inside the repository's .git directory.
+# Layout. The kit is code only: the plugin's version directory, or a development
+# clone loaded with `claude --plugin-dir`. It never holds state. Three other places:
+#   repository  the main checkout of the git repository the command runs in (any
+#               of its linked worktrees resolves to it); FACTORY_REPO overrides
+#   data        $HUB_DIR/repos/<owner__repo>/: config, runs, history, docs, overrides
+#   worktrees   $WORKTREE_ROOT/<owner__repo>/: one per issue, large and disposable
+# Nothing is written inside the repository, its .git directory included.
 FACTORY_KIT_DIR="$(cd "$FACTORY_KIT_DIR" && pwd -P)"
-FACTORY_STATE_DIR="$FACTORY_KIT_DIR/local"
-FACTORY_WORKTREES="$FACTORY_STATE_DIR/worktrees"
-FACTORY_DOCS="$FACTORY_STATE_DIR/docs"
+HUB_DIR="${FACTORY_HUB_DIR:-${HOME:-~}/.factory-hub}"
+[ -d "$HUB_DIR" ] && HUB_DIR="$(cd "$HUB_DIR" && pwd -P)"
 
-# The repository the kit serves: the kit's parent directory, whatever the
-# current directory is (the kit is itself a git clone, so `git rev-parse`
-# from inside it would find the wrong repository).
+# repo_key_of_url URL : owner__repo from a git remote URL (scp-like ssh, ssh://,
+# https://, or a local path), the last two path segments, without .git.
+repo_key_of_url() {
+  local u="${1%/}" owner repo rest
+  u="${u%.git}"; u="${u#*://}"
+  case "$u" in *:*) u="${u%%:*}/${u#*:}" ;; esac   # host:owner/repo -> host/owner/repo
+  repo="${u##*/}"; rest="${u%/*}"; owner="${rest##*/}"
+  [ -n "$repo" ] && [ -n "$owner" ] && [ "$rest" != "$u" ] || return 1
+  printf '%s__%s\n' "$owner" "$repo" | LC_ALL=C tr -c 'A-Za-z0-9._\n-' '_'
+}
+
+# factory_find_repo : sets FACTORY_REPO (the main checkout, real path) and
+# FACTORY_REPO_KEY from FACTORY_REPO if set, else the current directory.
+# Quiet: 1 = not in a git repository, 2 = no usable origin remote.
+factory_find_repo() {
+  local dir="${FACTORY_REPO:-$PWD}" common url
+  FACTORY_REPO=""; FACTORY_REPO_KEY=""
+  common="$(cd "$dir" 2>/dev/null && git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || return 1
+  if [ "$(basename "$common")" = .git ]; then
+    FACTORY_REPO="$(cd "$common/.." && pwd -P)"
+  else   # a submodule or an unusual layout: the checkout's own top level
+    FACTORY_REPO="$(cd "$dir" && git rev-parse --show-toplevel 2>/dev/null)" || return 1
+    FACTORY_REPO="$(cd "$FACTORY_REPO" && pwd -P)"
+  fi
+  url="$(git -C "$FACTORY_REPO" remote get-url origin 2>/dev/null)" || return 2
+  FACTORY_REPO_KEY="$(repo_key_of_url "$url")" || { FACTORY_REPO_KEY=""; return 2; }
+}
+
+FACTORY_REPO="${FACTORY_REPO:-}"; FACTORY_REPO_KEY=""
+factory_find_repo || true
+if [ -n "$FACTORY_REPO_KEY" ]; then FACTORY_STATE_DIR="$HUB_DIR/repos/$FACTORY_REPO_KEY"; else FACTORY_STATE_DIR=""; fi
+FACTORY_DOCS="$FACTORY_STATE_DIR/docs"
+FACTORY_WORKTREES=""   # set by load_config, which knows WORKTREE_ROOT
+
+# The repository this command serves, after checking that this checkout is the
+# one registered for it: two clones of one repository on one machine would
+# share locks, runs and worktrees.
 main_root() {
-  local root top
-  root="$(cd "$FACTORY_KIT_DIR/.." && pwd -P)"
-  top="$(git -C "$root" rev-parse --show-toplevel 2>/dev/null)" || {
-    printf '[factory] error: %s is not inside a git repository. Clone factory-template into <repo>/.factory\n' "$FACTORY_KIT_DIR" >&2
+  if [ -z "$FACTORY_REPO" ]; then
+    printf '[factory] error: not inside a git repository. Run factory commands from a checkout of the repository they serve.\n' >&2
     return 1
-  }
-  [ "$(cd "$top" && pwd -P)" = "$root" ] || {
-    printf '[factory] error: the kit must sit at the top of the repository (<repo>/.factory), not in %s\n' "$FACTORY_KIT_DIR" >&2
+  fi
+  if [ -z "$FACTORY_REPO_KEY" ]; then
+    printf "[factory] error: %s has no usable 'origin' remote; the factory names a repository's data after it (owner__repo).\\n" "$FACTORY_REPO" >&2
     return 1
-  }
-  printf '%s\n' "$root"
+  fi
+  local reg="$FACTORY_STATE_DIR/checkout" have=""
+  [ -f "$reg" ] && have="$(cat "$reg")"
+  if [ -n "$have" ] && [ "$have" != "$FACTORY_REPO" ] && [ -e "$have/.git" ] \
+     && [ "${FACTORY_RELINK:-0}" != 1 ]; then
+    printf '[factory] error: %s is registered at %s. Run from there, or run `factory init --relink` here to move the registration.\n' "$FACTORY_REPO_KEY" "$have" >&2
+    return 1
+  fi
+  printf '%s\n' "$FACTORY_REPO"
+}
+
+# worktree_for BRANCH DEFAULT : where BRANCH is checked out in a linked worktree,
+# else DEFAULT. A worktree made before WORKTREE_ROOT changed is found where it is.
+# The main checkout never counts: the factory does not work in your checkout.
+worktree_for() {
+  local p
+  p="$(git -C "$FACTORY_REPO" worktree list --porcelain 2>/dev/null \
+    | awk -v ref="refs/heads/$1" '/^worktree /{ w = substr($0, 10) } $0 == "branch " ref { print w; exit }')"
+  if [ -n "$p" ] && [ "$(cd "$p" 2>/dev/null && pwd -P)" != "$FACTORY_REPO" ]; then printf '%s\n' "$p"
+  else printf '%s\n' "$2"; fi
+}
+
+# require_setup : stop unless this repository was set up (`factory init`, run by /factory:setup).
+require_setup() {
+  [ -f "$FACTORY_STATE_DIR/config.conf" ] \
+    || die "this repository is not set up for the factory yet: run /factory:setup in Claude Code (or \`factory init\`)"
 }
 
 factory_state_dir() { printf '%s\n' "$FACTORY_STATE_DIR"; }
 
-# How to tell the user to run a factory command: a path relative to the repo root.
-fcmd() {
-  local root; root="$(cd "$FACTORY_KIT_DIR/.." && pwd -P)"
-  printf '%s/bin/%s' "${FACTORY_KIT_DIR#"$root"/}" "$1"
+# How to tell the user to run a factory command: through the terminal command.
+fcmd() { printf 'factory %s' "${1#factory-}"; }
+
+# kit_version : the plugin's version, plus the commit (and -dirty) when the kit is
+# a git checkout of its own, as in development.
+kit_version() {
+  local v c top
+  v="$(jq -r '.version // empty' "$FACTORY_KIT_DIR/.claude-plugin/plugin.json" 2>/dev/null || true)"
+  [ -n "$v" ] || v="0.0.0"
+  top="$(git -C "$FACTORY_KIT_DIR" rev-parse --show-toplevel 2>/dev/null || true)"
+  if [ -n "$top" ] && [ "$(cd "$top" && pwd -P)" = "$FACTORY_KIT_DIR" ]; then
+    c="$(git -C "$FACTORY_KIT_DIR" rev-parse --short HEAD 2>/dev/null || true)"
+    if [ -n "$c" ]; then
+      [ -z "$(git -C "$FACTORY_KIT_DIR" status --porcelain 2>/dev/null)" ] || c="$c-dirty"
+      v="$v+$c"
+    fi
+  fi
+  printf '%s\n' "$v"
 }
 
-# kit_file REL : a per-repo override in <kit>/local/REL if present, else the kit's.
-# Tune prompts or permissions for this repository without touching the kit.
+# kit_file REL : this repository's override in <data>/REL if present, else the kit's.
+# Tune prompts, permissions or templates for one repository without touching the kit.
 kit_file() {
-  if [ -f "$FACTORY_STATE_DIR/$1" ]; then printf '%s/%s\n' "$FACTORY_STATE_DIR" "$1"
+  if [ -n "$FACTORY_STATE_DIR" ] && [ -f "$FACTORY_STATE_DIR/$1" ]; then printf '%s/%s\n' "$FACTORY_STATE_DIR" "$1"
   else printf '%s/%s\n' "$FACTORY_KIT_DIR" "$1"; fi
 }
 
 # Config layers, later wins:
 #   1. built-in defaults (below)
-#   2. <kit>/defaults.conf       shipped with the kit; updated by `git pull`, do not edit
-#   3. <kit>/local/config.conf   yours for this repository, never committed
-#   4. environment (FACTORY_CLAUDE_BIN), for tests and one-off runs
+#   2. <kit>/defaults.conf          shipped with the kit; updated with the plugin, do not edit
+#   3. $HUB_DIR/config.conf         this machine (WORKTREE_ROOT, ...)
+#   4. <data>/config.conf           this repository
+#   5. environment (FACTORY_CLAUDE_BIN, FACTORY_WORKTREE_ROOT), for tests and one-off runs
+# The hub itself moves only with FACTORY_HUB_DIR: its location is needed before
+# any config file can be found.
 load_config() {
   BASE_BRANCH=""; MAX_REVIEW=3; MAX_CHANGED_LINES=400; MAX_ROUNDS=3
   ALLOWED_AUTHORS=""
@@ -106,28 +180,41 @@ load_config() {
   USE_CAFFEINATE=true; NOTIFY=true
   RUN_RETENTION_DAYS=90
   MAX_TEST_LINES=800; GENERATED_GLOBS="**/__snapshots__/** **/*.snap"
-  HUB_DIR="${HOME:-~}/.factory-hub"; AUTO_EXPORT=true; HUB_INCLUDE_TEXT=true; SYNC_SETTLE_DAYS=30
+  AUTO_EXPORT=true; HUB_INCLUDE_TEXT=true; SYNC_SETTLE_DAYS=30
   CLAUDE_PREFLIGHT=true; CLAUDE_PREFLIGHT_MODEL="haiku"
   REVIEW_REMINDER_RUNS=10
   REVIEW_COMMENTS_FROM=everyone; REVIEW_BOTS=false
+  WORKTREE_ROOT="${HOME:-~}/factory-worktrees"
   FACTORY_CONFIG_FILES=""
-  local f
-  for f in "$FACTORY_KIT_DIR/defaults.conf" "$FACTORY_STATE_DIR/config.conf"; do
+  local f hub="$HUB_DIR"
+  for f in "$FACTORY_KIT_DIR/defaults.conf" "$HUB_DIR/config.conf" ${FACTORY_STATE_DIR:+"$FACTORY_STATE_DIR/config.conf"}; do
     [ -f "$f" ] || continue
     # shellcheck source=/dev/null
     . "$f"
     FACTORY_CONFIG_FILES="$FACTORY_CONFIG_FILES $f"
   done
+  HUB_DIR="$hub"
   [ -n "${FACTORY_CLAUDE_BIN:-}" ] && CLAUDE_BIN="$FACTORY_CLAUDE_BIN"
-  [ -n "${FACTORY_HUB_DIR:-}" ] && HUB_DIR="$FACTORY_HUB_DIR"
+  [ -n "${FACTORY_WORKTREE_ROOT:-}" ] && WORKTREE_ROOT="$FACTORY_WORKTREE_ROOT"
+  case "$WORKTREE_ROOT" in "~/"*) WORKTREE_ROOT="${HOME:-~}/${WORKTREE_ROOT#\~/}" ;; esac
+  [ -d "$WORKTREE_ROOT" ] && WORKTREE_ROOT="$(cd "$WORKTREE_ROOT" && pwd -P)"
+  if [ -n "$FACTORY_REPO_KEY" ]; then FACTORY_WORKTREES="$WORKTREE_ROOT/$FACTORY_REPO_KEY"; else FACTORY_WORKTREES=""; fi
   return 0
 }
 
-# Create <kit>/local/ and its folders (idempotent).
+# Create this repository's data folders (idempotent) and register this checkout.
 ensure_state_dirs() {
+  [ -n "$FACTORY_STATE_DIR" ] || die "no repository to keep data for"
   mkdir -p "$FACTORY_STATE_DIR/runs" "$FACTORY_STATE_DIR/bugs" "$FACTORY_WORKTREES" "$FACTORY_STATE_DIR/history" \
     "$FACTORY_DOCS/specs" "$FACTORY_DOCS/plans" "$FACTORY_DOCS/bugs" \
     "$FACTORY_STATE_DIR/prompts" "$FACTORY_STATE_DIR/settings" "$FACTORY_STATE_DIR/templates"
+  local reg="$FACTORY_STATE_DIR/checkout" have=""
+  [ -f "$reg" ] && have="$(cat "$reg")"
+  if [ "$have" != "$FACTORY_REPO" ]; then
+    if [ -z "$have" ] || [ ! -e "$have/.git" ] || [ "${FACTORY_RELINK:-0}" = 1 ]; then
+      printf '%s\n' "$FACTORY_REPO" > "$reg"
+    fi
+  fi
 }
 
 # make_self_ignoring DIR : a .gitignore of "*" inside DIR hides it from git
@@ -517,32 +604,8 @@ claude_smoke() {
   return 1
 }
 
-# --- Claude Code skills (installed copies of <kit>/skills/) ------------------------
-FACTORY_SKILLS="factory-new factory-run factory-stats factory-review factory-setup"
-# Skills an older kit installed; install.sh removes them (only copies it marked).
-FACTORY_LEGACY_SKILLS="factory-feature factory-bug factory-status factory-kit-review"
+# --- Skills copied into ~/.claude/skills by kits before the plugin ----------------
+# The plugin ships its own skills (/factory:new, ...). `factory init --migrate`
+# removes these copies, and only the ones carrying the old installer's marker.
+FACTORY_OLD_SKILLS="factory-new factory-run factory-stats factory-review factory-setup factory-feature factory-bug factory-status factory-kit-review"
 FACTORY_SKILL_MARK="<!-- installed by factory-template -->"
-
-# Fingerprint of the kit's skill files: an installed copy with another one is stale.
-skills_stamp() {
-  (cd "$FACTORY_KIT_DIR/skills" && find . -type f | LC_ALL=C sort | while IFS= read -r f; do
-     printf '%s\n' "$f"; cat "$f"; done) | cksum | cut -d' ' -f1
-}
-
-# Prints a one-line warning when the installed skills differ from this kit's
-# (for example after `git -C .factory pull`). Silent when skills were not installed.
-skills_check() {
-  local dir n stamp
-  [ -f "$FACTORY_STATE_DIR/skills-dir" ] || return 0
-  dir="$(cat "$FACTORY_STATE_DIR/skills-dir")"
-  stamp="$(skills_stamp)"
-  for n in $FACTORY_SKILLS; do
-    [ -f "$dir/$n/SKILL.md" ] && grep -Fq "$FACTORY_SKILL_MARK" "$dir/$n/SKILL.md" || continue
-    if [ "$(cat "$dir/$n/.kit-stamp" 2>/dev/null)" != "$stamp" ]; then
-      local root; root="$(cd "$FACTORY_KIT_DIR/.." && pwd -P)"
-      echo "the installed factory skills (/factory-new, /factory-run, ...) are not this kit's version: run ${FACTORY_KIT_DIR#"$root"/}/install.sh --skills-only"
-      return 0
-    fi
-  done
-  return 0
-}

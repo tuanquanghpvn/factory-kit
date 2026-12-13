@@ -1,0 +1,109 @@
+#!/usr/bin/env bash
+# factory-init - set up this repository, and the first time this machine, for the factory.
+#
+#   factory init [--labels] [--relink]     this repository: data folder, config, checkout
+#   factory init --migrate [--dry-run]     move an install from <repo>/.factory (docs/migrating.md)
+#   factory init --exclude-from-backup     macOS: keep WORKTREE_ROOT out of Time Machine and Spotlight
+#
+# Called by /factory:setup. Writes under the hub (~/.factory-hub) and WORKTREE_ROOT
+# only; nothing inside the repository.
+#   --labels   also create the factory:* labels on GitHub (idempotent)
+#   --relink   register this checkout for the repository, replacing another one
+
+set -euo pipefail
+SELF="$0"
+while [ -L "$SELF" ]; do
+  LINK="$(readlink "$SELF")"
+  case "$LINK" in /*) SELF="$LINK" ;; *) SELF="$(dirname "$SELF")/$LINK" ;; esac
+done
+KIT="$(cd "$(dirname "$SELF")/.." && pwd)"
+# shellcheck source=../lib/common.sh
+. "$KIT/lib/common.sh"
+load_config
+
+LABELS=0; MIGRATE=0; DRY=0; BACKUP=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --labels) LABELS=1 ;;
+    --relink) export FACTORY_RELINK=1 ;;
+    --migrate) MIGRATE=1 ;;
+    --dry-run) DRY=1 ;;
+    --exclude-from-backup) BACKUP=1 ;;
+    -h|--help) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) die "unknown argument: $1" ;;
+  esac
+  shift
+done
+require_cmd git jq
+
+if [ "$BACKUP" -eq 1 ]; then
+  [ "$(uname -s)" = Darwin ] || { log "only on macOS: nothing to do"; exit 0; }
+  mkdir -p "$WORKTREE_ROOT"
+  tmutil addexclusion "$WORKTREE_ROOT" && log "Time Machine: $WORKTREE_ROOT excluded"
+  : > "$WORKTREE_ROOT/.metadata_never_index" && log "Spotlight: $WORKTREE_ROOT not indexed"
+  exit 0
+fi
+
+ROOT="$(main_root)" || exit 1
+cd "$ROOT"
+
+if [ "$MIGRATE" -eq 1 ]; then
+  # shellcheck source=../lib/migrate.sh
+  . "$KIT/lib/migrate.sh"
+  migrate_old_install "$DRY"
+  exit $?
+fi
+if [ -d "$ROOT/.factory/local" ] && [ -e "$ROOT/.factory/bin/factory-run" ]; then
+  die "an install from before the plugin is in $ROOT/.factory: run \`factory init --migrate\` first (it moves your config and history; see docs/migrating.md)"
+fi
+
+# --- this repository --------------------------------------------------------------
+ensure_state_dirs
+if [ ! -f "$FACTORY_STATE_DIR/config.conf" ]; then
+  {
+    echo "# The factory's config for $FACTORY_REPO_KEY on this machine. Never committed."
+    echo "# Uncomment and change only what differs from the kit's defaults.conf."
+    echo
+    sed -E 's/^([A-Z_]+=)/# \1/' "$KIT/defaults.conf" | sed '1,/^$/d'
+  } > "$FACTORY_STATE_DIR/config.conf"
+  log "created $FACTORY_STATE_DIR/config.conf"
+else
+  log "kept $FACTORY_STATE_DIR/config.conf"
+fi
+if [ ! -f "$FACTORY_STATE_DIR/decisions.md" ]; then
+  cat > "$FACTORY_STATE_DIR/decisions.md" <<'DECISIONS'
+# Factory decisions
+
+Changes to this repository's factory setup (config, prompt overrides, permissions, what
+work to send), each with the evidence behind it. Written by `/factory:review` after
+you approve a proposal, or by you. Newest first.
+
+<!-- ## YYYY-MM-DD short title
+- Change: file and what changed
+- Evidence: pattern, run ids, numbers
+- Expected: which number should move, and how
+- Check again: date or "after N runs" -->
+DECISIONS
+  log "created $FACTORY_STATE_DIR/decisions.md"
+fi
+
+# --- this machine -------------------------------------------------------------------
+mkdir -p "$HUB_DIR/bin" "$WORKTREE_ROOT"
+if ! cmp -s "$KIT/bin/factory" "$HUB_DIR/bin/factory" 2>/dev/null; then
+  cp "$KIT/bin/factory" "$HUB_DIR/bin/factory.tmp.$$" && chmod +x "$HUB_DIR/bin/factory.tmp.$$" \
+    && mv "$HUB_DIR/bin/factory.tmp.$$" "$HUB_DIR/bin/factory"
+  log "terminal command: $HUB_DIR/bin/factory"
+fi
+
+if [ "$LABELS" -eq 1 ]; then
+  "$KIT/bin/factory-labels" --apply || log "could not create the labels; run \`factory labels --apply\` later"
+fi
+
+echo "repository: $FACTORY_REPO_KEY ($ROOT)"
+echo "data:       $FACTORY_STATE_DIR"
+echo "worktrees:  $FACTORY_WORKTREES"
+case ":$PATH:" in
+  *":$HUB_DIR/bin:"*) ;;
+  *) echo "terminal:   add to your shell profile, then open a new terminal:"
+     echo "            export PATH=\"$HUB_DIR/bin:\$PATH\"" ;;
+esac
