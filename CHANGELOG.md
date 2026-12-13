@@ -4,7 +4,7 @@ All notable changes, newest first. Versions follow [semver](https://semver.org/)
 version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 `factory--v<version>`.
 
-## 1.0.0 - unreleased
+## 1.0.0 - 2026-12-13
 
 The factory becomes a Claude Code plugin. Moving an existing install:
 [docs/migrating.md](docs/migrating.md).
