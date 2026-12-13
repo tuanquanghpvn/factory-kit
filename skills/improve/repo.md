@@ -28,7 +28,7 @@ factory-history stats --json
 If the hub has other repositories (`factory-history hub`), also run
 `factory-history stats --hub --json` and compare this repository's row in
 `by_repo` with the others: a problem every repository has is the kit's, and belongs in
-a kit review ([kit-review.md](kit-review.md)), not in this repository's overrides.
+the kit ([kit.md](kit.md)), not in this repository's overrides.
 
 Read `decisions.md` in the data folder. For each past decision with a "check again" date that
 has passed, compare the numbers since that decision with the numbers before it
@@ -76,7 +76,7 @@ change you may propose, all inside this repository's data folder:
 - Suggestions for the repository itself (a missing test command, flaky tests that make
   gates unreliable, conventions worth writing in `CLAUDE.md`).
 - Changes that belong in the kit for every repository: say so and suggest
-  a kit review (`/factory:review kit`), which looks at every repository in the hub. Never edit
+  `/factory:improve kit`, which looks at every repository in the hub. Never edit
   the kit's own files: the plugin directory is replaced on every update.
 
 Prefer few, well-evidenced proposals over many speculative ones. If the history is too
@@ -96,5 +96,5 @@ entry at the top of its `decisions.md`:
 - Check again: <date or "after N runs">
 ```
 
-Also record proposals the human rejected, briefly, with their reason, so the next review
+Also record proposals the human rejected, briefly, with their reason, so the next look
 does not propose them again without new evidence.

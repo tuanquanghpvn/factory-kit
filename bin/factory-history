@@ -33,7 +33,7 @@
 #   runs/<run-id>/run.json      structured summary of that run
 #   history/runs.jsonl          one line per run (copy of run.json), kept forever
 #   history/outcomes.jsonl      what happened on GitHub afterwards (rewritten by sync)
-# And at the hub's top: kit-decisions.md, changes made to the kit itself (/factory:review kit).
+# And at the hub's top: kit-decisions.md, changes made to the kit itself (/factory:improve kit).
 
 set -euo pipefail
 SELF="$0"
@@ -329,7 +329,11 @@ stats)
         denied_tools: ($R | [.[].claude.calls[]?.denied[]?] | count_by(.)),
         cost_usd: {total: ($R | map(.claude.cost_usd // 0) | add * 100 | round / 100),
                    per_pr_opened: (if ($opened | length) > 0 then (($R | map(.claude.cost_usd // 0) | add) / ($opened | length) * 100 | round / 100) else null end),
-                   per_merged: (if ($merged | length) > 0 then (($R | map(.claude.cost_usd // 0) | add) / ($merged | length) * 100 | round / 100) else null end)},
+                   per_merged: (if ($merged | length) > 0 then (($R | map(.claude.cost_usd // 0) | add) / ($merged | length) * 100 | round / 100) else null end),
+                   # For budgets (/factory:setup suggests about twice these).
+                   per_run_p90: ($R | map(.claude.cost_usd // 0) | sort | if length > 0 then .[((length * 0.9) | floor | if . >= length then length - 1 else . end)] * 100 | round / 100 else null end),
+                   per_day_max: ($R | map(select(.started_at)) | group_by(.started_at[0:10]) | map(map(.claude.cost_usd // 0) | add) | max // null
+                                 | if . then . * 100 | round / 100 else null end)},
         prs: {tracked: ($P | length), merged: ($merged | length),
               closed_unmerged: ($P | map(select(.state == "CLOSED")) | length),
               open: ($P | map(select(.state == "OPEN")) | length),

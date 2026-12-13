@@ -1,5 +1,17 @@
 # Migrating
 
+## To 3.0.0: new command names
+
+Nothing to move: update the plugin (`claude plugin update factory@factory-kit`, then
+`/reload-plugins`). Two commands have new names, and two jobs moved:
+
+| Before | From 3.0.0 |
+|---|---|
+| `/factory:stats` | `/factory:status` (now and over time) |
+| `/factory:review` | `/factory:improve` (improving the factory; `/factory:code-review` reviews PRs) |
+| `/factory:run progress` | `/factory:status` |
+| `/factory:run stop` | `factory stop` in a terminal (it also pauses the watch) |
+
 ## From factory-template to factory-kit (2.0.0)
 
 In 2.0.0 the repository and its marketplace are renamed from `factory-template` to
@@ -39,6 +51,7 @@ repository over, keeps all of its history, config and overrides, and deletes not
 
 ## Contents
 
+- [To 3.0.0: new command names](#to-300-new-command-names)
 - [From factory-template to factory-kit (2.0.0)](#from-factory-template-to-factory-kit-200)
 - [From a kit in each repository to the plugin (1.0.0)](#from-a-kit-in-each-repository-to-the-plugin-100)
 - [What changes](#what-changes)

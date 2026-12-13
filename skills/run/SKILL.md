@@ -1,7 +1,7 @@
 ---
 name: run
-description: Runs the local factory's implementation work on this machine (the machine that builds issues). Agrees with the human which ready GitHub issues to run, starts them in the background one at a time or in parallel, has the factory address the human's review comments on its draft PRs, follows the progress of running issues, reports the results, and stops work. Use when the human types /factory:run, alone or with issue numbers, all, a PR or issue whose comments to address, progress, or stop.
-argument-hint: "[issue numbers | all | progress | stop]"
+description: Runs GitHub issues on this machine (the machine that builds) - agrees with the human which ready issues to run, starts them in the background (one at a time by default), and reports the draft PRs, root causes and hand-backs when they finish. Also runs an issue whose draft PR the human reviewed, so the factory addresses their comments. Only runs; watching progress is /factory:status, stopping is the terminal command factory stop, running by itself is /factory:setup (watch). Use when the human types /factory:run, alone, with issue numbers or all, or asks to address the comments on a factory PR.
+argument-hint: "[issue numbers | all]"
 disable-model-invocation: true
 allowed-tools: Bash(factory-batch *) Bash(factory-status) Bash(factory-status *) Bash(factory-run --dry-run *) Bash(git rev-parse *) Read
 ---
@@ -29,16 +29,16 @@ from minutes to an hour and would block or time out here.
 | Nothing (bare `/factory:run`) | [run.md](run.md) from step 1: look, then propose what to run |
 | Issue numbers, `all`, "run ...", "add 15 to it" | [run.md](run.md): agree first, then start |
 | "Address the comments on 57" (a PR or issue number), "fix the PR comments" | [run.md](run.md), section Review changes |
-| `progress`, "how is it going", the log of a running issue | [run.md](run.md), section Progress |
-| `stop`, "stop after this one", "stop now" | [run.md](run.md), section Stop |
 
 Read the chosen file in full before acting. Follow-up messages ("how is it going?",
 "continue") stay with it.
 
 Anything else belongs to another command; say which one in one line and stop:
-`/factory:stats` for the dashboard, what needs the human and run history;
-`/factory:review` to improve the factory; `/factory:setup` for read-only tools;
-`/factory:new` for new work.
+`/factory:status` for progress, logs, what needs the human and the numbers;
+the terminal command `factory stop` (or `factory stop --now`) to stop work;
+`/factory:setup` to let the factory run by itself (watch) or for read-only tools;
+`/factory:code-review N` to review a pull request; `/factory:improve` to improve the
+factory; `/factory:new` for new work.
 
 ## Rules
 

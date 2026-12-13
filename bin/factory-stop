@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# factory-stop - stop the factory on this machine: batches, code reviews and the watch.
+#
+#   factory stop          let running issues and reviews finish, start nothing new
+#   factory stop --now    also stop running issues (handed back as factory:needs-info,
+#                         reason stopped_by_user, worktrees kept) and running reviews
+#
+# Both pause the watch, so it does not start the work again at its next check; start
+# it again with `factory watch resume`. Every repository set up on this machine is
+# covered, wherever you run it.
+
+set -euo pipefail
+SELF="$0"
+while [ -L "$SELF" ]; do
+  LINK="$(readlink "$SELF")"
+  case "$LINK" in /*) SELF="$LINK" ;; *) SELF="$(dirname "$SELF")/$LINK" ;; esac
+done
+KIT="$(cd "$(dirname "$SELF")/.." && pwd)"
+# shellcheck source=../lib/common.sh
+. "$KIT/lib/common.sh"
+load_config
+require_cmd jq perl
+
+NOW=""
+case "${1:-}" in
+  --now) NOW=--now ;;
+  '') ;;
+  -h|--help) sed -n '2,11p' "$SELF" | sed 's/^# \{0,1\}//'; exit 0 ;;
+  *) die "unknown argument: $1 (see --help)" ;;
+esac
+
+watch_pause 9999999999 "stopped with factory stop"
+log "watch paused (start it again with: $(fcmd factory-watch) resume)"
+
+found=0
+for d in "$HUB_DIR"/repos/*/; do
+  [ -f "$d/checkout" ] || continue
+  co="$(cat "$d/checkout")"; [ -e "$co/.git" ] || continue
+  key="$(basename "$d")"
+  if [ -f "$d/batch/worker.lock/pid" ] && pid_running "$(cat "$d/batch/worker.lock/pid")"; then
+    found=1; log "$key: stopping its batch${NOW:+ now}"
+    (cd "$co" && FACTORY_REPO="$co" "$KIT/bin/factory-batch" stop $NOW) || true
+  fi
+  for p in "$d"/reviews/active/*/pid; do
+    [ -f "$p" ] || continue
+    pid="$(cat "$p")"; pid_running "$pid" || continue
+    found=1
+    if [ -n "$NOW" ]; then
+      log "$key: stopping the code review of #$(basename "$(dirname "$p")")"
+      kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
+    else
+      log "$key: the code review of #$(basename "$(dirname "$p")") finishes"
+    fi
+  done
+done
+[ "$found" -eq 1 ] || log "nothing was running"

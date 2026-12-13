@@ -45,10 +45,18 @@ for machine settings such as `WORKTREE_ROOT`, in `~/.factory-hub/config.conf`.
 | `RUN_RETENTION_DAYS` | 90 | After this, a run folder keeps only `run.json` |
 | `REVIEW_COMMENTS_FROM` | `everyone` | Whose PR comments the review loop addresses: `everyone` (collaborators only on a public repository), `collaborators` (owners, organization members, collaborators) or `allowed` (`ALLOWED_AUTHORS`). Starting the loop is always `ALLOWED_AUTHORS`' decision |
 | `REVIEW_BOTS` | `false` | Also address comments by bots (GitHub Apps such as AI reviewers or CI, which only repository admins install), whatever `REVIEW_COMMENTS_FROM` says |
-| `REVIEW_REMINDER_RUNS` | 10 | The dashboard suggests `/factory:review` after this many runs since the last recorded decision |
+| `REVIEW_REMINDER_RUNS` | 10 | The dashboard suggests `/factory:improve` after this many runs since the last recorded decision |
 | `AUTO_SYNC` | `true` | After each run: fetch GitHub outcomes into the history |
 | `WORKTREE_ROOT` | `~/factory-worktrees` | Where worktrees go, as `<WORKTREE_ROOT>/<owner__repo>/feat-N`; a machine setting. `FACTORY_WORKTREE_ROOT` overrides it |
 | `SYNC_SETTLE_DAYS` | 30 | A PR merged or closed longer ago is not fetched again |
+| `WATCH` | `false` | This repository is watched: the watch runs its ready issues and requested code reviews by itself. Set by `factory watch on` / `off` ([the watch](running.md#the-watch-running-by-itself)) |
+| `WATCH_MAX_ACTIVE` | 1 | Batches and code reviews the watch lets run at once on this machine, every repository together; a machine setting |
+| `WATCH_INTERVAL` | 300 | Seconds between the watch's checks, when it is turned on |
+| `MAX_COST_PER_RUN` | empty (no limit) | US dollars of Claude cost after which a run is handed back (`budget_exceeded`) |
+| `MAX_COST_PER_DAY` | empty (no limit) | The watch starts nothing new while the last 24 hours cost more, every repository on this machine; a machine setting ([budgets](running.md#budgets-and-claude-usage-limits)) |
+| `NOTIFY_WEBHOOK` | empty | Also post notifications to an ntfy topic URL or a Slack incoming webhook, for a phone; a machine setting |
+| `CODE_REVIEW_RUN_CODE` | `allowed` | `allowed`: a code review installs and runs the gates of a PR by someone in `ALLOWED_AUTHORS` from a branch of this repository, and only reads every other PR. `never`: every review only reads |
+| `CODE_REVIEW_MAX_LINES` | 3000 | A larger PR is still reviewed, riskiest parts first, and the review says what it did not cover |
 
 | Branch and worktree | Feature | Bug |
 |---|---|---|
@@ -66,10 +74,11 @@ flowchart LR
     subgraph HUB["~/.factory-hub  (this machine's data)"]
         MCFG["config.conf: machine settings"]
         BIN["bin/factory: terminal command"]
+        WATCHD["watch/: the watch's log, last check, pause"]
         subgraph RD["repos/&lt;owner__repo&gt;/"]
             CFG["config.conf, tools.json, checkout"]
             OVR["prompts/, settings/, templates/ overrides"]
-            DATA["runs/ logs + transcripts<br/>history/, bugs/, batch/"]
+            DATA["runs/ logs + transcripts<br/>history/, bugs/, batch/, reviews/"]
             DOCS["docs/specs, plans, bugs"]
         end
     end
@@ -164,7 +173,7 @@ override replaces the whole file, so it does not pick up the kit's improvements.
 
 Start a template override from a copy of the kit's file, so it keeps the placeholders the
 scripts need ([the issue: templates](how-it-works.md#the-issue-templates)); the scripts
-refuse a template without them. `/factory:review` proposes prompt and permission
+refuse a template without them. `/factory:improve` proposes prompt and permission
 overrides when the history shows the agents keep missing the same rule; see [history-and-improvement.md](history-and-improvement.md).
 
 ## Load order

@@ -1,8 +1,8 @@
 {
   "name": "factory",
   "displayName": "Factory",
-  "version": "2.0.0",
-  "description": "A local software factory on superpowers: /factory:new turns a description into a GitHub issue, /factory:run builds issues into draft PRs in the background with deterministic checks and a fresh verifier, /factory:stats, /factory:review and /factory:setup around them. Never merges.",
+  "version": "3.0.0",
+  "description": "A local software factory on superpowers: /factory:new turns a description into a GitHub issue, /factory:run builds issues into draft PRs with deterministic checks and a fresh verifier (or the watch does it by itself), /factory:code-review reviews any PR, /factory:status, /factory:improve and /factory:setup around them. Never merges.",
   "author": { "name": "tuanquanghpvn", "url": "https://github.com/tuanquanghpvn" },
   "homepage": "https://github.com/tuanquanghpvn/factory-kit",
   "repository": "https://github.com/tuanquanghpvn/factory-kit",

@@ -107,8 +107,9 @@ or `factory:bug`) for filtering.
 | `factory:changes-requested` | You reviewed the PR; the factory addresses your comments | you (or `/factory:run`, when you ask) |
 | `factory:needs-info` | Handed back to you, with a comment saying why | the runner, when it stops |
 | `factory:verified` (on the PR) | Passed the deterministic checks and the verifier | the runner |
+| `factory:review-requested` (on any PR) | Review this PR ([code review](running.md#code-review-factorycode-review)); removed once the review is posted | you, or anyone in `ALLOWED_AUTHORS` |
 
-Three details matter:
+Four details matter:
 
 - **Back-pressure.** `awaiting-review` plus `fix-review` is the number of decisions
   waiting for you. When it reaches `MAX_REVIEW` (default 3), nothing new starts. The real
@@ -117,6 +118,9 @@ Three details matter:
 - **Approving a root cause is putting `ready-to-implement` back.** The runner checks the
   label history: whoever applied it must be in `ALLOWED_AUTHORS`, and must have applied it
   **after** the investigation finished.
+- **Nobody has to start the runs.** With the [watch](running.md#the-watch-running-by-itself)
+  on, the machine that builds picks up `ready-to-implement` and `changes-requested` issues
+  and `review-requested` PRs by itself, within the same back-pressure.
 - **The issue closes when you merge**, because the PR says `Closes #N`. A bug reported in
   another issue also gets `Fixes #original`.
 

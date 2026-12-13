@@ -94,7 +94,7 @@ approve() { # issue [actor]
   sleep 1
   FAKE_GH_ACTOR="${2:-me}" gh issue edit "$1" --remove-label factory:fix-review --add-label factory:ready-to-implement
 }
-last_run_dir() { ls -d $ST/runs/* | tail -n 1; }
+last_run_dir() { ls -td $ST/runs/* | head -n 1; }
 
 echo "== happy path"
 setup
@@ -486,7 +486,7 @@ fi
 
 echo "== skills follow the Claude Code skill format"
 SK="$KIT_SRC/skills"
-check "exactly five skills, named for /factory:<name>" '[ "$(ls "$SK" | LC_ALL=C sort | tr "\n" " ")" = "new review run setup stats " ]'
+check "exactly six skills, named for /factory:<name>" '[ "$(ls "$SK" | LC_ALL=C sort | tr "\n" " ")" = "code-review improve new run setup status " ]'
 for d in "$SK"/*/; do
   n="$(basename "$d")"; f="$d/SKILL.md"
   fm="$(awk 'NR == 1 && $0 != "---" { exit 1 } NR > 1 && $0 == "---" { exit } NR > 1 { print }' "$f")"
@@ -501,9 +501,11 @@ for d in "$SK"/*/; do
   nested=""; for g in "$d"*.md; do b="$(basename "$g")"; [ "$b" = SKILL.md ] && continue; head -n 1 "$g" | grep -q "^---$" && nested="$nested $b"; [ "$(wc -l < "$g")" -le 100 ] || grep -q "^## Contents" "$g" || nested="$nested $b(no contents)"; done
   check "$n: supporting files are plain markdown; long ones start with contents" '[ -z "$nested" ]'
 done
-check "run, review and setup are only started by the human; new and stats may be suggested" 'for n in run review setup; do grep -qx "disable-model-invocation: true" "$SK/$n/SKILL.md" || exit 1; done && ! grep -q "disable-model-invocation" "$SK/new/SKILL.md" "$SK/stats/SKILL.md"'
+check "run, code-review, improve and setup are only started by the human; new and status may be suggested" 'for n in run code-review improve setup; do grep -qx "disable-model-invocation: true" "$SK/$n/SKILL.md" || exit 1; done && ! grep -q "disable-model-invocation" "$SK/new/SKILL.md" "$SK/status/SKILL.md"'
 check "skills call the scripts by name (the plugin puts bin/ on PATH), never .factory/bin" '! grep -rq "\.factory/bin/factory-" "$SK" && grep -q "factory-feature --spec" "$SK/new/feature.md" && grep -q "factory-batch start" "$SK/run/run.md" && grep -q "factory-status --check" "$SK/run/SKILL.md"'
-check "skills name each other as /factory:<name>" '! grep -rqE "(^|[^a-zA-Z])/factory-(new|run|stats|review|setup)\b" "$SK"'
+check "skills name each other as /factory:<name>" '! grep -rqE "(^|[^a-zA-Z])/factory-(new|run|stats|status|review|code-review|improve|setup)\b" "$SK"'
+check "no skill names a command that no longer exists (/factory:stats, /factory:review)" '! grep -rqE "/factory:(stats|review)([^a-z-]|$)" "$SK" "$KIT_SRC/bin" "$KIT_SRC/defaults.conf"'
+check "run only runs: no progress or stop in it; status only reads" '! grep -qiE "^\| *.(progress|stop)" "$SK/run/SKILL.md" && ! grep -q "factory-batch stop" "$SK/run/run.md" "$SK/status/SKILL.md" && grep -q "factory-watch status" "$SK/status/SKILL.md"'
 
 echo "== SPEC_IN_PR=false + REMOTE_CLAIM=false: only the code change leaves the machine"
 setup
@@ -718,10 +720,10 @@ check "dashboard: now, delivered, GitHub results, usage, top problems, next" '[ 
 check "dashboard numbers: merged PR, reverts, rework, cost, denied tool" 'grep -q "Merged  *1 of 1 closed (100%)" <<<"$DASH" && grep -q "reverted 1" <<<"$DASH" && grep -q "You added commits  *1 PR" <<<"$DASH" && grep -q "Cost  *\$1.75" <<<"$DASH" && grep -q "Bash(aws s3 ls) ×3" <<<"$DASH" && grep -q "existing_test_changed ×1" <<<"$DASH"'
 check "dashboard JSON and options" '[ "$("${B}factory-stats" --json | jq .current.runs)" = 2 ] && [ "$("${B}factory-stats" --since 2099-01-01 --json | jq .current.runs)" = 0 ] && ! "${B}factory-stats" --no-live | grep -q "Waiting for you"'
 echo 'REVIEW_REMINDER_RUNS=2' >> $ST/config.conf
-check "dashboard suggests a review after enough runs" '"${B}factory-stats" --no-live | grep -q "2 runs since the start, never reviewed: /factory:review"'
-OLD="$(ls -d $ST/runs/* | head -n 1)"; touch -t 202001010000 "$OLD"
+check "dashboard suggests a review after enough runs" '"${B}factory-stats" --no-live | grep -q "2 runs since the start, never reviewed: /factory:improve"'
+OLD="$(ls -d $ST/runs/* | head -n 1)"; NEWEST="$(last_run_dir)"; touch -t 202001010000 "$OLD"
 "${B}factory-history" prune --days 90 >/dev/null 2>&1
-check "prune: old run keeps only run.json, recent runs untouched" '[ "$(ls "$OLD")" = run.json ] && [ "$(ls "$(last_run_dir)" | wc -l)" -gt 5 ]'
+check "prune: old run keeps only run.json, recent runs untouched" '[ "$(ls "$OLD")" = run.json ] && [ "$(ls "$NEWEST" | wc -l)" -gt 5 ]'
 
 echo "== history: handed-back runs and root-cause decisions"
 setup
@@ -1080,6 +1082,150 @@ check "verifier cannot edit" 'expect_guard 2 verifier "{\"tool_name\":\"Edit\",\
 check "allows cleaning the superpowers workspace" 'expect_guard 0 implementer "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"rm -rf $PWD/.superpowers/sdd/plan\"}}"'
 check "blocks rm with .. traversal" 'expect_guard 2 implementer "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"rm -rf $PWD/.superpowers/sdd/../../src\"}}"'
 check "verifier cannot commit" 'expect_guard 2 verifier "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"git commit -am x\"}}"'
+
+check "a reader (code review of a PR whose code must not run) has no shell" 'expect_guard 2 reader "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"ls\"}}"'
+check "...and cannot write" 'expect_guard 2 reader "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"$PWD/x.md\"}}"'
+check "a reviewer (trusted code review) cannot edit or commit" 'expect_guard 2 reviewer "{\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"$PWD/src/math.js\"}}" && expect_guard 2 reviewer "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"git commit -am x\"}}" && expect_guard 0 reviewer "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"npm test\"}}"'
+
+echo "== budgets: MAX_COST_PER_RUN hands a run back"
+setup; echo 'MAX_COST_PER_RUN=0.10' >> "$ST/config.conf"
+run good
+check "over the per-run budget after a call: handed back as budget_exceeded" '[ "$RC" -eq 6 ] && [ "$(labels_of 1)" = "factory:needs-info" ] && [ "$(jq -r .reason_category "$(last_run_dir)/run.json")" = "budget_exceeded" ] && grep -q "MAX_COST_PER_RUN" "$FAKE_GH_DIR/comments/1.md"'
+check "...after the first call, not later" '[ "$(cat "$FAKE_CLAUDE_DIR/implementer.count")" = 1 ] && [ ! -e "$FAKE_CLAUDE_DIR/verifier.count" ]'
+
+echo "== Claude usage limit: a feature goes back to the queue, the watch pauses"
+setup
+run usage-limit
+check "exit 7, issue back to ready, branch gone, nothing to clean up" '[ "$RC" -eq 7 ] && [ "$(labels_of 1)" = "factory:ready-to-implement" ] && ! remote_has factory/feat-1 && [ ! -d "$WTD/feat-1" ] && ! git show-ref --verify --quiet refs/heads/factory/feat-1'
+check "the issue says why, and when it resets" 'grep -q "usage limit" "$FAKE_GH_DIR/comments/1.md" && grep -q "back in the queue" "$FAKE_GH_DIR/comments/1.md"'
+check "the watch is paused until the reset Claude reported" '[ "$(sed -n 1p "$FACTORY_HUB_DIR/watch/paused-until")" = 1999999999 ] && [ "$(jq -r .outcome "$(last_run_dir)/run.json")" = requeued ]'
+setup; make_bug; run usage-limit "$BUG_N"
+check "a bug keeps its state: handed back, not requeued" '[ "$RC" -eq 7 ] && [ "$(labels_of "$BUG_N")" = "factory:needs-info" ] && [ "$(jq -r .reason_category "$(last_run_dir)/run.json")" = usage_limit ]'
+setup
+export FAKE_SCENARIO=usage-limit
+"${B}factory-batch" start 1 >/dev/null 2>&1; "${B}factory-batch" wait --timeout 60 >/dev/null 2>&1
+check "a batch stops starting issues at a usage limit" '"${B}factory-batch" status --json | jq -e ".batch.halted | test(\"usage limit\")" >/dev/null'
+
+echo "== notifications to a phone (NOTIFY_WEBHOOK)"
+setup
+mkdir -p "$W/bin"; cat > "$W/bin/curl" <<'SH'
+#!/bin/sh
+{ printf 'ARGS:'; for a in "$@"; do printf ' [%s]' "$a"; done; printf '\nBODY:'; cat; printf '\n'; } >> "$FAKE_GH_DIR/curl.log"
+SH
+chmod +x "$W/bin/curl"; OLDPATH="$PATH"; export PATH="$W/bin:$PATH"
+echo 'NOTIFY_WEBHOOK=https://ntfy.sh/factory-test-topic' >> "$ST/config.conf"
+run good
+check "ntfy: a draft PR is posted with its title and link" 'grep -q "\[Title: Factory: draft PR ready\]" "$FAKE_GH_DIR/curl.log" && grep -q "Click: https://github.com/me/demo/pull/" "$FAKE_GH_DIR/curl.log" && grep -q "BODY:#1 Add mul" "$FAKE_GH_DIR/curl.log"'
+export PATH="$OLDPATH"
+
+echo "== code review of a pull request"
+setup
+add_pr() { # number author fork(true|false) body [label] : a PR on refs/pull/N/head with mul added
+  git checkout -q -b "pr-$1" main
+  printf 'function add(a, b) { return a + b; }\nfunction mul(a, b) { return a * b; }\nmodule.exports = { add, mul };\n' > src/math.js
+  git commit -qam "add mul ($1)"; local sha; sha="$(git rev-parse HEAD)"
+  git push -q origin "HEAD:refs/heads/pr-$1" "HEAD:refs/pull/$1/head"; git checkout -q main
+  local P="$FAKE_GH_DIR/prs.json"; [ -f "$P" ] || echo '[]' > "$P"
+  jq --argjson n "$1" --arg a "$2" --argjson f "$3" --arg b "$4" --arg sha "$sha" --arg l "${5:-}" \
+    '. + [{number: $n, url: "https://github.com/me/demo/pull/\($n)", title: "Add mul (\($n))", author: {login: $a},
+           isCrossRepository: $f, headRefName: "pr-\($n)", headRefOid: $sha, baseRefName: "main", state: "OPEN", body: $b,
+           labels: (if $l == "" then [] else [{name: $l}] end),
+           events: (if $l == "" then [] else [{event: "labeled", label: {name: $l}, actor: {login: $a}, created_at: "2030-01-01T00:00:00Z"}] end),
+           reviews: [], comments: [], review_comments: [], commits: [{oid: $sha}], createdAt: "2030-01-01T00:00:00Z", mergedAt: null, closedAt: null}]' \
+    "$P" > "$P.tmp" && mv "$P.tmp" "$P"
+}
+review() { REVIEW_OUT="$("${B}factory-code-review" "$@" 2>&1)"; REVIEW_RC=$?; RV="$(ls -td "$ST"/reviews/2* 2>/dev/null | head -n 1)"; }
+export FAKE_SCENARIO=review
+add_pr 200 me false "Closes #1"
+review 200
+check "trusted PR (author allowed, same repository): reviewed in a worktree after the gates ran" '[ "$REVIEW_RC" -eq 0 ] && [ "$(cat "$FAKE_CLAUDE_DIR/reviewer.count")" = 1 ] && grep -q "/review-pr-200$" "$FAKE_CLAUDE_DIR/reviewer-1.cwd" && grep -q "^FACTORY_GATES:" "$RV/gates.log"'
+check "...against the approved spec of the issue it closes" 'grep -q "Approved spec of issue #1" "$FAKE_CLAUDE_DIR/reviewer-1.prompt" && grep -qx "spec.md" "$FAKE_CLAUDE_DIR/reviewer-1.ctx" && grep -qx "pr.diff" "$FAKE_CLAUDE_DIR/reviewer-1.ctx"'
+check "...and the worktree is removed afterwards" '[ ! -d "$WTD/review-pr-200" ] && ! git worktree list | grep -q review-pr-200'
+check "without --post nothing is posted; the review is printed" '[ ! -e "$FAKE_GH_DIR/prs/review-200-1.json" ] && grep -q "^## Factory code review" <<<"$REVIEW_OUT" && grep -q "Needs changes" <<<"$REVIEW_OUT"'
+check "review.json: mode, spec, verdict, findings by severity, cost" 'jq -e ".outcome == \"reviewed\" and .posted == false and .mode == \"ran-gates\" and .spec_issue == 1 and .verdict == \"needs_changes\" and .findings == {important: 1, minor: 2} and .claude.cost_usd == 0.25" "$RV/review.json" >/dev/null'
+review 200 --post
+PJ="$FAKE_GH_DIR/prs/review-200-1.json"
+check "posted as a COMMENT review on the PR's commit, never APPROVE or REQUEST_CHANGES" 'jq -e --arg s "$(jq -r "map(select(.number == 200))[0].headRefOid" "$FAKE_GH_DIR/prs.json")" ".event == \"COMMENT\" and .commit_id == \$s" "$PJ" >/dev/null && ! grep -rq "APPROVE\|REQUEST_CHANGES" "$FAKE_GH_DIR/prs/"'
+check "inline comments only on lines of the diff; the rest stays in the body" 'jq -e ".comments == [{path: \"src/math.js\", line: 2, side: \"RIGHT\", body: .comments[0].body}]" "$PJ" >/dev/null && jq -r .body "$PJ" | grep -q "src/nope.js:5" && jq -r .body "$PJ" | grep -q "no test for negative numbers"'
+check "secrets are scrubbed from everything posted" '! grep -q "ghp_abcdef" "$PJ" && grep -q "REDACTED TOKEN" "$PJ"'
+check "the body says what was checked and that it never approves" 'jq -r .body "$PJ" | grep -q "Checked against the approved spec of #1" && jq -r .body "$PJ" | grep -q "never approves"'
+FAKE_GH_REVIEW_422=1 review 200 --post
+check "inline comments refused (422): the review is posted without them" '[ "$REVIEW_RC" -eq 0 ] && jq -e ".comments == []" "$FAKE_GH_DIR/prs/review-200-2.json" >/dev/null && jq -r .body "$FAKE_GH_DIR/prs/review-200-2.json" | grep -q "src/math.js:2"'
+add_pr 201 stranger false ""
+review 201 --post
+check "someone outside ALLOWED_AUTHORS: read only, nothing run, no repository, no shell" '[ "$REVIEW_RC" -eq 0 ] && [ "$(cat "$FAKE_CLAUDE_DIR/reader.count")" = 1 ] && ! grep -q "^\.git$" "$FAKE_CLAUDE_DIR/reader-1.ls" && grep -qx "code" "$FAKE_CLAUDE_DIR/reader-1.ls" && grep -qx "pr.diff" "$FAKE_CLAUDE_DIR/reader-1.ls" && [ ! -e "$RV/gates.log" ] && jq -e ".permissions.deny | index(\"Bash\")" "$RV/settings.json" >/dev/null'
+check "...and the review says why it is read only" 'grep -q "@stranger is not in ALLOWED_AUTHORS" "$FAKE_CLAUDE_DIR/reader-1.prompt" && jq -r .body "$FAKE_GH_DIR/prs/review-201-1.json" | grep -q "read only" && grep -q "No approved spec" "$FAKE_CLAUDE_DIR/reader-1.prompt"'
+add_pr 202 me true ""
+review 202
+check "a fork is read only, even from an allowed author" '[ "$(cat "$FAKE_CLAUDE_DIR/reader.count")" = 2 ] && grep -q "the PR comes from a fork" "$FAKE_CLAUDE_DIR/reader-2.prompt"'
+echo 'CODE_REVIEW_RUN_CODE=never' >> "$ST/config.conf"; review 200
+check "CODE_REVIEW_RUN_CODE=never makes every review read only" '[ "$(cat "$FAKE_CLAUDE_DIR/reader.count")" = 3 ] && grep -q "CODE_REVIEW_RUN_CODE=never" "$FAKE_CLAUDE_DIR/reader-3.prompt"'
+sed -i.bak '/^CODE_REVIEW_RUN_CODE=/d' "$ST/config.conf"
+FAKE_SCENARIO=review-nojson review 201
+check "a reply without the json block: posted as text, verdict cannot_judge" '[ "$REVIEW_RC" -eq 0 ] && jq -e ".verdict == \"cannot_judge\"" "$RV/review.json" >/dev/null && grep -q "Looks fine to me" <<<"$REVIEW_OUT"'
+jq 'map(if .number == 202 then .state = "CLOSED" else . end)' "$FAKE_GH_DIR/prs.json" > "$W/p" && mv "$W/p" "$FAKE_GH_DIR/prs.json"
+review 202
+check "a PR that is not open is refused (exit 6)" '[ "$REVIEW_RC" -eq 6 ]'
+FAKE_SCENARIO=usage-limit review 201 --post
+check "a usage limit: exit 7, nothing posted, the watch pauses" '[ "$REVIEW_RC" -eq 7 ] && [ ! -e "$FAKE_GH_DIR/prs/review-201-2.json" ] && [ -f "$FACTORY_HUB_DIR/watch/paused-until" ]'
+rm -f "$FACTORY_HUB_DIR/watch/paused-until"
+add_pr 203 me false "" factory:review-requested
+add_pr 204 stranger false "" factory:review-requested
+check "--pending: PRs labeled factory:review-requested by an allowed author only" '[ "$("${B}factory-code-review" --pending | tr "\n" " ")" = "203 " ]'
+review 203 --post
+check "the label is removed once the review is posted" 'jq -e "map(select(.number == 203))[0].labels == []" "$FAKE_GH_DIR/prs.json" >/dev/null'
+FACTORY_KIT_DIR="$KIT_SRC" "$FACTORY_HUB_DIR/bin/factory" > "$W/cmds.txt" 2>&1
+check "factory code-review, watch and stop are in the terminal command" 'grep -q "^  code-review " "$W/cmds.txt" && grep -q "^  watch " "$W/cmds.txt" && grep -q "^  stop " "$W/cmds.txt"'
+
+echo "== watch: runs what is ready, by itself"
+setup
+mkdir -p "$W/bin"; printf '#!/bin/sh\necho "$@" >> "%s/launchctl.log"\n' "$W" > "$W/bin/launchctl"; chmod +x "$W/bin/launchctl"
+export FACTORY_WATCH_PLATFORM=macos FACTORY_LAUNCH_AGENTS_DIR="$W/agents" FACTORY_LAUNCHCTL="$W/bin/launchctl"
+"${B}factory-watch" on > "$W/on.txt" 2>&1
+PL="$W/agents/com.factory-kit.watch.plist"
+check "on: this repository is watched (WATCH=true in its config)" 'grep -qx "WATCH=true" "$ST/config.conf"'
+check "on: a LaunchAgent runs the stable terminal command every 300 s, with this PATH" 'grep -q "<string>$FACTORY_HUB_DIR/bin/factory</string><string>watch</string><string>tick</string>" "$PL" && grep -q "<integer>300</integer>" "$PL" && grep -q "<key>PATH</key>" "$PL" && grep -q "bootstrap gui/" "$W/launchctl.log"'
+"${B}factory-watch" status --json > "$W/ws.json"
+check "status: on, and this repository watched" 'jq -e ".schedule.installed and (.repositories | map(select(.watched)) | length) == 1" "$W/ws.json" >/dev/null'
+export FAKE_SCENARIO=good
+"${B}factory-watch" tick; "${B}factory-batch" wait --timeout 60 >/dev/null 2>&1
+check "tick: a batch ran the ready issue to a draft PR" '[ "$(labels_of 1)" = "factory:awaiting-review" ] && jq -e ".repos[0].state == \"batch started\"" "$FACTORY_HUB_DIR/watch/last-tick.json" >/dev/null && grep -q "me__demo: started batch" "$FACTORY_HUB_DIR/watch/watch.log"'
+"${B}factory-watch" tick
+check "tick: nothing ready -> idle, nothing started" 'jq -e ".repos[0].state == \"idle\"" "$FACTORY_HUB_DIR/watch/last-tick.json" >/dev/null'
+N2="$("${B}factory-feature" --spec docs/superpowers/specs/2026-12-12-mul-design.md --plan docs/superpowers/plans/2026-12-12-mul.md --title "Second" --done-when "x" 2>/dev/null)"; N2="${N2##*/}"
+echo 'MAX_REVIEW=1' >> "$ST/config.conf"
+"${B}factory-watch" tick
+check "tick: decisions waiting reach MAX_REVIEW -> waits for you, starts nothing" 'jq -e ".repos[0].state | startswith(\"waiting for you\")" "$FACTORY_HUB_DIR/watch/last-tick.json" >/dev/null && [ "$(labels_of "$N2")" = "factory:ready-to-implement" ]'
+sed -i.bak '/^MAX_REVIEW=/d' "$ST/config.conf"
+echo 'WATCH_MAX_ACTIVE=0' >> "$FACTORY_HUB_DIR/config.conf"
+"${B}factory-watch" tick
+check "tick: no free slot (WATCH_MAX_ACTIVE) -> waits" 'jq -e ".repos[0].state | test(\"free slot\")" "$FACTORY_HUB_DIR/watch/last-tick.json" >/dev/null'
+sed -i.bak '/^WATCH_MAX_ACTIVE=/d' "$FACTORY_HUB_DIR/config.conf"
+echo 'MAX_COST_PER_DAY=0.10' >> "$FACTORY_HUB_DIR/config.conf"
+"${B}factory-watch" tick
+check "tick: over MAX_COST_PER_DAY (last 24 h, every repository) -> starts nothing" 'jq -e ".skipped | startswith(\"budget\")" "$FACTORY_HUB_DIR/watch/last-tick.json" >/dev/null && [ -f "$FACTORY_HUB_DIR/watch/budget-notified" ] && [ "$(labels_of "$N2")" = "factory:ready-to-implement" ]'
+sed -i.bak '/^MAX_COST_PER_DAY=/d' "$FACTORY_HUB_DIR/config.conf"
+"${B}factory-watch" pause > /dev/null 2>&1; "${B}factory-watch" tick
+check "tick: paused -> nothing" 'jq -e ".skipped | startswith(\"paused\")" "$FACTORY_HUB_DIR/watch/last-tick.json" >/dev/null && [ "$(labels_of "$N2")" = "factory:ready-to-implement" ]'
+"${B}factory-watch" resume > /dev/null 2>&1
+add_pr 205 me false "" factory:review-requested
+export FAKE_SCENARIO=review
+"${B}factory-watch" tick
+for _ in $(seq 1 60); do [ -e "$FAKE_GH_DIR/prs/review-205-1.json" ] && break; sleep 0.5; done
+for _ in $(seq 1 20); do [ -n "$(ls "$ST/reviews/active" 2>/dev/null)" ] || break; sleep 0.5; done
+check "tick: a PR labeled for review is reviewed and posted" '[ -e "$FAKE_GH_DIR/prs/review-205-1.json" ] && jq -e ".repos[0].started | index(\"code review #205\")" "$FACTORY_HUB_DIR/watch/last-tick.json" >/dev/null'
+"${B}factory-watch" status > "$W/ws.txt" 2>&1
+check "status (text): on, budget, repositories, last check" 'grep -q "^Watch: on (macos)" "$W/ws.txt" && grep -q "^Budget: " "$W/ws.txt" && grep -q "me__demo  watched" "$W/ws.txt" && grep -q "^Last check: " "$W/ws.txt"'
+"${B}factory-stop" > "$W/stop.txt" 2>&1
+check "factory stop: pauses the watch until resumed" 'grep -q "watch paused" "$W/stop.txt" && [ "$(sed -n 1p "$FACTORY_HUB_DIR/watch/paused-until")" = 9999999999 ]'
+"${B}factory-watch" resume > /dev/null 2>&1
+echo 'WATCH=false' >> "$ST/config.conf"; "${B}factory-watch" tick
+check "a repository with WATCH=false is not touched" 'jq -e ".repos[0].state == \"not watched\"" "$FACTORY_HUB_DIR/watch/last-tick.json" >/dev/null'
+"${B}factory-watch" off > /dev/null 2>&1
+check "off: the last watched repository removes the schedule" '[ ! -e "$PL" ] && grep -q "bootout gui/" "$W/launchctl.log" && grep -qx "WATCH=false" "$ST/config.conf"'
+FACTORY_WATCH_PLATFORM=other "${B}factory-watch" on > "$W/on2.txt" 2>&1
+check "elsewhere (no launchd): on prints a cron line" 'grep -q "watch tick >> " "$W/on2.txt" && grep -q "crontab" "$W/on2.txt"'
+unset FACTORY_WATCH_PLATFORM FACTORY_LAUNCH_AGENTS_DIR FACTORY_LAUNCHCTL
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

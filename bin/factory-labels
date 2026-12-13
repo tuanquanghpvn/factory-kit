@@ -25,6 +25,7 @@ $LABEL_FIX_REVIEW|FBCA04|Bug: root cause posted; approve by putting ready-to-imp
 $LABEL_CHANGES|C5DEF5|You reviewed the draft PR; the factory addresses your comments
 $LABEL_KIND_FEATURE|A2EEEF|Factory feature (spec + plan)
 $LABEL_KIND_BUG|D73A4A|Factory bug (investigate, then fix)
+$LABEL_CODE_REVIEW|BFD4F2|On a PR: the factory reviews it and posts comments (never approves)
 "
 
 if [ "${1:-}" != "--apply" ]; then

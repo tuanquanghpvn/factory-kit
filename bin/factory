@@ -51,7 +51,7 @@ if [ $# -eq 0 ] || [ "$1" = -h ] || [ "$1" = --help ] || [ "$1" = help ]; then
   echo "commands:"
   for f in "$KIT"/bin/factory-*; do
     n="${f##*/factory-}"
-    printf '  %-9s %s\n' "$n" "$(sed -n '2p' "$f" | sed -E 's/^# *factory-[a-z]+ *-? *//')"
+    printf '  %-12s %s\n' "$n" "$(sed -n '2p' "$f" | sed -E 's/^# *factory-[a-z-]+ *-? *//')"
   done
   exit 0
 fi

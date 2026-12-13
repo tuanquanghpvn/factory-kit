@@ -58,13 +58,6 @@ ago() { # seconds -> 1h02m / 4m / 12s
   if [ "$s" -ge 3600 ]; then printf '%dh%02dm' $((s / 3600)) $((s % 3600 / 60))
   elif [ "$s" -ge 60 ]; then printf '%dm' $((s / 60)); else printf '%ds' "$s"; fi
 }
-# Run a command in its own session (process group), so a stop reaches it and every
-# agent it started, and closing the terminal or Claude session does not.
-# Only ever called with & : exec makes $! the pid (and process group) of the command.
-detach() { exec perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV or die "exec: $!"' -- "$@"; }
-
-# Alive and not a zombie (a finished child waits to be reaped and still answers kill -0).
-pid_running() { local st; st="$(ps -o stat= -p "$1" 2>/dev/null | tr -d ' ')"; [ -n "$st" ] && [ "${st#Z}" = "$st" ]; }
 active_alive() { [ -f "$ST/active/$1.json" ] && pid_running "$(jq -r .pid "$ST/active/$1.json")"; }
 worker_pid() { [ -f "$WLOCK/pid" ] && cat "$WLOCK/pid" || true; }
 worker_alive() { local p; p="$(worker_pid)"; [ -n "$p" ] && pid_running "$p"; }
@@ -329,6 +322,7 @@ __worker)
       case "$rc" in
         3) echo "too many decisions waiting for you (MAX_REVIEW=$MAX_REVIEW)" > "$B/halt" ;;
         5) echo "#$n: setup, base branch gates or tool preflight failed; every issue would fail the same way" > "$B/halt" ;;
+        7) echo "Claude usage limit reached (#$n); the watch starts again after it resets" > "$B/halt" ;;
       esac
     done
   }

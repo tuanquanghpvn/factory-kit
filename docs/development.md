@@ -18,6 +18,9 @@ factory-kit/
   bin/factory-bug            bug report -> bug issue, hash-pinned
   bin/factory-run            the runner: feature, bug investigation, bug fix, review changes
   bin/factory-batch          background runs (one at a time or parallel), status, wait, stop
+  bin/factory-watch          the watch: schedule (LaunchAgent or cron), tick, pause, status
+  bin/factory-stop           stop every batch and review on this machine, pause the watch
+  bin/factory-code-review    review any PR: trusted (gates) or read-only, post as a Comment review
   bin/factory-status         the control room; --check and --paths for the skills
   bin/factory-stats          the dashboard: now, delivered, GitHub results, cost, next steps
   bin/factory-history        history, GitHub outcomes, statistics, share, prune
@@ -28,15 +31,18 @@ factory-kit/
   gates.sh                   deterministic verdict for Node/TypeScript
   prove-test.sh              the new tests must fail without the change
   hooks/guard.sh             role-aware PreToolUse hook (passed with --settings, not a plugin hook)
-  settings/*.json            base permissions for the working roles and the verifier
+  settings/*.json            base permissions: implementer (working roles), verifier (and a
+                             trusted code review), reader (a read-only code review: no shell)
   prompts/                   feature-implement, bug-investigate, bug-fix, address-review,
-                             revise, verify-feature, verify-bug, pr-body-feature, pr-body-bug
+                             revise, verify-feature, verify-bug, pr-body-feature, pr-body-bug,
+                             code-review
   templates/                 issue-feature, issue-bug, bug-report: the layout of factory issues
   skills/new/                SKILL.md + feature.md, bug.md          -> /factory:new
   skills/run/                SKILL.md + run.md                      -> /factory:run
-  skills/stats/              SKILL.md                               -> /factory:stats
-  skills/review/             SKILL.md + review.md, kit-review.md    -> /factory:review
-  skills/setup/              SKILL.md + tools.md                    -> /factory:setup
+  skills/status/             SKILL.md                               -> /factory:status
+  skills/code-review/        SKILL.md                               -> /factory:code-review
+  skills/improve/            SKILL.md + repo.md, kit.md             -> /factory:improve
+  skills/setup/              SKILL.md + tools.md, watch.md          -> /factory:setup
   lib/common.sh              shared functions: paths, config, GitHub, rendering
   lib/migrate.sh             moving an install from before the plugin
   install.sh                 only prints the plugin install steps
@@ -192,6 +198,20 @@ chosen by `FAKE_SCENARIO`. It covers:
   and their shared failures.
 - **Skills and templates:** the skill format, issue templates and overrides, the bug
   report's required sections.
+- **Watch:** `on` installs a LaunchAgent (a fake `launchctl`) or prints a cron line,
+  sets `WATCH`; a tick runs ready issues in a batch, idles, waits for you at
+  `MAX_REVIEW`, waits for a slot at `WATCH_MAX_ACTIVE`, stops at `MAX_COST_PER_DAY`,
+  respects a pause and `WATCH=false`, starts requested code reviews; `status`; `off`
+  removes the schedule; `factory stop` pauses it.
+- **Budgets and usage limits:** `MAX_COST_PER_RUN` hands a run back after the call that
+  crosses it; a usage limit requeues a feature (branch and worktree removed), hands a bug
+  back, halts the batch and pauses the watch until the reset; webhook notifications.
+- **Code review:** trusted PRs in a worktree after the gates, against the approved spec;
+  read-only for other authors, forks and `CODE_REVIEW_RUN_CODE=never` (no repository, no
+  shell); not posted without `--post`; a Comment review on the PR's commit with inline
+  comments only on diff lines, secrets scrubbed, a 422 retried without inline comments;
+  a reply without JSON; a closed PR; a usage limit; `--pending` by label actor; the label
+  removed; the guard's `reader` and `reviewer` roles.
 - **Superpowers:** the dependency in the manifests; the copy from the install record over
   another marketplace, an old cached version and other plugins' scripts; project scope of
   another repository ignored; the fallback ordering versions as numbers; the version in

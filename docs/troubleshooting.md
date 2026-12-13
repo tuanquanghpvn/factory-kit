@@ -13,6 +13,8 @@
 - [The terminal command cannot find the plugin](#the-terminal-command-cannot-find-the-plugin)
 - [Two plugins named factory](#two-plugins-named-factory)
 - [Superpowers is missing or loads twice](#superpowers-is-missing-or-loads-twice)
+- [The watch does not start anything](#the-watch-does-not-start-anything)
+- [A code review was read only](#a-code-review-was-read-only)
 - [A syntax error on macOS](#a-syntax-error-on-macos)
 
 ## An issue was handed back
@@ -44,6 +46,8 @@ Common reasons:
 | `investigation_not_reproduced` | Add reproduction steps or data to the report, then put `ready-to-implement` back |
 | `hash_mismatch` | The issue was edited after approval: create it again with `/factory:new` |
 | `stopped_by_user` | You stopped it; release and run again when ready |
+| `budget_exceeded` | The run cost more than `MAX_COST_PER_RUN`. Look at the log for a loop (the same failure round after round); raise the limit or split the issue, then release and run again |
+| `usage_limit` | A bug's run hit Claude's usage limit: after the reset, put `factory:ready-to-implement` back (a feature goes back to the queue by itself) |
 | `branch_moved` | Someone pushed to the PR while the factory revised it. Release (the PR is kept) and put `factory:changes-requested` back |
 
 ## Run it again
@@ -65,7 +69,7 @@ A log line `denied tool calls` means an agent needed a command it is not allowed
 For read access to a production system, use `/factory:setup`
 ([read-only tools](read-only-tools.md)). For an ordinary working command (a build tool,
 for example), copy the kit's `settings/implementer.json` (`factory status --paths` prints
-the kit) to `settings/` in the repository's data folder and widen it there. `/factory:review` points these out from the history.
+the kit) to `settings/` in the repository's data folder and widen it there. `/factory:improve` points these out from the history.
 
 ## Claude Code did not start
 
@@ -172,6 +176,31 @@ version it uses on its first line.
   commit and moves it forward on its own schedule; Claude Code updates it automatically
   (auto-update is on for that marketplace). The factory uses whichever version is
   installed.
+
+## The watch does not start anything
+
+`factory watch status` says why, in its last check:
+
+- **`waiting for you: N decisions`**: PRs and root causes waiting reached `MAX_REVIEW`.
+  Review them; that is the point.
+- **`waiting for a free slot`**: `WATCH_MAX_ACTIVE` batches or reviews already run on this
+  machine, possibly in another repository.
+- **`PAUSED`**: by you (`factory watch pause`, or `factory stop`), or at a Claude usage
+  limit until it resets. `factory watch resume` starts it again.
+- **`budget`**: the last 24 hours cost more than `MAX_COST_PER_DAY`.
+- **`not watched`**: run `factory watch on` in that repository.
+- **No check for a long time**: the schedule is not running. On macOS,
+  `launchctl print gui/$(id -u)/com.factory-kit.watch` shows the LaunchAgent, and
+  `~/.factory-hub/watch/launchd.log` its output. `command not found` there means `claude`,
+  `gh` or `node` moved since `factory watch on`: run it again from a terminal where they
+  work. A Mac that sleeps runs the missed check when it wakes.
+
+## A code review was read only
+
+The review says why, in its last line. A PR is checked out and run only when its author
+is in `ALLOWED_AUTHORS`, it comes from a branch of this repository (not a fork), and
+`CODE_REVIEW_RUN_CODE` is not `never`. A read-only review is still a full review of the
+code; it just cannot run the tests, and says where running them would settle a doubt.
 
 ## A syntax error on macOS
 

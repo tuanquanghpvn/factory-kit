@@ -53,7 +53,7 @@ points this out.
 
 Check: `claude plugin list` shows `factory@factory-kit` and
 `superpowers@claude-plugins-official`, and a new Claude Code session
-lists `/factory:new`, `/factory:run`, `/factory:stats`, `/factory:review` and
+lists `/factory:new`, `/factory:run`, `/factory:status`, `/factory:code-review`, `/factory:improve` and
 `/factory:setup`.
 
 ## 2. Set the repository up
@@ -174,9 +174,12 @@ in mind:
   `ALLOWED_AUTHORS` on the running machine, or its runner refuses the issues.
 - Each machine has its own hub: set `config.conf`, check `factory gates full`, and repeat
   the read-only tools on the machine that runs the factory.
+- **Let machine 2 run by itself:** `/factory:setup watch` there, in each repository it
+  should watch ([the watch](running.md#the-watch-running-by-itself)). Then labeling an
+  issue `factory:ready-to-implement` on GitHub, from any device, is all it takes.
 - Do not edit an issue after creating it: the hash no longer matches and the runner
   refuses it. Change the spec or plan on machine 1 and create the issue again.
-- Run kit reviews where the runs happen: the
+- Run `/factory:improve kit` where the runs happen: the
   [hub](history-and-improvement.md#the-hub-improving-the-kit-across-repositories) holds
   that machine's history.
 

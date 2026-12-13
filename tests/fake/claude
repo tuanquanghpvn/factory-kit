@@ -50,6 +50,11 @@ DENIED='[]'; [ -n "${FAKE_DENY:-}" ] && DENIED="$(jq -n -c --arg t "$FAKE_DENY" 
 reply_json() { emit "$(jq -n --arg r "$1" --argjson d "$DENIED" '{type: "result", subtype: "success", is_error: false, result: $r,
   session_id: "sess-fake", num_turns: 3, total_cost_usd: 0.25, permission_denials: $d}')"; }
 
+# A usage limit, as Claude Code reports it (the epoch is when it resets).
+if [ "$SC" = usage-limit ] && [ "$role" != verifier ]; then
+  emit "$(jq -n '{type: "result", subtype: "success", is_error: true, result: "Claude AI usage limit reached|1999999999", session_id: "s", num_turns: 1}')"
+  exit 1
+fi
 if [ "$SC" = api-error ]; then
   emit "$(jq -n '{type: "result", subtype: "success", is_error: true, result: "Authentication error", session_id: "s", num_turns: 1}')"
   exit 1
@@ -184,6 +189,21 @@ FACTORY_IMPLEMENT: status=done"
       bug-fix-edits-locked:1) good_fix; echo "// loosened" >> test/add-strings.test.js; commit "loosen test" ;;
       bug-fix-edits-locked:*) git checkout -q HEAD~2 -- test/add-strings.test.js 2>/dev/null || true; commit "restore test"; good_fix ;;
       *) good_fix ;;
+    esac ;;
+  reviewer|reader)   # factory-code-review: trusted (may run code) or read-only
+    pwd > "$D/$role-$n.cwd"; ls -a > "$D/$role-$n.ls"; ls -a "$CTX" > "$D/$role-$n.ctx" 2>/dev/null || true
+    git rev-parse --git-dir > "$D/$role-$n.git" 2>&1 || true
+    case "$SC" in
+      review-nojson) reply="Looks fine to me, but I could not run anything." ;;
+      *) reply='The change adds mul.
+
+```json
+{"verdict": "needs_changes", "summary": "Adds mul to src/math.js. One real problem.",
+ "findings": [
+   {"severity": "important", "path": "src/math.js", "line": 2, "body": "mul ignores overflow; it logged ghp_abcdefghijklmnopqrstuvwxyz0123456789 too"},
+   {"severity": "minor", "path": "src/nope.js", "line": 5, "body": "a line that is not in the diff"},
+   {"severity": "MINOR", "path": "", "line": 0, "body": "no test for negative numbers"}]}
+```' ;;
     esac ;;
   verifier)
     [ ! -f "$CTX/code-reviewer.md" ] || cp "$CTX/code-reviewer.md" "$D/verifier-$n.checklist"

@@ -49,14 +49,26 @@ case "$1 ${2:-}" in
       */pulls/*/comments)   # inline review comments
         n="$(printf '%s' "$2" | sed -E 's|.*/pulls/([0-9]+)/comments$|\1|')"
         jq --argjson n "$n" 'map(select(.number == $n))[0].review_comments // []' "$S/prs.json" ;;
+      */pulls/*/reviews)    # POST a review (the factory's code review)
+        n="$(printf '%s' "$2" | sed -E 's|.*/pulls/([0-9]+)/reviews$|\1|')"; f="$(opt input "$@")"
+        if [ -n "${FAKE_GH_REVIEW_422:-}" ] && [ "$(jq '.comments | length' "$f")" -gt 0 ]; then
+          echo 'gh: Unprocessable Entity (HTTP 422): pull_request_review_thread.line must be part of the diff' >&2; exit 1
+        fi
+        mkdir -p "$S/prs"; k=1; while [ -e "$S/prs/review-$n-$k.json" ]; do k=$((k + 1)); done; cp "$f" "$S/prs/review-$n-$k.json"
+        jq -n --arg n "$n" --arg k "$k" '{id: ($k | tonumber), html_url: "https://github.com/me/demo/pull/\($n)#pullrequestreview-\($k)"}' ;;
       *)
         n="$(printf '%s' "$2" | sed -E 's|.*/issues/([0-9]+)/events$|\1|')"
-        jq --argjson n "$n" 'map(select(.number == $n))[0].events // []' "$I" ;;
+        if jq -e --argjson n "$n" 'map(select(.number == $n)) | length > 0' "$I" >/dev/null; then
+          jq --argjson n "$n" 'map(select(.number == $n))[0].events // []' "$I"
+        else   # a pull request: issues and PRs share numbers
+          jq --argjson n "$n" 'map(select(.number == $n))[0].events // []' "$S/prs.json" 2>/dev/null || echo '[]'
+        fi ;;
     esac ;;
   "repo view") jq -n --arg v "${FAKE_GH_VISIBILITY:-PRIVATE}" '{nameWithOwner: $r, visibility: $v}' --arg r "${FAKE_GH_REPO:-me/demo}" ;;
   "label list")
     jq -n '[ "factory:ready-to-implement","factory:in-progress","factory:awaiting-review","factory:needs-info",
-             "factory:verified","factory:rejected","factory:fix-review","factory:changes-requested","factory:feature","factory:bug" ] | map({name: .})' ;;
+             "factory:verified","factory:rejected","factory:fix-review","factory:changes-requested","factory:feature","factory:bug",
+             "factory:review-requested" ] | map({name: .})' ;;
   "label create") echo "label $3" >> "$S/labels.log" ;;
   "issue list")
     label="$(opt label "$@")"
@@ -108,7 +120,13 @@ case "$1 ${2:-}" in
     P="$S/prs.json"; [ -f "$P" ] || echo '[]' > "$P"
     n="$(printf '%s' "$3" | sed -E 's|.*/pull/([0-9]+)$|\1|')"
     jq -e --argjson n "$n" 'map(select(.number == $n))[0] // error("no such pr")' "$P" ;;
-  "pr edit") mkdir -p "$S/prs"; echo "pr edit $*" >> "$S/prs/edits.log" ;;
+  "pr edit")
+    mkdir -p "$S/prs"; echo "pr edit $*" >> "$S/prs/edits.log"
+    rl="$(opt remove-label "$@" || true)"; P="$S/prs.json"
+    if [ -n "$rl" ] && [ -f "$P" ]; then
+      n="$(printf '%s' "$3" | sed -E 's|.*/pull/([0-9]+)$|\1|')"
+      jq --argjson n "$n" --arg l "$rl" 'map(if .number == $n then .labels = ((.labels // []) | map(select(.name != $l))) else . end)' "$P" > "$P.tmp" && mv "$P.tmp" "$P"
+    fi ;;
   "pr comment")
     P="$S/prs.json"; mkdir -p "$S/prs"
     n="$(printf '%s' "$3" | sed -E 's|.*/pull/([0-9]+)$|\1|')"; f="$(opt body-file "$@")"
@@ -117,9 +135,10 @@ case "$1 ${2:-}" in
       'map(if .number == $n then .comments += [{author: {login: $a}, body: $b, createdAt: $t}] else . end)' "$P" > "$P.tmp" && mv "$P.tmp" "$P" ;;
   "pr list")
     P="$S/prs.json"; [ -f "$P" ] || echo '[]' > "$P"
-    st="$(opt state "$@" || echo open)"; q="$(opt search "$@" || true)"; hd="$(opt head "$@" || true)"
-    jq --arg st "$st" --arg q "$q" --arg hd "$hd" '[.[] | select(($st == "all") or (.state | ascii_downcase) == $st)
+    st="$(opt state "$@" || echo open)"; q="$(opt search "$@" || true)"; hd="$(opt head "$@" || true)"; lb="$(opt label "$@" || true)"
+    jq --arg st "$st" --arg q "$q" --arg hd "$hd" --arg lb "$lb" '[.[] | select(($st == "all") or (.state | ascii_downcase) == $st)
        | select($hd == "" or .headRefName == $hd)
+       | select($lb == "" or ([(.labels // [])[].name] | index($lb) != null))
        | select($q == "" or ($q | startswith("Revert") | not) or (.title | startswith("Revert")))
        | . + {body: (.body // "")}]' "$P" ;;
   *) echo "fake gh: unsupported: $*" >&2; exit 1 ;;

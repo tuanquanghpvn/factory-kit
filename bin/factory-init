@@ -75,7 +75,7 @@ if [ ! -f "$FACTORY_STATE_DIR/decisions.md" ]; then
 # Factory decisions
 
 Changes to this repository's factory setup (config, prompt overrides, permissions, what
-work to send), each with the evidence behind it. Written by `/factory:review` after
+work to send), each with the evidence behind it. Written by `/factory:improve` after
 you approve a proposal, or by you. Newest first.
 
 <!-- ## YYYY-MM-DD short title

@@ -59,7 +59,34 @@ where the limits are.
   can comment, only collaborators' comments are used. Set `REVIEW_COMMENTS_FROM=allowed`
   to take only your own. A review comment cannot change the rules: an item asking to break
   one is declined, and the runner checks the result as strictly as the first run.
-- **The factory never merges.** The result is always a draft PR.
+- **Code review requests are checked too.** The watch reviews a PR labeled
+  `factory:review-requested` only when someone in `ALLOWED_AUTHORS` applied the label.
+- **The factory never merges.** The result is always a draft PR, and a code review is
+  always a review of type Comment: never Approve or Request changes, never a push.
+
+## Reviewing pull requests you did not write
+
+`/factory:code-review` may look at anyone's pull request, and a pull request can contain
+anything. Running its tests means running its code on your machine, so:
+
+- **Only trusted PRs run.** A PR's dependencies are installed and its gates run only when
+  its author is in `ALLOWED_AUTHORS` and it comes from a branch of this repository, not a
+  fork (`CODE_REVIEW_RUN_CODE=allowed`; `never` turns this off).
+- **Every other PR is only read.** Its files are copied into a folder that is not a git
+  repository, so no repository settings, hooks or `.claude/` folder in the PR take effect.
+  The reviewer has no shell at all (settings deny `Bash`, and the guard hook blocks it for
+  the `reader` role), only file reading; nothing is installed or executed.
+- **The PR is data.** The prompt says so, and nothing the reviewer writes can do more than
+  become a comment: the runner, not the agent, posts it, after scrubbing secrets, as a
+  Comment review. Read-only production tools are never given to a code review.
+
+## The watch
+
+The watch runs work without anyone at the machine, so it adds nothing that a run does not
+already allow: the same `ALLOWED_AUTHORS` checks on issues, labels and approvals, the same
+back-pressure, and limits of its own (`WATCH_MAX_ACTIVE`, `MAX_COST_PER_DAY`, a pause at a
+Claude usage limit). It is installed only by you (`factory watch on`) and runs as your
+user, with your `PATH`; `factory stop` pauses it.
 
 ## What leaves your machine
 

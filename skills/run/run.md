@@ -18,8 +18,6 @@ from minutes to an hour and would block or time out here. Always go through
 - 5. Watch
 - 6. When the batch ends
 - Review changes
-- Progress
-- Stop
 
 ## Steps
 
@@ -76,9 +74,9 @@ follow that batch: status, logs, stop and statistics only read files.
 
 Run `factory-batch wait` as a **background** command (run_in_background), so
 this session is told when the batch ends. Then tell the human in two or three lines what
-started, one at a time or in parallel, and that they can keep working or ask for progress
-at any time (section Progress below answers that). If the session closes, the batch keeps
-running, and a later session picks it up with `factory-batch status`.
+started, one at a time or in parallel, and that they can keep working: `/factory:status`
+shows progress and logs, and `factory stop` in a terminal stops it. If the session closes,
+the batch keeps running.
 
 ## 6. When the batch ends
 
@@ -113,26 +111,3 @@ fixed, declined with a technical reason, or answered. The runner checks the whol
 again, a fresh verifier checks that the comments were really addressed, the commits go to
 the same PR, and the runner posts one comment on the PR answering each item. The issue goes
 back to `factory:awaiting-review`.
-
-## Progress
-
-`factory-batch status --json`. For each running issue: number, title, current
-step and time on it; then the queue; then finished issues with outcome and PR link.
-
-The steps: 3 worktree, 4 claim, 5 and 6 bug investigation and its checks, 7 implementer or
-fixer, 8 deterministic checks, 9 fresh verifier, 10 draft PR. The number after the dot is
-the round (`8.2` = checks, round 2).
-
-Details of one issue: `factory-batch log N` (add `--lines 200` for more).
-
-For what needs the human across everything (PRs to review, root causes to approve) or the
-numbers over time, point to `/factory:stats`.
-
-## Stop
-
-- "Stop after the current one": `factory-batch stop`. The running issues
-  finish and nothing new starts.
-- "Stop now": confirm first, then `factory-batch stop --now`. Running issues
-  are stopped and handed back (`factory:needs-info`, reason `stopped_by_user`) and their
-  worktrees are kept; an issue not yet claimed stays ready. To run a handed-back issue
-  again: `factory-release N`, then start it.

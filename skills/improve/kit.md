@@ -56,7 +56,7 @@ has too few runs to judge.
   against the kit, and read their `config.conf`.
   The same rule added to a prompt in two or more repos, or the same setting changed, is a
   candidate for the kit's prompt or `defaults.conf`. A rule specific to one codebase is not.
-- **One repository only:** not the kit's problem. Point the human to `/factory:review` in
+- **One repository only:** not the kit's problem. Point the human to `/factory:improve` in
   that repository (its path is in `checkout`).
 
 Signals that matter most, in order: merged PRs later reverted, PRs the human reworked
@@ -87,7 +87,7 @@ Only after approval, and only in a factory-kit **working clone**, never in the
 installed plugin's directory (it is replaced on every update):
 
 1. If the current folder is not a factory-kit clone, ask for the path of one.
-2. Check `git status` is clean, then create a branch, for example `kit-review-YYYY-MM-DD`.
+2. Check `git status` is clean, then create a branch, for example `kit-improve-YYYY-MM-DD`.
 3. Make the approved changes, and add or update a test in `tests/run.sh` when the change is
    behavior.
 4. Run `bash tests/run.sh`; everything must pass.

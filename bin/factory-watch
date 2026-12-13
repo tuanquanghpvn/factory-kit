@@ -1,0 +1,292 @@
+#!/usr/bin/env bash
+# factory-watch - run ready issues and requested code reviews by itself, on a schedule.
+#
+#   factory watch on [--interval S]   watch this repository (WATCH=true in its config) and
+#                                     make sure the schedule runs (default every 300 s)
+#   factory watch off [--all]         stop watching this repository; --all: every
+#                                     repository, and remove the schedule
+#   factory watch status [--json]     schedule, pause, budget, the last check per repository
+#   factory watch pause [MINUTES]     start nothing new (until `resume`, or for MINUTES)
+#   factory watch resume              start again
+#   factory watch tick                one check: what the schedule runs every few minutes
+#
+# Each check, for every watched repository on this machine: code reviews requested with
+# the factory:review-requested label (by someone in ALLOWED_AUTHORS), then the issues the
+# factory would run anyway (review changes first, then ready issues), through a batch.
+# It starts nothing while the decisions waiting for you reach MAX_REVIEW, while
+# WATCH_MAX_ACTIVE batches and reviews already run on this machine, past MAX_COST_PER_DAY
+# (Claude cost in the last 24 hours, every repository), or while paused. A Claude usage
+# limit pauses it until the limit resets.
+#
+# The schedule: a LaunchAgent on macOS (~/Library/LaunchAgents/com.factory-kit.watch.plist),
+# which runs ~/.factory-hub/bin/factory watch tick. Elsewhere, `on` prints a cron line.
+# State: ~/.factory-hub/watch/ (watch.log, last-tick.json, paused-until).
+
+set -euo pipefail
+SELF="$0"
+while [ -L "$SELF" ]; do
+  LINK="$(readlink "$SELF")"
+  case "$LINK" in /*) SELF="$LINK" ;; *) SELF="$(dirname "$SELF")/$LINK" ;; esac
+done
+KIT="$(cd "$(dirname "$SELF")/.." && pwd)"
+# shellcheck source=../lib/common.sh
+. "$KIT/lib/common.sh"
+load_config
+require_cmd jq perl
+unset CLAUDECODE CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_SESSION_ID CLAUDE_CODE_SSE_PORT 2>/dev/null || true
+
+WD="$HUB_DIR/watch"
+mkdir -p "$WD"
+LABEL_ID="com.factory-kit.watch"
+AGENTS="${FACTORY_LAUNCH_AGENTS_DIR:-$HOME/Library/LaunchAgents}"
+PLIST="$AGENTS/$LABEL_ID.plist"
+LAUNCHCTL="${FACTORY_LAUNCHCTL:-launchctl}"
+PLATFORM="${FACTORY_WATCH_PLATFORM:-$( [ "$(uname -s)" = Darwin ] && echo macos || echo other)}"
+now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+wlog() { printf '%s %s\n' "$(now)" "$*" >> "$WD/watch.log"; }
+xml() { printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'; }
+
+# Repositories set up on this machine: "key<TAB>checkout", one per line.
+repos() {
+  local d co
+  for d in "$HUB_DIR"/repos/*/; do
+    [ -f "$d/checkout" ] || continue
+    co="$(cat "$d/checkout")"; [ -d "$co/.git" ] || [ -f "$co/.git" ] || continue
+    printf '%s\t%s\n' "$(basename "$d")" "$co"
+  done
+}
+# Batches and code reviews running in one repository's data folder.
+active_in() { # data folder -> count
+  local st="$1" n=0 p
+  if [ -f "$st/batch/worker.lock/pid" ] && pid_running "$(cat "$st/batch/worker.lock/pid")"; then n=$((n + 1)); fi
+  for p in "$st"/reviews/active/*/pid; do [ -f "$p" ] && pid_running "$(cat "$p")" && n=$((n + 1)); done
+  printf '%s\n' "$n"
+}
+schedule_installed() {
+  case "$PLATFORM" in macos) [ -f "$PLIST" ] ;; *) [ -f "$WD/schedule-cron" ] ;; esac
+}
+set_repo_watch() { # true|false : WATCH in this repository's config
+  local f="$FACTORY_STATE_DIR/config.conf"
+  [ -f "$f" ] || : > "$f"
+  grep -v '^WATCH=' "$f" > "$f.tmp" || true
+  printf 'WATCH=%s\n' "$1" >> "$f.tmp"; mv "$f.tmp" "$f"
+}
+install_schedule() { # interval
+  local bin="$HUB_DIR/bin/factory"
+  [ -x "$bin" ] || die "$bin is missing; run /factory:setup (or factory init) first"
+  if [ "$PLATFORM" = macos ]; then
+    mkdir -p "$AGENTS"
+    {
+      printf '<?xml version="1.0" encoding="UTF-8"?>\n'
+      printf '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n'
+      printf '<plist version="1.0">\n<dict>\n'
+      printf '  <key>Label</key><string>%s</string>\n' "$LABEL_ID"
+      printf '  <key>ProgramArguments</key>\n  <array><string>%s</string><string>watch</string><string>tick</string></array>\n' "$(xml "$bin")"
+      printf '  <key>StartInterval</key><integer>%s</integer>\n' "$1"
+      printf '  <key>RunAtLoad</key><true/>\n'
+      printf '  <key>ProcessType</key><string>Background</string>\n'
+      printf '  <key>StandardOutPath</key><string>%s</string>\n' "$(xml "$WD/launchd.log")"
+      printf '  <key>StandardErrorPath</key><string>%s</string>\n' "$(xml "$WD/launchd.log")"
+      printf '  <key>EnvironmentVariables</key>\n  <dict>\n'
+      # The PATH of this shell: launchd's own has no Homebrew, node, claude or gh.
+      printf '    <key>PATH</key><string>%s</string>\n' "$(xml "$PATH")"
+      printf '    <key>HOME</key><string>%s</string>\n' "$(xml "$HOME")"
+      [ -z "${FACTORY_HUB_DIR:-}" ] || printf '    <key>FACTORY_HUB_DIR</key><string>%s</string>\n' "$(xml "$FACTORY_HUB_DIR")"
+      [ -z "${CLAUDE_CONFIG_DIR:-}" ] || printf '    <key>CLAUDE_CONFIG_DIR</key><string>%s</string>\n' "$(xml "$CLAUDE_CONFIG_DIR")"
+      printf '  </dict>\n</dict>\n</plist>\n'
+    } > "$PLIST.tmp" && mv "$PLIST.tmp" "$PLIST"
+    "$LAUNCHCTL" bootout "gui/$(id -u)/$LABEL_ID" >/dev/null 2>&1 || true
+    "$LAUNCHCTL" bootstrap "gui/$(id -u)" "$PLIST" || die "launchctl could not load $PLIST"
+    log "schedule: every $1 s ($PLIST)"
+  else
+    printf '*/%s * * * * PATH=%q %q watch tick >> %q 2>&1\n' "$(( ($1 + 59) / 60 ))" "$PATH" "$bin" "$WD/cron.log" > "$WD/schedule-cron"
+    log "no launchd here: add this line to your crontab (crontab -e):"
+    cat "$WD/schedule-cron"
+  fi
+}
+remove_schedule() {
+  if [ "$PLATFORM" = macos ]; then
+    "$LAUNCHCTL" bootout "gui/$(id -u)/$LABEL_ID" >/dev/null 2>&1 || true
+    rm -f "$PLIST"
+  else
+    [ ! -f "$WD/schedule-cron" ] || log "remove this line from your crontab (crontab -e): $(cat "$WD/schedule-cron")"
+    rm -f "$WD/schedule-cron"
+  fi
+  log "schedule removed"
+}
+paused_until() { [ -f "$WD/paused-until" ] && sed -n 1p "$WD/paused-until" || echo 0; }
+
+cmd="${1:-status}"; [ $# -gt 0 ] && shift
+case "$cmd" in
+# ---------------------------------------------------------------------------
+on)
+  INTERVAL="$WATCH_INTERVAL"
+  while [ $# -gt 0 ]; do
+    case "$1" in --interval) INTERVAL="${2:?--interval needs seconds}"; shift 2 ;; *) die "unknown argument: $1" ;; esac
+  done
+  case "$INTERVAL" in ''|*[!0-9]*) die "--interval needs seconds" ;; esac
+  [ "$INTERVAL" -ge 60 ] || die "--interval: at least 60 seconds"
+  main_root >/dev/null || exit 1
+  require_setup
+  set_repo_watch true
+  log "watching $FACTORY_REPO_KEY (WATCH=true in its config)"
+  install_schedule "$INTERVAL"
+  wlog "on: $FACTORY_REPO_KEY, every ${INTERVAL}s"
+  echo "The watch checks every $INTERVAL s. See it with: $(fcmd factory-watch) status" ;;
+
+# ---------------------------------------------------------------------------
+off)
+  if [ "${1:-}" = --all ]; then
+    while IFS="$(printf '\t')" read -r key co; do
+      (cd "$co" && FACTORY_REPO="$co" "$SELF" __set false) || true
+    done < <(repos)
+    remove_schedule; wlog "off: every repository"
+    exit 0
+  fi
+  main_root >/dev/null || exit 1
+  require_setup
+  set_repo_watch false
+  log "no longer watching $FACTORY_REPO_KEY"
+  left=0
+  while IFS="$(printf '\t')" read -r key co; do
+    [ "$key" = "$FACTORY_REPO_KEY" ] && continue
+    [ "$(cd "$co" && FACTORY_REPO="$co" "$SELF" __get)" = true ] && left=$((left + 1))
+  done < <(repos)
+  if [ "$left" -eq 0 ]; then remove_schedule; else log "still watching $left other repository(ies); the schedule stays"; fi
+  wlog "off: $FACTORY_REPO_KEY" ;;
+
+__set) main_root >/dev/null && set_repo_watch "$1" ;;
+__get) main_root >/dev/null && printf '%s\n' "$WATCH" ;;
+
+# ---------------------------------------------------------------------------
+pause)
+  if [ -n "${1:-}" ]; then
+    case "$1" in *[!0-9]*) die "pause takes minutes" ;; esac
+    watch_pause $(( $(date +%s) + $1 * 60 )) "paused by you for $1 min"; log "paused for $1 minutes"
+  else
+    watch_pause 9999999999 "paused by you"; log "paused until: $(fcmd factory-watch) resume"
+  fi
+  wlog "pause ${1:-}" ;;
+resume) rm -f "$WD/paused-until"; log "resumed"; wlog "resume" ;;
+
+# ---------------------------------------------------------------------------
+status)
+  JSON=0; [ "${1:-}" = --json ] && JSON=1
+  pu="$(paused_until)"; reason="$(sed -n 2p "$WD/paused-until" 2>/dev/null || true)"
+  [ "$pu" -gt "$(date +%s)" ] 2>/dev/null || { pu=0; reason=""; }
+  spent="$(spent_last_day)"
+  watched="[]"
+  while IFS="$(printf '\t')" read -r key co; do
+    w="$(cd "$co" && FACTORY_REPO="$co" "$SELF" __get 2>/dev/null || echo false)"
+    watched="$(jq -c --arg k "$key" --arg c "$co" --arg w "$w" --argjson a "$(active_in "$HUB_DIR/repos/$key")" \
+      '. + [{key: $k, checkout: $c, watched: ($w == "true"), active: $a}]' <<<"$watched")"
+  done < <(repos)
+  last='null'; [ -f "$WD/last-tick.json" ] && last="$(cat "$WD/last-tick.json")"
+  installed=false; schedule_installed && installed=true
+  S="$(jq -n --argjson inst "$installed" --arg plat "$PLATFORM" --argjson pu "$pu" --arg reason "$reason" \
+        --argjson spent "$spent" --arg day "$MAX_COST_PER_DAY" --arg run "$MAX_COST_PER_RUN" --argjson max "$WATCH_MAX_ACTIVE" \
+        --argjson repos "$watched" --argjson last "$last" \
+        '{schedule: {installed: $inst, platform: $plat}, paused_until: (if $pu > 0 then ($pu | todate) else null end),
+          pause_reason: (if $reason == "" then null else $reason end),
+          budget: {spent_last_24h: $spent, max_per_day: (if $day == "" then null else ($day | tonumber) end),
+                   max_per_run: (if $run == "" then null else ($run | tonumber) end)},
+          max_active: $max, repositories: $repos, last_check: $last}')"
+  if [ "$JSON" -eq 1 ]; then printf '%s\n' "$S"; exit 0; fi
+  jq -r '
+    "Watch: " + (if .schedule.installed then "on (" + .schedule.platform + ")" else "off" end)
+    + (if .paused_until then "  PAUSED until " + .paused_until + (if .pause_reason then " (" + .pause_reason + ")" else "" end) else "" end),
+    "Budget: $\(.budget.spent_last_24h * 100 | round / 100) in the last 24 h" + (if .budget.max_per_day then " of $\(.budget.max_per_day)" else " (no daily limit)" end)
+      + (if .budget.max_per_run then ", $\(.budget.max_per_run) per run" else "" end),
+    "Repositories (at most \(.max_active) running at once):",
+    (.repositories[] | "  \(.key)  " + (if .watched then "watched" else "not watched" end) + (if .active > 0 then ", \(.active) running" else "" end)),
+    (if .last_check then "Last check: \(.last_check.at)" + (if .last_check.skipped then "  (" + .last_check.skipped + ")" else "" end),
+       (.last_check.repos[]? | "  \(.key): \(.state)" + (if (.started // []) | length > 0 then "  started: " + (.started | join(", ")) else "" end))
+     else "Last check: never" end)' <<<"$S" ;;
+
+# ---------------------------------------------------------------------------
+tick)
+  LOCK="$WD/tick.lock"
+  if ! mkdir "$LOCK" 2>/dev/null; then
+    if [ -f "$LOCK/pid" ] && pid_running "$(cat "$LOCK/pid")"; then exit 0; fi
+    rm -rf "$LOCK"; mkdir "$LOCK"
+  fi
+  echo "$$" > "$LOCK/pid"
+  trap 'rm -rf "$LOCK"' EXIT
+  record() { # skipped-reason repos-json
+    jq -n --arg at "$(now)" --arg s "$1" --argjson r "$2" '{at: $at, skipped: (if $s == "" then null else $s end), repos: $r}' > "$WD/last-tick.json"
+  }
+  pu="$(paused_until)"
+  if [ "$pu" -gt "$(date +%s)" ] 2>/dev/null; then record "paused: $(sed -n 2p "$WD/paused-until")" '[]'; exit 0; fi
+  rm -f "$WD/paused-until"
+  spent="$(spent_last_day)"
+  if over_budget "$MAX_COST_PER_DAY" "$spent"; then
+    record "budget: \$$spent in the last 24 h, MAX_COST_PER_DAY=\$$MAX_COST_PER_DAY" '[]'
+    if [ "$(cat "$WD/budget-notified" 2>/dev/null)" != "$(date +%Y-%m-%d)" ]; then
+      date +%Y-%m-%d > "$WD/budget-notified"
+      wlog "daily budget reached: \$$spent"
+      notify "Factory watch: daily budget reached" "\$$spent in the last 24 h (MAX_COST_PER_DAY=\$$MAX_COST_PER_DAY)"
+    fi
+    exit 0
+  fi
+  active=0
+  while IFS="$(printf '\t')" read -r key co; do active=$((active + $(active_in "$HUB_DIR/repos/$key"))); done < <(repos)
+  slots=$((WATCH_MAX_ACTIVE - active)); [ "$slots" -ge 0 ] || slots=0
+  results="[]"
+  while IFS="$(printf '\t')" read -r key co; do
+    line="$(cd "$co" && FACTORY_REPO="$co" WATCH_SLOTS="$slots" "$SELF" __repo 2>> "$WD/watch.log" | tail -n 1)" || line=""
+    jq -e . >/dev/null 2>&1 <<<"$line" || line="$(jq -n -c --arg k "$key" '{key: $k, state: "error (see watch.log)", slots_left: null}')"
+    results="$(jq -c --argjson l "$line" '. + [$l | del(.slots_left)]' <<<"$results")"
+    left="$(jq -r '.slots_left // empty' <<<"$line")"; [ -z "$left" ] || slots="$left"
+    started="$(jq -r '(.started // []) | join(", ")' <<<"$line")"
+    [ -z "$started" ] || wlog "$key: started $started"
+  done < <(repos)
+  record "" "$results" ;;
+
+# One repository, from tick: prints one JSON line {key, state, started, slots_left}.
+__repo)
+  main_root >/dev/null || exit 1
+  require_setup
+  ST="$(factory_state_dir)"
+  SLOTS="${WATCH_SLOTS:-0}"
+  out() { jq -n -c --arg k "$FACTORY_REPO_KEY" --arg s "$1" --argjson st "${2:-[]}" --argjson sl "$SLOTS" \
+            '{key: $k, state: $s, started: $st, slots_left: $sl}'; }
+  [ "$WATCH" = true ] || { out "not watched"; exit 0; }
+  started='[]'; state="idle"
+  mkdir -p "$ST/reviews/active"
+  # Code reviews you asked for, oldest label first is good enough: in the list's order.
+  if [ "$SLOTS" -gt 0 ]; then
+    while IFS= read -r n; do
+      [ -n "$n" ] && [ "$SLOTS" -gt 0 ] || continue
+      [ -f "$ST/reviews/active/$n/pid" ] && pid_running "$(cat "$ST/reviews/active/$n/pid")" && continue
+      detach "$KIT/bin/factory-code-review" "$n" --post > "$ST/reviews/watch-pr$n.log" 2>&1 < /dev/null &
+      started="$(jq -c --arg s "code review #$n" '. + [$s]' <<<"$started")"; SLOTS=$((SLOTS - 1))
+    done < <("$KIT/bin/factory-code-review" --pending 2>/dev/null || true)
+  fi
+  if [ -f "$ST/batch/worker.lock/pid" ] && pid_running "$(cat "$ST/batch/worker.lock/pid")"; then
+    out "batch running" "$started"; exit 0
+  fi
+  changes="$(gh_count_label "$LABEL_CHANGES")"; ready="$(gh_count_label "$LABEL_READY")"
+  if [ "$((changes + ready))" -eq 0 ]; then
+    [ "$started" = '[]' ] || state="reviewing"
+    out "$state" "$started"; exit 0
+  fi
+  pending=$(( $(gh_count_label "$LABEL_REVIEW") + $(gh_count_label "$LABEL_FIX_REVIEW") ))
+  if [ "$changes" -eq 0 ] && [ "$pending" -ge "$MAX_REVIEW" ]; then
+    out "waiting for you: $pending decisions (MAX_REVIEW=$MAX_REVIEW), $ready ready" "$started"; exit 0
+  fi
+  if [ "$SLOTS" -le 0 ]; then out "$((changes + ready)) to run, waiting for a free slot (WATCH_MAX_ACTIVE=$WATCH_MAX_ACTIVE)" "$started"; exit 0; fi
+  mkdir -p "$ST/batch"
+  if "$KIT/bin/factory-batch" start --all > "$ST/batch/watch-start.log" 2>&1; then
+    started="$(jq -c --arg s "batch: $((changes + ready)) issue(s)" '. + [$s]' <<<"$started")"; SLOTS=$((SLOTS - 1))
+    out "batch started" "$started"
+  else
+    why="$(grep -v '^$' "$ST/batch/watch-start.log" | tail -n 2 | tr '\n' ' ')"
+    if grep -Eqi 'usage limit|limit reached|rate.limit' "$ST/batch/watch-start.log"; then
+      until="$(usage_limit_reset "$ST/batch/watch-start.log" || echo $(( $(date +%s) + 3600 )))"
+      watch_pause "$until" "Claude usage limit ($FACTORY_REPO_KEY)"
+    fi
+    out "could not start a batch: $why" "$started"
+  fi ;;
+
+*) die "unknown command: $cmd (see the top of $SELF)" ;;
+esac

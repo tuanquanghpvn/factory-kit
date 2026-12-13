@@ -19,6 +19,7 @@ LABEL_FIX_REVIEW="factory:fix-review"     # bug: root cause posted, waiting for 
 LABEL_CHANGES="factory:changes-requested" # you reviewed the draft PR: the factory addresses your comments
 LABEL_KIND_FEATURE="factory:feature"
 LABEL_KIND_BUG="factory:bug"
+LABEL_CODE_REVIEW="factory:review-requested" # on any PR: the factory reviews it (/factory:code-review)
 
 HANDOFF_BEGIN='<!-- factory-handoff:v1 -->'
 HANDOFF_END='<!-- /factory-handoff -->'
@@ -186,6 +187,9 @@ load_config() {
   CLAUDE_PREFLIGHT=true; CLAUDE_PREFLIGHT_MODEL="haiku"
   REVIEW_REMINDER_RUNS=10
   REVIEW_COMMENTS_FROM=everyone; REVIEW_BOTS=false
+  WATCH=false; WATCH_MAX_ACTIVE=1; WATCH_INTERVAL=300
+  MAX_COST_PER_RUN=""; MAX_COST_PER_DAY=""; NOTIFY_WEBHOOK=""
+  CODE_REVIEW_RUN_CODE=allowed; CODE_REVIEW_MAX_LINES=3000
   WORKTREE_ROOT="${HOME:-~}/factory-worktrees"
   FACTORY_CONFIG_FILES=""
   local f hub="$HUB_DIR"
@@ -713,10 +717,87 @@ word_in_list() { # $1 word, $2 space-separated list
   return 1
 }
 
-notify() { # $1 title $2 message
+notify() { # $1 title $2 message [$3 link]
+  notify_webhook "$@"
   [ "${NOTIFY:-true}" = true ] || return 0
   command -v osascript >/dev/null 2>&1 || return 0
   osascript -e "display notification \"${2//\"/\'}\" with title \"${1//\"/\'}\"" >/dev/null 2>&1 || true
+}
+
+# notify_webhook TITLE MESSAGE [LINK] : POST to NOTIFY_WEBHOOK, for a phone. A Slack
+# incoming webhook gets {"text": ...}; anything else (ntfy.sh, a self-hosted ntfy) gets
+# the plain text, with the title and link as ntfy headers. Secrets are scrubbed; a
+# failure never stops a run.
+notify_webhook() {
+  [ -n "${NOTIFY_WEBHOOK:-}" ] || return 0
+  command -v curl >/dev/null 2>&1 || return 0
+  local title msg link="${3:-}"
+  title="$(printf '%s' "$1" | scrub_secrets)"; msg="$(printf '%s' "$2" | scrub_secrets)"
+  case "$NOTIFY_WEBHOOK" in
+    https://hooks.slack.com/*)
+      jq -n --arg t "*$title*  $msg${link:+  $link}" '{text: $t}' \
+        | curl -fsS -m 10 -H 'Content-Type: application/json' --data-binary @- "$NOTIFY_WEBHOOK" >/dev/null 2>&1 || true ;;
+    *)
+      printf '%s%s' "$msg" "${link:+
+$link}" | curl -fsS -m 10 -H "Title: $title" ${link:+-H "Click: $link"} --data-binary @- "$NOTIFY_WEBHOOK" >/dev/null 2>&1 || true ;;
+  esac
+}
+
+# Run a command in its own session (process group), so a stop reaches it and every
+# agent it started, and closing the terminal or Claude session does not.
+# Only ever called with & : exec makes $! the pid (and process group) of the command.
+detach() { exec perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV or die "exec: $!"' -- "$@"; }
+
+# Alive and not a zombie (a finished child waits to be reaped and still answers kill -0).
+pid_running() { local st; st="$(ps -o stat= -p "$1" 2>/dev/null | tr -d ' ')"; [ -n "$st" ] && [ "${st#Z}" = "$st" ]; }
+
+# install_deps WORKTREE LOG : installs the worktree's dependencies (SETUP_CMD, else from
+# the lockfile). Prints the command; returns 1 when it fails.
+install_deps() {
+  local wt="$1" logf="$2" cmd=""
+  if [ -n "$SETUP_CMD" ]; then cmd="$SETUP_CMD"
+  elif [ -f "$wt/pnpm-lock.yaml" ]; then cmd="pnpm install --frozen-lockfile"
+  elif [ -f "$wt/yarn.lock" ]; then cmd="yarn install --immutable || yarn install --frozen-lockfile"
+  elif [ -f "$wt/bun.lockb" ] || [ -f "$wt/bun.lock" ]; then cmd="bun install --frozen-lockfile"
+  elif [ -f "$wt/package-lock.json" ]; then cmd="npm ci"
+  elif [ -f "$wt/package.json" ]; then cmd="npm install"
+  fi
+  [ -n "$cmd" ] || return 0
+  printf '%s\n' "$cmd"
+  (cd "$wt" && bash -c "$cmd") > "$logf" 2>&1
+}
+
+# over_budget LIMIT AMOUNT : AMOUNT (US dollars) is above LIMIT; an empty LIMIT is no limit.
+over_budget() {
+  [ -n "$1" ] || return 1
+  awk -v l="$1" -v a="${2:-0}" 'BEGIN { exit !(a + 0 > l + 0) }'
+}
+
+# usage_limit_reset FILE... : prints the epoch at which a Claude usage limit named in
+# FILE resets (Claude Code reports "...limit reached|<epoch>"), an hour from now when it
+# says no time, and returns 1 when FILE does not report a usage or rate limit.
+usage_limit_reset() {
+  local t
+  grep -Eqi 'usage limit|limit reached|rate.limit|rate_limit_error|too many requests|quota' "$@" 2>/dev/null || return 1
+  t="$(grep -Eoi 'limit reached[^0-9]{0,3}[0-9]{10}' "$@" 2>/dev/null | grep -Eo '[0-9]{10}' | head -n 1 || true)"
+  [ -n "$t" ] || t=$(( $(date +%s) + 3600 ))
+  printf '%s\n' "$t"
+}
+
+# watch_pause UNTIL_EPOCH REASON : the watch starts nothing before UNTIL_EPOCH.
+watch_pause() {
+  mkdir -p "$HUB_DIR/watch"
+  printf '%s\n%s\n' "$1" "$2" > "$HUB_DIR/watch/paused-until"
+}
+
+# spent_last_day : US dollars of Claude calls by runs and code reviews that started in the
+# last 24 hours, in every repository on this machine.
+spent_last_day() {
+  local since; since=$(( $(date +%s) - 86400 ))
+  { for f in "$HUB_DIR"/repos/*/runs/*/run.json "$HUB_DIR"/repos/*/reviews/*/review.json; do
+      if [ -f "$f" ]; then cat "$f"; fi
+    done; } | jq -s --argjson since "$since" \
+      'map(select((.started_at // "1970-01-01T00:00:00Z") | fromdateiso8601 >= $since) | .claude.cost_usd // 0) | add // 0'
 }
 
 # claude_smoke OUTFILE : one tiny `claude -p` call, to learn before claiming an issue

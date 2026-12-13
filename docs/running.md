@@ -1,16 +1,22 @@
 # Running the factory
 
-You run the factory from one Claude Code session with `/factory:run`, on the machine that
-builds the issues. The work itself happens in background processes detached from that
-session, so you can keep working, ask for progress, or close the session. `/factory:run`
-only runs work; the dashboard, what needs you and the history are in `/factory:stats`
-([History and improvement](history-and-improvement.md)).
+On the machine that builds, the factory runs issues in two ways: when you ask, with
+`/factory:run`, or by itself, with the **watch**. Either way the work happens in
+background processes detached from any session, so you can keep working or close the
+session. `/factory:run` only runs work; progress, logs and the numbers are in
+`/factory:status` ([History and improvement](history-and-improvement.md)), and stopping
+is the terminal command `factory stop`. Reviewing a pull request is
+[`/factory:code-review`](#code-review-factorycode-review).
 
 ## Contents
 
 - [From a Claude session: `/factory:run`](#from-a-claude-session-factoryrun)
 - [From a terminal: `factory batch` and `factory run`](#from-a-terminal-factory-batch-and-factory-run)
 - [How a batch behaves](#how-a-batch-behaves)
+- [The watch: running by itself](#the-watch-running-by-itself)
+- [Code review: `/factory:code-review`](#code-review-factorycode-review)
+- [Budgets and Claude usage limits](#budgets-and-claude-usage-limits)
+- [Notifications](#notifications)
 - [Stopping](#stopping)
 - [Starting from inside a Claude session](#starting-from-inside-a-claude-session)
 
@@ -34,18 +40,13 @@ sequenceDiagram
         R->>G: claim, branch, draft PR or root cause
         R-->>B: result (run.json)
     end
-    U->>C: how is it going?
-    C->>B: factory-batch status
-    B-->>C: issue, current step, time, queue, results
-    C-->>U: summary
     B-->>C: batch done (wait returns)
     C-->>U: PRs to review, root causes to approve, issues handed back
 ```
 
-The session is a control room: it checks the issues, starts the batch, and answers your
-questions by reading its state. When the batch ends while the session is open, it tells
-you and summarizes the results. If you close the session, the batch keeps running; ask
-`/factory:run progress` in a later session.
+The session checks the issues, starts the batch and, when the batch ends while the session
+is open, summarizes the results. If you close the session, the batch keeps running; ask
+`/factory:status` in any later session.
 
 | You say | Claude runs |
 |---|---|
@@ -53,15 +54,13 @@ you and summarizes the results. If you close the session, the batch keeps runnin
 | "Run 12 and 14" | `factory-run --dry-run` on each, then `factory-batch start 12 14` |
 | "Run everything ready" | `factory-batch start --all` |
 | "Two at a time" | `factory-batch start --all --parallel 2` |
-| "How is it going?" | `factory-batch status` |
-| "What is 12 doing?" | `factory-batch log 12` |
 | "Add 15" | `factory-batch add 15` |
 | "Address the comments on 57" | `factory-batch review 57`: 57 may be the PR or the issue; labels the issue `factory:changes-requested` and runs it |
-| "Stop after this one" / "Stop now" | `factory-batch stop` / `factory-batch stop --now` |
 
-Progress shows the runner's step for each issue: 3 worktree, 4 claim, 5 and 6 bug
-investigation and its checks, 7 implementer or fixer, 8 deterministic checks, 9 fresh
-verifier, 10 draft PR. The number after the dot is the round (`8.2` = checks, round 2).
+Progress is `/factory:status` ("how is it going?", "what is 12 doing?"): the runner's step
+for each issue, 3 worktree, 4 claim, 5 and 6 bug investigation and its checks, 7
+implementer or fixer, 8 deterministic checks, 9 fresh verifier, 10 draft PR. The number
+after the dot is the round (`8.2` = checks, round 2).
 
 ## From a terminal: `factory batch` and `factory run`
 
@@ -72,7 +71,7 @@ factory batch status                  # running: issue, step, time; queue; resul
 factory batch wait                    # block until the batch ends
 factory batch log 12
 factory batch review 57               # you reviewed PR 57 (or issue 57): address the comments
-factory batch stop [--now]
+factory stop [--now]                  # every batch and review on this machine; pauses the watch
 
 factory run                           # one issue, in the foreground: the oldest ready one
 factory run 12                        # ... or this one
@@ -99,16 +98,117 @@ checkout.
   started or claimed and the reason is shown.
 - **One batch at a time per repository.** State lives in `batch/` in the repository's data folder. A batch keeps the plugin version it started with, even if the plugin updates while it runs.
 
+## The watch: running by itself
+
+`/factory:setup watch` (or `factory watch on` in a repository) lets the machine that
+builds run work without anyone starting it. You label issues and PRs from anywhere,
+GitHub's app included, and review what comes back.
+
+```mermaid
+flowchart LR
+    T["every 5 min<br/>factory watch tick"] --> P{"paused, or over<br/>MAX_COST_PER_DAY?"}
+    P -->|yes| Z["start nothing"]
+    P -->|no| R["each watched repository"]
+    R --> CR["PRs labeled factory:review-requested<br/>by ALLOWED_AUTHORS: code review"]
+    R --> Q{"changes requested or ready issues?<br/>decisions waiting < MAX_REVIEW?<br/>free slot (WATCH_MAX_ACTIVE)?"}
+    Q -->|yes| B["factory batch start --all"]
+    Q -->|no| W["wait for the next check"]
+```
+
+- **A schedule, not a daemon.** On macOS a LaunchAgent
+  (`~/Library/LaunchAgents/com.factory-kit.watch.plist`) runs `factory watch tick` every
+  `WATCH_INTERVAL` seconds (300); a check that finds nothing to do takes a few seconds.
+  Elsewhere `factory watch on` prints a cron line to add. The schedule calls the
+  terminal command in `~/.factory-hub/bin/`, so a plugin update does not break it, with
+  the `PATH` of the shell that turned it on: run `factory watch on` again if `claude`,
+  `gh` or `node` move.
+- **Per repository.** Only repositories with `WATCH=true` (set by `factory watch on` in
+  them) are touched. `factory watch off` stops watching one; the schedule goes with the
+  last one (`off --all` for every repository).
+- **What it starts, in order:** code reviews requested with the
+  `factory:review-requested` label (applied by someone in `ALLOWED_AUTHORS`), then a
+  batch with `--all`: review changes first, then ready issues. Everything a batch does
+  applies, back-pressure included.
+- **What holds it back:** `MAX_REVIEW` (it waits for you to review), `WATCH_MAX_ACTIVE`
+  batches and reviews already running on this machine (1 by default, all repositories
+  together), `MAX_COST_PER_DAY`, a Claude usage limit, and `factory watch pause`.
+- **Where to look:** `/factory:status` shows the watch, or `factory watch status`
+  (`--json`): the schedule, a pause and its reason, the cost of the last 24 hours, and
+  the last check per repository. Its log is `~/.factory-hub/watch/watch.log`.
+
+## Code review: `/factory:code-review`
+
+`/factory:code-review 57` reviews pull request 57, anyone's, the way the verifier reviews
+the factory's own work: a fresh Claude session that did not write it, against the
+approved spec when the PR closes a factory issue (`Closes #12`, with the hash still
+valid), else against the PR description, with superpowers' `code-reviewer.md` checklist.
+It reports a verdict (`looks good`, `needs changes`, `could not judge`) and findings by
+severity with `file:line`.
+
+**Whose code runs.** Running a PR's tests means running its code on your machine, and a
+public repository takes PRs from anyone. So:
+
+| The PR | What happens |
+|---|---|
+| By someone in `ALLOWED_AUTHORS`, from a branch of this repository | Checked out in a worktree (`review-pr-57`), dependencies installed, `gates.sh full` run; the reviewer may run tests. The worktree is removed afterwards |
+| Anyone else's, or from a fork, or `CODE_REVIEW_RUN_CODE=never` | **Read only:** the PR's files are copied into a folder that is not a repository, and the reviewer has no shell at all, only file reading. Nothing from the PR runs |
+
+**Posting.** Without `--post` the review is only shown (`factory code-review 57`). With
+it (or when you choose to post in `/factory:code-review`), it goes on the PR as one review
+of type **Comment**: a summary with every finding, plus an inline comment on each finding
+whose line is part of the diff. Never Approve or Request changes, never a push to the
+PR. Text is scrubbed of secrets first.
+
+**From GitHub:** add the `factory:review-requested` label to a PR (you, or anyone in
+`ALLOWED_AUTHORS`); the watch reviews it, posts the result and removes the label. To have
+it reviewed again after new commits, add the label again.
+
+Each review is recorded in the data folder (`reviews/<id>/`: `review.json` with the
+verdict, findings by severity, mode and cost; the prompt, the transcript, the posted
+body). It counts toward the daily budget.
+
+## Budgets and Claude usage limits
+
+- **`MAX_COST_PER_RUN`**: after each Claude call, a run that has cost more is handed back
+  (`budget_exceeded`) with its work kept. Catches a run going in circles.
+- **`MAX_COST_PER_DAY`**: the watch starts nothing new while runs and reviews of the last
+  24 hours, every repository on this machine, cost more. It notifies once a day.
+- Both are off by default. `/factory:setup` suggests about twice what your runs usually
+  cost (`factory history stats --json --hub`: `cost_usd.per_run_p90`, `per_day_max`).
+- The figures are what Claude Code reports. With a subscription they are what the same use
+  would cost on the API, not a bill: still the right measure of how much of the plan the
+  factory takes.
+
+**A Claude usage limit** is not a problem with the issue. When Claude Code reports one, a
+feature (or a review change) goes back to the queue as it was, with a comment saying when
+the limit resets; a bug keeps its investigation and is handed back to be released by
+hand. The run exits with 7, the batch stops starting issues, and the watch pauses until
+the reset time Claude Code reported (an hour when it gives none).
+
+## Notifications
+
+On macOS a notification appears when a draft PR opens, an issue is handed back, a root
+cause is ready or a code review is posted (`NOTIFY=true`). For a phone, set
+`NOTIFY_WEBHOOK` in the hub's `config.conf`: an [ntfy](https://ntfy.sh) topic URL (pick a
+hard-to-guess topic: anyone who knows it can read it) or a Slack incoming webhook. It
+gets the same events, plus the watch pausing or reaching its budget: titles and links
+only, scrubbed of secrets.
+
 ## Stopping
 
-- **`stop`**: running issues finish, nothing new starts.
-- **`stop --now`**: running issues are stopped. A claimed issue is handed back to
-  `factory:needs-info` with the reason `stopped_by_user`, and its worktree is kept. An
-  issue not claimed yet stays ready and nothing changes on GitHub.
+`factory stop`, in a terminal on the machine that builds, stops the factory there: every
+repository's batch, and the code reviews. It also **pauses the watch**, so the work is not
+started again at the next check; `factory watch resume` starts it again.
 
+- **`factory stop`**: running issues and reviews finish, nothing new starts.
+- **`factory stop --now`**: running issues are stopped. A claimed issue is handed back to
+  `factory:needs-info` with the reason `stopped_by_user`, and its worktree is kept. An
+  issue not claimed yet stays ready and nothing changes on GitHub. Running reviews stop
+  without posting.
+
+`factory batch stop [--now]` stops only this repository's batch, and leaves the watch on.
 Pressing Ctrl-C on a foreground `factory-run`, or closing its terminal, hands the issue
-back the same way. To run a handed-back issue again: `factory release N`,
-then start it.
+back the same way. To run a handed-back issue again: `factory release N`, then start it.
 
 ## Starting from inside a Claude session
 
@@ -121,5 +221,4 @@ separate worktrees.
 If that ever stops working (for example a new marker in a future Claude Code version), the
 Claude Code check before the claim catches it: nothing is claimed and the reason is shown.
 Then start the batch from a terminal with `factory batch start ...`, and
-keep using the Claude session for everything else: status, logs, statistics and stop only
-read files.
+keep using the Claude session for everything else: `/factory:status` only reads files.

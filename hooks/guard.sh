@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # PreToolUse guard for unattended factory runs. Exit 2 blocks the tool call and
 # shows the reason to the agent. Roles: implementer (feature), investigator and
-# fixer (bug), verifier (read-only).
+# fixer (bug), verifier (read-only), reader (code review of a PR whose code must not
+# run: reads files, runs nothing).
 #
 # Active only when the runner sets FACTORY_RUN=1, so your interactive sessions
 # are unaffected. This is defense in depth: the runner re-checks the finished
@@ -25,6 +26,9 @@ block() { printf 'BLOCKED by factory guard (%s): %s\n' "$ROLE" "$1" >&2; exit 2;
 input="$(cat)"
 tool="$(jq -r '.tool_name // empty' <<<"$input")"
 
+# A reader reviews code it must not run: no shell at all, no edits.
+[ "$ROLE" = reader ] && block "this review only reads files; nothing from this pull request may run or change"
+
 case "$tool" in
   Bash)
     cmd="$(jq -r '.tool_input.command // empty' <<<"$input")"
@@ -38,13 +42,13 @@ case "$tool" in
     if grep -Eq "${sep}rm[[:space:]]" <<<"$cmd" && grep -Fq '..' <<<"$cmd"; then
       block "rm with '..' in the command"
     fi
-    if [ "$ROLE" = verifier ]; then
+    if [ "$ROLE" = verifier ] || [ "$ROLE" = reviewer ]; then
       grep -Eq "${sep}git[[:space:]]+(add|commit|reset|checkout|restore|stash|clean|rm|mv|apply|am|cherry-pick|revert|tag)" <<<"$cmd" \
         && block "the verifier reads and runs; it never changes the branch"
     fi
     ;;
   Edit|Write|MultiEdit|NotebookEdit)
-    [ "$ROLE" = verifier ] && block "the verifier does not edit files"
+    { [ "$ROLE" = verifier ] || [ "$ROLE" = reviewer ]; } && block "the verifier does not edit files"
     path="$(jq -r '.tool_input.file_path // .tool_input.notebook_path // empty' <<<"$input")"
     [ -n "$path" ] || exit 0
     case "$path" in /*) ;; *) path="$WT/$path" ;; esac

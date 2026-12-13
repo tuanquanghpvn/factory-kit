@@ -4,6 +4,41 @@ All notable changes, newest first. Versions follow [semver](https://semver.org/)
 version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 `factory--v<version>`.
 
+## 3.0.0 - 2026-12-14
+
+### Breaking
+
+- **Six commands, one job each.** `/factory:stats` is now `/factory:status`, which also
+  answers what runs right now and the log of one issue. `/factory:review` is now
+  `/factory:improve` (it improves the factory; it never reviewed pull requests).
+  `/factory:run` only runs issues: progress moved to `/factory:status`, stopping to the
+  terminal command `factory stop`. See [migrating](docs/migrating.md#to-300-new-command-names).
+
+### Added
+
+- **The watch: the factory runs by itself.** `/factory:setup watch` (or `factory watch
+  on`) installs a schedule (a LaunchAgent on macOS, a cron line elsewhere) that every few
+  minutes runs the ready issues, the review changes and the requested code reviews of
+  the repositories with `WATCH=true`. It holds back at `MAX_REVIEW`, at
+  `WATCH_MAX_ACTIVE` jobs on the machine, past `MAX_COST_PER_DAY`, while paused, and at a
+  Claude usage limit until it resets. `factory watch status|pause|resume|off`.
+- **`/factory:code-review`: review any pull request.** A fresh reviewer, against the
+  approved spec when the PR closes a factory issue, with superpowers' code-reviewer
+  checklist; findings by severity with `file:line`. It runs a PR's code (dependencies,
+  gates) only for `ALLOWED_AUTHORS` on a branch of this repository; anyone else's PR, or a
+  fork, is read without a shell, outside any repository. Shown, or posted as one Comment
+  review with inline comments on diff lines; never Approve or Request changes. The
+  `factory:review-requested` label asks the watch for a review from GitHub.
+- **Budgets:** `MAX_COST_PER_RUN` hands back a run that costs more (`budget_exceeded`),
+  `MAX_COST_PER_DAY` stops the watch for the day. `factory history stats` reports
+  `per_run_p90` and `per_day_max` to set them from.
+- **Claude usage limits** no longer park features: the issue goes back to the queue with a
+  comment, the batch stops starting issues and the watch pauses until the reset (exit 7).
+- **`factory stop [--now]`**: stops every batch and code review on the machine and pauses
+  the watch.
+- **Notifications to a phone:** `NOTIFY_WEBHOOK` (an ntfy topic or a Slack webhook) gets
+  draft PRs, hand-backs, root causes, code reviews, and the watch pausing, with links.
+
 ## 2.0.0 - 2026-12-13
 
 ### Breaking

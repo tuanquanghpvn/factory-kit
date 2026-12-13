@@ -23,7 +23,8 @@
 #
 # Exit codes: 0 done (PR opened, root cause posted, or nothing to do), 1 error,
 #             3 too many decisions waiting for you, 4 already claimed,
-#             5 setup, baseline or preflight failed, 6 handed back to a human.
+#             5 setup, baseline or preflight failed, 6 handed back to a human,
+#             7 Claude usage limit reached (the watch pauses until it resets).
 
 set -euo pipefail
 # Resolve symlinks (global install links these scripts into ~/.local/bin).
@@ -83,7 +84,7 @@ now_utc() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 # --------------------------------------------------------------------------
 # History. Every run, whatever its end, leaves a structured run.json in its
 # folder and one line in history/runs.jsonl, so later reviews (factory-history,
-# /factory:review) can see what happened across many runs.
+# /factory:improve) can see what happened across many runs.
 RJ="$RUN_DIR/run.json"
 STARTED_EPOCH="$(date +%s)"
 OUTCOME_SET=""
@@ -491,7 +492,7 @@ park_claimed() { # reason (markdown) [category]
   gh issue comment "$ISSUE" --body-file "$RUN_DIR/park.md" >/dev/null || true
   gh_set_label "$ISSUE" "$LABEL_PROGRESS" "$LABEL_NEEDS_INFO" || true
   STAGE=parked
-  notify "Factory: #$ISSUE needs you" "$TITLE"
+  notify "Factory: #$ISSUE needs you" "$TITLE" "$(jq -r '.url // empty' "$RUN_DIR/issue.json" 2>/dev/null)"
 }
 
 take_lock() {
@@ -502,18 +503,11 @@ take_lock() {
 
 
 run_setup() {
-  local cmd=""
-  if [ -n "$SETUP_CMD" ]; then cmd="$SETUP_CMD"
-  elif [ -f "$WT/pnpm-lock.yaml" ]; then cmd="pnpm install --frozen-lockfile"
-  elif [ -f "$WT/yarn.lock" ]; then cmd="yarn install --immutable || yarn install --frozen-lockfile"
-  elif [ -f "$WT/bun.lockb" ] || [ -f "$WT/bun.lock" ]; then cmd="bun install --frozen-lockfile"
-  elif [ -f "$WT/package-lock.json" ]; then cmd="npm ci"
-  elif [ -f "$WT/package.json" ]; then cmd="npm install"
+  local cmd
+  if ! cmd="$(install_deps "$WT" "$RUN_DIR/setup.log")"; then
+    tail -n 30 "$RUN_DIR/setup.log"; log "dependency install failed"; outcome setup_failed dependency_install "$cmd"; exit 5
   fi
-  [ -n "$cmd" ] || return 0
-  log "setup: $cmd"
-  (cd "$WT" && bash -c "$cmd") > "$RUN_DIR/setup.log" 2>&1 \
-    || { tail -n 30 "$RUN_DIR/setup.log"; log "dependency install failed"; outcome setup_failed dependency_install "$cmd"; exit 5; }
+  [ -z "$cmd" ] || log "setup: $cmd"
 }
 
 no_leftovers() {
@@ -814,6 +808,46 @@ claude_call() {
      --argjson cost "$cost" --argjson turns "$turns" --argjson den "$denied" --arg model "${model:-default}" \
      '.claude.calls += [{role: $role, session: $sid, ok: ($ok == 1), model: $model, cost_usd: $cost, turns: $turns, denied: $den, transcript: $file}]
       | .claude.cost_usd += $cost | .claude.turns += $turns | .claude.denied = ((.claude.denied + $den) | unique)'
+  check_run_budget
+}
+
+# check_run_budget : hands the issue back once this run's Claude calls cost more than
+# MAX_COST_PER_RUN (checked after each call; a call is never cut off half way).
+check_run_budget() {
+  local spent; spent="$(jq -r '.claude.cost_usd // 0' "$RJ")"
+  over_budget "$MAX_COST_PER_RUN" "$spent" || return 0
+  log "  budget: \$$spent spent, MAX_COST_PER_RUN=\$$MAX_COST_PER_RUN"
+  park_claimed "This run's Claude calls cost \$$spent, over \`MAX_COST_PER_RUN\` (\$$MAX_COST_PER_RUN). The work so far is kept. Check the logs for a loop, then raise the limit or split the issue." budget_exceeded
+  exit 6
+}
+
+# stop_for_usage_limit OUT_FILE... : Claude Code reports a usage or rate limit. Nothing
+# is wrong with the issue, so a feature (or a review change) goes back to the queue as
+# it was, and the watch pauses until the limit resets. A bug keeps its investigation and
+# is handed back, to be released by hand. Returns when the files report no limit.
+stop_for_usage_limit() {
+  local until when
+  until="$(usage_limit_reset "$@" 2>/dev/null)" || return 0
+  when="$(date -r "$until" '+%Y-%m-%d %H:%M' 2>/dev/null || date -d "@$until" '+%Y-%m-%d %H:%M' 2>/dev/null || echo "$until")"
+  log "Claude usage limit reached; resets around $when"
+  watch_pause "$until" "Claude usage limit (#$ISSUE)"
+  if [ "$KIND" = bug ] && [ "$REVIEW_MODE" -eq 0 ]; then
+    park_claimed "Claude Code reached its usage limit (resets around $when), so nothing was judged. The investigation is kept. Put \`$LABEL_READY\` back after the reset, or release with \`$(fcmd factory-release) $ISSUE\` to start over." usage_limit
+    exit 7
+  fi
+  outcome requeued usage_limit "Claude usage limit; back in the queue, resets around $when"
+  STAGE=requeued
+  git worktree remove --force "$WT" >/dev/null 2>&1 || true
+  if [ "$REVIEW_MODE" -eq 0 ]; then
+    git branch -D "$BRANCH" >/dev/null 2>&1 || true
+    [ "$REMOTE_CLAIM" != true ] || git push -q origin --delete "$BRANCH" >/dev/null 2>&1 || true
+  fi
+  printf '**Factory paused this issue: Claude Code reached its usage limit** (resets around %s). Nothing is wrong with the issue: it is back in the queue as `%s`, and the watch starts it again after the reset.\n\n<sub>run %s</sub>\n' \
+    "$when" "$FROM_LABEL" "$RUN_ID" > "$RUN_DIR/requeue.md"
+  gh issue comment "$ISSUE" --body-file "$RUN_DIR/requeue.md" >/dev/null || true
+  gh_set_label "$ISSUE" "$LABEL_PROGRESS" "$FROM_LABEL" || true
+  notify "Factory paused: Claude usage limit" "resets around $when"
+  exit 7
 }
 
 # agent_turn ROLE PROMPT OUT : resumes SESSION when it can; hands the issue back
@@ -825,6 +859,7 @@ agent_turn() {
     claude_call "$1" "$2" "$3" ""
   fi
   if [ "$CALL_OK" -ne 1 ]; then
+    stop_for_usage_limit "$3" "$3.err"
     park_claimed "The Claude Code call failed, so nothing was judged:
 
 \`\`\`
@@ -1139,6 +1174,7 @@ verify() {
     park_claimed "The verifier changed the branch or left files behind. That should be impossible; inspect the worktree." verifier_changed_branch
     exit 6
   fi
+  [ -n "$VERDICT" ] || stop_for_usage_limit "$RUN_DIR/verify-$round-1.json" "$RUN_DIR/verify-$round-2.json" "$RUN_DIR/verify-$round-1.json.err" "$RUN_DIR/verify-$round-2.json.err"
   [ -n "$VERDICT" ] || { park_claimed "The verifier produced no verdict twice. See the logs." verifier_no_verdict; exit 6; }
   VERIFY_TEXT="$(printf '%s\n' "$RESULT" | sanitize_agent_text)"
   log "  $VERDICT"
@@ -1228,7 +1264,7 @@ $FEEDBACK" rounds_exhausted
     STAGE="done"
     outcome root_cause_posted none "waiting for approval"
     log "#$ISSUE -> $LABEL_FIX_REVIEW. Your move: read the root cause, comment to steer, put $LABEL_READY back to approve."
-    notify "Factory: root cause ready" "#$ISSUE $TITLE"
+    notify "Factory: root cause ready" "#$ISSUE $TITLE" "$(jq -r '.url // empty' "$RUN_DIR/issue.json" 2>/dev/null)"
     exit 0
   fi
   PHASE=fix; ROOTCAUSE_STATUS="not reviewed by a human (BUG_FIX_REVIEW=auto)"
@@ -1379,7 +1415,7 @@ if [ "$PHASE" = review ]; then
   [ "$REMOVE_WORKTREE_ON_SUCCESS" = true ] && git worktree remove --force "$WT" >/dev/null 2>&1 || true
   log "PR updated: $PR_URL"
   log "issue #$ISSUE -> $LABEL_REVIEW. Your move: read the answers on the PR, then merge, comment again, or close."
-  notify "Factory: review addressed" "#$ISSUE $TITLE"
+  notify "Factory: review addressed" "#$ISSUE $TITLE" "$PR_URL"
   printf '%s\n' "$PR_URL"
   exit 0
 fi
@@ -1427,5 +1463,5 @@ outcome pr_opened none "$PR_URL"
 
 log "draft PR: $PR_URL"
 log "issue #$ISSUE -> $LABEL_REVIEW. Your move: review, then merge, request changes, or close."
-notify "Factory: draft PR ready" "#$ISSUE $TITLE"
+notify "Factory: draft PR ready" "#$ISSUE $TITLE" "$PR_URL"
 printf '%s\n' "$PR_URL"

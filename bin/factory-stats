@@ -191,7 +191,7 @@ jq -r '
            and (($s.now.prs | length) + ($s.now.root_causes | length)) < $s.max_review then
           "\($s.now.ready | length) ready to run: /factory:run all" else empty end),
        (if $s.runs_since_review >= $s.remind_after then
-          "\($s.runs_since_review) runs since " + (if $s.last_review then "the review of \($s.last_review)" else "the start, never reviewed" end) + ": /factory:review" else empty end),
+          "\($s.runs_since_review) runs since " + (if $s.last_review then "the review of \($s.last_review)" else "the start, never reviewed" end) + ": /factory:improve" else empty end),
        (if ($s.synced_hours_ago // 0) >= 24 then "GitHub results are \($s.synced_hours_ago)h old: factory history sync" else empty end),
        (if $s.skills_stale then $s.skills_stale else empty end)
      ] | if length == 0 then "  Nothing needs you." else map("  • " + .) | .[] end)
