@@ -1184,7 +1184,8 @@ export FACTORY_WATCH_PLATFORM=macos FACTORY_LAUNCH_AGENTS_DIR="$W/agents" FACTOR
 "${B}factory-watch" on > "$W/on.txt" 2>&1
 PL="$W/agents/com.factory-kit.watch.plist"
 check "on: this repository is watched (WATCH=true in its config)" 'grep -qx "WATCH=true" "$ST/config.conf"'
-check "on: a LaunchAgent runs the stable terminal command every 300 s, with this PATH" 'grep -q "<string>$FACTORY_HUB_DIR/bin/factory</string><string>watch</string><string>tick</string>" "$PL" && grep -q "<integer>300</integer>" "$PL" && grep -q "<key>PATH</key>" "$PL" && grep -q "bootstrap gui/" "$W/launchctl.log"'
+HUBP="$(cd "$FACTORY_HUB_DIR" && pwd -P)"   # macOS: /var is /private/var
+check "on: a LaunchAgent runs the stable terminal command every 300 s, with this PATH" 'grep -q "<string>$HUBP/bin/factory</string><string>watch</string><string>tick</string>" "$PL" && grep -q "<integer>300</integer>" "$PL" && grep -q "<key>PATH</key>" "$PL" && grep -q "bootstrap gui/" "$W/launchctl.log"'
 "${B}factory-watch" status --json > "$W/ws.json"
 check "status: on, and this repository watched" 'jq -e ".schedule.installed and (.repositories | map(select(.watched)) | length) == 1" "$W/ws.json" >/dev/null'
 export FAKE_SCENARIO=good
