@@ -31,7 +31,10 @@ setup() { # -> fresh world in $W, cwd = repo, $B = how to call commands, $ST dat
   mkdir -p "$SP/subagent-driven-development/scripts" "$SP/executing-plans/scripts"
   for f in sdd-workspace task-brief review-package sdd-repo; do echo '#!/bin/sh' > "$SP/subagent-driven-development/scripts/$f"; done
   for f in task-start task-done; do echo '#!/bin/sh' > "$SP/executing-plans/scripts/$f"; done
-  git init -q --bare "$W/origin.git"; export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=push.negotiate GIT_CONFIG_VALUE_0=false
+  # The remote's path ends in owner/repo, like a GitHub URL: the factory names the
+  # repository's data after it (me__demo, or FAKE_GH_REPO).
+  ORIGIN="$W/remote/${FAKE_GH_REPO:-me/demo}.git"; mkdir -p "$(dirname "$ORIGIN")"
+  git init -q --bare "$ORIGIN"; export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=push.negotiate GIT_CONFIG_VALUE_0=false
   git init -q -b main "$W/repo"; cd "$W/repo" || exit 1
   git config user.email t@t; git config user.name t; git config push.negotiate false
   mkdir -p src test docs/superpowers/specs docs/superpowers/plans
@@ -45,7 +48,7 @@ JSON
   printf '# Plan\n\n1. Test for mul in test/mul.test.js\n2. Implement mul\n' > docs/superpowers/plans/2026-12-12-mul.md
   npm install --package-lock-only --silent >/dev/null 2>&1
   git add -A; git commit -q -m init
-  git remote add origin "$W/origin.git"; git push -q origin main; git remote set-head origin main >/dev/null
+  git remote add origin "$ORIGIN"; git push -q origin main; git remote set-head origin main >/dev/null
   # The user's flow: the plugin is installed once (here: the source checkout), then
   # /factory:setup runs `factory init` in the repository. Data goes to the hub,
   # worktrees under WORKTREE_ROOT; nothing is written in the repository.
@@ -269,7 +272,7 @@ check "ssh, scp, https and local remotes give owner__repo" '( . "$KIT_SRC/lib/co
 check "found from a subdirectory" '(cd src && [ "$("${B}factory-status" --paths | jq -r .repo)" = "$REPO_REAL" ])'
 git worktree add -q "$W/linked" -b linked-check
 check "found from a linked worktree (Orca): the main checkout" '(cd "$W/linked" && [ "$("${B}factory-status" --paths | jq -r .repo)" = "$REPO_REAL" ] && "${B}factory-status" --check >/dev/null)'
-git clone -q "$W/origin.git" "$W/clone2"
+git clone -q "$ORIGIN" "$W/clone2"
 C2="$(cd "$W/clone2" && "${B}factory-status" --check 2>&1)"; C2_RC=$?
 check "a second clone of the same repository is refused" '[ "$C2_RC" = 3 ] && grep -q "is registered at $REPO_REAL" <<<"$C2"'
 check "commands refuse there too" '! (cd "$W/clone2" && FAKE_SCENARIO=good "${B}factory-run" --dry-run 1 >/dev/null 2>&1)'
@@ -547,24 +550,28 @@ run bug-good "$BUG_N"
 "${B}factory-history" sync >/dev/null 2>&1
 check "sync: root cause approved once the fix ran" '[ "$(jq -r "select(.type == \"root_cause\") | .state" "$H/outcomes.jsonl")" = approved ] && [ "$(jq -r .phases[0] "$(last_run_dir)/run.json")" = fix ]'
 
-echo "== hub: each run is copied to ~/.factory-hub automatically"
+echo "== hub: the data lives there; GitHub outcomes synced after each run"
 setup
+HR="$FACTORY_HUB_DIR/repos/me__demo"
+check "the data folder is repos/<owner__repo> in the hub" '[ "$ST" = "$(cd "$HR" && pwd -P)" ]'
 run good --dry-run
-check "dry run exports nothing" '[ ! -e "$FACTORY_HUB_DIR/repos" ]'
+check "a dry run records no history" '[ ! -s "$HR/history/runs.jsonl" ]'
 cp "$KIT_SRC/prompts/feature-implement.md" "$ST/prompts/feature-implement.md"
 echo "Always use the logger in src/log.js, never console.log." >> $ST/prompts/feature-implement.md
 run good
-HR="$FACTORY_HUB_DIR/repos/me__demo"
-check "run exported to the hub after the run, tagged with the repo" '[ "$(wc -l < "$HR/runs.jsonl" | tr -d " ")" = 1 ] && [ "$(jq -r .repo "$HR/runs.jsonl")" = me__demo ] && [ "$(jq -r .title "$HR/runs.jsonl")" = "Add mul" ]'
-check "GitHub outcome fetched automatically" '[ "$(jq -r "select(.type == \"pr\") | .state" "$HR/outcomes.jsonl")" = OPEN ]'
-check "hub meta: kit version, repo path" '[ -n "$(jq -r .kit_commit "$HR/meta.json")" ] && [ "$(jq -r .path "$HR/meta.json")" = "$(pwd -P)" ]'
-check "your overrides exported with a diff against the kit" 'grep -q "^+Always use the logger" "$HR/overrides/prompts/feature-implement.md.diff" && grep -q "^TEST_FILES_CMD=" "$HR/config.conf"'
-check "nothing written in the repo for the hub" '[ -z "$(git status --porcelain)" ]'
+check "the run is in the hub's history at once" '[ "$(wc -l < "$HR/history/runs.jsonl" | tr -d " ")" = 1 ] && [ "$(jq -r .title "$HR/history/runs.jsonl")" = "Add mul" ]'
+check "GitHub outcome fetched automatically" '[ "$(jq -r "select(.type == \"pr\") | .state" "$HR/history/outcomes.jsonl")" = OPEN ]'
+check "the run records the kit version and its overrides" '[ -n "$(jq -r .kit.commit "$HR/history/runs.jsonl")" ] && [ "$(jq -r ".kit.overrides[0].file" "$HR/history/runs.jsonl")" = prompts/feature-implement.md ]'
+check "nothing written in the repo" '[ -z "$(git status --porcelain)" ]'
 HUBLIST="$("${B}factory-history" hub)"; HUBRC=$?
-check "hub lists the repository" '[ "$HUBRC" -eq 0 ] && grep -q "me__demo" <<<"$HUBLIST"'
-echo 'HUB_INCLUDE_TEXT=false' >> $ST/config.conf
-"${B}factory-history" export >/dev/null 2>&1
-check "HUB_INCLUDE_TEXT=false: numbers and categories only" '[ "$(jq -r .title "$HR/runs.jsonl")" = null ] && [ ! -e "$HR/overrides" ] && grep -qx "TEST_FILES_CMD" "$HR/config.conf" && [ "$(jq .outcome "$HR/runs.jsonl")" = "\"pr_opened\"" ]'
+check "hub lists the repository, its runs and its checkout" '[ "$HUBRC" -eq 0 ] && grep -q "me__demo .* 1 .*$(pwd -P)" <<<"$HUBLIST"'
+check "export is no longer needed" '"${B}factory-history" export 2>&1 | grep -q "already lives in the hub"'
+"${B}factory-history" share "$W/share" >/dev/null 2>&1
+SH="$W/share/repos/me__demo"
+check "share: numbers and categories only by default" '[ "$(jq -r .title "$SH/runs.jsonl")" = null ] && [ ! -e "$SH/overrides" ] && grep -qx "TEST_FILES_CMD" "$SH/config.conf" && [ "$(jq -r .outcome "$SH/runs.jsonl")" = pr_opened ] && [ "$(jq -r .repo "$SH/runs.jsonl")" = me__demo ]'
+"${B}factory-history" share "$W/share2" --with-text >/dev/null 2>&1
+check "share --with-text: titles, and overrides with a diff against the kit" '[ "$(jq -r .title "$W/share2/repos/me__demo/runs.jsonl")" = "Add mul" ] && grep -q "^+Always use the logger" "$W/share2/repos/me__demo/overrides/prompts/feature-implement.md.diff"'
+check "share refuses a folder that is not empty" '! "${B}factory-history" share "$W/share" >/dev/null 2>&1'
 # A PR merged long ago is settled: sync keeps its line and no longer asks GitHub.
 P="$FAKE_GH_DIR/prs.json"
 jq '.[0] |= (.state = "MERGED" | .mergedAt = "2020-01-02T00:00:00Z" | .createdAt = "2020-01-01T00:00:00Z")' "$P" > "$P.tmp" && mv "$P.tmp" "$P"
@@ -573,10 +580,21 @@ jq '.[0].commits += [{oid: "later"}]' "$P" > "$P.tmp" && mv "$P.tmp" "$P"
 V1="$(grep -c "^gh pr view" "$FAKE_GH_DIR/calls.log")"
 "${B}factory-history" sync >/dev/null 2>&1
 check "sync: settled PR kept, not fetched again" '[ "$(grep -c "^gh pr view" "$FAKE_GH_DIR/calls.log")" = "$V1" ] && [ "$(jq "select(.type == \"pr\") | .commits_after_factory" $ST/history/outcomes.jsonl)" = 0 ] && [ "$(jq -r "select(.type == \"pr\") | .state" $ST/history/outcomes.jsonl)" = MERGED ]'
-printf 'AUTO_EXPORT=false\n' >> $ST/config.conf
-rm -rf "$FACTORY_HUB_DIR"
+printf 'AUTO_SYNC=false\n' >> $ST/config.conf
+V2="$(grep -c "^gh pr list --state merged" "$FAKE_GH_DIR/calls.log")"
 run good 1
-check "AUTO_EXPORT=false: recorded locally, hub untouched" '[ "$(wc -l < $ST/history/runs.jsonl | tr -d " ")" = 2 ] && [ ! -e "$FACTORY_HUB_DIR" ]'
+check "AUTO_SYNC=false: the run is recorded, no GitHub sync after it" '[ "$(wc -l < $ST/history/runs.jsonl | tr -d " ")" = 2 ] && [ "$(grep -c "^gh pr list --state merged" "$FAKE_GH_DIR/calls.log")" = "$V2" ]'
+
+echo "== prune --orphans: what nothing uses any more, never work in progress"
+setup
+mkdir -p "$FACTORY_HUB_DIR/repos/me__old.v0-export" "$WTD/feat-99"; echo x > "$WTD/feat-99/notes.txt"
+mkdir -p "$FACTORY_HUB_DIR/repos/me__gone"; echo "$W/no-such-checkout" > "$FACTORY_HUB_DIR/repos/me__gone/checkout"
+run protected
+PR_OUT="$("${B}factory-history" prune --orphans 2>&1)"
+check "lists the old export, the gone checkout and the stray folder" 'grep -q "old export .*me__old.v0-export" <<<"$PR_OUT" && grep -q "gone .*me__gone" <<<"$PR_OUT" && grep -q "stray .*feat-99" <<<"$PR_OUT"'
+check "a kept worktree of a parked run is not an orphan" '! grep -q "feat-1" <<<"$PR_OUT"'
+"${B}factory-history" prune --orphans --yes >/dev/null 2>&1
+check "--yes deletes only the old export" '[ ! -e "$FACTORY_HUB_DIR/repos/me__old.v0-export" ] && [ -f "$WTD/feat-99/notes.txt" ] && [ -d "$FACTORY_HUB_DIR/repos/me__gone" ] && [ -d "$WTD/feat-1" ]'
 
 echo "== hub: several repositories, failures they share"
 export HUB_OVERRIDE; HUB_OVERRIDE="$(mktemp -d)"

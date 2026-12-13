@@ -1,37 +1,40 @@
 #!/usr/bin/env bash
 # factory-history - what the factory did over time, for debugging and for reviews.
 #
-#   factory-history list [--last N]          recent runs, one line each
-#   factory-history show RUN_ID              one run's run.json and its files
-#   factory-history sync [--quiet]           fetch what happened next on GitHub:
+#   factory history list [--last N]          recent runs, one line each
+#   factory history show RUN_ID              one run's run.json and its files
+#   factory history sync [--quiet]           fetch what happened next on GitHub:
 #                                            PR merged/closed, review feedback, commits
 #                                            you added, reverts, root causes approved
 #                                            or rejected -> history/outcomes.jsonl
 #                                            (PRs settled for SYNC_SETTLE_DAYS are kept as is)
-#   factory-history export [--quiet]         copy this repo's history into the hub
-#                                            (HUB_DIR, default ~/.factory-hub)
-#   factory-history hub                      repositories in the hub, last export
-#   factory-history stats [--hub] [--since DATE] [--json]
+#   factory history hub                      every repository in the hub
+#   factory history share DIR [--with-text]  a copy of every repository's history to
+#                                            send or compare: numbers and categories
+#                                            only, unless --with-text (titles, review
+#                                            text, overrides with a diff, scrubbed)
+#   factory history stats [--hub] [--since DATE] [--json]
 #                                            success rates, rounds, failure categories,
 #                                            verifier rejections, denied tools, cost,
 #                                            time to merge, rework, reverts;
 #                                            --hub: every repo in the hub, by repo,
 #                                            by kit version, failures shared by repos
-# AUTO_EXPORT=true (the default) runs sync and export after every run.
-#   factory-history prune [--days N]         keep only run.json in run folders older than
+#   factory history prune [--days N]         keep only run.json in run folders older than
 #                                            N days (default RUN_RETENTION_DAYS)
+#   factory history prune --orphans [--yes]  what nothing uses any more: data of
+#                                            repositories whose checkout is gone, folders
+#                                            in WORKTREE_ROOT git does not know, exports
+#                                            from before the plugin (--yes deletes those)
+# AUTO_SYNC=true (the default) runs sync after every run.
 #
-# Files, all in .factory/local/ (never committed):
+# Files, in the hub (~/.factory-hub/repos/<owner__repo>/, never committed):
 #   runs/<run-id>/              everything a run saw and produced, incl. full transcripts
 #   runs/<run-id>/run.json      structured summary of that run
 #   history/runs.jsonl          one line per run (copy of run.json), kept forever
 #   history/outcomes.jsonl      what happened on GitHub afterwards (rewritten by sync)
-# Hub (HUB_DIR, outside every repo):
-#   repos/<owner__repo>/        runs.jsonl, outcomes.jsonl, config.conf, overrides/, meta.json
-#   kit-decisions.md            changes made to the kit itself (/factory-review kit)
+# And at the hub's top: kit-decisions.md, changes made to the kit itself (/factory:review kit).
 
 set -euo pipefail
-# Resolve symlinks (global install links these scripts into ~/.local/bin).
 SELF="$0"
 while [ -L "$SELF" ]; do
   LINK="$(readlink "$SELF")"
@@ -49,24 +52,6 @@ OUTCOMES="$H/outcomes.jsonl"
 RUNS_DIR="$FACTORY_STATE_DIR/runs"
 QUIET=0
 say() { [ "$QUIET" -eq 1 ] || log "$@"; }
-
-kit_commit() {
-  local c; c="$(git -C "$KIT" rev-parse --short=12 HEAD 2>/dev/null || echo unknown)"
-  [ -z "$(git -C "$KIT" status --porcelain -- . ':!local' 2>/dev/null)" ] || c="$c-dirty"
-  printf '%s' "$c"
-}
-
-# Folder name of this repository in the hub: owner__repo, cached in local/hub-id.
-hub_repo_id() {
-  local f="$FACTORY_STATE_DIR/hub-id" id=""
-  if [ -s "$f" ]; then cat "$f"; return 0; fi
-  id="$(gh repo view --json nameWithOwner 2>/dev/null | jq -r '.nameWithOwner // empty' 2>/dev/null || true)"
-  if [ -z "$id" ]; then
-    id="$(basename "$1")-$(printf '%s' "$1" | cksum | cut -d' ' -f1)"
-  fi
-  id="$(printf '%s' "$id" | sed 's#/#__#g; s#[^A-Za-z0-9._-]#_#g')"
-  printf '%s\n' "$id" > "$f"; printf '%s' "$id"
-}
 
 cmd="${1:-list}"; [ $# -gt 0 ] && shift
 
@@ -93,11 +78,41 @@ show)
 
 # ---------------------------------------------------------------------------
 prune)
-  DAYS="$RUN_RETENTION_DAYS"; QUIET=0
+  DAYS="$RUN_RETENTION_DAYS"; QUIET=0; ORPHANS=0; YES=0
   while [ $# -gt 0 ]; do
-    case "$1" in --days) DAYS="$2"; shift 2 ;; --quiet) QUIET=1; shift ;; *) die "unknown argument: $1" ;; esac
+    case "$1" in --days) DAYS="$2"; shift 2 ;; --quiet) QUIET=1; shift ;; --orphans) ORPHANS=1; shift ;;
+      --yes) YES=1; shift ;; *) die "unknown argument: $1" ;; esac
   done
-  [ -d "$RUNS_DIR" ] || exit 0
+  if [ "$ORPHANS" -eq 1 ]; then
+    found=0
+    for d in "$HUB_DIR"/repos/*/; do
+      d="${d%/}"; [ -d "$d" ] || continue
+      case "$d" in *.v0-export)
+        found=1
+        if [ "$YES" -eq 1 ]; then rm -rf "$d"; echo "deleted   $d (export from before the plugin)"
+        else echo "old export $d (from before the plugin; --yes deletes it)"; fi
+        continue ;; esac
+      co="$(cat "$d/checkout" 2>/dev/null || true)"
+      if [ -n "$co" ] && [ ! -e "$co/.git" ]; then
+        found=1; echo "gone      $(basename "$d"): checkout $co no longer exists; data kept in $d (delete it by hand if unwanted)"
+      fi
+    done
+    for r in "$WORKTREE_ROOT"/*/; do
+      r="${r%/}"; [ -d "$r" ] || continue
+      co="$(cat "$HUB_DIR/repos/$(basename "$r")/checkout" 2>/dev/null || true)"
+      known=""; [ -n "$co" ] && [ -e "$co/.git" ] && known="$(git -C "$co" worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p')"
+      for w in "$r"/*/; do
+        w="${w%/}"; [ -d "$w" ] || continue
+        wr="$(cd "$w" && pwd -P)"
+        printf '%s\n' "$known" | grep -qxF "$wr" && continue
+        printf '%s\n' "$known" | grep -qxF "$w" && continue
+        found=1; echo "stray     $w: not a worktree git knows; check it and delete it by hand"
+      done
+    done
+    [ "$found" -eq 1 ] || echo "nothing orphaned"
+    exit 0
+  fi
+  [ -n "$FACTORY_STATE_DIR" ] && [ -d "$RUNS_DIR" ] || exit 0
   n=0
   while IFS= read -r d; do
     [ -n "$d" ] || continue
@@ -200,57 +215,61 @@ sync)
 
 # ---------------------------------------------------------------------------
 export)
-  [ "${1:-}" = "--quiet" ] && QUIET=1
-  ROOT="$(main_root)"; cd "$ROOT"
-  [ -s "$RUNS" ] || { say "no runs recorded yet"; exit 0; }
-  ID="$(hub_repo_id "$ROOT")"
-  mkdir -p "$HUB_DIR/repos"; chmod 700 "$HUB_DIR" 2>/dev/null || true
-  DEST="$HUB_DIR/repos/$ID"; NEW="$HUB_DIR/repos/.$ID.tmp.$$"
-  rm -rf "$NEW"; mkdir -p "$NEW"
-  if [ "$HUB_INCLUDE_TEXT" = true ]; then STRIP='.'; else STRIP='del(.title, .reason, .feedback)'; fi
-  jq -c --arg repo "$ID" ". + {repo: \$repo} | $STRIP" "$RUNS" > "$NEW/runs.jsonl"
-  if [ -s "$OUTCOMES" ]; then jq -c --arg repo "$ID" ". + {repo: \$repo} | $STRIP" "$OUTCOMES" > "$NEW/outcomes.jsonl"
-  else : > "$NEW/outcomes.jsonl"; fi
-  # Your settings for this repo: which defaults did not fit, and what you told the agents.
-  if [ -f "$FACTORY_STATE_DIR/config.conf" ]; then
-    if [ "$HUB_INCLUDE_TEXT" = true ]; then
-      grep -E '^[A-Z_][A-Z0-9_]*=' "$FACTORY_STATE_DIR/config.conf" | scrub_secrets > "$NEW/config.conf" || true
-    else
-      grep -oE '^[A-Z_][A-Z0-9_]*=' "$FACTORY_STATE_DIR/config.conf" | sed 's/=$//' > "$NEW/config.conf" || true
+  # Kept for one release: the data already lives in the hub.
+  say "nothing to export: the history already lives in the hub ($FACTORY_STATE_DIR). To send a copy: factory history share DIR" ;;
+
+# ---------------------------------------------------------------------------
+share)
+  [ $# -ge 1 ] || die "usage: factory history share DIR [--with-text]"
+  OUTD="$1"; shift; TEXT=0
+  [ "${1:-}" = "--with-text" ] && TEXT=1
+  [ ! -e "$OUTD" ] || [ -z "$(ls -A "$OUTD" 2>/dev/null)" ] || die "$OUTD exists and is not empty"
+  if [ "$TEXT" -eq 1 ]; then STRIP='.'; else STRIP='del(.title, .reason, .feedback)'; fi
+  n=0
+  for d in "$HUB_DIR"/repos/*/; do
+    d="${d%/}"; ID="$(basename "$d")"
+    [ -s "$d/history/runs.jsonl" ] || continue
+    NEW="$OUTD/repos/$ID"; mkdir -p "$NEW"
+    jq -c --arg repo "$ID" ". + {repo: \$repo} | $STRIP" "$d/history/runs.jsonl" | scrub_secrets > "$NEW/runs.jsonl"
+    if [ -s "$d/history/outcomes.jsonl" ]; then jq -c --arg repo "$ID" ". + {repo: \$repo} | $STRIP" "$d/history/outcomes.jsonl" | scrub_secrets > "$NEW/outcomes.jsonl"
+    else : > "$NEW/outcomes.jsonl"; fi
+    # The repository's settings: which defaults did not fit, and what you told the agents.
+    if [ -f "$d/config.conf" ]; then
+      if [ "$TEXT" -eq 1 ]; then grep -E '^[A-Z_][A-Z0-9_]*=' "$d/config.conf" | scrub_secrets > "$NEW/config.conf" || true
+      else grep -oE '^[A-Z_][A-Z0-9_]*=' "$d/config.conf" | sed 's/=$//' > "$NEW/config.conf" || true; fi
     fi
-  fi
-  n_over=0
-  if [ "$HUB_INCLUDE_TEXT" = true ]; then
-    for d in prompts settings; do
-      for f in "$FACTORY_STATE_DIR/$d"/*; do
-        [ -f "$f" ] || continue
-        mkdir -p "$NEW/overrides/$d"; b="$(basename "$f")"
-        scrub_secrets < "$f" > "$NEW/overrides/$d/$b"
-        if [ -f "$KIT/$d/$b" ]; then diff -u "$KIT/$d/$b" "$f" | scrub_secrets > "$NEW/overrides/$d/$b.diff" || true
-        else echo "(no file of this name in the kit: added by this repo)" > "$NEW/overrides/$d/$b.diff"; fi
-        n_over=$((n_over + 1))
+    if [ "$TEXT" -eq 1 ]; then
+      for sub in prompts settings templates; do
+        for f in "$d/$sub"/*; do
+          [ -f "$f" ] || continue
+          mkdir -p "$NEW/overrides/$sub"; b="$(basename "$f")"
+          scrub_secrets < "$f" > "$NEW/overrides/$sub/$b"
+          if [ -f "$KIT/$sub/$b" ]; then diff -u "$KIT/$sub/$b" "$f" | scrub_secrets > "$NEW/overrides/$sub/$b.diff" || true
+          else echo "(no file of this name in the kit: added by this repo)" > "$NEW/overrides/$sub/$b.diff"; fi
+        done
       done
-    done
-  fi
-  jq -n --arg id "$ID" --arg root "$ROOT" --arg kit "$(kit_commit)" \
-     --arg remote "$(git -C "$KIT" remote get-url origin 2>/dev/null || true)" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-     --argjson runs "$(wc -l < "$NEW/runs.jsonl" | tr -d ' ')" --argjson outs "$(wc -l < "$NEW/outcomes.jsonl" | tr -d ' ')" \
-     --argjson over "$n_over" --arg text "$HUB_INCLUDE_TEXT" \
-     '{repo: $id, path: $root, kit_commit: $kit, kit_remote: $remote, exported_at: $at,
-       runs: $runs, outcomes: $outs, overrides: $over, include_text: ($text == "true")}' > "$NEW/meta.json"
-  rm -rf "$DEST.old"; [ -d "$DEST" ] && mv "$DEST" "$DEST.old"
-  mv "$NEW" "$DEST"; rm -rf "$DEST.old"
-  say "exported $(jq .runs "$DEST/meta.json") run(s) to $DEST" ;;
+    fi
+    jq -n --arg id "$ID" --arg kit "$(kit_version)" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+       --argjson runs "$(wc -l < "$NEW/runs.jsonl" | tr -d ' ')" --argjson outs "$(wc -l < "$NEW/outcomes.jsonl" | tr -d ' ')" \
+       --argjson text "$TEXT" \
+       '{repo: $id, kit: $kit, shared_at: $at, runs: $runs, outcomes: $outs, include_text: ($text == 1)}' > "$NEW/meta.json"
+    n=$((n + 1))
+  done
+  say "shared $n repositor$( [ "$n" = 1 ] && echo y || echo ies) to $OUTD$( [ "$TEXT" -eq 1 ] || echo ' (numbers and categories only)')" ;;
 
 # ---------------------------------------------------------------------------
 hub)
   echo "hub: $HUB_DIR"
-  [ -d "$HUB_DIR/repos" ] || { echo "(empty: runs are exported here after each run when AUTO_EXPORT=true)"; exit 0; }
-  printf '%-40s %6s %9s %-18s %s\n' REPO RUNS OUTCOMES KIT EXPORTED
-  for m in "$HUB_DIR"/repos/*/meta.json; do
-    [ -f "$m" ] || continue
-    jq -r '[.repo, (.runs | tostring), (.outcomes | tostring), .kit_commit, .exported_at] | @tsv' "$m" \
-      | while IFS="$(printf '\t')" read -r a b c d e; do printf '%-40s %6s %9s %-18s %s\n' "$a" "$b" "$c" "$d" "$e"; done
+  [ -d "$HUB_DIR/repos" ] || { echo "(empty: run /factory:setup in a repository)"; exit 0; }
+  printf '%-40s %6s %9s %-20s %s\n' REPO RUNS OUTCOMES LAST-RUN CHECKOUT
+  for d in "$HUB_DIR"/repos/*/; do
+    d="${d%/}"; [ -d "$d" ] || continue
+    case "$d" in *.v0-export) continue ;; esac
+    runs=0; outs=0; last="-"
+    [ -s "$d/history/runs.jsonl" ] && { runs="$(wc -l < "$d/history/runs.jsonl" | tr -d ' ')"; last="$(tail -n 1 "$d/history/runs.jsonl" | jq -r '.started_at // "-"' | cut -c1-16)"; }
+    [ -s "$d/history/outcomes.jsonl" ] && outs="$(wc -l < "$d/history/outcomes.jsonl" | tr -d ' ')"
+    co="$(cat "$d/checkout" 2>/dev/null || echo -)"; [ "$co" = - ] || [ -e "$co/.git" ] || co="$co (gone)"
+    printf '%-40s %6s %9s %-20s %s\n' "$(basename "$d")" "$runs" "$outs" "$last" "$co"
   done
   if [ -f "$HUB_DIR/kit-decisions.md" ]; then echo "kit decisions: $HUB_DIR/kit-decisions.md"; fi ;;
 
@@ -262,11 +281,16 @@ stats)
   done
   if [ "$HUB" -eq 1 ]; then
     TMPS="$(mktemp -d "${TMPDIR:-/tmp}/factory-hub.XXXXXX")"; trap 'rm -rf "$TMPS"' EXIT
-    cat "$HUB_DIR"/repos/*/runs.jsonl > "$TMPS/runs.jsonl" 2>/dev/null || true
-    cat "$HUB_DIR"/repos/*/outcomes.jsonl > "$TMPS/outcomes.jsonl" 2>/dev/null || true
+    : > "$TMPS/runs.jsonl"; : > "$TMPS/outcomes.jsonl"
+    for d in "$HUB_DIR"/repos/*/; do
+      d="${d%/}"; [ -s "$d/history/runs.jsonl" ] || continue
+      jq -c --arg repo "$(basename "$d")" '. + {repo: $repo}' "$d/history/runs.jsonl" >> "$TMPS/runs.jsonl"
+      [ -s "$d/history/outcomes.jsonl" ] && jq -c --arg repo "$(basename "$d")" '. + {repo: $repo}' "$d/history/outcomes.jsonl" >> "$TMPS/outcomes.jsonl"
+    done
     RUNS="$TMPS/runs.jsonl"; OUTCOMES="$TMPS/outcomes.jsonl"
     [ -s "$RUNS" ] || { echo "the hub $HUB_DIR has no runs yet"; exit 0; }
   else
+    [ -n "$FACTORY_STATE_DIR" ] || die "not inside a repository (use --hub for every repository)"
     [ -s "$RUNS" ] || { echo "no runs recorded yet"; exit 0; }
     [ -f "$OUTCOMES" ] || : > "$OUTCOMES"
   fi
@@ -370,8 +394,8 @@ stats)
        "", "Failures shared by several repositories (likely the kit):",
        (if (.shared_failures | length) == 0 then "  (none)" else (.shared_failures[] | "  \(.count | tostring | .[0:6])  \(.key)  in \(.repos | join(", "))") end))
      else empty end)' <<<"$STATS"
-  [ -s "$OUTCOMES" ] || echo $'\n(no GitHub outcomes yet: run factory-history sync)' ;;
+  [ -s "$OUTCOMES" ] || echo $'\n(no GitHub outcomes yet: run factory history sync)' ;;
 
--h|--help|help) sed -n '2,36p' "$0" | sed 's/^# \{0,1\}//' ;;
+-h|--help|help) sed -n '2,38p' "$0" | sed 's/^# \{0,1\}//' ;;
 *) die "unknown command: $cmd (see --help)" ;;
 esac

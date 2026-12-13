@@ -180,7 +180,7 @@ load_config() {
   USE_CAFFEINATE=true; NOTIFY=true
   RUN_RETENTION_DAYS=90
   MAX_TEST_LINES=800; GENERATED_GLOBS="**/__snapshots__/** **/*.snap"
-  AUTO_EXPORT=true; HUB_INCLUDE_TEXT=true; SYNC_SETTLE_DAYS=30
+  AUTO_SYNC=true; SYNC_SETTLE_DAYS=30
   CLAUDE_PREFLIGHT=true; CLAUDE_PREFLIGHT_MODEL="haiku"
   REVIEW_REMINDER_RUNS=10
   REVIEW_COMMENTS_FROM=everyone; REVIEW_BOTS=false
@@ -196,6 +196,7 @@ load_config() {
   HUB_DIR="$hub"
   [ -n "${FACTORY_CLAUDE_BIN:-}" ] && CLAUDE_BIN="$FACTORY_CLAUDE_BIN"
   [ -n "${FACTORY_WORKTREE_ROOT:-}" ] && WORKTREE_ROOT="$FACTORY_WORKTREE_ROOT"
+  # shellcheck disable=SC2088  # a literal ~/ prefix from a config file, expanded here
   case "$WORKTREE_ROOT" in "~/"*) WORKTREE_ROOT="${HOME:-~}/${WORKTREE_ROOT#\~/}" ;; esac
   [ -d "$WORKTREE_ROOT" ] && WORKTREE_ROOT="$(cd "$WORKTREE_ROOT" && pwd -P)"
   if [ -n "$FACTORY_REPO_KEY" ]; then FACTORY_WORKTREES="$WORKTREE_ROOT/$FACTORY_REPO_KEY"; else FACTORY_WORKTREES=""; fi

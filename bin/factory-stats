@@ -10,7 +10,7 @@
 #   factory-stats --json            the same numbers as JSON
 #
 # GitHub results (merges, reviews, reverts) come from history/outcomes.jsonl, which
-# every run refreshes (AUTO_EXPORT); `factory-history sync` refreshes it by hand.
+# every run refreshes (AUTO_SYNC); `factory history sync` refreshes it by hand.
 # Cost is Claude Code's own estimate per call (total_cost_usd), API-equivalent: on a
 # subscription it shows relative cost, not a bill.
 

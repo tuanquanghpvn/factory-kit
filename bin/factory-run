@@ -125,10 +125,9 @@ finalize_run() { # exit code
          tries=$((tries + 1)); [ "$tries" -lt 120 ] || { rm -rf "$ST/history/.lock"; continue; }; sleep 1
        done
        jq -c . "$RJ" >> "$ST/history/runs.jsonl"
-       if [ "$AUTO_EXPORT" = true ]; then
-         # Read-only GitHub calls, then a local copy into the hub. Never fails the run.
-         "$KIT/bin/factory-history" sync --quiet || log "history sync failed (run $KIT/bin/factory-history sync to see why)"
-         "$KIT/bin/factory-history" export --quiet || log "export to the hub failed (run $KIT/bin/factory-history export to see why)"
+       if [ "$AUTO_SYNC" = true ]; then
+         # Read-only GitHub calls: what happened to earlier PRs. Never fails the run.
+         "$KIT/bin/factory-history" sync --quiet || log "history sync failed (run \`factory history sync\` to see why)"
        fi
        rmdir "$ST/history/.lock" 2>/dev/null || true ;;
   esac
