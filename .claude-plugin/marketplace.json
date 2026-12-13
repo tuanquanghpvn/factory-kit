@@ -1,0 +1,12 @@
+{
+  "name": "factory-template",
+  "owner": { "name": "tuanquanghpvn", "url": "https://github.com/tuanquanghpvn" },
+  "description": "The factory plugin: GitHub issues built into draft PRs on your own machine, with superpowers.",
+  "plugins": [
+    {
+      "name": "factory",
+      "source": "./",
+      "description": "Turn a description into a GitHub issue, then build issues into draft PRs in the background, with deterministic checks and a fresh verifier. Never merges."
+    }
+  ]
+}

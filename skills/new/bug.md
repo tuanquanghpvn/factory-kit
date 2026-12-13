@@ -45,9 +45,9 @@ Copy into the task list:
      payloads or customer identifiers. Describe values or replace them with synthetic ones
      of the same shape.
 
-3. **Draft the report from the template.** Copy `.factory/templates/bug-report.md` (or the
-   override in `.factory/local/templates/bug-report.md`, if there is one) to
-   `.factory/local/docs/bugs/<YYYY-MM-DD>-<slug>.md` (ignored by git) and fill in every
+3. **Draft the report from the template.** Copy `<kit>/templates/bug-report.md` (or the
+   override in the data folder's `templates/bug-report.md`, if there is one) to
+   `<docs.bugs>/<YYYY-MM-DD>-<slug>.md` (out of git) and fill in every
    section; replace each guidance comment with the content. Sections marked `required:`
    must be filled, or `factory-bug` refuses the report. Keep suspicions in Notes, each
    marked as a guess. Ask the human to confirm or correct **Expected behavior** in
@@ -67,13 +67,13 @@ Copy into the task list:
    - `gate`: `full` by default.
 
 6. **Wait for approval.** Then create the issue; the script fills in
-   `.factory/templates/issue-bug.md` (or its override) with the report:
+   `<kit>/templates/issue-bug.md` (or its override) with the report:
    ```bash
-   .factory/bin/factory-bug --report .factory/local/docs/bugs/<file>.md --title "<title>" \
+   factory-bug --report <docs.bugs>/<file>.md --title "<title>" \
      --done-when "<done_when>" [--origin N] [--gate full] [--hold]
    ```
 
-7. **Report** the issue URL and what happens next: `/factory-run` investigates and posts the
+7. **Report** the issue URL and what happens next: `/factory:run` investigates and posts the
    root cause on the issue; the human reads it, comments to steer if needed, and approves
-   by putting the `factory:ready-to-implement` label back; `/factory-run` again (or a batch
+   by putting the `factory:ready-to-implement` label back; `/factory:run` again (or a batch
    started with `all`, which picks it up by itself) fixes it and opens a draft PR.

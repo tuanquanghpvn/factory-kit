@@ -4,7 +4,7 @@ Talk with the human first, then start the work in the background with `factory-b
 watch it, and report the results. Each issue runs in its own worktree with its own Claude
 sessions; this session only starts, watches and reports.
 
-**Never run `.factory/bin/factory-run` without `--dry-run` from this session.** A run takes
+**Never run `factory-run` without `--dry-run` from this session.** A run takes
 from minutes to an hour and would block or time out here. Always go through
 `factory-batch`.
 
@@ -36,10 +36,10 @@ Copy into the task list:
 
 ## 1. Look before proposing
 
-Run `.factory/bin/factory-status` and `.factory/bin/factory-batch status --json`.
+Run `factory-status` and `factory-batch status --json`.
 
 - A batch is already running: report it. To add issues to it:
-  `.factory/bin/factory-batch add N ...`.
+  `factory-batch add N ...`.
 - The decisions waiting for the human (draft PRs and root causes) have reached the limit:
   say so first. A batch would start nothing until the human reviews or approves.
 
@@ -57,13 +57,13 @@ the order they would run, and how. Then wait for the human's answer.
 
 ## 3. Check the issues
 
-For each named issue, run `.factory/bin/factory-run --dry-run N`. It changes nothing and
+For each named issue, run `factory-run --dry-run N`. It changes nothing and
 catches an edited spec (hash mismatch), an untrusted author or a missing label. Report the
 problems and leave those issues out. (`--all` checks each issue when it reaches it.)
 
 ## 4. Start
 
-Run `.factory/bin/factory-batch start ...`. It first makes one tiny `claude -p` call to
+Run `factory-batch start ...`. It first makes one tiny `claude -p` call to
 check that Claude Code starts here, then returns at once with a batch id.
 
 If it answers `Claude Code did not start: <reason>`, nothing was started or claimed.
@@ -74,7 +74,7 @@ follow that batch: status, logs, stop and statistics only read files.
 
 ## 5. Watch
 
-Run `.factory/bin/factory-batch wait` as a **background** command (run_in_background), so
+Run `factory-batch wait` as a **background** command (run_in_background), so
 this session is told when the batch ends. Then tell the human in two or three lines what
 started, one at a time or in parallel, and that they can keep working or ask for progress
 at any time (section Progress below answers that). If the session closes, the batch keeps
@@ -103,9 +103,9 @@ When the human has reviewed a draft PR and wants the factory to address their co
    comments only with `REVIEW_BOTS=true`.
 2. The human starts it. When they ask you to address the review on a PR or an issue
    ("address the comments on 57"), that is the explicit request: run
-   `.factory/bin/factory-batch review 57`. The number may be the PR's or the issue's; it
+   `factory-batch review 57`. The number may be the PR's or the issue's; it
    labels the issue `factory:changes-requested` and starts it (or adds it to the running
-   batch). They can also add the label on GitHub and run `/factory-run`.
+   batch). They can also add the label on GitHub and run `/factory:run`.
 3. Review changes run before new work, and the review limit does not hold them back.
 
 The agent works through the comments with `superpowers:receiving-code-review`: each one is
@@ -116,23 +116,23 @@ back to `factory:awaiting-review`.
 
 ## Progress
 
-`.factory/bin/factory-batch status --json`. For each running issue: number, title, current
+`factory-batch status --json`. For each running issue: number, title, current
 step and time on it; then the queue; then finished issues with outcome and PR link.
 
 The steps: 3 worktree, 4 claim, 5 and 6 bug investigation and its checks, 7 implementer or
 fixer, 8 deterministic checks, 9 fresh verifier, 10 draft PR. The number after the dot is
 the round (`8.2` = checks, round 2).
 
-Details of one issue: `.factory/bin/factory-batch log N` (add `--lines 200` for more).
+Details of one issue: `factory-batch log N` (add `--lines 200` for more).
 
 For what needs the human across everything (PRs to review, root causes to approve) or the
-numbers over time, point to `/factory-stats`.
+numbers over time, point to `/factory:stats`.
 
 ## Stop
 
-- "Stop after the current one": `.factory/bin/factory-batch stop`. The running issues
+- "Stop after the current one": `factory-batch stop`. The running issues
   finish and nothing new starts.
-- "Stop now": confirm first, then `.factory/bin/factory-batch stop --now`. Running issues
+- "Stop now": confirm first, then `factory-batch stop --now`. Running issues
   are stopped and handed back (`factory:needs-info`, reason `stopped_by_user`) and their
   worktrees are kept; an issue not yet claimed stays ready. To run a handed-back issue
-  again: `.factory/bin/factory-release N`, then start it.
+  again: `factory-release N`, then start it.

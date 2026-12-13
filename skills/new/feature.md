@@ -29,6 +29,12 @@ Copy into the task list:
    - Invoke `superpowers:brainstorming` with the human's description as the idea. Follow it
      fully: its questions, the design sections, the human's approval, the spec file. It
      ends by invoking `superpowers:writing-plans`; follow that too.
+   - **Where the two files go:** save the spec in `docs.specs` and the plan in `docs.plans`
+     from `factory-status --paths` (the data folder, out of git), with the names the
+     superpowers skills would use, and **do not commit them**, even where the skills say
+     to: the issue carries both, and the factory commits them in its PR (`SPEC_IN_PR`).
+     If the human asks to keep them in the repository instead, save them where the skills
+     say and leave committing to the human.
    - At the **Execution Handoff** of `writing-plans`, ask the human to review the plan and
      choose **Subagent-driven** or **Native**, as the skill says, but **do not invoke the
      execution sub-skill and do not implement anything here**: the factory implements, on
@@ -37,15 +43,16 @@ Copy into the task list:
    - If the human stops before approving the design or the plan, stop too: no issue
      without both approvals.
 
-1. **Find the two files.** Use the paths the human gave, if any. Otherwise look, newest
-   first, in `docs/superpowers/specs/` and `docs/superpowers/plans/`, then in the
-   local-only folders `.factory/local/docs/specs/` and `.factory/local/docs/plans/`. Show both paths.
+1. **Find the two files.** Use the paths the human gave, if any (relative to the current
+   folder, which may be a linked worktree). Otherwise look, newest first, in `docs.specs`
+   and `docs.plans` from `factory-status --paths`, then in `docs/superpowers/specs/` and
+   `docs/superpowers/plans/`. Show both paths.
 
 2. **Estimate the size before anything is built.** A run that grows past a limit is
    handed back only after the agent has done all the work, so catch it here.
    - Read the limits: `MAX_CHANGED_LINES` (code), `MAX_TEST_LINES` (tests) and
-     `PROTECTED_GLOBS` from `.factory/local/config.conf` (an uncommented line wins), else
-     from `.factory/defaults.conf`. Lines are counted as added plus removed; lockfiles and
+     `PROTECTED_GLOBS` from `config.conf` in the data folder (an uncommented line wins),
+     else from the kit's `defaults.conf`. Lines are counted as added plus removed; lockfiles and
      snapshots are not counted.
    - Go through the plan task by task. For each, list the files it creates or changes and
      a rough number of changed lines, code and tests apart. Use the plan's own code blocks
@@ -77,11 +84,11 @@ Copy into the task list:
 
 4. **Wait for approval** of that draft. Apply any edits the human makes.
 
-5. **Create the issue.** The script fills in `.factory/templates/issue-feature.md` (or the
-   override in `.factory/local/templates/`); preview the body with `--dry-run` if the human
+5. **Create the issue.** The script fills in `<kit>/templates/issue-feature.md` (or the
+   override in the data folder's `templates/`); preview the body with `--dry-run` if the human
    wants to see it.
    ```bash
-   .factory/bin/factory-feature --spec <spec> --plan <plan> --title "<title>" \
+   factory-feature --spec <spec> --plan <plan> --title "<title>" \
      --done-when "<done_when>" --gate <gate> --execution <execution> [--no-test] [--hold]
    ```
    Add `--hold` if the human wants the issue created but not queued yet.
@@ -92,5 +99,5 @@ Copy into the task list:
    k, by adding the `factory:ready-to-implement` label to its issue.
 
 6. **Report** the issue URL (for a split: every part, in order, and which one is queued),
-   and that `/factory-run` (on this machine or another one with the factory installed)
+   and that `/factory:run` (on this machine or another one with the factory installed)
    will pick it up. Do not start implementing in this session.

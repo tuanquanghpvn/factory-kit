@@ -290,9 +290,30 @@ FR="$(cd "$W/fresh" && "${B}factory-status" --check 2>&1)"; FR_RC=$?
 check "not set up yet: says to run /factory:setup" '[ "$FR_RC" = 3 ] && grep -q "/factory:setup" <<<"$FR"'
 check "the runner refuses a repository that is not set up" '! (cd "$W/fresh" && "${B}factory-run" --dry-run 1 >/dev/null 2>&1)'
 
+echo "== the terminal command finds the installed plugin"
+setup
+mkdir -p "$CLAUDE_CONFIG_DIR/plugins"
+jq -n --arg p "$KIT_SRC" '{version: 2, plugins: {"factory@factory-template": [{scope: "user", installPath: $p, version: "1.0.0"}]}}' > "$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json"
+TC="$("$FACTORY_HUB_DIR/bin/factory" status --paths 2>&1)"
+check "factory <command> runs the installed plugin's factory-<command>" '[ "$(jq -r .kit <<<"$TC")" = "$(cd "$KIT_SRC" && pwd -P)" ]'
+"$FACTORY_HUB_DIR/bin/factory" > "$W/commands.txt" 2>&1
+check "factory alone lists the commands" 'grep -q "^  run " "$W/commands.txt" && grep -q "^  init " "$W/commands.txt"'
+rm "$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json"
+NO="$("$FACTORY_HUB_DIR/bin/factory" status 2>&1)"; NO_RC=$?
+check "not installed: exit 3 with the install steps" '[ "$NO_RC" = 3 ] && grep -q "claude plugin install factory@factory-template" <<<"$NO"'
+check "FACTORY_KIT_DIR points it at a development clone" 'FACTORY_KIT_DIR="$KIT_SRC" "$FACTORY_HUB_DIR/bin/factory" status --check >/dev/null'
+check "an unknown or odd command is refused" '! FACTORY_KIT_DIR="$KIT_SRC" "$FACTORY_HUB_DIR/bin/factory" "../x" >/dev/null 2>&1 && ! FACTORY_KIT_DIR="$KIT_SRC" "$FACTORY_HUB_DIR/bin/factory" nosuch >/dev/null 2>&1'
+
+echo "== the repository is a plugin and its own marketplace"
+PJ="$KIT_SRC/.claude-plugin/plugin.json"; MJ="$KIT_SRC/.claude-plugin/marketplace.json"
+check "plugin.json: name factory, a semver version" 'jq -e ".name == \"factory\" and (.version | test(\"^[0-9]+\\\\.[0-9]+\\\\.[0-9]+$\"))" "$PJ" >/dev/null'
+check "marketplace.json: factory-template, one entry from the root" 'jq -e ".name == \"factory-template\" and .owner.name != null and (.plugins | length) == 1 and .plugins[0].name == \"factory\" and .plugins[0].source == \"./\"" "$MJ" >/dev/null'
+check "no hooks/hooks.json: the guard hook must not run in the user's own sessions" '[ ! -e "$KIT_SRC/hooks/hooks.json" ]'
+check "the kit version comes from plugin.json" '( . "$KIT_SRC/lib/common.sh"; case "$(kit_version)" in "$(jq -r .version "$PJ")"*) exit 0 ;; *) exit 1 ;; esac )'
+
 echo "== skills follow the Claude Code skill format"
 SK="$KIT_SRC/skills"
-check "exactly five skills" '[ "$(ls "$SK" | LC_ALL=C sort | tr "\n" " ")" = "factory-new factory-review factory-run factory-setup factory-stats " ]'
+check "exactly five skills, named for /factory:<name>" '[ "$(ls "$SK" | LC_ALL=C sort | tr "\n" " ")" = "new review run setup stats " ]'
 for d in "$SK"/*/; do
   n="$(basename "$d")"; f="$d/SKILL.md"
   fm="$(awk 'NR == 1 && $0 != "---" { exit 1 } NR > 1 && $0 == "---" { exit } NR > 1 { print }' "$f")"
@@ -307,7 +328,9 @@ for d in "$SK"/*/; do
   nested=""; for g in "$d"*.md; do b="$(basename "$g")"; [ "$b" = SKILL.md ] && continue; head -n 1 "$g" | grep -q "^---$" && nested="$nested $b"; [ "$(wc -l < "$g")" -le 100 ] || grep -q "^## Contents" "$g" || nested="$nested $b(no contents)"; done
   check "$n: supporting files are plain markdown; long ones start with contents" '[ -z "$nested" ]'
 done
-check "run, review and setup are only started by the human; new and stats may be suggested" 'for n in factory-run factory-review factory-setup; do grep -qx "disable-model-invocation: true" "$SK/$n/SKILL.md" || exit 1; done && ! grep -q "disable-model-invocation" "$SK/factory-new/SKILL.md" "$SK/factory-stats/SKILL.md"'
+check "run, review and setup are only started by the human; new and stats may be suggested" 'for n in run review setup; do grep -qx "disable-model-invocation: true" "$SK/$n/SKILL.md" || exit 1; done && ! grep -q "disable-model-invocation" "$SK/new/SKILL.md" "$SK/stats/SKILL.md"'
+check "skills call the scripts by name (the plugin puts bin/ on PATH), never .factory/bin" '! grep -rq "\.factory/bin/factory-" "$SK" && grep -q "factory-feature --spec" "$SK/new/feature.md" && grep -q "factory-batch start" "$SK/run/run.md" && grep -q "factory-status --check" "$SK/run/SKILL.md"'
+check "skills name each other as /factory:<name>" '! grep -rqE "(^|[^a-zA-Z])/factory-(new|run|stats|review|setup)\b" "$SK"'
 
 echo "== SPEC_IN_PR=false + REMOTE_CLAIM=false: only the code change leaves the machine"
 setup
