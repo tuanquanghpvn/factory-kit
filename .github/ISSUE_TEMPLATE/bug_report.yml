@@ -1,0 +1,51 @@
+name: Bug report
+description: The factory did something wrong, or failed.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Check [troubleshooting](https://github.com/tuanquanghpvn/factory-template/blob/main/docs/troubleshooting.md) first.
+        **Remove secrets and private code** from anything you paste: run logs can contain both.
+        Security problems go to the [private form](https://github.com/tuanquanghpvn/factory-template/security/advisories/new), not here.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: And what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps
+      description: The commands or skills you ran (`/factory:run 12`, `factory batch`, ...).
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Output
+      description: The message, the hand-back comment, or the relevant part of `run.json` / the run log.
+      render: text
+  - type: input
+    id: factory
+    attributes:
+      label: Factory version
+      description: The first line of `factory status`.
+    validations:
+      required: true
+  - type: input
+    id: claude
+    attributes:
+      label: Claude Code and superpowers versions
+      description: "`claude --version`, and the superpowers version from `claude plugin list`."
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: OS
+      description: For example macOS 15.2.
+    validations:
+      required: true

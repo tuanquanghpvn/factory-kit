@@ -1,0 +1,88 @@
+name: release
+
+# Tags and publishes a release when main carries a version that has no tag yet.
+#
+# Runs after the "test" workflow has passed for a push to main, on the commit it tested.
+# The version is "version" in .claude-plugin/plugin.json; CHANGELOG.md must have a dated
+# section for it (tests/release/release.py checks both on every push). The release:
+#   1. `claude plugin tag --push` validates the plugin and pushes factory--v<version>
+#   2. a GitHub Release with that CHANGELOG.md section as its notes
+# A version that is already tagged and released does nothing, so ordinary pushes to main
+# are no-ops; a release whose tag was pushed but whose GitHub Release failed is finished
+# by the next run (or by running this workflow by hand).
+on:
+  workflow_run:
+    workflows: [test]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:       # retry a release by hand (main only)
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == 'main' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
+    permissions:
+      contents: write        # push the tag and create the release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 0     # every tag
+
+      - name: Version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 tests/release/release.py check
+          v="$(python3 tests/release/release.py version)"
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          if python3 tests/release/release.py tagged "$v"; then tag=false; else tag=true; fi
+          if gh release view "factory--v$v" >/dev/null 2>&1; then rel=false; else rel=true; fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "release=$rel" >> "$GITHUB_OUTPUT"
+          if [ "$tag$rel" = falsefalse ]; then
+            echo "factory $v is already released: nothing to do." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.version.outputs.tag == 'true'
+        with:
+          node-version: 22
+
+      - name: Tag
+        if: steps.version.outputs.tag == 'true'
+        run: |
+          npm install -g @anthropic-ai/claude-code
+          claude --version
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          claude plugin tag --push -m "factory %s" .
+
+      - name: GitHub Release
+        if: steps.version.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          python3 tests/release/release.py notes "$VERSION" > "$RUNNER_TEMP/notes.md"
+          {
+            echo
+            echo "**Install:** \`claude plugin marketplace add $GITHUB_REPOSITORY\`, then \`claude plugin install factory@factory-template\`."
+            echo "**Update:** \`claude plugin update factory@factory-template\`."
+          } >> "$RUNNER_TEMP/notes.md"
+          gh release create "factory--v$VERSION" --verify-tag --title "factory $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
+          echo "Released [factory $VERSION]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/factory--v$VERSION)." >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,13 @@
+# Secret scanning (gitleaks, in .github/workflows/secrets.yml): the default rules, minus the
+# fake credentials that the tests use to check that the factory scrubs secrets.
+title = "factory-template"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Fake secrets in the scrubbing tests"
+regexes = [
+  '''AKIAABCDEFGHIJKLMNOP''',
+  '''ghp_abcdefghijklmnopqrstuvwxyz0123456789''',
+]

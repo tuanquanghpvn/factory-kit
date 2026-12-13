@@ -2,14 +2,22 @@ name: test
 
 on:
   push:            # every branch: release branches are tested before they reach main
-  pull_request:
+  pull_request:    # pull requests from forks
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  # A newer push to the same branch replaces the run of the older one.
+  group: test-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
     name: tests (${{ matrix.os }})
+    # A pull request from a branch of this repository is already tested by its push.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     strategy:
       fail-fast: false
       matrix:
@@ -18,9 +26,11 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
 
@@ -45,18 +55,28 @@ jobs:
         run: bash tests/run.sh
 
   shellcheck:
+    name: shellcheck and actionlint
     runs-on: ubuntu-latest
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: shellcheck
         run: shellcheck -x -S warning bin/* lib/*.sh install.sh gates.sh prove-test.sh hooks/guard.sh tests/run.sh tests/fake/*
+      - name: actionlint (the workflows, and shellcheck on their scripts)
+        run: pipx run --spec actionlint-py==1.7.12 actionlint
 
   plugin:
-    name: plugin manifest
+    name: plugin manifest and release
     runs-on: ubuntu-latest
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0          # the release tags, to check the version does not go back
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
       - name: Install Claude Code
@@ -66,13 +86,20 @@ jobs:
           claude --version
           claude plugin validate --strict .
           claude plugin validate --strict .claude-plugin/marketplace.json
+      - name: Version and changelog agree
+        run: python3 tests/release/release.py check
+      - name: The release tag would be accepted
+        run: claude plugin tag --dry-run --force .
 
   docs:
     name: documentation
     runs-on: ubuntu-latest
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
       - name: Links and anchors

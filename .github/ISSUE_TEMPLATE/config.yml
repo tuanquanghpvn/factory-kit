@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/tuanquanghpvn/factory-template/security/advisories/new
+    about: Privately, please. See SECURITY.md.
+  - name: Documentation
+    url: https://github.com/tuanquanghpvn/factory-template/tree/main/docs
+    about: Set-up, configuration, troubleshooting.

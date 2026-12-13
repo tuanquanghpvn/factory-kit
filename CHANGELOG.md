@@ -39,7 +39,13 @@ The factory becomes a Claude Code plugin. Moving an existing install:
   on a machine.
 - `factory history share DIR [--with-text]` and `factory history prune --orphans`.
 - Batches keep the plugin version, repository and data folder they started with.
-- CI validates the plugin and the marketplace with `claude plugin validate --strict`.
+- CI validates the plugin and the marketplace with `claude plugin validate --strict`,
+  lints the workflows, and scans for committed secrets (gitleaks).
+- Releases are automatic: when `main` carries a version without a tag, the `release`
+  workflow runs `claude plugin tag --push` and publishes a GitHub Release with the
+  changelog section ([Releasing](docs/development.md#releasing)).
+- MIT license, `CONTRIBUTING.md`, `SECURITY.md` (private vulnerability reports), issue and
+  pull request templates.
 
 ### Changed
 

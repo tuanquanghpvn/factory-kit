@@ -6,5 +6,6 @@
   "author": { "name": "tuanquanghpvn", "url": "https://github.com/tuanquanghpvn" },
   "homepage": "https://github.com/tuanquanghpvn/factory-template",
   "repository": "https://github.com/tuanquanghpvn/factory-template",
+  "license": "MIT",
   "keywords": ["factory", "superpowers", "github", "issues", "pull-requests", "worktrees", "automation"]
 }

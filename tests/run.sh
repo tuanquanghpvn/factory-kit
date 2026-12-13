@@ -351,6 +351,36 @@ check "the factory runs after the migration" '[ "$RC" -eq 0 ] && [ "$(wc -l < "$
 check "prune --orphans points at the old kit and the old export" '"${B}factory-history" prune --orphans > "$W/orph.txt" 2>&1; grep -q "old kit .*old-installs/me__demo" "$W/orph.txt" && grep -q "old export" "$W/orph.txt"'
 check "install.sh only says how to install the plugin" 'bash "$KIT_SRC/install.sh" | grep -q "claude plugin install factory@factory-template"'
 
+echo "== releases: version and changelog"
+if command -v python3 >/dev/null 2>&1; then
+  RR="$W/release-check"; mkdir -p "$RR/.claude-plugin" "$RR/tests/release"
+  cp "$KIT_SRC/tests/release/release.py" "$RR/tests/release/"
+  git -C "$RR" init -q
+  rel_world() {  # VERSION, then the CHANGELOG body
+    printf '{"name":"factory","version":"%s"}\n' "$1" > "$RR/.claude-plugin/plugin.json"
+    printf '# Changelog\n\n%s\n' "$2" > "$RR/CHANGELOG.md"
+  }
+  REL="python3 $RR/tests/release/release.py"
+  check "this repository's version and changelog agree" 'python3 "$KIT_SRC/tests/release/release.py" check >/dev/null'
+  rel_world 1.1.0 "$(printf '## Unreleased\n\n- next\n\n## 1.1.0 - 2027-01-02\n\n- b\n\n## 1.0.0 - 2026-12-13\n\n- a\n\n## 0.x - 2026-12-12 to 2026-12-13\n\n- old')"
+  check "release check: Unreleased on top, dated versions, the old 0.x section" '$REL check >/dev/null'
+  check "release notes: the section of the version" '[ "$($REL notes 1.1.0)" = "- b" ] && ! $REL notes 9.9.9 2>/dev/null'
+  rel_world 1.2.0 "$(printf '## 1.1.0 - 2027-01-02\n\n- b')"
+  check "release check: a version without a dated section is refused" '! $REL check 2>"$W/rel.err" && grep -q "no dated section for it" "$W/rel.err"'
+  rel_world 1.1.0 "$(printf '## 1.1.0 - unreleased\n\n- b')"
+  check "release check: an undated heading is refused" '! $REL check 2>/dev/null'
+  rel_world 1.1.0 "$(printf '## 1.1.0 - 2027-01-02\n\n## Unreleased\n\n- x')"
+  check "release check: Unreleased below a release is refused" '! $REL check 2>"$W/rel.err" && grep -q "must be the first" "$W/rel.err"'
+  rel_world 1.1.0 "$(printf '## 1.0.0 - 2026-12-13\n\n## 1.1.0 - 2027-01-02')"
+  check "release check: versions out of order are refused" '! $REL check 2>"$W/rel.err" && grep -q "newest first" "$W/rel.err"'
+  rel_world 1.1.0 "$(printf '## 1.1.0 - 2027-02-30\n\n- b')"
+  check "release check: a date that does not exist is refused" '! $REL check 2>/dev/null'
+  rel_world 1.0.0 "$(printf '## 1.0.0 - 2026-12-13\n\n- a')"
+  git -C "$RR" -c user.email=t@t -c user.name=t commit -q --allow-empty -m x && git -C "$RR" tag factory--v1.1.0
+  check "release check: a version older than the last tag is refused" '! $REL check 2>"$W/rel.err" && grep -q "older than the last release tag" "$W/rel.err"'
+  check "release tagged: knows which versions have a tag" '$REL tagged 1.1.0 && ! $REL tagged 1.0.0'
+fi
+
 echo "== skills follow the Claude Code skill format"
 SK="$KIT_SRC/skills"
 check "exactly five skills, named for /factory:<name>" '[ "$(ls "$SK" | LC_ALL=C sort | tr "\n" " ")" = "new review run setup stats " ]'

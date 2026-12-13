@@ -1,6 +1,8 @@
 # factory-template
 
 [![test](https://github.com/tuanquanghpvn/factory-template/actions/workflows/test.yml/badge.svg)](https://github.com/tuanquanghpvn/factory-template/actions/workflows/test.yml)
+[![release](https://img.shields.io/github/v/release/tuanquanghpvn/factory-template?label=release)](https://github.com/tuanquanghpvn/factory-template/releases)
+[![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 A software factory that runs entirely on your Mac, as a Claude Code plugin. You make the
 judgment calls; the machine does the execution, checks its own work, and hands you a
@@ -178,3 +180,12 @@ Details and limits: [docs/security.md](docs/security.md).
 | [Troubleshooting](docs/troubleshooting.md) | Issues handed back, denied tools, Claude Code not starting, set-up problems |
 | [Development](docs/development.md) | Plugin layout, the skills, the test suite, releasing |
 | [Changelog](CHANGELOG.md) | What changed in each release |
+
+## Contributing and security
+
+Issues and pull requests are welcome: [CONTRIBUTING.md](CONTRIBUTING.md). Report
+vulnerabilities privately, as [SECURITY.md](SECURITY.md) explains.
+
+## License
+
+[MIT](LICENSE)

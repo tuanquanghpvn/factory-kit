@@ -42,8 +42,12 @@ factory-template/
   install.sh                 only prints the plugin install steps
   tests/run.sh               end-to-end tests
   tests/fake/                stand-ins for gh and claude
+  tests/docs/                link, anchor and Mermaid checks for the documentation
+  tests/release/release.py   version and changelog checks, release notes
   docs/                      this documentation
+  .github/workflows/         test, secrets, release (CI and CD)
   CHANGELOG.md               releases
+  CONTRIBUTING.md, SECURITY.md, LICENSE (MIT)
 ```
 
 Nothing is ever written inside the plugin: Claude Code replaces its directory on every
@@ -166,6 +170,9 @@ chosen by `FAKE_SCENARIO`. It covers:
   and their shared failures.
 - **Skills and templates:** the skill format, issue templates and overrides, the bug
   report's required sections.
+- **Releases:** `tests/release/release.py` refuses a version without a dated changelog
+  section, an undated or impossible date, `## Unreleased` below a release, versions out of
+  order, and a version older than the last tag; it prints the release notes.
 
 Also run, before committing:
 
@@ -173,21 +180,50 @@ Also run, before committing:
 shellcheck -x -S warning bin/* lib/*.sh install.sh gates.sh prove-test.sh hooks/guard.sh tests/run.sh tests/fake/*
 claude plugin validate --strict .
 claude plugin validate --strict .claude-plugin/marketplace.json
+python3 tests/release/release.py check
+python3 tests/docs/check-links.py
 ```
 
-CI (`.github/workflows/test.yml`) runs the suite on macOS, with the system bash 3.2 put
-first on `PATH`, and on Linux, plus shellcheck, the plugin and marketplace validation, and
-the documentation checks (links, anchors, Mermaid diagrams), on every push to `main` and
-every pull request.
+## CI
+
+Three workflows in `.github/workflows/`, with every action pinned to a commit (Dependabot
+keeps the pins current) and read-only permissions unless a job needs more:
+
+| Workflow | When | What |
+|---|---|---|
+| `test` | Every push to any branch, pull requests from forks, by hand | The suite on macOS (system bash 3.2 first on `PATH`) and Linux; shellcheck and actionlint; `claude plugin validate --strict` for the plugin and the marketplace; `release.py check` and `claude plugin tag --dry-run`; the documentation (links, anchors, Mermaid diagrams) |
+| `secrets` | Every push, pull requests, weekly, by hand | gitleaks on the new commits, and on the whole history weekly. `.gitleaks.toml` allows only the fake keys of the scrubbing tests |
+| `release` | After `test` passes for a push to `main`, or by hand on `main` | Tags and publishes the version in `plugin.json` if it has no tag yet ([Releasing](#releasing)) |
+
+A pull request from a branch of this repository is tested by its push, so `test` skips the
+duplicate `pull_request` run.
 
 ## Releasing
 
-1. Update `CHANGELOG.md`: a section for the new version, newest first, with breaking
-   changes called out.
-2. Set `version` in `.claude-plugin/plugin.json` (semver). Users stay on the version they
-   have until it changes.
-3. Merge to `main` with CI green.
-4. Tag from the repository root: `claude plugin tag --push` creates and pushes
-   `factory--v<version>` after validating the plugin.
-5. Users update with `claude plugin update factory@factory-template` (or auto-update, if
-   they turned it on for the marketplace).
+The version users get is `version` in `.claude-plugin/plugin.json` on `main`: Claude Code
+installs the plugin from this repository's default branch and updates it when that version
+changes. So `plugin.json` always holds a released version, and work not released yet waits
+under `## Unreleased` in `CHANGELOG.md`.
+
+1. Merge changes to `main` as usual, each with a line under `## Unreleased`.
+2. To release, in one change (a pull request, or a commit on `main`):
+   - rename `## Unreleased` to `## X.Y.Z - YYYY-MM-DD` (semver: breaking changes bump the
+     major version, and are listed under `### Breaking`);
+   - set `"version": "X.Y.Z"` in `.claude-plugin/plugin.json`.
+
+   `python3 tests/release/release.py check` (also in CI) refuses a version without a dated
+   section, versions out of order, or a version older than the last tag.
+3. When `test` passes on `main`, the `release` workflow:
+   - runs `claude plugin tag --push`, which validates the plugin and the marketplace entry
+     and pushes the tag `factory--vX.Y.Z`;
+   - creates the GitHub Release `factory X.Y.Z` with that CHANGELOG section as its notes.
+
+   Pushes that do not change the version do nothing. If the tag was pushed but the release
+   failed, the next run (or running the workflow by hand) creates it.
+4. Users update with `claude plugin update factory@factory-template`, or automatically if
+   they turned on auto-update for the marketplace. `/factory:run` and batches keep the
+   version they started with.
+
+To tag by hand instead (for example while Actions is unavailable), run `claude plugin tag
+--push` from the repository root on the release commit; the workflow then only creates the
+GitHub Release.

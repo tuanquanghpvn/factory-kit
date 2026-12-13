@@ -43,7 +43,7 @@ case "$DAYS" in ''|*[!0-9]*|0) die "--days needs a number >= 1" ;; esac
 ROOT="$(main_root)" || exit 1
 cd "$ROOT"
 H="$FACTORY_STATE_DIR/history"
-TMP="$(mktemp -d "${TMPDIR:-/tmp}/factory:stats.XXXXXX")"; trap 'rm -rf "$TMP"' EXIT
+TMP="$(mktemp -d "${TMPDIR:-/tmp}/factory-stats.XXXXXX")"; trap 'rm -rf "$TMP"' EXIT
 cat "$H/runs.jsonl" > "$TMP/runs.jsonl" 2>/dev/null || : > "$TMP/runs.jsonl"
 cat "$H/outcomes.jsonl" > "$TMP/outs.jsonl" 2>/dev/null || : > "$TMP/outs.jsonl"
 
