@@ -8,9 +8,9 @@ release them.
 The repository root is the plugin, and the repository is also its own marketplace.
 
 ```
-factory-template/
+factory-kit/
   .claude-plugin/plugin.json      the plugin: name "factory", version
-  .claude-plugin/marketplace.json the marketplace "factory-template": one entry, the root ("./")
+  .claude-plugin/marketplace.json the marketplace "factory-kit": one entry, the root ("./")
   defaults.conf              defaults (don't edit in an install; values go in the hub's config.conf)
   bin/factory                the terminal command: `factory <command>` runs bin/factory-<command>
   bin/factory-init           set a repository up; --migrate moves an install from before the plugin
@@ -123,9 +123,9 @@ lines, no `.factory/bin` calls, and `/factory:<name>` cross-references.
 ## Working on the plugin
 
 ```bash
-git clone https://github.com/tuanquanghpvn/factory-template.git ~/src/factory-template
-claude --plugin-dir ~/src/factory-template        # loads the clone in place for this session
-FACTORY_KIT_DIR=~/src/factory-template factory status --paths   # the terminal command on the clone
+git clone https://github.com/tuanquanghpvn/factory-kit.git ~/src/factory-kit
+claude --plugin-dir ~/src/factory-kit        # loads the clone in place for this session
+FACTORY_KIT_DIR=~/src/factory-kit factory status --paths   # the terminal command on the clone
 ```
 
 A `--plugin-dir` copy takes precedence over the installed plugin for that session; edits
@@ -246,7 +246,7 @@ under `## Unreleased` in `CHANGELOG.md`.
 
    Pushes that do not change the version do nothing. If the tag was pushed but the release
    failed, the next run (or running the workflow by hand) creates it.
-4. Users update with `claude plugin update factory@factory-template`, or automatically if
+4. Users update with `claude plugin update factory@factory-kit`, or automatically if
    they turned on auto-update for the marketplace. `/factory:run` and batches keep the
    version they started with.
 

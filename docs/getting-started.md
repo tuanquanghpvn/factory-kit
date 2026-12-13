@@ -35,12 +35,12 @@ enables it too, at the same scope. Once per machine:
 
 ```bash
 brew install gh jq
-claude plugin marketplace add tuanquanghpvn/factory-template
-claude plugin install factory@factory-template
+claude plugin marketplace add tuanquanghpvn/factory-kit
+claude plugin install factory@factory-kit
 ```
 
 In Claude Code 2.1.275 and later, `/plugin install factory --marketplace
-tuanquanghpvn/factory-template` does both in one step.
+tuanquanghpvn/factory-kit` does both in one step.
 
 Claude Code adds the official marketplace (`claude-plugins-official`) the first time you
 start an interactive session. On a machine where that never happened, a scripted install
@@ -51,7 +51,7 @@ The factory still installs the official copy, and every superpowers skill then l
 Keep one: `claude plugin uninstall superpowers@superpowers-marketplace`. `/factory:setup`
 points this out.
 
-Check: `claude plugin list` shows `factory@factory-template` and
+Check: `claude plugin list` shows `factory@factory-kit` and
 `superpowers@claude-plugins-official`, and a new Claude Code session
 lists `/factory:new`, `/factory:run`, `/factory:stats`, `/factory:review` and
 `/factory:setup`.
@@ -78,7 +78,7 @@ It asks before each step that writes:
 It writes nothing inside the repository: no folder, no ignore line, nothing in `.git`.
 
 From a terminal, without Claude Code, the same set-up is the plugin's own copy of the
-command: `~/.claude/plugins/cache/factory-template/factory/<version>/bin/factory init --labels`.
+command: `~/.claude/plugins/cache/factory-kit/factory/<version>/bin/factory init --labels`.
 After that, `factory` is in `~/.factory-hub/bin`.
 
 Check:
@@ -183,11 +183,11 @@ in mind:
 ## Update and uninstall
 
 ```bash
-claude plugin update factory@factory-template     # a new release (then /reload-plugins)
-claude plugin uninstall factory@factory-template  # remove the plugin
+claude plugin update factory@factory-kit     # a new release (then /reload-plugins)
+claude plugin uninstall factory@factory-kit  # remove the plugin
 ```
 
-To follow releases automatically, turn on auto-update for the `factory-template`
+To follow releases automatically, turn on auto-update for the `factory-kit`
 marketplace in `/plugin` (marketplaces outside Anthropic's own are off by default).
 
 The hub and the worktrees survive updates and uninstalls. To remove the factory's data

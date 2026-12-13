@@ -5,9 +5,9 @@ body:
   - type: markdown
     attributes:
       value: |
-        Check [troubleshooting](https://github.com/tuanquanghpvn/factory-template/blob/main/docs/troubleshooting.md) first.
+        Check [troubleshooting](https://github.com/tuanquanghpvn/factory-kit/blob/main/docs/troubleshooting.md) first.
         **Remove secrets and private code** from anything you paste: run logs can contain both.
-        Security problems go to the [private form](https://github.com/tuanquanghpvn/factory-template/security/advisories/new), not here.
+        Security problems go to the [private form](https://github.com/tuanquanghpvn/factory-kit/security/advisories/new), not here.
   - type: textarea
     id: what
     attributes:

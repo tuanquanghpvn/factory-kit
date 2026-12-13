@@ -13,7 +13,7 @@
 set -euo pipefail
 
 find_kit() {
-  local self link here cfg p
+  local self link here cfg p id m
   if [ -n "${FACTORY_KIT_DIR:-}" ]; then printf '%s\n' "$FACTORY_KIT_DIR"; return 0; fi
   # Started from inside a kit (the plugin's own bin/, or a clone): use that kit.
   self="$0"
@@ -26,17 +26,22 @@ find_kit() {
   # Claude Code's record of installed plugins.
   cfg="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins"
   command -v jq >/dev/null 2>&1 || { echo "factory: jq is required (macOS: brew install jq)" >&2; return 1; }
-  p="$(jq -r '[.. | objects | to_entries[]? | select(.key == "factory@factory-template") | .value]
-             | first // empty | (if type == "array" then .[0] else . end) | .installPath // empty' \
-       "$cfg/installed_plugins.json" 2>/dev/null || true)"
-  if [ -n "$p" ] && [ -x "$p/bin/factory-run" ]; then printf '%s\n' "$p"; return 0; fi
+  # factory@factory-kit; factory@factory-template is the marketplace's name before 2.0.0.
+  for id in factory@factory-kit factory@factory-template; do
+    p="$(jq -r --arg id "$id" '[.. | objects | to_entries[]? | select(.key == $id) | .value]
+               | first // empty | (if type == "array" then .[0] else . end) | .installPath // empty' \
+         "$cfg/installed_plugins.json" 2>/dev/null || true)"
+    if [ -n "$p" ] && [ -x "$p/bin/factory-run" ]; then printf '%s\n' "$p"; return 0; fi
+  done
   # The record moved or changed shape: the newest cached version.
-  p="$(ls -td "$cfg"/cache/factory-template/factory/*/ 2>/dev/null | head -n 1 || true)"
-  p="${p%/}"
-  if [ -n "$p" ] && [ -x "$p/bin/factory-run" ]; then printf '%s\n' "$p"; return 0; fi
+  for m in factory-kit factory-template; do
+    p="$(ls -td "$cfg"/cache/$m/factory/*/ 2>/dev/null | head -n 1 || true)"
+    p="${p%/}"
+    if [ -n "$p" ] && [ -x "$p/bin/factory-run" ]; then printf '%s\n' "$p"; return 0; fi
+  done
   echo "factory: the factory plugin is not installed. In a terminal:" >&2
-  echo "  claude plugin marketplace add tuanquanghpvn/factory-template" >&2
-  echo "  claude plugin install factory@factory-template" >&2
+  echo "  claude plugin marketplace add tuanquanghpvn/factory-kit" >&2
+  echo "  claude plugin install factory@factory-kit" >&2
   return 1
 }
 

@@ -81,8 +81,8 @@ jobs:
           python3 tests/release/release.py notes "$VERSION" > "$RUNNER_TEMP/notes.md"
           {
             echo
-            echo "**Install:** \`claude plugin marketplace add $GITHUB_REPOSITORY\`, then \`claude plugin install factory@factory-template\`."
-            echo "**Update:** \`claude plugin update factory@factory-template\`."
+            echo "**Install:** \`claude plugin marketplace add $GITHUB_REPOSITORY\`, then \`claude plugin install factory@factory-kit\`."
+            echo "**Update:** \`claude plugin update factory@factory-kit\`."
           } >> "$RUNNER_TEMP/notes.md"
           gh release create "factory--v$VERSION" --verify-tag --title "factory $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
           echo "Released [factory $VERSION]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/factory--v$VERSION)." >> "$GITHUB_STEP_SUMMARY"

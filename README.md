@@ -1,7 +1,7 @@
-# factory-template
+# factory-kit
 
-[![test](https://github.com/tuanquanghpvn/factory-template/actions/workflows/test.yml/badge.svg)](https://github.com/tuanquanghpvn/factory-template/actions/workflows/test.yml)
-[![release](https://img.shields.io/github/v/release/tuanquanghpvn/factory-template?label=release)](https://github.com/tuanquanghpvn/factory-template/releases)
+[![test](https://github.com/tuanquanghpvn/factory-kit/actions/workflows/test.yml/badge.svg)](https://github.com/tuanquanghpvn/factory-kit/actions/workflows/test.yml)
+[![release](https://img.shields.io/github/v/release/tuanquanghpvn/factory-kit?label=release)](https://github.com/tuanquanghpvn/factory-kit/releases)
 [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 A software factory that runs entirely on your Mac, as a Claude Code plugin. You make the
@@ -60,11 +60,12 @@ installing the factory installs it from Anthropic's official marketplace
 Once per machine, in a terminal:
 
 ```bash
-claude plugin marketplace add tuanquanghpvn/factory-template
-claude plugin install factory@factory-template
+claude plugin marketplace add tuanquanghpvn/factory-kit
+claude plugin install factory@factory-kit
+# installed as factory@factory-template before 2.0.0? see docs/migrating.md
 ```
 
-(or, in Claude Code 2.1.275 and later, `/plugin install factory --marketplace tuanquanghpvn/factory-template`)
+(or, in Claude Code 2.1.275 and later, `/plugin install factory --marketplace tuanquanghpvn/factory-kit`)
 
 On a machine where Claude Code has never run interactively, add the official marketplace
 first: `claude plugin marketplace add anthropics/claude-plugins-official`.
@@ -78,7 +79,7 @@ Where things live:
 
 | What | Where |
 |---|---|
-| The code (skills, scripts, prompts, templates) | The plugin, updated with `claude plugin update factory@factory-template` |
+| The code (skills, scripts, prompts, templates) | The plugin, updated with `claude plugin update factory@factory-kit` |
 | Each repository's config, runs, history, overrides | `~/.factory-hub/repos/<owner__repo>/` |
 | One worktree per issue | `~/factory-worktrees/<owner__repo>/` (`WORKTREE_ROOT`) |
 | In your repository | Nothing: no folder, no ignore line, nothing in `.git` |
@@ -175,7 +176,7 @@ Details and limits: [docs/security.md](docs/security.md).
 | Read | To learn |
 |---|---|
 | [Getting started](docs/getting-started.md) | Install the plugin, set a repository up, make gates green, first run, update, several machines |
-| [Migrating](docs/migrating.md) | Moving an install from `<repo>/.factory` to the plugin, and rolling back |
+| [Migrating](docs/migrating.md) | From `factory@factory-template` to `factory@factory-kit` (2.0.0); from `<repo>/.factory` to the plugin, and rolling back |
 | [How it works](docs/how-it-works.md) | Issue labels, the feature flow, the two-phase bug flow, the checks and the verifier |
 | [Running the factory](docs/running.md) | `/factory:run` and `factory batch`: background runs, parallel runs, progress, stopping |
 | [Configuration](docs/configuration.md) | Every setting, where data lives, per-repository overrides, team setup |

@@ -7,12 +7,12 @@ with their limits.
 ## Supported versions
 
 Only the latest release (the newest `factory--v*` tag) gets fixes. Update with
-`claude plugin update factory@factory-template`.
+`claude plugin update factory@factory-kit`.
 
 ## Reporting a vulnerability
 
 Please **do not open a public issue**. Report it privately with GitHub's
-[Report a vulnerability](https://github.com/tuanquanghpvn/factory-template/security/advisories/new)
+[Report a vulnerability](https://github.com/tuanquanghpvn/factory-kit/security/advisories/new)
 form (the Security tab of this repository). Include the factory version (`factory status`
 prints it), what an attacker controls (an issue, a comment, a label, a file in the served
 repository, ...), and the steps or the run log that show it. Remove secrets and private

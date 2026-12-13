@@ -1,6 +1,6 @@
 # Secret scanning (gitleaks, in .github/workflows/secrets.yml): the default rules, minus the
 # fake credentials that the tests use to check that the factory scrubs secrets.
-title = "factory-template"
+title = "factory-kit"
 
 [extend]
 useDefault = true

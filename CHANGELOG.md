@@ -4,6 +4,22 @@ All notable changes, newest first. Versions follow [semver](https://semver.org/)
 version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 `factory--v<version>`.
 
+## 2.0.0 - 2026-12-13
+
+### Breaking
+
+- **Renamed to factory-kit.** The repository is `tuanquanghpvn/factory-kit` and its
+  marketplace is `factory-kit`, so the plugin installs as `factory@factory-kit` (it was
+  `factory@factory-template`). The plugin name, the `/factory:*` commands, the terminal
+  command and the data in `~/.factory-hub` do not change. Each machine reinstalls once and
+  runs `/factory:setup` to refresh the terminal command
+  ([migrating](docs/migrating.md#from-factory-template-to-factory-kit-200)).
+
+### Changed
+
+- The terminal command and the agents' plugin isolation accept both install ids, so a
+  machine works during the move.
+
 ## 1.3.0 - 2026-12-13
 
 ### Changed

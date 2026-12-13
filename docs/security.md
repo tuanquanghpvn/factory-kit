@@ -29,7 +29,7 @@ where the limits are.
 ## The plugin and the agents
 
 - **The factory plugin is off in the agents' sessions.** Each role's settings, passed with
-  `--settings`, turn off `factory@factory-template` (and a development copy,
+  `--settings`, turn off `factory@factory-kit` (and a development copy,
   `factory@inline`). Those settings outrank yours, so an agent never sees the factory's
   skills or its scripts on `PATH`, while superpowers and your other plugins still load.
 - **Only the loaded superpowers' helper scripts are allowed.** The working roles may run
