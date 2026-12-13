@@ -65,7 +65,7 @@ jobs:
       - name: shellcheck
         run: shellcheck -x -S warning bin/* lib/*.sh install.sh gates.sh prove-test.sh hooks/guard.sh tests/run.sh tests/fake/*
       - name: actionlint (the workflows, and shellcheck on their scripts)
-        run: pipx run --spec actionlint-py==1.7.12 actionlint
+        run: pipx run --spec actionlint-py==1.7.12.25 actionlint
 
   plugin:
     name: plugin manifest and release
