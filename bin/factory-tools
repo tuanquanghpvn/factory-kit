@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # factory-tools - grant read-only MCP tools and CLI commands to every factory
-# session in this repository. Done once, usually through `/factory-setup`.
+# session in this repository. Done once, usually through `/factory:setup`.
 #
 #   factory-tools show
 #   factory-tools add-mcp mcp__sentry__get_issue_details mcp__sentry__search_events
@@ -11,7 +11,7 @@
 #   factory-tools check          # run the preflight commands now
 #   factory-tools clear
 #
-# Stored in .factory/local/tools.json: local to this machine, never committed
+# Stored in tools.json in the repository's data folder (~/.factory-hub/repos/<owner__repo>/): local to this machine, never committed
 # (the kit's .gitignore excludes local/).
 # Every session (feature implementer, bug investigator, bug fixer, verifier)
 # gets exactly these, on top of its normal permissions:

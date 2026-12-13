@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # factory-batch - run issues in the background, detached from the terminal or the
-# Claude session that started them. A Claude session (the /factory-run skill) or a
+# Claude session that started them. A Claude session (the /factory:run skill) or a
 # terminal can start a batch, ask how it is going, and stop it.
 #
 #   factory-batch start [--all] [N ...] [--parallel K]
@@ -25,7 +25,7 @@
 # Claude session. It stops starting issues when the decisions waiting for you reach
 # MAX_REVIEW, and stops altogether when the base branch is red or setup fails, since
 # every other issue would fail the same way. One batch at a time per repository.
-# State: .factory/local/batch/<batch-id>/ (worker.log, issue-N.log, results.jsonl).
+# State: batch/<batch-id>/ in the repository's data folder (worker.log, issue-N.log, results.jsonl).
 
 set -euo pipefail
 SELF="$0"
@@ -86,11 +86,11 @@ start)
     esac
   done
   case "$PAR" in ''|*[!0-9]*|0) die "--parallel needs a number >= 1" ;; esac
-  [ "$ALL" -eq 1 ] || [ -n "$LIST" ] || die "say which issues: factory-batch start --all, or factory-batch start 12 13"
+  [ "$ALL" -eq 1 ] || [ -n "$LIST" ] || die "say which issues: $(fcmd factory-batch) start --all, or $(fcmd factory-batch) start 12 13"
   require_cmd gh "$CLAUDE_BIN"
   gh auth status >/dev/null 2>&1 || die "gh is not authenticated (gh auth login)"
   if worker_alive; then
-    die "batch $(current_id) is already running (pid $(worker_pid)). Add issues with: factory-batch add N; or stop it first."
+    die "batch $(current_id) is already running (pid $(worker_pid)). Add issues with: $(fcmd factory-batch) add N; or stop it first."
   fi
   rm -rf "$WLOCK"
   # Learn now, in this terminal or Claude session, whether Claude Code starts at all.
@@ -125,7 +125,7 @@ nothing was started or claimed. Check \`$CLAUDE_BIN\` in a terminal (sign-in, us
 # ---------------------------------------------------------------------------
 add)
   [ $# -gt 0 ] || die "usage: factory-batch add N ..."
-  worker_alive || die "no batch is running; start one with: factory-batch start N ..."
+  worker_alive || die "no batch is running; start one with: $(fcmd factory-batch) start N ..."
   B="$BATCHES/$(current_id)"
   Q=""
   for n in "$@"; do

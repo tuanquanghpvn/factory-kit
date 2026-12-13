@@ -260,6 +260,8 @@ check "decisions log created" '[ -f "$ST/decisions.md" ]'
 check "this checkout is registered" '[ "$(cat "$ST/checkout")" = "$(pwd -P)" ]'
 check "terminal command copied to the hub" '[ -x "$FACTORY_HUB_DIR/bin/factory" ]'
 check "labels created" 'grep -q "factory:fix-review" "$FAKE_GH_DIR/labels.log"'
+(cd src && "${B}factory-gates" full > "$W/gates.txt" 2>&1)
+check "factory gates runs the gates on your checkout, from any folder of it" 'grep -q "^FACTORY_GATES: level=full status=GREEN" "$W/gates.txt"'
 "${B}factory-init" >/dev/null 2>&1
 check "re-running is safe: config kept" 'grep -q "^TEST_FILES_CMD" "$ST/config.conf"'
 run good
@@ -583,7 +585,7 @@ check "dashboard: now, delivered, GitHub results, usage, top problems, next" '[ 
 check "dashboard numbers: merged PR, reverts, rework, cost, denied tool" 'grep -q "Merged  *1 of 1 closed (100%)" <<<"$DASH" && grep -q "reverted 1" <<<"$DASH" && grep -q "You added commits  *1 PR" <<<"$DASH" && grep -q "Cost  *\$1.75" <<<"$DASH" && grep -q "Bash(aws s3 ls) ×3" <<<"$DASH" && grep -q "existing_test_changed ×1" <<<"$DASH"'
 check "dashboard JSON and options" '[ "$("${B}factory-stats" --json | jq .current.runs)" = 2 ] && [ "$("${B}factory-stats" --since 2099-01-01 --json | jq .current.runs)" = 0 ] && ! "${B}factory-stats" --no-live | grep -q "Waiting for you"'
 echo 'REVIEW_REMINDER_RUNS=2' >> $ST/config.conf
-check "dashboard suggests a review after enough runs" '"${B}factory-stats" --no-live | grep -q "2 runs since the start, never reviewed: /factory-review"'
+check "dashboard suggests a review after enough runs" '"${B}factory-stats" --no-live | grep -q "2 runs since the start, never reviewed: /factory:review"'
 OLD="$(ls -d $ST/runs/* | head -n 1)"; touch -t 202001010000 "$OLD"
 "${B}factory-history" prune --days 90 >/dev/null 2>&1
 check "prune: old run keeps only run.json, recent runs untouched" '[ "$(ls "$OLD")" = run.json ] && [ "$(ls "$(last_run_dir)" | wc -l)" -gt 5 ]'

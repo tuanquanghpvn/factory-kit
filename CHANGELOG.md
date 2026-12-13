@@ -1,0 +1,67 @@
+# Changelog
+
+All notable changes, newest first. Versions follow [semver](https://semver.org/); the
+version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
+`factory--v<version>`.
+
+## 1.0.0 - unreleased
+
+The factory becomes a Claude Code plugin. Moving an existing install:
+[docs/migrating.md](docs/migrating.md).
+
+### Breaking
+
+- **Installed as a plugin, once per machine:** `claude plugin marketplace add
+  tuanquanghpvn/factory-template`, then `claude plugin install factory@factory-template`.
+  The kit is no longer cloned into `<repo>/.factory`; `install.sh` only prints these steps.
+- **Commands are namespaced:** `/factory:new`, `/factory:run`, `/factory:stats`,
+  `/factory:review`, `/factory:setup` (were `/factory-new`, ...).
+- **Nothing in the repository.** Data lives in `~/.factory-hub/repos/<owner__repo>/`
+  (config, runs, history, docs, overrides), worktrees in
+  `~/factory-worktrees/<owner__repo>/` (`WORKTREE_ROOT`). No folder, no ignore line.
+- **The hub holds the data itself.** `factory history export` does nothing; `AUTO_EXPORT`
+  is replaced by `AUTO_SYNC`; `HUB_INCLUDE_TEXT` by `factory history share --with-text`;
+  the hub moves only with `FACTORY_HUB_DIR`.
+- **Specs and plans written by `/factory:new` are saved in the hub and not committed**
+  while planning; the issue carries them and the factory commits them in its PR.
+
+### Added
+
+- `/factory:setup` sets a repository and the machine up: checks the tools, registers the
+  repository, migrates an old install, creates labels, read-only tools, the terminal
+  command, and (macOS) keeps the worktrees out of Time Machine and Spotlight.
+- `factory` terminal command (`factory run 12`, `factory batch status`, `factory stats`),
+  copied to `~/.factory-hub/bin`, which finds the installed plugin.
+- `factory init` (`--relink`, `--migrate [--dry-run]`, `--exclude-from-backup`),
+  `factory gates`, `factory status --check` and `--paths`.
+- Commands work from any folder of any checkout, including linked worktrees (Orca): the
+  repository is resolved to its main checkout. One checkout per repository is registered
+  on a machine.
+- `factory history share DIR [--with-text]` and `factory history prune --orphans`.
+- Batches keep the plugin version, repository and data folder they started with.
+- CI validates the plugin and the marketplace with `claude plugin validate --strict`.
+
+### Changed
+
+- The agents' sessions run with the factory plugin turned off (`enabledPlugins` in their
+  `--settings`); superpowers and the user's other plugins still load.
+- Runs record the kit version as the plugin version, plus the commit for a development
+  clone.
+- Existing worktrees are found by branch, so moving `WORKTREE_ROOT` keeps them reachable.
+
+## 0.x - 2026-12-12 to 2026-12-13
+
+The kit cloned into `<repo>/.factory`. The last commit is tagged `v0-final`.
+
+- Local runner: features and a two-phase bug flow (investigate, approve the root cause,
+  fix) with deterministic checks (gates, prove-test, protected paths, size limits for code
+  and tests) and a fresh verifier aligned with `superpowers:requesting-code-review`.
+- Review loop: the factory addresses PR comments with `superpowers:receiving-code-review`
+  and answers each item on the PR.
+- Background batches from a Claude session, one at a time or in parallel, with progress
+  and stop.
+- Run history, GitHub outcomes, the dashboard (`/factory-stats`), repository and kit
+  reviews, and a local hub across repositories.
+- Read-only MCP and CLI tools for every session.
+- `/factory-new` as the single entry for new work; issues made from templates.
+- Five skills in the Claude Code skill format; tests on macOS (bash 3.2) and Linux.

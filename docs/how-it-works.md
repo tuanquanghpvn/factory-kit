@@ -5,7 +5,7 @@ two-phase bug flow, and the loop of work, checks and verification that both flow
 
 ## Contents
 
-- [Starting work: `/factory-new`](#starting-work-factory-new)
+- [Starting work: `/factory:new`](#starting-work-factorynew)
 - [The issue: templates](#the-issue-templates)
 - [Issue lifecycle (labels)](#issue-lifecycle-labels)
 - [Feature flow](#feature-flow)
@@ -14,15 +14,15 @@ two-phase bug flow, and the loop of work, checks and verification that both flow
 - [Review loop: you request changes on the PR](#review-loop-you-request-changes-on-the-pr)
 - [How the superpowers workflow maps onto the factory](#how-the-superpowers-workflow-maps-onto-the-factory)
 
-## Starting work: `/factory-new`
+## Starting work: `/factory:new`
 
-Every piece of work starts the same way: `/factory-new` and a sentence about what you
+Every piece of work starts the same way: `/factory:new` and a sentence about what you
 want. It decides whether that is a feature or a bug, says which way it read it, and asks
 one question when both fit.
 
 ```mermaid
 flowchart TD
-    D["/factory-new + one sentence"] --> K{"feature or bug?"}
+    D["/factory:new + one sentence"] --> K{"feature or bug?"}
     K -->|"new behavior,<br/>or a change to working behavior"| B["superpowers:brainstorming<br/>you approve the design"]
     B --> P["superpowers:writing-plans<br/>you approve the plan, pick the execution method"]
     P --> S["size estimate,<br/>split if too large"]
@@ -37,7 +37,7 @@ flowchart TD
 - **Feature:** `writing-plans` asks you to choose subagent-driven or native execution, as
   usual, but nothing is implemented in your session: the choice goes into the issue and
   the factory implements on the machine that builds. With approved spec and plan paths
-  already in hand, `/factory-new <spec> <plan>` skips straight to sizing.
+  already in hand, `/factory:new <spec> <plan>` skips straight to sizing.
 - **Bug:** the session only gathers evidence (read the errors, pin down reproduction,
   check recent changes). It adds no instrumentation, tests no hypothesis and fixes
   nothing: the factory investigates with a fresh context and a failing regression test,
@@ -50,9 +50,9 @@ part of the kit:
 
 | Template | Used for |
 |---|---|
-| `.factory/templates/issue-feature.md` | Feature issues: summary (done when, gate, execution, base branch), the spec and plan in collapsed sections, what happens next |
-| `.factory/templates/issue-bug.md` | Bug issues: summary (done when, gate, origin), the bug report, what happens next |
-| `.factory/templates/bug-report.md` | The bug report `/factory-new` fills in: Expected behavior, Actual behavior, Steps to reproduce (required), Evidence, Scope, Notes |
+| `templates/issue-feature.md` | Feature issues: summary (done when, gate, execution, base branch), the spec and plan in collapsed sections, what happens next |
+| `templates/issue-bug.md` | Bug issues: summary (done when, gate, origin), the bug report, what happens next |
+| `templates/bug-report.md` | The bug report `/factory:new` fills in: Expected behavior, Actual behavior, Steps to reproduce (required), Evidence, Scope, Notes |
 
 The templates decide the layout; the parts the runner reads do not come from them. The
 placeholders `{{HANDOFF}}` (the machine-readable block with the content hash), `{{SPEC}}`
@@ -79,7 +79,7 @@ stateDiagram-v2
     state "factory:changes-requested" as CHANGES
     state "Closed" as CLOSED
 
-    [*] --> READY: /factory-new
+    [*] --> READY: /factory:new
     READY --> PROGRESS: a run claims it
     READY --> INFO: broken handoff or hash mismatch
     PROGRESS --> FIXREVIEW: bug, root cause posted
@@ -98,11 +98,11 @@ or `factory:bug`) for filtering.
 
 | Label | Means | Set by |
 |---|---|---|
-| `factory:ready-to-implement` | Allowed to run its next phase | `/factory-new`, or you |
+| `factory:ready-to-implement` | Allowed to run its next phase | `/factory:new`, or you |
 | `factory:in-progress` | A run holds this issue | the runner |
 | `factory:fix-review` | Bug: root cause posted, waiting for your approval | the runner, after the investigation |
 | `factory:awaiting-review` | Draft PR open, your turn | the runner, on success |
-| `factory:changes-requested` | You reviewed the PR; the factory addresses your comments | you (or `/factory-run`, when you ask) |
+| `factory:changes-requested` | You reviewed the PR; the factory addresses your comments | you (or `/factory:run`, when you ask) |
 | `factory:needs-info` | Handed back to you, with a comment saying why | the runner, when it stops |
 | `factory:verified` (on the PR) | Passed the deterministic checks and the verifier | the runner |
 
@@ -130,7 +130,7 @@ sequenceDiagram
     participant I as Implementer (claude -p)
     participant V as Verifier (claude -p)
 
-    U->>R: /factory-run
+    U->>R: /factory:run
     R->>GH: count decisions waiting
     alt over the limit
         R-->>U: stop (exit 3)
@@ -138,7 +138,7 @@ sequenceDiagram
     R->>GH: read the issue (body, author, last editor)
     R->>R: check the handoff and the spec + plan hash
     R->>R: check that Claude Code starts
-    R->>G: worktree .factory/local/worktrees/feat-N from the base
+    R->>G: worktree ~/factory-worktrees/owner__repo/feat-N from the base
     R->>R: install dependencies, baseline gates
     opt REMOTE_CLAIM=true
         R->>G: push branch factory/feat-N, no force
@@ -188,7 +188,7 @@ feature flow becomes a **human-approved root cause**: two phases with a stop in 
 
 ```mermaid
 flowchart TD
-    A["/factory-new, bug<br/>report + expected behavior<br/>+ redacted evidence"] --> B["Bug issue<br/>ready-to-implement"]
+    A["/factory:new, bug<br/>report + expected behavior<br/>+ redacted evidence"] --> B["Bug issue<br/>ready-to-implement"]
     B --> C["Phase 1: investigate<br/>systematic-debugging, phases 1-3"]
     C --> D{"Deterministic checks"}
     D -->|"only a new test?<br/>fails on unfixed code?<br/>report complete?"| E["Root cause posted on the issue<br/>label: fix-review"]
@@ -239,9 +239,9 @@ what was tried and what data is missing.
 - **To steer the fix:** comment on the issue. Comments by people in `ALLOWED_AUTHORS`
   written after the report reach the fixer, ranked above the report. Other people's
   comments are ignored.
-- **To approve:** put the `factory:ready-to-implement` label back, then `/factory-run`. A
+- **To approve:** put the `factory:ready-to-implement` label back, then `/factory:run`. A
   batch started with `all` picks it up by itself.
-- **To reject:** close the issue, or `.factory/bin/factory-release N --to info`.
+- **To reject:** close the issue, or `factory release N --to info`.
 
 To skip this stop for every bug, set `BUG_FIX_REVIEW=auto`. The PR then says the root
 cause was not reviewed by a human.
@@ -272,7 +272,10 @@ uses a bug checklist:
 
 ## The work, check, verify loop
 
-Shared by the implementer (features) and the fixer (bugs).
+Shared by the implementer (features) and the fixer (bugs). Every agent runs as its own
+`claude -p` session in the issue's worktree, with its role's settings: an allowlist, the
+guard hook, and the factory plugin turned off, so agents see superpowers but not the
+factory's own commands ([security](security.md#the-plugin-and-the-agents)).
 
 ```mermaid
 flowchart TD
@@ -339,7 +342,7 @@ sequenceDiagram
 
     U->>GH: you and other reviewers comment on the PR
     U->>GH: label the issue factory:changes-requested (factory-batch review N)
-    U->>R: /factory-run (goes before new work)
+    U->>R: /factory:run (goes before new work)
     R->>GH: who applied the label? (must be in ALLOWED_AUTHORS)
     R->>GH: reviewers' comments since the last handover
     R->>R: worktree at the PR's head on origin (keeps commits you pushed)
@@ -356,8 +359,8 @@ sequenceDiagram
 ```
 
 1. **You review** on GitHub: a review, inline comments or plain comments on the PR.
-2. **You start it**: `/factory-run` "address the comments on 57" (the PR's number or the
-   issue's), or `.factory/bin/factory-batch review 57`, or add `factory:changes-requested`
+2. **You start it**: `/factory:run` "address the comments on 57" (the PR's number or the
+   issue's), or `factory batch review 57`, or add `factory:changes-requested`
    to the issue on GitHub. Whoever applies the label must be in `ALLOWED_AUTHORS`; the
    runner checks the label history. Other reviewers can comment, but only you decide when
    their review is complete.
@@ -391,8 +394,8 @@ sees comments written after this handover.
 
 | superpowers step | In the factory |
 |---|---|
-| `brainstorming` | You, inside `/factory-new` for a feature |
-| `writing-plans` | You, inside `/factory-new`; the issue carries the whole plan, and `/factory-new` sizes it |
+| `brainstorming` | You, inside `/factory:new` for a feature |
+| `writing-plans` | You, inside `/factory:new`; the issue carries the whole plan, and `/factory:new` sizes it |
 | `using-git-worktrees` | The runner: a worktree per issue, project setup, a green baseline |
 | `subagent-driven-development` / `executing-plans` | The implementer, the method you chose in `writing-plans` |
 | `test-driven-development` | Named in every implement, fix and review prompt; `prove-test.sh` checks the tests fail without the change |
@@ -400,5 +403,5 @@ sees comments written after this handover.
 | `requesting-code-review` | The fresh verifier: same severities, and its `code-reviewer.md` checklist when installed |
 | `receiving-code-review` | The review loop above |
 | `finishing-a-development-branch` | The runner: push, draft PR, worktree cleanup. Merging is yours |
-| `systematic-debugging` | Phase 1 evidence in `/factory-new`, with you; the rest in the two-phase bug flow |
+| `systematic-debugging` | Phase 1 evidence in `/factory:new`, with you; the rest in the two-phase bug flow |
 

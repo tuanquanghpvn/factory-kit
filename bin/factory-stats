@@ -43,7 +43,7 @@ case "$DAYS" in ''|*[!0-9]*|0) die "--days needs a number >= 1" ;; esac
 ROOT="$(main_root)" || exit 1
 cd "$ROOT"
 H="$FACTORY_STATE_DIR/history"
-TMP="$(mktemp -d "${TMPDIR:-/tmp}/factory-stats.XXXXXX")"; trap 'rm -rf "$TMP"' EXIT
+TMP="$(mktemp -d "${TMPDIR:-/tmp}/factory:stats.XXXXXX")"; trap 'rm -rf "$TMP"' EXIT
 cat "$H/runs.jsonl" > "$TMP/runs.jsonl" 2>/dev/null || : > "$TMP/runs.jsonl"
 cat "$H/outcomes.jsonl" > "$TMP/outs.jsonl" 2>/dev/null || : > "$TMP/outs.jsonl"
 
@@ -184,15 +184,15 @@ jq -r '
        (if $s.now and ($s.now.root_causes | length) > 0 then
           "Approve or reject the root causes posted on \(issues($s.now.root_causes))" else empty end),
        (if $s.now and ($s.now.changes | length) > 0 and ($s.now.running | length) == 0 then
-          "Review changes waiting: /factory-run \($s.now.changes | map(tostring) | join(" "))" else empty end),
+          "Review changes waiting: /factory:run \($s.now.changes | map(tostring) | join(" "))" else empty end),
        (if $s.now and ($s.now.needs_info | length) > 0 then
           "Handed back to you: \(issues($s.now.needs_info)) (read the factory comment on each)" else empty end),
        (if $s.now and ($s.now.ready | length) > 0 and ($s.now.running | length) == 0
            and (($s.now.prs | length) + ($s.now.root_causes | length)) < $s.max_review then
-          "\($s.now.ready | length) ready to run: /factory-run all" else empty end),
+          "\($s.now.ready | length) ready to run: /factory:run all" else empty end),
        (if $s.runs_since_review >= $s.remind_after then
-          "\($s.runs_since_review) runs since " + (if $s.last_review then "the review of \($s.last_review)" else "the start, never reviewed" end) + ": /factory-review" else empty end),
-       (if ($s.synced_hours_ago // 0) >= 24 then "GitHub results are \($s.synced_hours_ago)h old: .factory/bin/factory-history sync" else empty end),
+          "\($s.runs_since_review) runs since " + (if $s.last_review then "the review of \($s.last_review)" else "the start, never reviewed" end) + ": /factory:review" else empty end),
+       (if ($s.synced_hours_ago // 0) >= 24 then "GitHub results are \($s.synced_hours_ago)h old: factory history sync" else empty end),
        (if $s.skills_stale then $s.skills_stale else empty end)
      ] | if length == 0 then "  Nothing needs you." else map("  • " + .) | .[] end)
 ' <<<"$STATS"

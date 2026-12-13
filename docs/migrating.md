@@ -1,0 +1,124 @@
+# Migrating to the plugin
+
+Version 1.0.0 turns the factory from a kit cloned into each repository (`<repo>/.factory`)
+into a Claude Code plugin installed once per machine. `/factory:setup` moves each
+repository over, keeps all of its history, config and overrides, and deletes nothing.
+
+## Contents
+
+- [What changes](#what-changes)
+- [Before you start](#before-you-start)
+- [Move a machine over](#move-a-machine-over)
+- [What the migration does](#what-the-migration-does)
+- [Check the result](#check-the-result)
+- [Clean up](#clean-up)
+- [Roll back](#roll-back)
+
+## What changes
+
+| | Before (0.x) | 1.0.0 |
+|---|---|---|
+| Install | `git clone ... .factory && .factory/install.sh` in each repository | `claude plugin install factory@factory-template` once per machine, then `/factory:setup` in each repository |
+| Commands in Claude Code | `/factory-new`, `/factory-run`, `/factory-stats`, `/factory-review`, `/factory-setup` | `/factory:new`, `/factory:run`, `/factory:stats`, `/factory:review`, `/factory:setup` |
+| Commands in a terminal | `.factory/bin/factory-run 12` | `factory run 12` (`factory` lives in `~/.factory-hub/bin`) |
+| Config, runs, history, overrides | `<repo>/.factory/local/` | `~/.factory-hub/repos/<owner__repo>/` |
+| Worktrees | `<repo>/.factory/local/worktrees/` | `~/factory-worktrees/<owner__repo>/` (`WORKTREE_ROOT`) |
+| In the repository | `.factory/` and an ignore line | nothing |
+| Hub | a copy, exported after each run | the data itself; `export` is gone, `share` makes a copy to send |
+| Specs and plans written by `/factory:new` | committed by superpowers, or kept in `.factory/local/docs` | in the hub, never committed while planning |
+| Update | `git -C .factory pull && .factory/install.sh --skills-only` | `claude plugin update factory@factory-template` |
+| Settings renamed | `AUTO_EXPORT`, `HUB_INCLUDE_TEXT`, `HUB_DIR` | `AUTO_SYNC`; `share --with-text`; `FACTORY_HUB_DIR` only |
+
+Issues, labels, branches and PRs on GitHub do not change: issues made before the
+migration run as they are.
+
+## Before you start
+
+On each machine, for each repository:
+
+- Let running batches finish (`/factory-run progress` with the old commands) and start
+  nothing new. The migration refuses while the old install runs, while an issue is marked
+  as running on this machine, or while a bug investigation holds a lock.
+- An issue waiting for you (a draft PR, a root cause) is fine: nothing about it lives
+  only on the machine.
+
+## Move a machine over
+
+1. Install the plugin, once:
+
+   ```bash
+   claude plugin marketplace add tuanquanghpvn/factory-template
+   claude plugin install factory@factory-template
+   ```
+
+2. In Claude Code, in each repository: `/factory:setup`. It finds `<repo>/.factory`,
+   shows the plan (`factory init --migrate --dry-run`), and migrates once you agree, then
+   finishes the set-up (terminal command, labels, tools).
+3. Add the `PATH` line it prints to your shell profile, for the `factory` command.
+
+From a terminal instead: `~/.claude/plugins/cache/factory-template/factory/1.0.0/bin/factory
+init --migrate --dry-run`, then the same without `--dry-run`, in each repository.
+
+Do the planning machine first, then the machine that builds, once it is idle.
+
+## What the migration does
+
+1. **Sets the old hub export aside**: `~/.factory-hub/repos/<owner__repo>/` becomes
+   `<owner__repo>.v0-export/`, because the live data takes its place.
+2. **Copies the data** from `.factory/local/` into `~/.factory-hub/repos/<owner__repo>/`:
+   `config.conf`, `decisions.md`, `tools.json`, `runs/`, `history/`, `bugs/`, `batch/`,
+   `docs/`, `prompts/`, `settings/`, `templates/`. `hub-id` and `skills-dir` are no longer
+   needed.
+3. **Moves kept worktrees** (failed runs left for inspection) with `git worktree move` to
+   `~/factory-worktrees/<owner__repo>/`, and updates their path in the runs that refer to
+   them.
+4. **Removes the ignore line** `/.factory/` from `.git/info/exclude`, only when it is
+   exactly the line the old installer wrote. A `/.factory/` line in your `.gitignore` is
+   left alone; remove it and commit when convenient.
+5. **Moves the old kit out of the repository** to
+   `~/.factory-hub/old-installs/<owner__repo>/`, kept for a rollback.
+6. **Removes the old skills** from `~/.claude/skills` that the old installer marked
+   (`factory-new`, `factory-run`, ... and older names), so `/factory-new` and `/factory:new`
+   do not both appear. A skill of the same name it did not install is kept.
+7. **Checks** that the history has as many runs as before and that `config.conf` is
+   there, then registers the checkout and finishes the set-up.
+
+Running it again does nothing: the repository no longer has `.factory/`.
+
+## Check the result
+
+```bash
+git status                       # clean: no .factory/, nothing untracked
+factory status --check           # set up: <owner__repo> (...), data in ~/.factory-hub/...
+factory history list             # your earlier runs
+factory status                   # PRs and root causes waiting for you, as before
+```
+
+Then one small issue end to end with `/factory:run`.
+
+## Clean up
+
+After a week or so of normal runs, delete what the migration kept:
+
+```bash
+factory history prune --orphans          # lists the old kit and the old export
+factory history prune --orphans --yes    # deletes the old exports
+rm -rf ~/.factory-hub/old-installs/<owner__repo>
+```
+
+## Roll back
+
+To go back to the last version before the plugin (tag `v0-final`) for one repository:
+
+```bash
+claude plugin uninstall factory@factory-template      # once per machine, if you roll back everywhere
+mv ~/.factory-hub/old-installs/<owner__repo> <repo>/.factory
+git -C <repo>/.factory fetch --tags && git -C <repo>/.factory checkout v0-final
+<repo>/.factory/install.sh --skills-only --exclude
+mv ~/.factory-hub/repos/<owner__repo> ~/.factory-hub/repos/<owner__repo>.v1
+mv ~/.factory-hub/repos/<owner__repo>.v0-export ~/.factory-hub/repos/<owner__repo>
+```
+
+The old install's data is as it was at the migration; runs made on 1.0.0 stay in the
+`.v1` folder and are not in the old history. Worktrees moved by the migration stay under
+`~/factory-worktrees`; `git worktree list` shows where.

@@ -1,69 +1,101 @@
 # Development
 
-How the kit is laid out, how its two skills are built, and how to test changes.
+How the plugin is laid out, how its skills are built, how to test changes, and how to
+release them.
 
 ## Layout
 
+The repository root is the plugin, and the repository is also its own marketplace.
+
 ```
-factory-template/            cloned into <repo>/.factory
-  install.sh                 asks how to ignore .factory/, creates local/, installs skills, creates labels
-  defaults.conf              defaults (don't edit; your values go in local/config.conf)
-  .gitignore                 ignores local/
+factory-template/
+  .claude-plugin/plugin.json      the plugin: name "factory", version
+  .claude-plugin/marketplace.json the marketplace "factory-template": one entry, the root ("./")
+  defaults.conf              defaults (don't edit in an install; values go in the hub's config.conf)
+  bin/factory                the terminal command: `factory <command>` runs bin/factory-<command>
+  bin/factory-init           set a repository up; --migrate moves an install from before the plugin
   bin/factory-feature        spec + plan -> feature issue, hash-pinned
   bin/factory-bug            bug report -> bug issue, hash-pinned
-  bin/factory-run            the runner: feature, bug investigation, bug fix
+  bin/factory-run            the runner: feature, bug investigation, bug fix, review changes
   bin/factory-batch          background runs (one at a time or parallel), status, wait, stop
-  bin/factory-status         the control room
+  bin/factory-status         the control room; --check and --paths for the skills
   bin/factory-stats          the dashboard: now, delivered, GitHub results, cost, next steps
-  bin/factory-history        history, GitHub outcomes, statistics, hub export, retention
+  bin/factory-history        history, GitHub outcomes, statistics, share, prune
   bin/factory-tools          read-only MCP/CLI access for every session
+  bin/factory-gates          the gates on your own checkout
   bin/factory-release        release a claim
   bin/factory-labels         create the labels
   gates.sh                   deterministic verdict for Node/TypeScript
   prove-test.sh              the new tests must fail without the change
-  hooks/guard.sh             role-aware PreToolUse hook
+  hooks/guard.sh             role-aware PreToolUse hook (passed with --settings, not a plugin hook)
   settings/*.json            base permissions for the working roles and the verifier
   prompts/                   feature-implement, bug-investigate, bug-fix, address-review,
                              revise, verify-feature, verify-bug, pr-body-feature, pr-body-bug
   templates/                 issue-feature, issue-bug, bug-report: the layout of factory issues
-  skills/factory-new/        SKILL.md + feature.md, bug.md
-  skills/factory-run/        SKILL.md + run.md
-  skills/factory-stats/      SKILL.md
-  skills/factory-review/     SKILL.md + review.md, kit-review.md
-  skills/factory-setup/      SKILL.md
-  lib/common.sh              shared functions
+  skills/new/                SKILL.md + feature.md, bug.md          -> /factory:new
+  skills/run/                SKILL.md + run.md                      -> /factory:run
+  skills/stats/              SKILL.md                               -> /factory:stats
+  skills/review/             SKILL.md + review.md, kit-review.md    -> /factory:review
+  skills/setup/              SKILL.md + tools.md                    -> /factory:setup
+  lib/common.sh              shared functions: paths, config, GitHub, rendering
+  lib/migrate.sh             moving an install from before the plugin
+  install.sh                 only prints the plugin install steps
   tests/run.sh               end-to-end tests
   tests/fake/                stand-ins for gh and claude
   docs/                      this documentation
-  local/                     (created at install, never committed) this machine's data
+  CHANGELOG.md               releases
 ```
+
+Nothing is ever written inside the plugin: Claude Code replaces its directory on every
+update. Data goes to the hub, worktrees under `WORKTREE_ROOT`
+([configuration](configuration.md#where-everything-lives)).
+
+## Paths
+
+`lib/common.sh` resolves, for every command:
+
+| Variable | From |
+|---|---|
+| `FACTORY_KIT_DIR` | The folder above the script's `bin/`: the plugin's version directory, or a clone |
+| `FACTORY_REPO` | The main checkout of the repository the command runs in (`git rev-parse --git-common-dir`), so subfolders and linked worktrees resolve to it; `FACTORY_REPO` in the environment overrides it |
+| `FACTORY_REPO_KEY` | `owner__repo` from `git remote get-url origin` |
+| `HUB_DIR` | `~/.factory-hub`, or `FACTORY_HUB_DIR` |
+| `FACTORY_STATE_DIR` | `$HUB_DIR/repos/$FACTORY_REPO_KEY` |
+| `FACTORY_WORKTREES` | `$WORKTREE_ROOT/$FACTORY_REPO_KEY` |
+
+`main_root` checks that this checkout is the one registered for the repository
+(`<state>/checkout`). `factory-batch` writes the resolved kit, repository and data folder
+into the batch's `meta.json` and runs its workers with them, so a plugin update during a
+batch leaves it on its version. A worktree is found by its branch (`git worktree list`),
+so moving `WORKTREE_ROOT` does not lose existing ones.
 
 ## The skills
 
 The five commands are Claude Code skills in the standard layout: a folder with a short
 `SKILL.md` (frontmatter, what and when, a routing table) and supporting files in the same
-folder, linked one level deep and read only when needed.
+folder, linked one level deep and read only when needed. The plugin namespaces them, so
+the folder `new` is `/factory:new`.
 
-- `factory-new` is the single entry for new work: it reads the description and routes to
+- `new` is the single entry for new work: it reads the description and routes to
   `feature.md` (brainstorming and writing-plans first) or `bug.md` (Phase 1 evidence).
   Claude may suggest it on its own.
-- `factory-run` routes to `run.md` (run, review changes, progress, stop). It sets
+- `run` routes to `run.md` (run, review changes, progress, stop). It sets
   `disable-model-invocation: true`: only the human starts it, since it spends usage and
   claims issues.
-- `factory-stats` is read-only (dashboard, what needs you, history). Claude may suggest it.
-- `factory-review` routes to `review.md` (this repository) or `kit-review.md` (the kit).
-- `factory-setup` grants read-only tools. Review and setup also set
-  `disable-model-invocation: true`: they change the factory's own setup.
+- `stats` is read-only (dashboard, what needs you, history). Claude may suggest it.
+- `review` routes to `review.md` (this repository) or `kit-review.md` (the kit).
+- `setup` sets the repository and the machine up, and grants read-only tools (`tools.md`).
+  Review and setup also set `disable-model-invocation: true`: they change the factory's
+  own setup.
 
-`install.sh` copies the skill folders to `~/.claude/skills/` (personal skills, so the
-repository gains no files), marks them as installed by this kit, and records a fingerprint
-of the kit's skill files. `--skills-only` updates them. Skills call `.factory/bin/...` of
-whatever repository is open, so one installed copy serves every repository.
+Skills call the scripts by name (`factory-batch start`): the plugin puts `bin/` on the
+Bash tool's `PATH` in Claude Code sessions. They start with `factory-status --check` and
+take every path from `factory-status --paths`, never building one themselves.
 
 The test suite checks the format: frontmatter on line 1, `name` equal to the folder,
 a description with what and when under 1,024 characters, `SKILL.md` under 500 lines,
-every link resolving, every supporting file linked, and a contents list in files over 100
-lines.
+every link resolving, every supporting file linked, a contents list in files over 100
+lines, no `.factory/bin` calls, and `/factory:<name>` cross-references.
 
 ## Scripts
 
@@ -71,8 +103,20 @@ lines.
   arrays under `set -u`.
 - `jq` renders templates and parses `gh` output; `perl` scrubs secrets and provides
   timeouts and `setsid` on macOS.
-- Every command resolves the repository as the parent of the kit folder (not the current
-  directory), so it works from anywhere inside the repository.
+- Every command resolves the repository from the current directory, as above, so it
+  works from any folder of any checkout or linked worktree.
+
+## Working on the plugin
+
+```bash
+git clone https://github.com/tuanquanghpvn/factory-template.git ~/src/factory-template
+claude --plugin-dir ~/src/factory-template        # loads the clone in place for this session
+FACTORY_KIT_DIR=~/src/factory-template factory status --paths   # the terminal command on the clone
+```
+
+A `--plugin-dir` copy takes precedence over the installed plugin for that session; edits
+apply after `/reload-plugins`. Runs record the kit version as `<version>+<commit>` (and
+`-dirty` with uncommitted changes), so history tells development runs apart.
 
 ## Tests
 
@@ -81,44 +125,69 @@ bash tests/run.sh
 ```
 
 The suite uses fake `gh` and `claude` (`tests/fake/`) with real git, node, gates and
-worktrees, against a throwaway repository with a local bare origin. The fake `claude`
-refuses to start inside a Claude Code session like the real CLI, emits `stream-json`, and
-plays scenarios chosen by `FAKE_SCENARIO`. It covers:
+worktrees, against a throwaway repository with a local bare origin whose path ends in
+`me/demo.git`, so its data is `me__demo` like a GitHub repository's. Each test world has
+its own hub (`FACTORY_HUB_DIR`) and worktree root (`FACTORY_WORKTREE_ROOT`), and runs the
+scripts from the source checkout, as the plugin would. The fake `claude` refuses to start
+inside a Claude Code session like the real CLI, emits `stream-json`, and plays scenarios
+chosen by `FAKE_SCENARIO`. It covers:
 
+- **Set-up and layout:** `factory init`, nothing written in the repository, data in the
+  hub and worktrees apart, repository identity (remote forms, subfolders, linked
+  worktrees, a second clone refused, `--relink`, no remote, not set up), the terminal
+  command and the install record, the manifests, `factory gates`.
+- **Migration:** dry run, refusals, data, old export, worktree moves, exclude line, old
+  kit moved out, marked skills removed, a second run, a run afterwards.
 - **Features:** success, edited existing tests, weak tests, verifier rejection, protected
   paths, oversized diffs, edited issues, untrusted authors, a full review queue, two runs
-  racing for one issue, a red base, Claude Code failures.
+  racing for one issue, a red base, Claude Code failures, issues from linked worktrees.
 - **Bugs:** both phases, approval by someone not allowed, guidance from comments, `auto`
   mode, not reproduced, product code changed during investigation, a test that does not
   reproduce, a fix in a protected path, edits to the locked test.
 - **Read-only tools and security:** tools for every session, failed preflight, public
-  repositories, secret scrubbing.
+  repositories, secret scrubbing, the plugin off in every agent session.
 - **History:** `run.json` and reason categories, compressed transcripts, `runs.jsonl`,
   `sync` (merges, added commits, change requests, reverts, root cause decisions), `stats`,
-  `prune`.
+  `prune`, `prune --orphans`, `share`.
 - **Claude Code check:** nothing claimed when Claude Code does not start; works from
   inside a Claude session.
 - **Batches:** started from a Claude session, status by step, one at a time and parallel,
   refused issues not retried, `stop` and `stop --now`, halting on a red base or a full
-  queue.
+  queue, pinned paths and kit.
 - **Review loop:** changes requested by someone not allowed, only allowed reviewers'
   comments, the queue limit not holding it back, a fast-forward push to the same PR, one
   answer per item posted on the PR, an unanswered item costing a round, nothing new since
   the last handover, a batch taking review changes first, a bug PR keeping its test
   locked, release keeping the PR, every reviewer's comments by default, collaborators only
-  on a public repository, bots only with `REVIEW_BOTS`, `allowed` mode, PR numbers accepted
-  (`factory-run 100`, `factory-batch review 100`), a PR the factory did not open refused.
-  Also the verifier's severities and checklist and the TDD prompts.
-- **Hub:** export after each run, overrides with diffs, numbers-only mode, `AUTO_EXPORT`
-  off, settled PRs not fetched again, two repositories and their shared failures.
-- **Install:** the three ignore modes, safe re-runs, nothing written in `.git`, a clean kit
-  clone, running from any folder, upgrading from the old six skills, the stale-skill note,
-  the skill format, uninstall, prompt overrides, the superpowers allowlist, the role-aware
-  hook.
+  on a public repository, bots only with `REVIEW_BOTS`, `allowed` mode, PR numbers accepted,
+  a PR the factory did not open refused. Also the verifier's severities and checklist and
+  the TDD prompts.
+- **Hub:** live data, settled PRs not fetched again, `AUTO_SYNC` off, two repositories
+  and their shared failures.
+- **Skills and templates:** the skill format, issue templates and overrides, the bug
+  report's required sections.
 
-Also run `shellcheck -x -S warning bin/* lib/common.sh install.sh tests/run.sh tests/fake/*`
-before committing.
+Also run, before committing:
+
+```bash
+shellcheck -x -S warning bin/* lib/*.sh install.sh gates.sh prove-test.sh hooks/guard.sh tests/run.sh tests/fake/*
+claude plugin validate --strict .
+claude plugin validate --strict .claude-plugin/marketplace.json
+```
 
 CI (`.github/workflows/test.yml`) runs the suite on macOS, with the system bash 3.2 put
-first on `PATH`, and on Linux, plus shellcheck, on every push to `main` and every pull
-request.
+first on `PATH`, and on Linux, plus shellcheck, the plugin and marketplace validation, and
+the documentation checks (links, anchors, Mermaid diagrams), on every push to `main` and
+every pull request.
+
+## Releasing
+
+1. Update `CHANGELOG.md`: a section for the new version, newest first, with breaking
+   changes called out.
+2. Set `version` in `.claude-plugin/plugin.json` (semver). Users stay on the version they
+   have until it changes.
+3. Merge to `main` with CI green.
+4. Tag from the repository root: `claude plugin tag --push` creates and pushes
+   `factory--v<version>` after validating the plugin.
+5. Users update with `claude plugin update factory@factory-template` (or auto-update, if
+   they turned it on for the marketplace).

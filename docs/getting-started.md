@@ -1,13 +1,14 @@
 # Getting started
 
-Add the factory to an existing repository, make it trust your test setup, and run a
-first issue. Every step has a command to check the result.
+Install the factory plugin, set a repository up, make it trust your test setup, and run a
+first issue. Every step has a command to check the result. Coming from an install in
+`<repo>/.factory`: read [migrating.md](migrating.md) first; `/factory:setup` does the move.
 
 ```mermaid
 flowchart LR
-    A["1. Clone into<br/>.factory"] --> B["2. install.sh<br/>choose how to ignore"]
+    A["1. Install<br/>the plugin"] --> B["2. /factory:setup<br/>in the repository"]
     B --> C["3. Gates<br/>GREEN"]
-    C --> D["4. Choose what<br/>stays local"]
+    C --> D["4. Choose what<br/>reaches GitHub"]
     D --> E["5. Read-only tools<br/>optional"]
     E --> F["6. Protect the<br/>main branch"]
     F --> G["7. First run"]
@@ -15,64 +16,66 @@ flowchart LR
 
 ## Contents
 
-- [1. Clone the kit into `.factory`](#1-clone-the-kit-into-factory)
-- [2. Run the installer](#2-run-the-installer)
+- [1. Install the plugin](#1-install-the-plugin)
+- [2. Set the repository up](#2-set-the-repository-up)
 - [3. Make the gates green](#3-make-the-gates-green)
-- [4. Choose what stays local](#4-choose-what-stays-local)
+- [4. Choose what reaches GitHub](#4-choose-what-reaches-github)
 - [5. Read-only tools (optional)](#5-read-only-tools-optional)
 - [6. Protect the main branch](#6-protect-the-main-branch)
 - [7. First run](#7-first-run)
 - [Several machines](#several-machines)
 - [Update and uninstall](#update-and-uninstall)
 
-## 1. Clone the kit into `.factory`
+## 1. Install the plugin
 
 You need `git`, `gh` (signed in with `gh auth login`), `jq`, `node`, `perl` (part of
 macOS), Claude Code signed in, and the superpowers plugin enabled at **user scope**.
+Once per machine:
 
 ```bash
 brew install gh jq
-cd /path/to/your-repo
-git status                    # start from a clean tree
-git clone https://github.com/tuanquanghpvn/factory-template.git .factory
+claude plugin marketplace add tuanquanghpvn/factory-template
+claude plugin install factory@factory-template
 ```
 
-## 2. Run the installer
+In Claude Code 2.1.275 and later, `/plugin install factory --marketplace
+tuanquanghpvn/factory-template` does both in one step.
 
-```bash
-.factory/install.sh
+Check: `claude plugin list` shows `factory@factory-template`, and a new Claude Code session
+lists `/factory:new`, `/factory:run`, `/factory:stats`, `/factory:review` and
+`/factory:setup`.
+
+## 2. Set the repository up
+
+In Claude Code, in the repository (any checkout or linked worktree of it):
+
+```
+/factory:setup
 ```
 
-It asks three questions:
+It asks before each step that writes:
 
-**How should the repository ignore `.factory/`?**
+| Step | What it does |
+|---|---|
+| Check the machine | `git`, `jq`, `node`, `claude`, `gh` signed in, superpowers enabled |
+| Find the repository | The main checkout, named `owner__repo` after its `origin` remote. One checkout per repository is registered on a machine |
+| Move an old install | Only if `<repo>/.factory` holds an install from before the plugin ([migrating.md](migrating.md)) |
+| Set the repository up | `~/.factory-hub/repos/<owner__repo>/` with a `config.conf` whose lines are all commented out; the `factory:*` labels on GitHub, if you agree (once per GitHub repository) |
+| Read-only tools | Optional, see step 5 |
+| This machine, first time | The `factory` terminal command in `~/.factory-hub/bin` (it prints the `PATH` line for your shell profile); on macOS, keeping the worktrees out of Time Machine and Spotlight |
 
-| Choice | Does | Pick it when |
-|---|---|---|
-| `1` `.gitignore` (default) | Adds `/.factory/` to `.gitignore` | You are fine committing that one line |
-| `2` `.git/info/exclude` | Ignores it on this machine only | You want no change to any file in the repository |
-| `3` leave it | `.factory/` shows as untracked | You will add it as a submodule ([team setup](configuration.md#team-setup)) |
+It writes nothing inside the repository: no folder, no ignore line, nothing in `.git`.
 
-**Install the skills (`/factory-new`, `/factory-run`, `/factory-stats`, `/factory-review`,
-`/factory-setup`) into `~/.claude/skills/`?**
-Default yes. Skills from an older kit (`/factory-feature`, `/factory-bug`, ...) are
-removed; a skill of the same name that this kit did not install is left alone.
-
-**Create the `factory:*` labels on GitHub?** Default yes; needed once per GitHub
-repository.
-
-To answer up front, for scripts: `--gitignore | --exclude | --no-ignore`, `--no-skills`,
-`--labels | --no-labels`, `--yes`. Re-running is safe: your config and data are kept.
-
-The installer creates `.factory/local/` with a `config.conf` whose lines are all commented
-out. It does not touch `CLAUDE.md`, `.claude/settings.json` or any other existing file.
+From a terminal, without Claude Code, the same set-up is the plugin's own copy of the
+command: `~/.claude/plugins/cache/factory-template/factory/<version>/bin/factory init --labels`.
+After that, `factory` is in `~/.factory-hub/bin`.
 
 Check:
 
 ```bash
-git status                           # only .gitignore with choice 1; clean with choice 2
-git -C .factory status               # always clean: the kit ignores local/
-ls ~/.claude/skills | grep factory   # factory-new, factory-run
+git status                  # unchanged
+factory status --check      # set up: me__my-repo (/path/to/my-repo), data in ~/.factory-hub/...
+factory status --paths      # where the kit, the data and the worktrees are
 ```
 
 ## 3. Make the gates green
@@ -82,12 +85,13 @@ change:
 
 ```bash
 git switch main && git pull
-.factory/gates.sh full
+factory gates full
 ```
 
-The last line must be `FACTORY_GATES: level=full status=GREEN ...`. `gates.sh` detects the
+The last line must be `FACTORY_GATES: level=full status=GREEN ...`. The gates detect the
 `typecheck`, `lint`, `test` and `build` scripts in `package.json`. If it prints
-`MISCONFIGURED`, or your commands differ, set them in `.factory/local/config.conf`:
+`MISCONFIGURED`, or your commands differ, set them in the repository's `config.conf`
+(`factory status --paths` prints the data folder):
 
 ```bash
 # Example: pnpm + vitest + tsc
@@ -102,19 +106,16 @@ TEST_FILES_CMD="pnpm vitest run"   # must run a few given test files
 Two things to check: the **lockfile is committed**, and **build output is in
 `.gitignore`**. Otherwise the setup step leaves files behind and the runner stops.
 
-If tools in your main checkout scan every folder without reading `.gitignore` (bare
-`node --test`, default jest, a `tsconfig` without `include`), exclude `.factory`:
-`testPathIgnorePatterns: ["/.factory/"]` for jest, `"exclude": [".factory"]` for
-TypeScript, `ignores: [".factory/**"]` for ESLint. Factory runs are not affected; they work
-in their own worktrees.
+Worktrees live outside the repository (`~/factory-worktrees`), so your own lint and test
+runs never see them.
 
-## 4. Choose what stays local
+## 4. Choose what reaches GitHub
 
 By default the feature's spec and plan are committed in the PR, and the runner pushes an
-empty claim commit so two machines can't build the same issue. For the most local setup:
+empty claim commit so two machines can't build the same issue. For the most local setup,
+in the repository's `config.conf`:
 
 ```bash
-# .factory/local/config.conf
 SPEC_IN_PR=false
 REMOTE_CLAIM=false
 ```
@@ -123,9 +124,9 @@ See [what reaches GitHub](configuration.md#what-reaches-github).
 
 ## 5. Read-only tools (optional)
 
-If debugging needs production data (Sentry, CloudWatch Logs, metrics), run
-`/factory-setup` in Claude Code, in this repository, on the machine that runs the factory. See
-[read-only-tools.md](read-only-tools.md).
+If debugging needs production data (Sentry, CloudWatch Logs, metrics), say so during
+`/factory:setup`, or later run `/factory:setup tools`, on the machine that runs the
+factory. See [read-only-tools.md](read-only-tools.md).
 
 ## 6. Protect the main branch
 
@@ -138,42 +139,46 @@ on top of it.
 Pick something small, for example "add `formatBytes` with tests", and take it through the
 whole feature flow:
 
-1. `/factory-new add formatBytes with tests`. It runs `superpowers:brainstorming` and
+1. `/factory:new add formatBytes with tests`. It runs `superpowers:brainstorming` and
    `superpowers:writing-plans` with you; approve the design and the plan.
 2. Approve the issue it drafts.
-3. `/factory-run`, and agree to run that issue.
+3. `/factory:run`, and agree to run that issue.
 4. Review the draft PR.
 
-From a terminal instead: `.factory/bin/factory-run --dry-run 12` (checks the issue,
-changes nothing), then `.factory/bin/factory-run 12`.
+From a terminal instead: `factory run --dry-run 12` (checks the issue, changes nothing),
+then `factory run 12`.
 
 ## Several machines
 
 A common setup: create issues on one machine, run them on another.
 
-- **Machine 1** (planning): install the factory, use superpowers and `/factory-new`.
-- **Machine 2** (running): clone the repository, clone the kit into `.factory`, run
-  `install.sh`, sign in to `gh` and Claude Code, install superpowers, then `/factory-run`.
+- **Machine 1** (planning): install the plugin, `/factory:setup`, then `/factory:new`.
+- **Machine 2** (running): clone the repository, install the plugin, sign in to `gh` and
+  Claude Code, install superpowers, `/factory:setup`, then `/factory:run`.
 
 The issue carries the whole spec and plan, so machine 2 needs no local copy of them. Keep
 in mind:
 
 - **Same GitHub account on both:** nothing to do. **Different accounts:** list both in
   `ALLOWED_AUTHORS` on the running machine, or its runner refuses the issues.
-- `.factory/local/` belongs to each machine: set `config.conf`, check
-  `.factory/gates.sh full`, and repeat `/factory-setup` if you use read-only tools.
+- Each machine has its own hub: set `config.conf`, check `factory gates full`, and repeat
+  the read-only tools on the machine that runs the factory.
 - Do not edit an issue after creating it: the hash no longer matches and the runner
   refuses it. Change the spec or plan on machine 1 and create the issue again.
-- The [hub](history-and-improvement.md#the-hub-improving-the-kit-across-repositories) is
-  per machine; run kit reviews where the runs happen.
+- Run kit reviews where the runs happen: the
+  [hub](history-and-improvement.md#the-hub-improving-the-kit-across-repositories) holds
+  that machine's history.
 
 ## Update and uninstall
 
 ```bash
-git -C .factory pull && .factory/install.sh --skills-only   # update the kit and the skills
-.factory/install.sh --uninstall                             # remove the skills
-rm -rf .factory                                             # remove the factory, then drop the /.factory/ line
+claude plugin update factory@factory-template     # a new release (then /reload-plugins)
+claude plugin uninstall factory@factory-template  # remove the plugin
 ```
 
-`.factory/local/` survives updates. If you pull and forget `--skills-only`,
-`factory-status` and the runner remind you.
+To follow releases automatically, turn on auto-update for the `factory-template`
+marketplace in `/plugin` (marketplaces outside Anthropic's own are off by default).
+
+The hub and the worktrees survive updates and uninstalls. To remove the factory's data
+too, delete `~/.factory-hub` and `~/factory-worktrees` (after `factory history prune
+--orphans` has shown nothing you still need); a repository needs no clean-up.

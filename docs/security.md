@@ -24,6 +24,17 @@ where the limits are.
    product code and the fixer's edits to the locked regression test. The hook is a second
    layer; the checks in 2 are what count.
 
+## The plugin and the agents
+
+- **The factory plugin is off in the agents' sessions.** Each role's settings, passed with
+  `--settings`, turn off `factory@factory-template` (and a development copy,
+  `factory@inline`). Those settings outrank yours, so an agent never sees the factory's
+  skills or its scripts on `PATH`, while superpowers and your other plugins still load.
+- **The guard hook runs only in the agents' sessions.** It is passed with `--settings` too;
+  the plugin declares no hooks, so nothing of the factory runs in your own sessions.
+- **The factory's data is out of the agents' reach.** The hub and the other worktrees lie
+  outside the claimed worktree, where the guard hook blocks every write.
+
 ## Who can make the factory work
 
 - **Only issues by `ALLOWED_AUTHORS` run.** The author and the last editor of the body must
@@ -54,7 +65,8 @@ where the limits are.
   credentials and a private repository.
 - With read-only tools configured, the runner refuses to start on a public repository
   unless `ALLOW_TOOLS_ON_PUBLIC_REPO=true`.
-- Logs, transcripts and the hub stay on your machine.
+- Logs, transcripts and the hub stay on your machine. `factory history share` writes a
+  copy only when you ask, numbers and categories only unless you add `--with-text`.
 
 ## Limits
 

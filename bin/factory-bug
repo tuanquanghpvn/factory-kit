@@ -2,7 +2,7 @@
 # factory-bug - package a bug report you approved as a factory-ready bug issue.
 #
 #   factory-bug \
-#     --report .factory/local/docs/bugs/2026-12-12-add-concatenates.md \
+#     --report ~/.factory-hub/repos/me__app/docs/bugs/2026-12-12-add-concatenates.md \
 #     --title "add() concatenates numeric strings" \
 #     --done-when "a new regression test fails on main and passes after the fix; npm test is green"
 #

@@ -55,7 +55,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-# Started from inside a Claude Code session (the /factory-run skill, factory-batch),
+# Started from inside a Claude Code session (the /factory:run skill, factory-batch),
 # these markers make every `claude -p` below refuse to start as a "nested session".
 # The agents this runner starts are separate processes, so drop the markers.
 unset CLAUDECODE CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_SESSION_ID CLAUDE_CODE_SSE_PORT 2>/dev/null || true
@@ -76,14 +76,14 @@ mkdir -p "$RUN_DIR"
 exec > >(trap '' TERM INT HUP; exec tee -a "$RUN_DIR/run.log") 2>&1
 
 # Each step is also written to $RUN_DIR/stage, so factory-batch status (and the
-# /factory-run skill) can say where a run is while it works.
+# /factory:run skill) can say where a run is while it works.
 step() { printf '\n[factory] == %s\n' "$*"; printf '%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" > "$RUN_DIR/stage"; }
 now_utc() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 
 # --------------------------------------------------------------------------
 # History. Every run, whatever its end, leaves a structured run.json in its
 # folder and one line in history/runs.jsonl, so later reviews (factory-history,
-# /factory-review) can see what happened across many runs.
+# /factory:review) can see what happened across many runs.
 RJ="$RUN_DIR/run.json"
 STARTED_EPOCH="$(date +%s)"
 OUTCOME_SET=""
@@ -147,7 +147,7 @@ on_exit() {
       local)   log "cleaning up local worktree and branch"; cleanup_local ;;
       claimed)
         if [ "$STOPPED" -eq 1 ]; then
-          park_claimed "Stopped by you while it was working (factory-batch stop --now). The worktree and branch are kept; release and rerun when ready." stopped_by_user
+          park_claimed "Stopped by you while it was working (factory batch stop --now). The worktree and branch are kept; release and rerun when ready." stopped_by_user
         else
           park_claimed "The runner stopped unexpectedly (exit $rc). See the log." runner_crashed
         fi ;;

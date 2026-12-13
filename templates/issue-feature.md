@@ -1,4 +1,4 @@
-> Created by `/factory-new` from a design and a plan the human approved (superpowers
+> Created by `/factory:new` from a design and a plan the human approved (superpowers
 > `brainstorming` and `writing-plans`). Editing the spec or plan below invalidates the
 > hash; the runner will then refuse this issue.
 

@@ -1,14 +1,14 @@
 # Configuration
 
-Every setting, what stays on your machine, what reaches GitHub, and how to adapt the
-factory to one repository.
+Every setting, where the factory keeps its data, what reaches GitHub, and how to adapt
+the factory to one repository.
 
 ## Contents
 
 - [Settings](#settings)
 - [Where everything lives](#where-everything-lives)
 - [What reaches GitHub](#what-reaches-github)
-- [Local-only documents](#local-only-documents)
+- [Specs, plans and bug reports](#specs-plans-and-bug-reports)
 - [Per-repository overrides](#per-repository-overrides)
 - [Load order](#load-order)
 - [Team setup](#team-setup)
@@ -16,8 +16,10 @@ factory to one repository.
 
 ## Settings
 
-The full list, with comments, is in `.factory/defaults.conf` (part of the kit; don't edit
-it). Put your values in `.factory/local/config.conf`.
+The full list, with comments, is in the plugin's `defaults.conf` (don't edit it: it is
+replaced on every update). Put your values in the repository's `config.conf` in the hub,
+`~/.factory-hub/repos/<owner__repo>/config.conf` (`factory status --paths` prints it), or,
+for machine settings such as `WORKTREE_ROOT`, in `~/.factory-hub/config.conf`.
 
 | Setting | Default | Meaning |
 |---|---|---|
@@ -41,70 +43,81 @@ it). Put your values in `.factory/local/config.conf`.
 | `RUN_RETENTION_DAYS` | 90 | After this, a run folder keeps only `run.json` |
 | `REVIEW_COMMENTS_FROM` | `everyone` | Whose PR comments the review loop addresses: `everyone` (collaborators only on a public repository), `collaborators` (owners, organization members, collaborators) or `allowed` (`ALLOWED_AUTHORS`). Starting the loop is always `ALLOWED_AUTHORS`' decision |
 | `REVIEW_BOTS` | `false` | Also address comments by bots (GitHub Apps such as AI reviewers or CI, which only repository admins install), whatever `REVIEW_COMMENTS_FROM` says |
-| `REVIEW_REMINDER_RUNS` | 10 | The dashboard suggests `/factory-review` after this many runs since the last recorded decision |
-| `AUTO_EXPORT` | `true` | After each run: fetch GitHub outcomes and copy the history to the hub |
-| `HUB_DIR` | `~/.factory-hub` | The hub folder; the `FACTORY_HUB_DIR` environment variable overrides it |
-| `HUB_INCLUDE_TEXT` | `true` | `false`: the hub gets numbers and categories only |
+| `REVIEW_REMINDER_RUNS` | 10 | The dashboard suggests `/factory:review` after this many runs since the last recorded decision |
+| `AUTO_SYNC` | `true` | After each run: fetch GitHub outcomes into the history |
+| `WORKTREE_ROOT` | `~/factory-worktrees` | Where worktrees go, as `<WORKTREE_ROOT>/<owner__repo>/feat-N`; a machine setting. `FACTORY_WORKTREE_ROOT` overrides it |
 | `SYNC_SETTLE_DAYS` | 30 | A PR merged or closed longer ago is not fetched again |
 
 | Branch and worktree | Feature | Bug |
 |---|---|---|
 | Branch | `factory/feat-N` | `factory/fix-N` |
-| Worktree | `.factory/local/worktrees/feat-N` | `.factory/local/worktrees/fix-N` |
+| Worktree | `~/factory-worktrees/<owner__repo>/feat-N` | `~/factory-worktrees/<owner__repo>/fix-N` |
 | PR title | `feat: ...` | `fix: ...` |
 
 ## Where everything lives
 
 ```mermaid
 flowchart LR
-    subgraph REPO["Your repository"]
-        subgraph KIT[".factory/  (a clone of factory-template)"]
-            CODE["bin/ lib/ hooks/ prompts/<br/>settings/ skills/ defaults.conf<br/>updated with git -C .factory pull"]
-            subgraph LOCAL[".factory/local/  (ignored by the kit, never committed)"]
-                CFG["config.conf, tools.json"]
-                OVR["prompts/, settings/ overrides"]
-                DATA["runs/ logs + transcripts<br/>history/<br/>bugs/ investigation state"]
-                WTS["worktrees/feat-N, fix-N"]
-                DOCS["docs/specs, plans, bugs"]
-            end
-        end
-        IGN[".gitignore or .git/info/exclude<br/>one line: /.factory/<br/>(chosen at install)"]
+    subgraph PLUGIN["The plugin (code, replaced on every update)"]
+        CODE["bin/ lib/ hooks/ prompts/ settings/<br/>templates/ skills/ defaults.conf"]
     end
+    subgraph HUB["~/.factory-hub  (this machine's data)"]
+        MCFG["config.conf: machine settings"]
+        BIN["bin/factory: terminal command"]
+        subgraph RD["repos/&lt;owner__repo&gt;/"]
+            CFG["config.conf, tools.json, checkout"]
+            OVR["prompts/, settings/, templates/ overrides"]
+            DATA["runs/ logs + transcripts<br/>history/, bugs/, batch/"]
+            DOCS["docs/specs, plans, bugs"]
+        end
+    end
+    subgraph WT["~/factory-worktrees  (WORKTREE_ROOT)"]
+        WTS["&lt;owner__repo&gt;/feat-N, fix-N"]
+    end
+    REPO["Your repository<br/>nothing of the factory"]
     subgraph REMOTE["GitHub"]
         I2["Issues + labels<br/>(always: the queue)"]
         B2["Branch + draft PR<br/>(always: the result)"]
         C2["Empty claim commit"]
         D2["Spec + plan in the PR"]
     end
+    REPO -->|"git worktree add"| WTS
     DOCS -.->|"content goes in the issue body"| I2
     WTS -->|"code changes"| B2
     WTS -.->|"only with REMOTE_CLAIM=true"| C2
     WTS -.->|"only with SPEC_IN_PR=true, features"| D2
 ```
 
-Your repository gains one folder, `.factory/`, plus the ignore line you chose. Inside it:
+The factory keeps three things apart, and none of them in your repository:
 
-- **The kit** (`bin/`, `prompts/`, ...): identical to the `factory-template` repository,
-  updated with `git -C .factory pull`. Don't edit it directly.
-- **`.factory/local/`**: everything belonging to this machine. The kit's own `.gitignore`
-  excludes `local/`, so the clone stays clean and `git pull` always works.
+- **The plugin** holds the code. Claude Code replaces it on every update, so nothing is
+  ever written there.
+- **The hub**, `~/.factory-hub`, holds the data: one folder per repository, named
+  `owner__repo` after the `origin` remote, plus the machine's config and the terminal
+  command. It is small and worth keeping in backups. `FACTORY_HUB_DIR` moves it.
+- **The worktrees**, under `WORKTREE_ROOT`: one per issue, large and disposable. Keep them
+  out of backups (`factory init --exclude-from-backup` on macOS).
 
-The factory writes nothing to your repository's `.git/`, except the exclude line if you
-chose that option. The `.factory-context/` folder in each worktree contains a `.gitignore`
-of `*`, so it hides itself without any other ignore rule.
+Commands find the repository from the current folder: any subfolder, and any linked
+worktree (an Orca workspace, for example), resolves to the main checkout. One checkout per
+repository is registered on a machine; `factory init --relink` moves the registration.
 
-| What | Where |
+The factory writes nothing to your repository or its `.git/` besides git's own worktree
+records. The `.factory-context/` folder in each worktree contains a `.gitignore` of `*`, so
+it hides itself without any other ignore rule.
+
+| What | Where, in `~/.factory-hub/repos/<owner__repo>/` |
 |---|---|
-| Your config for this repository | `.factory/local/config.conf` |
-| Read-only MCP/CLI access | `.factory/local/tools.json` |
-| Each run's logs, full transcripts and `run.json` | `.factory/local/runs/<run-id>/` |
-| History of every run, GitHub outcomes | `.factory/local/history/` |
-| Approved improvement decisions | `.factory/local/decisions.md` |
-| Bug investigation state between the two phases | `.factory/local/bugs/N/` |
-| Background batches | `.factory/local/batch/` |
-| Worktrees | `.factory/local/worktrees/feat-N`, `fix-N` |
-| Specs, plans and bug reports you don't want to commit | `.factory/local/docs/specs`, `plans`, `bugs` |
-| Prompt, permission and template overrides for this repository | `.factory/local/prompts/`, `.factory/local/settings/`, `.factory/local/templates/` |
+| Your config for this repository | `config.conf` |
+| Read-only MCP/CLI access | `tools.json` |
+| The checkout registered for this repository | `checkout` |
+| Each run's logs, full transcripts and `run.json` | `runs/<run-id>/` |
+| History of every run, GitHub outcomes | `history/` |
+| Approved improvement decisions | `decisions.md` |
+| Bug investigation state between the two phases | `bugs/N/` |
+| Background batches | `batch/` |
+| Specs, plans and bug reports, out of git | `docs/specs`, `docs/plans`, `docs/bugs` |
+| Prompt, permission and template overrides | `prompts/`, `settings/`, `templates/` |
 
 ## What reaches GitHub
 
@@ -116,54 +129,63 @@ of `*`, so it hides itself without any other ignore rule.
 For bugs, the report and the root cause are **never committed**: they live on the issue
 and in the PR body.
 
-## Local-only documents
+## Specs, plans and bug reports
 
-- `/factory-new` saves bug reports to `.factory/local/docs/bugs/`.
-- When `/factory-new` runs brainstorming, tell Claude: "Save the design to
-  `.factory/local/docs/specs/` and the plan to `.factory/local/docs/plans/`; don't commit
-  them." `/factory-new` looks there too. With `SPEC_IN_PR=true`, the two files are placed
-  in the PR under `docs/superpowers/specs|plans/`.
+`/factory:new` saves what it writes in the data folder, out of git, and never commits it
+while you plan:
+
+- the superpowers spec and plan of a feature in `docs/specs/` and `docs/plans/`;
+- the bug report in `docs/bugs/`.
+
+The issue carries their content, so the machine that builds needs no copy. With
+`SPEC_IN_PR=true`, the runner commits the spec and plan in the PR under
+`docs/superpowers/specs|plans/`. To keep them in the repository yourself instead, say so to
+`/factory:new`; it saves them where superpowers would and leaves committing to you.
 
 ## Per-repository overrides
 
-A file with the same name in `.factory/local/` replaces the kit's:
+A file with the same name in the repository's data folder replaces the plugin's:
 
 ```
-.factory/local/templates/issue-feature.md   # the layout of feature issues
-.factory/local/templates/issue-bug.md       # the layout of bug issues
-.factory/local/templates/bug-report.md      # the bug report's sections (add required ones)
-.factory/local/prompts/feature-implement.md   # conventions for the implementer
-.factory/local/prompts/bug-investigate.md     # this repository's debugging hints
-.factory/local/prompts/verify-bug.md          # extra review criteria for bugs
-.factory/local/settings/implementer.json      # a wider allowlist, e.g. Bash(make:*)
+templates/issue-feature.md      # the layout of feature issues
+templates/issue-bug.md          # the layout of bug issues
+templates/bug-report.md         # the bug report's sections (add required ones)
+prompts/feature-implement.md    # conventions for the implementer
+prompts/bug-investigate.md      # this repository's debugging hints
+prompts/verify-bug.md           # extra review criteria for bugs
+settings/implementer.json       # a wider allowlist, e.g. Bash(make:*)
 ```
+
+Overrides survive plugin updates. After an update, compare them with the new kit files
+(`diff -u <kit>/prompts/feature-implement.md <data>/prompts/feature-implement.md`): an
+override replaces the whole file, so it does not pick up the kit's improvements.
 
 Start a template override from a copy of the kit's file, so it keeps the placeholders the
 scripts need ([the issue: templates](how-it-works.md#the-issue-templates)); the scripts
-refuse a template without them. `/factory-review` proposes prompt and permission
+refuse a template without them. `/factory:review` proposes prompt and permission
 overrides when the history shows the agents keep missing the same rule; see [history-and-improvement.md](history-and-improvement.md).
 
 ## Load order
 
 ```mermaid
 flowchart LR
-    A["Defaults<br/>in the code"] --> B[".factory/defaults.conf<br/>part of the kit"]
-    B --> C[".factory/local/config.conf<br/>yours, this repository"]
-    C --> D["Environment<br/>FACTORY_CLAUDE_BIN, FACTORY_HUB_DIR"]
+    A["Defaults<br/>in the code"] --> B["defaults.conf<br/>in the plugin"]
+    B --> M["~/.factory-hub/config.conf<br/>this machine"]
+    M --> C["repos/&lt;owner__repo&gt;/config.conf<br/>this repository"]
+    C --> D["Environment<br/>FACTORY_CLAUDE_BIN, FACTORY_WORKTREE_ROOT"]
     D --> E(["Final value"])
 ```
 
+The hub itself moves only with the `FACTORY_HUB_DIR` environment variable: its location
+is needed before any config file can be read.
+
 ## Team setup
 
-For everyone on a team to use the same factory version, add it as a submodule instead of
-a plain clone:
-
-```bash
-git submodule add https://github.com/tuanquanghpvn/factory-template.git .factory
-.factory/install.sh --no-ignore
-```
-
-`.factory/local/` still belongs to each machine, because the kit ignores it.
+Everyone installs the same plugin from the `factory-template` marketplace; a release is a
+version in `plugin.json` with a tag, so a team stays on one version until each person runs
+`claude plugin update`. To pin a team to a version, see
+[Versions and updates](https://code.claude.com/docs/en/plugins/loading.md#versions-and-updates)
+in the Claude Code documentation. Each person's hub and worktrees stay on their machine.
 
 ## Permissions for superpowers scripts
 

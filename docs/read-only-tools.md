@@ -6,8 +6,8 @@ You grant that read access **once per repository**, and **every session** of the
 
 ```mermaid
 flowchart LR
-    S["/factory-setup<br/>in Claude Code"] --> P["Proposed read-only tools<br/>you approve"]
-    P --> T["factory-tools<br/>writes .factory/local/tools.json"]
+    S["/factory:setup<br/>in Claude Code"] --> P["Proposed read-only tools<br/>you approve"]
+    P --> T["factory-tools<br/>writes tools.json in the hub"]
     T --> R["Every run"]
     R --> PF{"Preflight<br/>e.g. aws sts get-caller-identity"}
     PF -->|fails| STOP["Stop before claiming"]
@@ -16,23 +16,23 @@ flowchart LR
 
 ## Set it up
 
-In Claude Code, in the repository, run `/factory-setup`. Claude:
+In Claude Code, in the repository, run `/factory:setup`. Claude:
 
 1. Looks at the MCP servers you have and the CLIs the repository uses.
 2. Proposes **read-only items only**: MCP tools by exact name
    (`mcp__sentry__get_issue_details`), narrow CLI prefixes (`aws logs filter-log-events`,
    `aws logs tail`), and a read-only identity to use.
 3. Waits for your approval, then records it with `factory-tools` in
-   `.factory/local/tools.json`.
+   `tools.json` in the repository's data folder (`~/.factory-hub/repos/<owner__repo>/`).
 
 The same by hand:
 
 ```bash
-.factory/bin/factory-tools add-mcp mcp__sentry__get_issue_details mcp__sentry__search_events
-.factory/bin/factory-tools add-cli "aws logs filter-log-events" "aws logs tail"
-.factory/bin/factory-tools set-env AWS_PROFILE=factory-readonly
-.factory/bin/factory-tools add-preflight "aws sts get-caller-identity"
-.factory/bin/factory-tools check && .factory/bin/factory-tools show
+factory tools add-mcp mcp__sentry__get_issue_details mcp__sentry__search_events
+factory tools add-cli "aws logs filter-log-events" "aws logs tail"
+factory tools set-env AWS_PROFILE=factory-readonly
+factory tools add-preflight "aws sts get-caller-identity"
+factory tools check && factory tools show
 ```
 
 `factory-tools` also has `remove` and `clear`.

@@ -1,10 +1,10 @@
 # History and improvement
 
 Every run leaves enough data to answer two questions: **where did this run go wrong**
-(debugging), and **what should the factory change after a while** (improvement). Each
-repository's data stays in `.factory/local/`. After every run it is also copied to the
-**hub**, `~/.factory-hub`, so the kit itself can improve from patterns across projects.
-Nothing goes to GitHub.
+(debugging), and **what should the factory change after a while** (improvement). Every
+repository's data lives in the **hub**, `~/.factory-hub/repos/<owner__repo>/`, so one place
+holds the history of every project on the machine, and the kit itself can improve from
+patterns across them. Nothing goes to GitHub.
 
 ## Contents
 
@@ -13,13 +13,13 @@ Nothing goes to GitHub.
 - [What each run records](#what-each-run-records)
 - [`factory-history`](#factory-history)
 - [Retention](#retention)
-- [Reviewing a repository: `/factory-review`](#reviewing-a-repository-factory-review)
+- [Reviewing a repository: `/factory:review`](#reviewing-a-repository-factoryreview)
 - [The hub: improving the kit across repositories](#the-hub-improving-the-kit-across-repositories)
 
 ## The dashboard: `factory-stats`
 
 One screen with what matters, like Claude Code's `/usage`. In Claude Code:
-`/factory-stats`. In a terminal: `.factory/bin/factory-stats`.
+`/factory:stats`. In a terminal: `factory stats`.
 
 ```text
 Factory · you/app · last 30 days (since 2026-11-12)
@@ -56,7 +56,7 @@ Top problems
 
 Next
   • Review the draft PRs of #9 #11: merge, or comment and add factory:changes-requested
-  • 18 runs since the review of 2026-10-02: /factory-review
+  • 18 runs since the review of 2026-10-02: /factory:review
 ```
 
 - **Now** comes from GitHub labels and the runs on this machine (`--no-live` skips it).
@@ -66,7 +66,7 @@ Next
 - **On GitHub** comes from `history/outcomes.jsonl`, refreshed after every run.
 - **Usage** adds up Claude Code's own cost estimate per call. It is API-equivalent: on a
   subscription it shows relative cost, not a bill.
-- **Next** lists what needs you, and suggests `/factory-review` after
+- **Next** lists what needs you, and suggests `/factory:review` after
   `REVIEW_REMINDER_RUNS` (10) runs since the last decision in `decisions.md`.
 
 Options: `--days 7`, `--since 2026-11-01`, `--all`, `--json`.
@@ -81,9 +81,9 @@ flowchart LR
     GH["GitHub: PR merged or closed,<br/>reviews, commits you added,<br/>reverts, root cause approved or not"] -->|"factory-history sync"| OUT["history/outcomes.jsonl"]
     IDX --> STATS["factory-history stats"]
     OUT --> STATS
-    STATS --> REV["/factory-review<br/>finds repeated patterns,<br/>proposes with evidence"]
+    STATS --> REV["/factory:review<br/>finds repeated patterns,<br/>proposes with evidence"]
     DIR -.->|"transcripts of failed runs"| REV
-    REV -->|"you approve"| APPLY["changes in .factory/local/:<br/>config, prompts, settings, tools"]
+    REV -->|"you approve"| APPLY["changes in the data folder:<br/>config, prompts, settings, tools"]
     APPLY --> DEC["decisions.md<br/>what changed, why, what to expect"]
     DEC -.->|"the next review checks<br/>whether it worked"| REV
 ```
@@ -124,17 +124,18 @@ checks cost the most rounds. Dry runs and runs with nothing to do are not record
 ## `factory-history`
 
 ```bash
-.factory/bin/factory-history list --last 20   # one line per run: outcome, reason, rounds, cost
-.factory/bin/factory-history show <run-id>    # run.json and the files of that run
-.factory/bin/factory-history sync             # GitHub outcomes -> history/outcomes.jsonl
-.factory/bin/factory-history export           # copy this repository's history to the hub
-.factory/bin/factory-history hub              # repositories in the hub, last export
-.factory/bin/factory-history stats            # the report; --since 2026-11-01, --json, --hub
-.factory/bin/factory-history prune            # clean up old run folders (the runner does it)
+factory history list --last 20   # one line per run: outcome, reason, rounds, cost
+factory history show <run-id>    # run.json and the files of that run
+factory history sync             # GitHub outcomes -> history/outcomes.jsonl
+factory history hub              # every repository in the hub: runs, last run, checkout
+factory history share DIR        # a copy to send: numbers only, or --with-text
+factory history stats            # the report; --since 2026-11-01, --json, --hub
+factory history prune            # clean up old run folders (the runner does it)
+factory history prune --orphans  # data and worktrees nothing uses any more
 ```
 
-With `AUTO_EXPORT=true` (the default) the runner runs `sync` and then `export` at the end
-of every run, so you never need to. If that step fails (no network, `gh` signed out), the
+With `AUTO_SYNC=true` (the default) the runner runs `sync` at the end of every run, so you
+never need to. If that step fails (no network, `gh` signed out), the
 run still succeeds, the log says why, and the next run catches up.
 
 `sync` reads back the PRs the factory opened and the root causes it posted. A PR merged or
@@ -151,7 +152,7 @@ again, so syncing after every run stays fast. It records:
 To read a transcript:
 
 ```bash
-gzip -dc .factory/local/runs/<run-id>/implementer-1.stream.jsonl.gz \
+gzip -dc ~/.factory-hub/repos/<owner__repo>/runs/<run-id>/implementer-1.stream.jsonl.gz \
   | jq -c 'select(.type == "assistant") | .message.content[]'
 ```
 
@@ -160,12 +161,18 @@ gzip -dc .factory/local/runs/<run-id>/implementer-1.stream.jsonl.gz \
 Transcripts take most of the space. After `RUN_RETENTION_DAYS` (default 90) the runner
 deletes everything in an old run folder **except `run.json`**. `history/runs.jsonl`,
 `outcomes.jsonl` and `decisions.md` are small and kept forever. To keep transcripts longer,
-raise `RUN_RETENTION_DAYS` in `.factory/local/config.conf`.
+raise `RUN_RETENTION_DAYS` in the repository's `config.conf`.
 
-## Reviewing a repository: `/factory-review`
+`factory history prune --orphans` lists what nothing uses any more: the data of a
+repository whose registered checkout was deleted, folders under `WORKTREE_ROOT` that git
+no longer knows, and old kits and exports left by the [migration](migrating.md). With
+`--yes` it deletes the old exports; everything else it only lists, because a stray
+worktree can hold uncommitted work.
+
+## Reviewing a repository: `/factory:review`
 
 About once a month, or after 10 to 20 issues, open Claude Code in the repository and run
-`/factory-review`. Claude:
+`/factory:review`. Claude:
 
 1. Runs `sync` and `stats`, reads `decisions.md`, and checks whether earlier changes worked
    (numbers before and after each decision).
@@ -176,10 +183,10 @@ About once a month, or after 10 to 20 issues, open Claude Code in the repository
    see where the agent went wrong.
 4. Proposes each change with its evidence (run ids, counts), the expected effect and the
    number that should move. Changes can be settings, prompt or permission overrides in
-   `.factory/local/`, read-only tools, conventions worth writing in `CLAUDE.md`, or kinds of
+   the repository's data folder, read-only tools, conventions worth writing in `CLAUDE.md`, or kinds of
    issues to stop sending to the factory. If the hub has other repositories, it compares
    this one with them: a problem every repository has belongs to the kit, and goes to
-   `/factory-review kit`.
+   `/factory:review kit`.
 5. Applies only what you approve and records it in `decisions.md`, together with the
    proposals you rejected, so they don't come back without new evidence.
 
@@ -194,47 +201,51 @@ collects every repository on the machine to tell the two apart.
 
 ```mermaid
 flowchart LR
-    HA["repo A/.factory/local<br/>history, config, prompts"] -->|"after every run"| R
-    HB["repo B/.factory/local<br/>history, config, prompts"] -->|"after every run"| R
+    RA["repo A"] -->|"each run writes"| R
+    RB["repo B"] -->|"each run writes"| R
     subgraph HUB["~/.factory-hub"]
-        R["repos/owner__repo/<br/>runs.jsonl, outcomes.jsonl,<br/>config.conf, overrides/*.diff, meta.json"]
+        R["repos/owner__repo/<br/>history/, runs/, config.conf,<br/>prompts/, settings/, templates/"]
         KD["kit-decisions.md"]
     end
-    R --> ST["factory-history stats --hub<br/>by repository, by kit version,<br/>failures shared by repositories"]
-    ST --> KR["/factory-review kit<br/>proposes kit changes with evidence"]
+    R --> ST["factory history stats --hub<br/>by repository, by kit version,<br/>failures shared by repositories"]
+    ST --> KR["/factory:review kit<br/>proposes kit changes with evidence"]
     KR -->|"you approve"| BR["a branch in a factory-template<br/>clone, tests, commit"]
     BR -->|"records the decision"| KD
-    BR --> PULL["each repository updates:<br/>git -C .factory pull"]
+    BR --> REL["a release: version, CHANGELOG, tag;<br/>each machine: claude plugin update"]
 ```
 
-Each repository keeps its own data in `.factory/local/`. After each run, the runner
-replaces that repository's copy in the hub, so the hub always matches. From the hub,
-`stats --hub` gives three views:
+There is no copy step: every run writes straight into its repository's folder in the hub.
+From there, `stats --hub` gives three views:
 
 - **By repository:** which ones are handed back most, merge least, need most rework.
-- **By kit version:** whether each kit commit is better or worse than the one before.
-  Repositories update the kit at different times, so the comparison is by version, not by
-  date.
+- **By kit version:** whether each release is better or worse than the one before. Every
+  run records the plugin version it ran on (plus the commit, for a development clone), so
+  the comparison is by version, not by date.
 - **Shared failures** (`shared_failures`): check failures, hand-back reasons and denied
   tools seen in two or more repositories.
 
-`/factory-review kit` also reads `overrides/*.diff`: when two repositories had to add
-the same rule to the same prompt, that rule belongs in the kit. It changes the kit only
-after your approval, on a new branch in a `factory-template` clone (never the installed
-`.factory/`), runs `tests/run.sh`, commits, and pushes only if you ask. Decisions go to
+`/factory:review kit` also compares each repository's overrides (`prompts/`, `settings/`)
+with the kit's files: when two repositories had to add the same rule to the same prompt,
+that rule belongs in the kit. It changes the kit only after your approval, on a new
+branch in a `factory-template` clone (never the installed plugin, which is replaced on
+every update), runs `tests/run.sh`, commits, and pushes only if you ask. Decisions go to
 `~/.factory-hub/kit-decisions.md` with the kit version, so the next review can check
 whether they worked.
 
 | The hub holds | Contents |
 |---|---|
-| `repos/<owner__repo>/runs.jsonl` | Every run of the repository, like `run.json`, plus a `repo` field |
-| `repos/<owner__repo>/outcomes.jsonl` | GitHub outcomes |
-| `repos/<owner__repo>/config.conf` | The settings the repository changed |
-| `repos/<owner__repo>/overrides/` | The repository's prompt and permission overrides, with a `.diff` against the kit |
-| `repos/<owner__repo>/meta.json` | Kit version, repository path, last export |
+| `config.conf` | This machine's settings (`WORKTREE_ROOT`) |
+| `bin/factory` | The terminal command |
+| `repos/<owner__repo>/history/` | Every run of the repository (`runs.jsonl`) and its GitHub outcomes (`outcomes.jsonl`) |
+| `repos/<owner__repo>/runs/` | Each run's files, transcripts included, for `RUN_RETENTION_DAYS` |
+| `repos/<owner__repo>/config.conf`, `tools.json` | The repository's settings and read-only tools |
+| `repos/<owner__repo>/prompts/`, `settings/`, `templates/` | The repository's overrides |
+| `repos/<owner__repo>/checkout` | The checkout registered for the repository on this machine |
 | `kit-decisions.md` | Changes made to the kit |
 
-The hub never holds transcripts or code. Set `HUB_INCLUDE_TEXT=false` for numbers and
-categories only (no issue titles, review text or overrides). `FACTORY_HUB_DIR` moves the
-hub; `AUTO_EXPORT=false` stops the automatic copy. Removing the factory from a repository
-leaves that repository's data in the hub.
+`FACTORY_HUB_DIR` moves the hub. Keep it in your backups; the worktrees, under
+`WORKTREE_ROOT`, are disposable.
+
+To compare notes with another machine or person, `factory history share DIR` writes a copy
+of every repository's history: numbers and categories only by default (no issue titles,
+review text or overrides), everything scrubbed of secrets with `--with-text`.

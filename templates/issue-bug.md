@@ -1,4 +1,4 @@
-> Created by `/factory-new` from a bug report the human approved. Editing the report
+> Created by `/factory:new` from a bug report the human approved. Editing the report
 > below invalidates the hash; the runner will then refuse this issue.
 
 {{HANDOFF}}

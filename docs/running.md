@@ -1,30 +1,30 @@
 # Running the factory
 
-You run the factory from one Claude Code session with `/factory-run`, on the machine that
+You run the factory from one Claude Code session with `/factory:run`, on the machine that
 builds the issues. The work itself happens in background processes detached from that
-session, so you can keep working, ask for progress, or close the session. `/factory-run`
-only runs work; the dashboard, what needs you and the history are in `/factory-stats`
+session, so you can keep working, ask for progress, or close the session. `/factory:run`
+only runs work; the dashboard, what needs you and the history are in `/factory:stats`
 ([History and improvement](history-and-improvement.md)).
 
 ## Contents
 
-- [From a Claude session: `/factory-run`](#from-a-claude-session-factory-run)
-- [From a terminal: `factory-batch` and `factory-run`](#from-a-terminal-factory-batch-and-factory-run)
+- [From a Claude session: `/factory:run`](#from-a-claude-session-factoryrun)
+- [From a terminal: `factory batch` and `factory run`](#from-a-terminal-factory-batch-and-factory-run)
 - [How a batch behaves](#how-a-batch-behaves)
 - [Stopping](#stopping)
 - [Starting from inside a Claude session](#starting-from-inside-a-claude-session)
 
-## From a Claude session: `/factory-run`
+## From a Claude session: `/factory:run`
 
 ```mermaid
 sequenceDiagram
     actor U as You
-    participant C as Claude session<br/>(/factory-run)
+    participant C as Claude session<br/>(/factory:run)
     participant B as factory-batch<br/>(background)
     participant R as factory-run<br/>(one worktree per issue)
     participant G as GitHub
 
-    U->>C: /factory-run all
+    U->>C: /factory:run all
     C->>R: --dry-run each issue (hash, author, label)
     C->>B: factory-batch start --all
     B-->>C: batch id, returns at once
@@ -45,11 +45,11 @@ sequenceDiagram
 The session is a control room: it checks the issues, starts the batch, and answers your
 questions by reading its state. When the batch ends while the session is open, it tells
 you and summarizes the results. If you close the session, the batch keeps running; ask
-`/factory-run progress` in a later session.
+`/factory:run progress` in a later session.
 
 | You say | Claude runs |
 |---|---|
-| `/factory-run` | `factory-status` and `factory-batch status`, then proposes what to run and waits for you |
+| `/factory:run` | `factory-status` and `factory-batch status`, then proposes what to run and waits for you |
 | "Run 12 and 14" | `factory-run --dry-run` on each, then `factory-batch start 12 14` |
 | "Run everything ready" | `factory-batch start --all` |
 | "Two at a time" | `factory-batch start --all --parallel 2` |
@@ -63,20 +63,20 @@ Progress shows the runner's step for each issue: 3 worktree, 4 claim, 5 and 6 bu
 investigation and its checks, 7 implementer or fixer, 8 deterministic checks, 9 fresh
 verifier, 10 draft PR. The number after the dot is the round (`8.2` = checks, round 2).
 
-## From a terminal: `factory-batch` and `factory-run`
+## From a terminal: `factory batch` and `factory run`
 
 ```bash
-.factory/bin/factory-batch start --all             # every ready issue, one at a time
-.factory/bin/factory-batch start 12 14 --parallel 2
-.factory/bin/factory-batch status                  # running: issue, step, time; queue; results
-.factory/bin/factory-batch wait                    # block until the batch ends
-.factory/bin/factory-batch log 12
-.factory/bin/factory-batch review 57               # you reviewed PR 57 (or issue 57): address the comments
-.factory/bin/factory-batch stop [--now]
+factory batch start --all             # every ready issue, one at a time
+factory batch start 12 14 --parallel 2
+factory batch status                  # running: issue, step, time; queue; results
+factory batch wait                    # block until the batch ends
+factory batch log 12
+factory batch review 57               # you reviewed PR 57 (or issue 57): address the comments
+factory batch stop [--now]
 
-.factory/bin/factory-run                           # one issue, in the foreground: the oldest ready one
-.factory/bin/factory-run 12                        # ... or this one
-.factory/bin/factory-run --dry-run 12              # check the issue, change nothing
+factory run                           # one issue, in the foreground: the oldest ready one
+factory run 12                        # ... or this one
+factory run --dry-run 12              # check the issue, change nothing
 ```
 
 On macOS the Mac is kept awake (`caffeinate`) during runs and batches, and a notification
@@ -97,7 +97,7 @@ checkout.
   the base branch is red or setup fails, since every issue would fail the same way.
 - **It checks Claude Code once** when it starts: if Claude Code doesn't start, nothing is
   started or claimed and the reason is shown.
-- **One batch at a time per repository.** State lives in `.factory/local/batch/`.
+- **One batch at a time per repository.** State lives in `batch/` in the repository's data folder. A batch keeps the plugin version it started with, even if the plugin updates while it runs.
 
 ## Stopping
 
@@ -107,7 +107,7 @@ checkout.
   issue not claimed yet stays ready and nothing changes on GitHub.
 
 Pressing Ctrl-C on a foreground `factory-run`, or closing its terminal, hands the issue
-back the same way. To run a handed-back issue again: `.factory/bin/factory-release N`,
+back the same way. To run a handed-back issue again: `factory release N`,
 then start it.
 
 ## Starting from inside a Claude session
@@ -120,6 +120,6 @@ separate worktrees.
 
 If that ever stops working (for example a new marker in a future Claude Code version), the
 Claude Code check before the claim catches it: nothing is claimed and the reason is shown.
-Then start the batch from a terminal with the same `factory-batch start ...` command, and
+Then start the batch from a terminal with `factory batch start ...`, and
 keep using the Claude session for everything else: status, logs, statistics and stop only
 read files.
