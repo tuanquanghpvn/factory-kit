@@ -695,7 +695,7 @@ HOOK="$KIT/hooks/guard.sh"
 # development copy loaded with `claude --plugin-dir`.
 for role in implementer verifier; do
   render "$(kit_file "settings/$role.json")" "GATES=$GATES" "HOOK=$HOOK" \
-    | jq '.enabledPlugins = ((.enabledPlugins // {}) + {"factory@factory-template": false, "factory@inline": false})' \
+    | jq '.enabledPlugins = ((.enabledPlugins // {}) + {"factory@factory-kit": false, "factory@factory-template": false, "factory@inline": false})' \
     > "$RUN_DIR/$role-settings.json"
   jq empty "$RUN_DIR/$role-settings.json" || die "could not render $role settings"
 done

@@ -209,7 +209,7 @@ flowchart LR
     end
     R --> ST["factory history stats --hub<br/>by repository, by kit version,<br/>failures shared by repositories"]
     ST --> KR["/factory:review kit<br/>proposes kit changes with evidence"]
-    KR -->|"you approve"| BR["a branch in a factory-template<br/>clone, tests, commit"]
+    KR -->|"you approve"| BR["a branch in a factory-kit<br/>clone, tests, commit"]
     BR -->|"records the decision"| KD
     BR --> REL["a release: version, CHANGELOG, tag;<br/>each machine: claude plugin update"]
 ```
@@ -227,7 +227,7 @@ From there, `stats --hub` gives three views:
 `/factory:review kit` also compares each repository's overrides (`prompts/`, `settings/`)
 with the kit's files: when two repositories had to add the same rule to the same prompt,
 that rule belongs in the kit. It changes the kit only after your approval, on a new
-branch in a `factory-template` clone (never the installed plugin, which is replaced on
+branch in a `factory-kit` clone (never the installed plugin, which is replaced on
 every update), runs `tests/run.sh`, commits, and pushes only if you ask. Decisions go to
 `~/.factory-hub/kit-decisions.md` with the kit version, so the next review can check
 whether they worked.

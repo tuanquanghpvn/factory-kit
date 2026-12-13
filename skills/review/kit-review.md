@@ -15,7 +15,7 @@ evidence. **Apply nothing the human has not approved.**
 
 ## 0. Find the tools and the hub
 
-- `factory-history`: `./bin/factory-history` if the current folder is a factory-template
+- `factory-history`: `./bin/factory-history` if the current folder is a factory-kit
   clone (it has `.claude-plugin/plugin.json` and `bin/factory-run`), otherwise the plugin's
   `factory-history`.
 - Run `factory-history hub`. It prints the hub path and every repository with its run count,
@@ -83,10 +83,10 @@ so and propose at most what the evidence clearly supports.
 
 ## 4. Apply what is approved
 
-Only after approval, and only in a factory-template **working clone**, never in the
+Only after approval, and only in a factory-kit **working clone**, never in the
 installed plugin's directory (it is replaced on every update):
 
-1. If the current folder is not a factory-template clone, ask for the path of one.
+1. If the current folder is not a factory-kit clone, ask for the path of one.
 2. Check `git status` is clean, then create a branch, for example `kit-review-YYYY-MM-DD`.
 3. Make the approved changes, and add or update a test in `tests/run.sh` when the change is
    behavior.
@@ -105,5 +105,5 @@ Then add an entry at the top of `<hub>/kit-decisions.md`:
 
 Record rejected proposals briefly too, with the reason. Finally remind the human that a
 change reaches every repository once it is released (version bump, CHANGELOG, tag) and each
-machine runs `claude plugin update factory@factory-template`. To try it before a release,
+machine runs `claude plugin update factory@factory-kit`. To try it before a release,
 start Claude Code with `claude --plugin-dir <the clone>`.

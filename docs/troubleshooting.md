@@ -123,8 +123,8 @@ To skip this check, set `CLAUDE_PREFLIGHT=false`.
 
 `/factory:new` and the others do not appear:
 
-- `claude plugin list` must show `factory@factory-template` as enabled. If not:
-  `claude plugin install factory@factory-template`.
+- `claude plugin list` must show `factory@factory-kit` as enabled. If not:
+  `claude plugin install factory@factory-kit`.
 - After an install or update in a terminal, run `/reload-plugins` in the open session, or
   start a new one.
 - `/plugin` opens Claude Code's plugin panel; its **Errors** tab names anything that failed
@@ -140,7 +140,10 @@ plugin:
 - The terminal command reads Claude Code's install record,
   `~/.claude/plugins/installed_plugins.json` (or under `CLAUDE_CONFIG_DIR`). If you moved
   Claude Code's folder, set `CLAUDE_CONFIG_DIR` in the shell too.
-- For a development clone, point it there: `FACTORY_KIT_DIR=~/src/factory-template factory ...`.
+- For a development clone, point it there: `FACTORY_KIT_DIR=~/src/factory-kit factory ...`.
+- After the move to `factory@factory-kit` (2.0.0): the copy in `~/.factory-hub/bin` from
+  1.x looks only for the old install id. Run `/factory:setup` once in Claude Code to
+  refresh it ([migrating](migrating.md#from-factory-template-to-factory-kit-200)).
 - `factory` itself is missing: `/factory:setup` (or `factory init`) copies it to
   `~/.factory-hub/bin`; add that folder to `PATH` in your shell profile.
 
@@ -159,7 +162,7 @@ version it uses on its first line.
   `claude plugin install superpowers@claude-plugins-official` (add the marketplace first
   with `claude plugin marketplace add anthropics/claude-plugins-official` if Claude Code
   says it is unknown), then `/reload-plugins`. Re-running `claude plugin install
-  factory@factory-template` also installs a missing dependency.
+  factory@factory-kit` also installs a missing dependency.
 - **The factory is disabled with a dependency error** in `/plugin`'s **Errors** tab:
   superpowers was disabled or uninstalled. Enable or install it as above.
 - **Every superpowers skill appears twice**, and runs log `installed from several

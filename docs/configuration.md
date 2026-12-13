@@ -183,7 +183,7 @@ is needed before any config file can be read.
 
 ## Team setup
 
-Everyone installs the same plugin from the `factory-template` marketplace; a release is a
+Everyone installs the same plugin from the `factory-kit` marketplace; a release is a
 version in `plugin.json` with a tag, so a team stays on one version until each person runs
 `claude plugin update`. To pin a team to a version, see
 [Versions and updates](https://code.claude.com/docs/en/plugins/loading.md#versions-and-updates)

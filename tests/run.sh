@@ -123,7 +123,7 @@ check "sdd-workspace allowed by absolute path" 'jq -e --arg r "Bash(bash $SP/sub
 check "executing-plans task-done allowed" 'jq -e --arg r "Bash(bash $SP/executing-plans/scripts/task-done:*)" ".permissions.allow | index(\$r)" "$RD/implementer-settings.json" >/dev/null'
 check "workspace cleanup allowed inside this worktree only" 'jq -e --arg r "Bash(rm -rf $WTD/feat-1/.superpowers/sdd/:*)" ".permissions.allow | index(\$r)" "$RD/implementer-settings.json" >/dev/null'
 check "git branch --show-current allowed (branch guard)" 'jq -e ".permissions.allow | index(\"Bash(git branch --show-current)\")" "$RD/implementer-settings.json" >/dev/null'
-check "the factory plugin is off in every agent session" 'for r in implementer verifier; do jq -e ".enabledPlugins[\"factory@factory-template\"] == false and .enabledPlugins[\"factory@inline\"] == false" "$RD/$r-settings.json" >/dev/null || exit 1; done && grep -q -- "--settings $RD/implementer-settings.json" "$FAKE_CLAUDE_DIR/implementer-1.args" && grep -q -- "--settings $RD/verifier-settings.json" "$FAKE_CLAUDE_DIR/verifier-1.args"'
+check "the factory plugin is off in every agent session" 'for r in implementer verifier; do jq -e ".enabledPlugins[\"factory@factory-kit\"] == false and .enabledPlugins[\"factory@factory-template\"] == false and .enabledPlugins[\"factory@inline\"] == false" "$RD/$r-settings.json" >/dev/null || exit 1; done && grep -q -- "--settings $RD/implementer-settings.json" "$FAKE_CLAUDE_DIR/implementer-1.args" && grep -q -- "--settings $RD/verifier-settings.json" "$FAKE_CLAUDE_DIR/verifier-1.args"'
 check "no deny rule that would block the cleanup" '! jq -e ".permissions.deny | map(select(startswith(\"Bash(rm\"))) | length > 0" "$RD/implementer-settings.json" >/dev/null'
 check "verifier gets none of them" '! grep -q "sdd-workspace\|superpowers/sdd" "$RD/verifier-settings.json"'
 # 6 scripts; on macOS the temp folder is a symlink, so each is allowed by both paths.
@@ -393,21 +393,24 @@ check "the runner refuses a repository that is not set up" '! (cd "$W/fresh" && 
 echo "== the terminal command finds the installed plugin"
 setup
 mkdir -p "$CLAUDE_CONFIG_DIR/plugins"
-jq -n --arg p "$KIT_SRC" '{version: 2, plugins: {"factory@factory-template": [{scope: "user", installPath: $p, version: "1.0.0"}]}}' > "$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json"
+jq -n --arg p "$KIT_SRC" '{version: 2, plugins: {"factory@factory-kit": [{scope: "user", installPath: $p, version: "2.0.0"}]}}' > "$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json"
 TC="$("$FACTORY_HUB_DIR/bin/factory" status --paths 2>&1)"
 check "factory <command> runs the installed plugin's factory-<command>" '[ "$(jq -r .kit <<<"$TC")" = "$(cd "$KIT_SRC" && pwd -P)" ]'
+jq -n --arg p "$KIT_SRC" '{version: 2, plugins: {"factory@factory-template": [{scope: "user", installPath: $p, version: "1.3.0"}]}}' > "$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json"
+TC="$("$FACTORY_HUB_DIR/bin/factory" status --paths 2>&1)"
+check "...also under the install id from before 2.0.0 (factory@factory-template)" '[ "$(jq -r .kit <<<"$TC")" = "$(cd "$KIT_SRC" && pwd -P)" ]'
 "$FACTORY_HUB_DIR/bin/factory" > "$W/commands.txt" 2>&1
 check "factory alone lists the commands" 'grep -q "^  run " "$W/commands.txt" && grep -q "^  init " "$W/commands.txt"'
 rm "$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json"
 NO="$("$FACTORY_HUB_DIR/bin/factory" status 2>&1)"; NO_RC=$?
-check "not installed: exit 3 with the install steps" '[ "$NO_RC" = 3 ] && grep -q "claude plugin install factory@factory-template" <<<"$NO"'
+check "not installed: exit 3 with the install steps" '[ "$NO_RC" = 3 ] && grep -q "claude plugin install factory@factory-kit" <<<"$NO"'
 check "FACTORY_KIT_DIR points it at a development clone" 'FACTORY_KIT_DIR="$KIT_SRC" "$FACTORY_HUB_DIR/bin/factory" status --check >/dev/null'
 check "an unknown or odd command is refused" '! FACTORY_KIT_DIR="$KIT_SRC" "$FACTORY_HUB_DIR/bin/factory" "../x" >/dev/null 2>&1 && ! FACTORY_KIT_DIR="$KIT_SRC" "$FACTORY_HUB_DIR/bin/factory" nosuch >/dev/null 2>&1'
 
 echo "== the repository is a plugin and its own marketplace"
 PJ="$KIT_SRC/.claude-plugin/plugin.json"; MJ="$KIT_SRC/.claude-plugin/marketplace.json"
 check "plugin.json: name factory, a semver version" 'jq -e ".name == \"factory\" and (.version | test(\"^[0-9]+\\\\.[0-9]+\\\\.[0-9]+$\"))" "$PJ" >/dev/null'
-check "marketplace.json: factory-template, one entry from the root" 'jq -e ".name == \"factory-template\" and .owner.name != null and (.plugins | length) == 1 and .plugins[0].name == \"factory\" and .plugins[0].source == \"./\"" "$MJ" >/dev/null'
+check "marketplace.json: factory-kit, one entry from the root" 'jq -e ".name == \"factory-kit\" and .owner.name != null and (.plugins | length) == 1 and .plugins[0].name == \"factory\" and .plugins[0].source == \"./\"" "$MJ" >/dev/null'
 check "no hooks/hooks.json: the guard hook must not run in the user's own sessions" '[ ! -e "$KIT_SRC/hooks/hooks.json" ]'
 check "plugin.json depends on superpowers from the official marketplace" 'jq -e ".dependencies | index(\"superpowers@claude-plugins-official\")" "$PJ" >/dev/null'
 check "the marketplace allows that cross-marketplace dependency" 'jq -e ".allowCrossMarketplaceDependenciesOn | index(\"claude-plugins-official\")" "$MJ" >/dev/null'
@@ -449,7 +452,7 @@ check "running it again is a no-op" 'grep -q "nothing to migrate" "$W/m2.log" &&
 run good
 check "the factory runs after the migration" '[ "$RC" -eq 0 ] && [ "$(wc -l < "$ST/history/runs.jsonl" | tr -d " ")" = 3 ]'
 check "prune --orphans points at the old kit and the old export" '"${B}factory-history" prune --orphans > "$W/orph.txt" 2>&1; grep -q "old kit .*old-installs/me__demo" "$W/orph.txt" && grep -q "old export" "$W/orph.txt"'
-check "install.sh only says how to install the plugin" 'bash "$KIT_SRC/install.sh" | grep -q "claude plugin install factory@factory-template"'
+check "install.sh only says how to install the plugin" 'bash "$KIT_SRC/install.sh" | grep -q "claude plugin install factory@factory-kit"'
 
 echo "== releases: version and changelog"
 if command -v python3 >/dev/null 2>&1; then
