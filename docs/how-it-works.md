@@ -11,6 +11,7 @@ two-phase bug flow, and the loop of work, checks and verification that both flow
 - [Feature flow](#feature-flow)
 - [Bug flow: investigate, then fix](#bug-flow-investigate-then-fix)
 - [The work, check, verify loop](#the-work-check-verify-loop)
+- [Existing tests that may change](#existing-tests-that-may-change)
 - [Review loop: you request changes on the PR](#review-loop-you-request-changes-on-the-pr)
 - [How the superpowers workflow maps onto the factory](#how-the-superpowers-workflow-maps-onto-the-factory)
 
@@ -50,15 +51,16 @@ part of the kit:
 
 | Template | Used for |
 |---|---|
-| `templates/issue-feature.md` | Feature issues: summary (done when, gate, execution, base branch), the spec and plan in collapsed sections, what happens next |
-| `templates/issue-bug.md` | Bug issues: summary (done when, gate, origin), the bug report, what happens next |
+| `templates/issue-feature.md` | Feature issues: summary (done when, gate, execution, base branch), the spec and plan in collapsed sections, the [tests that may change](#existing-tests-that-may-change) if any, what happens next |
+| `templates/issue-bug.md` | Bug issues: summary (done when, gate, origin), the bug report, the tests that may change if any, what happens next |
 | `templates/bug-report.md` | The bug report `/factory:new` fills in: Expected behavior, Actual behavior, Steps to reproduce (required), Evidence, Scope, Notes |
 
 The templates decide the layout; the parts the runner reads do not come from them. The
 placeholders `{{HANDOFF}}` (the machine-readable block with the content hash), `{{SPEC}}`
 and `{{PLAN}}` or `{{BUG_REPORT}}` (the documents between their markers) must each appear
 once on a line of their own, and a template may not contain a factory marker of its own.
-Every other placeholder (`{{DONE_WHEN}}`, `{{GATE}}`, ...) is optional. To change the
+Every other placeholder (`{{DONE_WHEN}}`, `{{GATE}}`, ...) is optional; a template without
+`{{TESTS}}` gets the tests section at the end of the issue when there is one. To change the
 layout for one repository, see [per-repository
 overrides](configuration.md#per-repository-overrides).
 
@@ -318,7 +320,7 @@ Problems fall into two kinds:
 | Clean worktree with commits | Everything judged must be in a commit |
 | `PROTECTED_GLOBS` | Auth, migrations, CI, the factory's config are never changed unattended |
 | `MAX_CHANGED_LINES` (code), `MAX_TEST_LINES` (tests) | Nobody reviews a 2,000-line diff well. Code and tests are counted apart, added plus removed lines; lockfiles, binary files and snapshots are not counted, and a renamed file counts only its edited lines |
-| No edits to existing or locked tests | Agents like to change assertions to match wrong code |
+| No edits to existing or locked tests | Agents like to change assertions to match wrong code. The only exceptions are the files the approved issue lists under [Tests that may change](#existing-tests-that-may-change) |
 | Features add a test | `done_when` must be proven by a test |
 | `gates.sh` | Types, lint, tests, build; its `FACTORY_GATES:` line is the verdict nobody argues with |
 | `prove-test.sh` | Reverts every non-test file and runs the new tests: they **must fail** |
@@ -326,6 +328,44 @@ Problems fall into two kinds:
 
 The implementer, fixer, investigator and verifier are **separate `claude` processes**, not
 subagents of one session.
+
+## Existing tests that may change
+
+With `TESTS_ARE_LOAD_BEARING=true` (the default) a run may add tests but never modify,
+rename or delete an existing test file, because agents like to change assertions to match
+wrong code. Some approved work has to change tests, though: deleting an unused API means
+deleting its tests, and changing a default means changing the expected value. For those,
+the issue lists the files, and you approve the list with the spec or bug report:
+
+```markdown
+## Tests that may change
+
+<!-- factory-tests:begin -->
+- `src/api/legacy.test.ts`: delete, covers only the removed legacy API
+- `test/config.test.ts`: the expected default page size goes from 10 to 20
+<!-- factory-tests:end -->
+```
+
+- **`/factory:new` proposes the list.** While drafting the handoff fields it searches for
+  the tests that pin what the plan removes or changes, and suggests one entry per file
+  with the reason, which says how far the change may go. It passes them to
+  `factory-feature` / `factory-bug` as `--test-change "<path>: <reason>"`, which refuses a
+  path that is not an existing test file on the base branch.
+- **The content hash covers the list.** Editing it on GitHub afterwards makes the runner
+  refuse the issue, like an edit to the spec.
+- **Only those files open up, only for the stages that change code.** The hook lets the
+  implementer and the fixer edit them, and the checks accept their modification, rename or
+  deletion. Every other existing test stays locked. The investigator never gets the list,
+  and a bug's regression test stays locked during the fix.
+- **The agents are told the reasons.** The implementer may change each file only as far as
+  its reason requires. The verifier checks each changed file against its reason: weakening
+  or deleting checks of behavior that still exists is an `[important]` finding.
+- **The PR shows what changed.** "Existing tests changed (approved in #N)" lists each file
+  with modified, deleted or renamed, and the reason. `run.json` keeps the list
+  (`tests_may_change`) and the changes (`tests_changed`).
+
+Without such a list, the work changes the tests first by hand (a small commit on the base
+branch), then the factory does the rest.
 
 ## Review loop: you request changes on the PR
 

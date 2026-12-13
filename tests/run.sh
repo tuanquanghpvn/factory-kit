@@ -188,6 +188,38 @@ check "exit 0 after 2 rounds" '[ "$RC" -eq 0 ] && [ "$(cat "$FAKE_CLAUDE_DIR/imp
 check "round 2 prompt names the test file" 'grep -q "test/add.test.js" "$FAKE_CLAUDE_DIR/implementer-2.prompt"'
 check "round 2 resumed the same session" 'grep -q -- "--resume sess-fake" "$FAKE_CLAUDE_DIR/implementer-2.args"'
 
+echo "== existing tests the approved issue allows to change"
+setup
+tc_issue() { # extra factory-feature args -> TC_N
+  TC_N="$("${B}factory-feature" --spec docs/superpowers/specs/2026-12-12-mul-design.md \
+     --plan docs/superpowers/plans/2026-12-12-mul.md --title "Add mul, rework add tests" \
+     --done-when "test/mul.test.js passes" "$@" 2>"$W/tc.err")"; TC_N="${TC_N##*/}"
+}
+body_of() { jq -r --argjson n "$1" 'map(select(.number == $n))[0].body' "$FAKE_GH_DIR/issues.json"; }
+check "--test-change refuses a file that is not on the base branch" '! "${B}factory-feature" --spec docs/superpowers/specs/2026-12-12-mul-design.md --plan docs/superpowers/plans/2026-12-12-mul.md --title t --done-when d --test-change "test/nope.test.js: x" --dry-run >/dev/null 2>"$W/e" && grep -q "not a file on" "$W/e"'
+check "--test-change refuses a non-test path, and an empty reason" '! "${B}factory-feature" --spec docs/superpowers/specs/2026-12-12-mul-design.md --plan docs/superpowers/plans/2026-12-12-mul.md --title t --done-when d --test-change "src/math.js: x" --dry-run >/dev/null 2>&1 && ! "${B}factory-feature" --spec docs/superpowers/specs/2026-12-12-mul-design.md --plan docs/superpowers/plans/2026-12-12-mul.md --title t --done-when d --test-change "test/add.test.js:" --dry-run >/dev/null 2>&1'
+tc_issue --test-change "test/add.test.js: the old add cases move to a new file"
+body_of "$TC_N" > "$W/tc-body.md"
+check "the issue lists the test with its reason, between markers, under its own heading" 'grep -q "^## Tests that may change" "$W/tc-body.md" && grep -Fxq "<!-- factory-tests:begin -->" "$W/tc-body.md" && grep -Fxq -- "- \`test/add.test.js\`: the old add cases move to a new file" "$W/tc-body.md"'
+check "the list is part of the approved hash" 'bash -c ". \"$KIT_SRC/lib/common.sh\"; [ \"\$(content_hash_of_body feature \"$W/tc-body.md\")\" = \"\$(sed -n \"s/^content_sha256: //p\" \"$W/tc-body.md\")\" ]" && sed "s/move to a new file/are deleted/" "$W/tc-body.md" > "$W/tc-body2.md" && bash -c ". \"$KIT_SRC/lib/common.sh\"; [ \"\$(content_hash_of_body feature \"$W/tc-body2.md\")\" != \"\$(content_hash_of_body feature \"$W/tc-body.md\")\" ]"'
+run modify-test "$TC_N"
+RD="$(last_run_dir)"
+check "an approved test may change: accepted in round 1" '[ "$RC" -eq 0 ] && [ "$(cat "$FAKE_CLAUDE_DIR/implementer.count")" = 1 ]'
+check "the implementer is told which tests and why" 'grep -q "except these" "$FAKE_CLAUDE_DIR/implementer-1.prompt" && grep -q "test/add.test.js\`: the old add cases move to a new file" "$FAKE_CLAUDE_DIR/implementer-1.prompt"'
+check "the verifier is told to hold each change to its reason" 'grep -q "Existing tests the human allowed to change" "$FAKE_CLAUDE_DIR/verifier-1.prompt"'
+check "the PR lists the approved change" 'jq -r ".[-1].body" "$FAKE_GH_DIR/prs.json" | grep -q "## Existing tests changed (approved in #$TC_N)" && jq -r ".[-1].body" "$FAKE_GH_DIR/prs.json" | grep -Fq "| \`test/add.test.js\` | modified | the old add cases move to a new file |"'
+check "run.json records the list and the change" 'jq -e ".tests_may_change == [{path: \"test/add.test.js\", reason: \"the old add cases move to a new file\"}] and .tests_changed[0].change == \"modified\"" "$RD/run.json" >/dev/null'
+setup; tc_issue --test-change "test/add.test.js: add is removed with its tests"
+run delete-test "$TC_N"
+check "an approved test may be deleted" '[ "$RC" -eq 0 ] && [ "$(cat "$FAKE_CLAUDE_DIR/implementer.count")" = 1 ] && jq -e ".tests_changed[0].change == \"deleted\"" "$(last_run_dir)/run.json" >/dev/null'
+setup; tc_issue --test-change "test/add.test.js: x"
+jq --argjson n "$TC_N" 'map(if .number == $n then .body |= sub("`test/add.test.js`: x"; "`test/add.test.js`: anything") else . end)' "$FAKE_GH_DIR/issues.json" > "$W/i" && mv "$W/i" "$FAKE_GH_DIR/issues.json"
+run good "$TC_N"
+check "editing the list after approval is refused (hash mismatch)" '[ "$RC" -eq 6 ] && grep -q "hash mismatch" "$FAKE_GH_DIR/comments/$TC_N.md"'
+setup
+run delete-test
+check "without the list, deleting an existing test is fed back" '[ "$(cat "$FAKE_CLAUDE_DIR/implementer.count")" -ge 2 ] && grep -q "test/add.test.js" "$FAKE_CLAUDE_DIR/implementer-2.prompt" && ! grep -q "except these" "$FAKE_CLAUDE_DIR/implementer-1.prompt"'
+
 echo "== test that passes without the fix -> NOT_PROVEN, fixed in round 2"
 setup; run weak-test
 check "exit 0 after 2 rounds" '[ "$RC" -eq 0 ] && [ "$(cat "$FAKE_CLAUDE_DIR/implementer.count")" = 2 ]'
@@ -1012,6 +1044,8 @@ check "blocks git push" 'expect_guard 2 implementer "{\"tool_name\":\"Bash\",\"t
 check "blocks gh" 'expect_guard 2 implementer "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"gh pr merge 1\"}}"'
 check "allows npm test" 'expect_guard 0 implementer "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"npm test\"}}"'
 check "blocks editing an existing test" 'expect_guard 2 implementer "{\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"$PWD/test/add.test.js\"}}"'
+check "an existing test the issue lists may be edited by the implementer and the fixer" 'gl() { printf "%s" "$2" | FACTORY_RUN=1 FACTORY_ROLE="$1" FACTORY_WORKTREE="$PWD" FACTORY_BASE_SHA="$(git rev-parse HEAD)" FACTORY_TEST_CHANGES="test/add.test.js" bash "$G" >/dev/null 2>&1; echo $?; }; [ "$(gl implementer "{\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"$PWD/test/add.test.js\"}}")" = 0 ] && [ "$(gl fixer "{\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"$PWD/test/add.test.js\"}}")" = 0 ]'
+check "...but not by the investigator, even with the list set" '[ "$(printf "%s" "{\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"$PWD/test/add.test.js\"}}" | FACTORY_RUN=1 FACTORY_ROLE=investigator FACTORY_WORKTREE="$PWD" FACTORY_BASE_SHA="$(git rev-parse HEAD)" FACTORY_TEST_CHANGES="test/add.test.js" bash "$G" >/dev/null 2>&1; echo $?)" = 2 ]'
 check "allows a new test file" 'expect_guard 0 implementer "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"$PWD/test/new.test.js\"}}"'
 check "blocks protected path" 'expect_guard 2 implementer "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\".factory/local.conf\"}}"'
 check "blocks writes outside the worktree" 'expect_guard 2 implementer "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"/tmp/x.js\"}}"'

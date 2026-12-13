@@ -28,6 +28,8 @@ PLAN_BEGIN='<!-- factory-plan:begin -->'
 PLAN_END='<!-- factory-plan:end -->'
 BUG_BEGIN='<!-- factory-bug:begin -->'
 BUG_END='<!-- factory-bug:end -->'
+TESTS_BEGIN='<!-- factory-tests:begin -->'   # existing tests the human allows to change
+TESTS_END='<!-- factory-tests:end -->'
 ROOTCAUSE_MARK='<!-- factory-rootcause:v1 -->'
 
 log()  { printf '[factory] %s\n' "$*" >&2; }
@@ -355,16 +357,85 @@ has_block() {
 }
 
 # The hash pins what the human approved: spec + plan for a feature, the bug
-# report for a bug. Any later edit to those blocks in the issue body changes
-# it, and the runner refuses the issue.
+# report for a bug, and the list of existing tests that may change when there
+# is one. Any later edit to those blocks in the issue body changes it, and the
+# runner refuses the issue. (An issue without the tests block hashes exactly as
+# before the block existed.)
 content_hash_of_body() { # $1 = kind (feature|bug), $2 = body file
-  if [ "$1" = bug ]; then
-    extract_block "$BUG_BEGIN" "$BUG_END" < "$2" | sha256_stdin
-  else
-    { extract_block "$SPEC_BEGIN" "$SPEC_END" < "$2"
+  { if [ "$1" = bug ]; then
+      extract_block "$BUG_BEGIN" "$BUG_END" < "$2"
+    else
+      extract_block "$SPEC_BEGIN" "$SPEC_END" < "$2"
       printf '\n--factory-plan--\n'
-      extract_block "$PLAN_BEGIN" "$PLAN_END" < "$2"; } | sha256_stdin
-  fi
+      extract_block "$PLAN_BEGIN" "$PLAN_END" < "$2"
+    fi
+    if has_block "$TESTS_BEGIN" "$TESTS_END" < "$2"; then
+      printf '\n--factory-tests--\n'
+      extract_block "$TESTS_BEGIN" "$TESTS_END" < "$2"
+    fi; } | sha256_stdin
+}
+
+# ---- existing tests the approved issue allows to change ---------------------
+# With TESTS_ARE_LOAD_BEARING=true no run may modify, rename or delete an existing
+# test file, except the ones listed in the issue's tests block, which the human
+# approved with the spec (or bug report) and which the hash pins:
+#   - `path/to/file.test.ts`: why it changes
+# One line per file; the reason says how far the change may go.
+
+# test_changes_parse < block : "path<TAB>reason" per entry. Returns 1 on a line that
+# is neither empty nor an entry (the line goes to stderr).
+test_changes_parse() {
+  awk '
+    { sub(/\r$/, "") }
+    /^[[:space:]]*$/ { next }
+    match($0, /^- `[^`]+`: /) {
+      p = substr($0, 4); p = substr(p, 1, index(p, "`") - 1)
+      r = substr($0, RLENGTH + 1)
+      if (r ~ /^[[:space:]]*$/) { print "no reason: " $0 > "/dev/stderr"; bad = 1; next }
+      printf "%s\t%s\n", p, r; next
+    }
+    { print "not an entry: " $0 > "/dev/stderr"; bad = 1 }
+    END { exit bad ? 1 : 0 }'
+}
+
+# valid_test_change_path PATH : a relative test file path the list may name.
+valid_test_change_path() {
+  case "$1" in ''|/*|*..*|.git/*|*' '*) return 1 ;; esac
+  case "$1" in "${CONTEXT_DIR:-.factory-context}"/*) return 1 ;; esac
+  is_test_file "$1"
+}
+
+# test_changes_block ENTRY... : the issue section for "PATH: REASON" entries,
+# empty when there are none.
+test_changes_block() {
+  [ $# -gt 0 ] || return 0
+  local e
+  printf '## Tests that may change\n\n'
+  printf 'The human approved changing or deleting these existing tests, for the stated reasons\n'
+  printf 'only. Every other existing test stays locked.\n\n'
+  printf '%s\n' "$TESTS_BEGIN"
+  for e in "$@"; do printf -- '- `%s`: %s\n' "${e%%: *}" "${e#*: }"; done
+  printf '%s\n' "$TESTS_END"
+}
+
+# add_test_changes BODY SECTION : the tests section goes where the template has
+# {{TESTS}} (already filled); a template without it gets the section at the end.
+add_test_changes() {
+  [ -n "$2" ] || return 0
+  grep -Fxq "$TESTS_BEGIN" "$1" || printf '\n%s\n' "$2" >> "$1"
+}
+
+# check_test_change ENTRY BASE : dies unless ENTRY is "PATH: REASON" naming an
+# existing test file on BASE (origin/BASE when fetched, else BASE).
+check_test_change() {
+  local p r ref
+  case "$1" in *': '*) ;; *) die "--test-change needs \"PATH: REASON\", got: $1" ;; esac
+  p="${1%%: *}"; r="${1#*: }"
+  valid_test_change_path "$p" || die "--test-change $p: not a relative test file path (TEST_FILE_REGEX), or in a local-only folder"
+  [ -n "$(printf '%s' "$r" | tr -d '[:space:]')" ] || die "--test-change $p: the reason is empty"
+  case "$r" in *'<!--'*|*'`'*|*$'\n'*) die "--test-change $p: the reason must be one line, without backticks or <!--" ;; esac
+  ref="$2"; git rev-parse -q --verify "origin/$2^{commit}" >/dev/null 2>&1 && ref="origin/$2"
+  git cat-file -e "$ref:$p" 2>/dev/null || die "--test-change $p: not a file on $ref"
 }
 
 # handoff_field KEY < handoff-block

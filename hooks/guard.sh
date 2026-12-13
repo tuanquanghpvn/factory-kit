@@ -74,7 +74,11 @@ case "$tool" in
     fi
     if [ "$TESTS_ARE_LOAD_BEARING" = true ] && is_test_file "$rel" \
        && git -C "$WT" cat-file -e "$BASE:$rel" 2>/dev/null; then
-      block "$rel is an existing test file; add a new test file instead"
+      # The approved issue may list existing tests that this change may edit.
+      case "$ROLE" in implementer|fixer) allowed="${FACTORY_TEST_CHANGES:-}" ;; *) allowed="" ;; esac
+      if [ -z "$allowed" ] || ! printf '%s\n' "$allowed" | grep -Fxq -- "$rel"; then
+        block "$rel is an existing test file; add a new test file instead"
+      fi
     fi
     ;;
 esac

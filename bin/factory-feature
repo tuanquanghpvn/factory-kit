@@ -12,6 +12,8 @@
 #   --gate fast|full                    gate level the run must reach (default: full)
 #   --execution subagent-driven|native  superpowers execution method (default: subagent-driven)
 #   --no-test                           work with no behavior change (skips the new-test rule)
+#   --test-change "PATH: REASON"        an existing test the run may change or delete, and why
+#                                       (repeatable; every other existing test stays locked)
 #   --base BRANCH                       branch to build on (default: local.conf or origin HEAD)
 #   --hold                              create the issue without queueing it
 #   --dry-run                           print the issue body, create nothing
@@ -33,9 +35,9 @@ KIT="$(cd "$(dirname "$SELF")/.." && pwd)"
 load_config
 
 SPEC=""; PLAN=""; TITLE=""; DONE_WHEN=""; GATE="full"; EXECUTION="subagent-driven"
-REQUIRES_TEST=true; BASE="$BASE_BRANCH"; HOLD=0; DRY=0
+REQUIRES_TEST=true; BASE="$BASE_BRANCH"; HOLD=0; DRY=0; TEST_CHANGES=()
 
-usage() { sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; }
 need_value() { [ $# -ge 2 ] && [ -n "$2" ] || die "$1 needs a value"; }
 
 while [ $# -gt 0 ]; do
@@ -46,6 +48,7 @@ while [ $# -gt 0 ]; do
     --done-when)  need_value "$@"; DONE_WHEN="$2"; shift 2 ;;
     --gate)       need_value "$@"; GATE="$2"; shift 2 ;;
     --execution)  need_value "$@"; EXECUTION="$2"; shift 2 ;;
+    --test-change) need_value "$@"; TEST_CHANGES+=("$(one_line "$2")"); shift 2 ;;
     --base)       need_value "$@"; BASE="$2"; shift 2 ;;
     --no-test)    REQUIRES_TEST=false; shift ;;
     --hold)       HOLD=1; shift ;;
@@ -84,6 +87,8 @@ PLAN_REL="$(pr_path "$PLAN_ABS" docs/superpowers/plans)"
 
 TITLE="$(one_line "$TITLE")"; DONE_WHEN="$(one_line "$DONE_WHEN")"
 refuse_marker_comments "$SPEC_ABS" "$PLAN_ABS"
+for tc in ${TEST_CHANGES[@]+"${TEST_CHANGES[@]}"}; do check_test_change "$tc" "$BASE"; done
+TESTS_SECTION="$(test_changes_block ${TEST_CHANGES[@]+"${TEST_CHANGES[@]}"})"
 
 BODY="$(mktemp "${TMPDIR:-/tmp}/factory-feature.XXXXXX")"
 trap 'rm -f "$BODY" "$BODY.tmp"' EXIT
@@ -113,7 +118,9 @@ NEEDS_TEST="yes"; [ "$REQUIRES_TEST" = true ] || NEEDS_TEST="no (no behavior cha
 # the handoff block, the spec and plan between their markers, and the hash do not.
 fill_template "$TEMPLATE" "HANDOFF=$HANDOFF" "SPEC=$SPEC_BLOCK" "PLAN=$PLAN_BLOCK" \
   "TITLE=$TITLE" "DONE_WHEN=$DONE_WHEN" "GATE=$GATE" "EXECUTION=$EXECUTION" \
-  "REQUIRES_TEST=$NEEDS_TEST" "BASE_BRANCH=$BASE" "SPEC_PATH=$SPEC_REL" "PLAN_PATH=$PLAN_REL" > "$BODY"
+  "REQUIRES_TEST=$NEEDS_TEST" "BASE_BRANCH=$BASE" "SPEC_PATH=$SPEC_REL" "PLAN_PATH=$PLAN_REL" \
+  "TESTS=$TESTS_SECTION" > "$BODY"
+add_test_changes "$BODY" "$TESTS_SECTION"
 
 # Hash exactly what the runner will extract, so the two can never disagree.
 finish_issue_body "$BODY" feature

@@ -143,6 +143,7 @@ case "$role" in
   implementer)
     case "$SC:$n" in
       modify-test:1) good_impl; echo "// tweaked" >> test/add.test.js; commit "tweak existing test" ;;
+      delete-test:1) good_impl; git rm -q test/add.test.js; commit "drop the old test" ;;
       weak-test:1)
         printf 'function add(a, b) { return a + b; }\nfunction mul(a, b) { return a * b; }\nmodule.exports = { add, mul };\n' > src/math.js
         mkdir -p test; printf "const test = require('node:test');\ntest('always', () => {});\n" > test/mul.test.js

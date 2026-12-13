@@ -24,6 +24,8 @@ not reach a human reviewer yet.
 
 {{REVIEW_NOTE}}
 
+{{TEST_CHANGES_NOTE}}
+
 You are deliberately not given the fixer's account of what they did. Judge the code.
 
 ## Check, in this order

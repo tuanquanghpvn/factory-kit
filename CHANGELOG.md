@@ -4,6 +4,25 @@ All notable changes, newest first. Versions follow [semver](https://semver.org/)
 version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 `factory--v<version>`.
 
+## 1.2.0 - 2026-12-13
+
+### Added
+
+- **Tests that may change.** A feature or bug issue can list existing test files that its
+  work may modify or delete, each with a reason, for example the tests of an API the
+  change removes. `/factory:new` proposes the list; you approve it with the spec or the
+  bug report, and the content hash pins it. With `TESTS_ARE_LOAD_BEARING=true`, only those
+  files open up, only for the implementer and the fixer; every other existing test stays
+  locked. The verifier holds each change to its reason, and the PR lists the tests that
+  changed ([how it works](docs/how-it-works.md#existing-tests-that-may-change)).
+  `factory-feature` and `factory-bug` take `--test-change "PATH: REASON"`; issue templates
+  take an optional `{{TESTS}}` placeholder.
+
+### Fixed
+
+- The `defaults.conf` comment on `SUPERPOWERS_SCRIPT_DIRS` described the lookup from before
+  1.1.0.
+
 ## 1.1.0 - 2026-12-13
 
 ### Added

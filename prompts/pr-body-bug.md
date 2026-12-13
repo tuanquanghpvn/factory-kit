@@ -23,6 +23,8 @@ FACTORY_VERIFY: verdict=accepted (fresh session, round {{ROUND}} of {{MAX_ROUNDS
 - Fix diff: {{DIFF_STATS}}
 - Run `{{RUN_ID}}`, logs on the machine that ran it: `{{RUN_DIR}}`
 
+{{TEST_CHANGES}}
+
 ## Verifier findings
 
 {{VERIFY_FINDINGS}}

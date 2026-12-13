@@ -80,6 +80,16 @@ Copy into the task list:
    - `execution`: the method the human chose at the Execution Handoff of `writing-plans`
      (`subagent-driven` or `native`). If they did not choose, ask.
    - `--no-test` only when the plan changes no behavior.
+   - **Tests that may change.** Existing test files are locked: a run may only add tests
+     (`TESTS_ARE_LOAD_BEARING`). When the plan removes or changes behavior that existing
+     tests pin (deleting an API, changing a default, renaming an export), find those test
+     files with Grep (the removed or renamed names, the changed values) and propose, for
+     each, one `--test-change "<path>: <reason>"`. The reason says how far the change may
+     go ("delete: covers only the removed `getUserV1`", "update the expected default from
+     10 to 20"). List only files that must change; a test that merely imports a module
+     that stays does not belong. None needed: say so in one line. The human approves this
+     list with the rest; it is pinned by the issue's hash, and every other existing test
+     stays locked.
    - For a split: one set of fields per part.
 
 4. **Wait for approval** of that draft. Apply any edits the human makes.
@@ -89,7 +99,8 @@ Copy into the task list:
    wants to see it.
    ```bash
    factory-feature --spec <spec> --plan <plan> --title "<title>" \
-     --done-when "<done_when>" --gate <gate> --execution <execution> [--no-test] [--hold]
+     --done-when "<done_when>" --gate <gate> --execution <execution> [--no-test] \
+     [--test-change "<path>: <reason>" ...] [--hold]
    ```
    Add `--hold` if the human wants the issue created but not queued yet.
 

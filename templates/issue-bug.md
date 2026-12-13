@@ -16,6 +16,8 @@
 
 {{BUG_REPORT}}
 
+{{TESTS}}
+
 ## What happens next
 
 1. The factory reproduces the bug with a failing regression test and finds the root

@@ -11,7 +11,9 @@ where the limits are.
    only read ([read-only tools](read-only-tools.md)). These hold even if every layer below
    fails.
 2. **Deterministic checks after every round**, run by the runner, not the agent: protected
-   paths, diff size, no edits to existing or locked tests, gates, and `prove-test.sh`. A
+   paths, diff size, no edits to existing or locked tests (beyond the files the approved
+   issue lists, [hash-pinned](how-it-works.md#existing-tests-that-may-change)), gates, and
+   `prove-test.sh`. A
    fresh verifier session reviews the diff without the author's story.
    ([How it works](how-it-works.md#the-work-check-verify-loop))
 3. **Unattended permission mode with an allowlist** (`dontAsk`). Agents can edit files,

@@ -30,6 +30,8 @@
 
 </details>
 
+{{TESTS}}
+
 ## What happens next
 
 1. The factory picks this issue up while it is labelled `factory:ready-to-implement`.

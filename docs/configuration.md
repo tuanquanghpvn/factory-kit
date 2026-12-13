@@ -31,6 +31,7 @@ for machine settings such as `WORKTREE_ROOT`, in `~/.factory-hub/config.conf`.
 | `BUG_FIX_REVIEW` | `human` | `human`: stop for root cause approval. `auto`: fix right away |
 | `ALLOWED_AUTHORS` | your `gh` account | Who may write and edit issues, approve root causes and steer fixes |
 | `PROTECTED_GLOBS` | `.factory/** .claude/** .github/workflows/** **/migrations/** **/*.sql .env*` | Paths never changed unattended |
+| `TESTS_ARE_LOAD_BEARING` | `true` | A run may add tests, never modify, rename or delete an existing one, except those its issue lists under [Tests that may change](how-it-works.md#existing-tests-that-may-change). `false` lets the agents change existing tests where the approved input changes the behavior they pin |
 | `TEST_FILES_CMD` | `npm test --` | Command that runs a few given test files |
 | `REQUIRED_FAST` / `REQUIRED_FULL` | `types lint` / `types lint test` | Gates that must pass |
 | `GATE_CMD_TYPES`, `_LINT`, `_TEST`, `_BUILD` | empty (detected) | Override a detected gate command |

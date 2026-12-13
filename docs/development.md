@@ -155,6 +155,11 @@ chosen by `FAKE_SCENARIO`. It covers:
   command and the install record, the manifests, `factory gates`.
 - **Migration:** dry run, refusals, data, old export, worktree moves, exclude line, old
   kit moved out, marked skills removed, a second run, a run afterwards.
+- **Tests that may change:** `--test-change` refuses a missing file, a non-test path and
+  an empty reason; the list is in the issue and its hash; an approved test may be
+  modified or deleted (prompt, verifier note, PR section, `run.json`); editing the list
+  afterwards is refused; without a list, deleting a test is fed back; the hook allows
+  listed files for the implementer and the fixer only.
 - **Features:** success, edited existing tests, weak tests, verifier rejection, protected
   paths, oversized diffs, edited issues, untrusted authors, a full review queue, two runs
   racing for one issue, a red base, Claude Code failures, issues from linked worktrees.

@@ -65,12 +65,17 @@ Copy into the task list:
      passes after the fix; `<test command>` is green" plus anything specific.
    - `--origin N` if the bug was reported in another GitHub issue (the PR will close it).
    - `gate`: `full` by default.
+   - **Tests that may change**, rarely: only when an existing test asserts the wrong
+     behavior that the report's Expected behavior corrects (the test pins the bug). Then
+     one `--test-change "<path>: <reason>"` per such file, the reason naming the assertion
+     that changes. Every other existing test stays locked, and the new regression test is
+     always locked during the fix.
 
 6. **Wait for approval.** Then create the issue; the script fills in
    `<kit>/templates/issue-bug.md` (or its override) with the report:
    ```bash
    factory-bug --report <docs.bugs>/<file>.md --title "<title>" \
-     --done-when "<done_when>" [--origin N] [--gate full] [--hold]
+     --done-when "<done_when>" [--origin N] [--gate full] [--test-change "<path>: <reason>" ...] [--hold]
    ```
 
 7. **Report** the issue URL and what happens next: `/factory:run` investigates and posts the
