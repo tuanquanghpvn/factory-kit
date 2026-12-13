@@ -241,7 +241,7 @@ check "local data folders created inside .factory/local" 'for d in runs bugs his
 check "personal config created, defaults commented out" 'grep -q "^# MAX_REVIEW=3" .factory/local/config.conf && grep -q "^TEST_FILES_CMD" .factory/local/config.conf'
 check "nothing of the factory inside .git" '[ ! -e .git/factory ]'
 check "kit clone ignores its local data" '[ -z "$(git -C .factory status --porcelain)" ]'
-check "two skills installed with their supporting files and the kit marker" 'for n in factory-new factory-run; do grep -q "installed by factory-template" "$W/skills/$n/SKILL.md" || exit 1; done && [ -f "$W/skills/factory-new/bug.md" ] && [ -f "$W/skills/factory-run/kit-review.md" ] && [ "$(ls "$W/skills" | sort | tr "\n" " ")" = "factory-new factory-run " ]'
+check "five skills installed with their supporting files and the kit marker" 'for n in factory-new factory-run factory-stats factory-review factory-setup; do grep -q "installed by factory-template" "$W/skills/$n/SKILL.md" || exit 1; done && [ -f "$W/skills/factory-new/bug.md" ] && [ -f "$W/skills/factory-review/kit-review.md" ] && [ "$(ls "$W/skills" | sort | tr "\n" " ")" = "factory-new factory-review factory-run factory-setup factory-stats " ]'
 check "decisions log created for /factory-review" '[ -f .factory/local/decisions.md ]'
 check "skills call .factory/bin" 'grep -q ".factory/bin/factory-feature" "$W/skills/factory-new/feature.md" && grep -q ".factory/bin/factory-batch start" "$W/skills/factory-run/run.md"'
 check "labels created" 'grep -q "factory:fix-review" "$FAKE_GH_DIR/labels.log"'
@@ -274,25 +274,26 @@ MISPLACED="$(sub/kit/bin/factory-status 2>&1)"; MISPLACED_RC=$?
 check "a kit not at the repository top refuses" '[ "$MISPLACED_RC" -ne 0 ] && grep -q "top of the repository" <<<"$MISPLACED"'
 rm -rf sub
 
-echo "== upgrade: the six old skills are replaced by two"
+echo "== upgrade: old skills are replaced; a skill someone else wrote is kept"
 setup
 for n in factory-feature factory-bug factory-status factory-review; do mkdir -p "$W/skills/$n"; printf 'old\n<!-- installed by factory-template -->\n' > "$W/skills/$n/SKILL.md"; done
 mkdir -p "$W/skills/factory-setup"; echo "my own skill" > "$W/skills/factory-setup/SKILL.md"
 bash .factory/install.sh --skills-only --skills-dir "$W/skills" >/dev/null 2>&1
-check "old skills this kit installed are removed, someone else's kept" '[ ! -e "$W/skills/factory-feature" ] && [ ! -e "$W/skills/factory-status" ] && [ -f "$W/skills/factory-setup/SKILL.md" ] && [ -f "$W/skills/factory-new/SKILL.md" ]'
+check "old skills this kit installed are removed, someone else's kept" '[ ! -e "$W/skills/factory-feature" ] && [ ! -e "$W/skills/factory-status" ] && grep -qx "my own skill" "$W/skills/factory-setup/SKILL.md" && [ -f "$W/skills/factory-new/SKILL.md" ]'
+check "an old marked skill with a current name is replaced by the new one" 'grep -q "^name: factory-review" "$W/skills/factory-review/SKILL.md" && [ -f "$W/skills/factory-review/kit-review.md" ]'
 check "--skills-only touches nothing else" '[ -z "$(git status --porcelain)" ]'
 STS="$("${B}factory-status" 2>/dev/null)"
 check "no note while skills match the kit" '! grep -q "not this kit.s version" <<<"$STS"'
-echo "<!-- local change -->" >> .factory/skills/factory-run/status.md
+echo "<!-- local change -->" >> .factory/skills/factory-stats/SKILL.md
 STS="$("${B}factory-status" 2>/dev/null)"
 check "after the kit changes (git pull), status says to update the skills" 'grep -q "not this kit.s version: run .factory/install.sh --skills-only" <<<"$STS"'
 bash .factory/install.sh --skills-only --skills-dir "$W/skills" >/dev/null 2>&1
 STS="$("${B}factory-status" 2>/dev/null)"
-check "--skills-only brings them up to date" '! grep -q "not this kit.s version" <<<"$STS" && grep -q "local change" "$W/skills/factory-run/status.md"'
+check "--skills-only brings them up to date" '! grep -q "not this kit.s version" <<<"$STS" && grep -q "local change" "$W/skills/factory-stats/SKILL.md"'
 
 echo "== skills follow the Claude Code skill format"
 SK="$KIT_SRC/skills"
-check "exactly two skills: factory-new and factory-run" '[ "$(ls "$SK" | tr "\n" " ")" = "factory-new factory-run " ]'
+check "exactly five skills" '[ "$(ls "$SK" | LC_ALL=C sort | tr "\n" " ")" = "factory-new factory-review factory-run factory-setup factory-stats " ]'
 for d in "$SK"/*/; do
   n="$(basename "$d")"; f="$d/SKILL.md"
   fm="$(awk 'NR == 1 && $0 != "---" { exit 1 } NR > 1 && $0 == "---" { exit } NR > 1 { print }' "$f")"
@@ -307,13 +308,13 @@ for d in "$SK"/*/; do
   nested=""; for g in "$d"*.md; do b="$(basename "$g")"; [ "$b" = SKILL.md ] && continue; head -n 1 "$g" | grep -q "^---$" && nested="$nested $b"; [ "$(wc -l < "$g")" -le 100 ] || grep -q "^## Contents" "$g" || nested="$nested $b(no contents)"; done
   check "$n: supporting files are plain markdown; long ones start with contents" '[ -z "$nested" ]'
 done
-check "factory-run is only started by the human" 'grep -qx "disable-model-invocation: true" "$SK/factory-run/SKILL.md" && ! grep -q "disable-model-invocation" "$SK/factory-new/SKILL.md"'
+check "run, review and setup are only started by the human; new and stats may be suggested" 'for n in factory-run factory-review factory-setup; do grep -qx "disable-model-invocation: true" "$SK/$n/SKILL.md" || exit 1; done && ! grep -q "disable-model-invocation" "$SK/factory-new/SKILL.md" "$SK/factory-stats/SKILL.md"'
 
 echo "== uninstall removes only the skills this kit installed"
 setup
 mkdir -p "$W/skills/someone-else" && echo "x" > "$W/skills/someone-else/SKILL.md"
 bash .factory/install.sh --uninstall --skills-dir "$W/skills" >/dev/null 2>&1
-check "factory skills gone, others kept" '[ ! -e "$W/skills/factory-new" ] && [ ! -e "$W/skills/factory-run" ] && [ -f "$W/skills/someone-else/SKILL.md" ]'
+check "factory skills gone, others kept" '[ ! -e "$W/skills/factory-new" ] && [ ! -e "$W/skills/factory-run" ] && [ ! -e "$W/skills/factory-stats" ] && [ ! -e "$W/skills/factory-review" ] && [ ! -e "$W/skills/factory-setup" ] && [ -f "$W/skills/someone-else/SKILL.md" ]'
 
 echo "== SPEC_IN_PR=false + REMOTE_CLAIM=false: only the code change leaves the machine"
 setup
@@ -499,7 +500,7 @@ check "dashboard: now, delivered, GitHub results, usage, top problems, next" '[ 
 check "dashboard numbers: merged PR, reverts, rework, cost, denied tool" 'grep -q "Merged  *1 of 1 closed (100%)" <<<"$DASH" && grep -q "reverted 1" <<<"$DASH" && grep -q "You added commits  *1 PR" <<<"$DASH" && grep -q "Cost  *\$1.75" <<<"$DASH" && grep -q "Bash(aws s3 ls) ×3" <<<"$DASH" && grep -q "existing_test_changed ×1" <<<"$DASH"'
 check "dashboard JSON and options" '[ "$("${B}factory-stats" --json | jq .current.runs)" = 2 ] && [ "$("${B}factory-stats" --since 2099-01-01 --json | jq .current.runs)" = 0 ] && ! "${B}factory-stats" --no-live | grep -q "Waiting for you"'
 echo 'REVIEW_REMINDER_RUNS=2' >> .factory/local/config.conf
-check "dashboard suggests a review after enough runs" '"${B}factory-stats" --no-live | grep -q "2 runs since the start, never reviewed: /factory-run review"'
+check "dashboard suggests a review after enough runs" '"${B}factory-stats" --no-live | grep -q "2 runs since the start, never reviewed: /factory-review"'
 OLD="$(ls -d .factory/local/runs/* | head -n 1)"; touch -t 202001010000 "$OLD"
 "${B}factory-history" prune --days 90 >/dev/null 2>&1
 check "prune: old run keeps only run.json, recent runs untouched" '[ "$(ls "$OLD")" = run.json ] && [ "$(ls "$(last_run_dir)" | wc -l)" -gt 5 ]'

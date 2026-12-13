@@ -68,13 +68,13 @@ change you may propose, all inside this repository's `.factory/local/`:
 - `prompts/<name>.md` overrides: copy the kit's prompt from `.factory/prompts/` and add the
   repo-specific rule or convention the agents keep missing.
 - `settings/implementer.json` override: a legitimate command the agents keep being denied.
-- Read-only tools, via `factory-tools` (see [setup.md](setup.md)).
+- Read-only tools: suggest `/factory-setup`, which records them with `factory-tools`.
 - **Work to stop sending:** kinds of issues with a poor success rate. Say what to do
   instead (split them, keep them interactive).
 - Suggestions for the repository itself (a missing test command, flaky tests that make
   gates unreliable, conventions worth writing in `CLAUDE.md`).
 - Changes that belong in the kit for every repository: say so and suggest
-  a kit review (`/factory-run kit-review`), which looks at every repository in the hub. Do not edit files under
+  a kit review (`/factory-review kit`), which looks at every repository in the hub. Do not edit files under
   `.factory/` outside `.factory/local/`.
 
 Prefer few, well-evidenced proposals over many speculative ones. If the history is too

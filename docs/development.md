@@ -26,7 +26,10 @@ factory-template/            cloned into <repo>/.factory
   prompts/                   feature-implement, bug-investigate, bug-fix, address-review,
                              revise, verify-feature, verify-bug, pr-body-feature, pr-body-bug
   skills/factory-new/        SKILL.md + feature.md, bug.md
-  skills/factory-run/        SKILL.md + run.md, status.md, setup.md, review.md, kit-review.md
+  skills/factory-run/        SKILL.md + run.md
+  skills/factory-stats/      SKILL.md
+  skills/factory-review/     SKILL.md + review.md, kit-review.md
+  skills/factory-setup/      SKILL.md
   lib/common.sh              shared functions
   tests/run.sh               end-to-end tests
   tests/fake/                stand-ins for gh and claude
@@ -36,16 +39,20 @@ factory-template/            cloned into <repo>/.factory
 
 ## The skills
 
-The two commands are Claude Code skills in the standard layout: a folder with a short
+The five commands are Claude Code skills in the standard layout: a folder with a short
 `SKILL.md` (frontmatter, what and when, a routing table) and supporting files in the same
 folder, linked one level deep and read only when needed.
 
 - `factory-new` routes to `feature.md` or `bug.md`. Claude may suggest it on its own.
-- `factory-run` routes to `run.md`, `status.md`, `setup.md`, `review.md` or
-  `kit-review.md`. It sets `disable-model-invocation: true`: only the human starts it,
-  since it spends usage and claims issues.
+- `factory-run` routes to `run.md` (run, review changes, progress, stop). It sets
+  `disable-model-invocation: true`: only the human starts it, since it spends usage and
+  claims issues.
+- `factory-stats` is read-only (dashboard, what needs you, history). Claude may suggest it.
+- `factory-review` routes to `review.md` (this repository) or `kit-review.md` (the kit).
+- `factory-setup` grants read-only tools. Review and setup also set
+  `disable-model-invocation: true`: they change the factory's own setup.
 
-`install.sh` copies both folders to `~/.claude/skills/` (personal skills, so the
+`install.sh` copies the skill folders to `~/.claude/skills/` (personal skills, so the
 repository gains no files), marks them as installed by this kit, and records a fingerprint
 of the kit's skill files. `--skills-only` updates them. Skills call `.factory/bin/...` of
 whatever repository is open, so one installed copy serves every repository.

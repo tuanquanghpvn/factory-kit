@@ -53,7 +53,7 @@ so compare per version, not per date, and note when a version has too few runs t
 - **Converging overrides:** read `overrides/*/*.diff` and `config.conf` across repositories.
   The same rule added to a prompt in two or more repos, or the same setting changed, is a
   candidate for the kit's prompt or `defaults.conf`. A rule specific to one codebase is not.
-- **One repository only:** not the kit's problem. Point the human to `/factory-run review` in
+- **One repository only:** not the kit's problem. Point the human to `/factory-review` in
   that repository (its path is in `meta.json`).
 
 Signals that matter most, in order: merged PRs later reverted, PRs the human reworked

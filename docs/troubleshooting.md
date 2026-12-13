@@ -57,10 +57,10 @@ Then `/factory-run 42`.
 ## Denied tool calls
 
 A log line `denied tool calls` means an agent needed a command it is not allowed to run.
-For read access to a production system, use `/factory-run setup`
+For read access to a production system, use `/factory-setup`
 ([read-only tools](read-only-tools.md)). For an ordinary working command (a build tool,
 for example), copy `.factory/settings/implementer.json` to `.factory/local/settings/` and
-widen it there. `/factory-run review` points these out from the history.
+widen it there. `/factory-review` points these out from the history.
 
 ## Claude Code did not start
 
@@ -92,7 +92,7 @@ To skip this check, set `CLAUDE_PREFLIGHT=false`.
 
 ## Skills are not this kit's version
 
-`factory-status` or the runner says the installed `/factory-new` and `/factory-run` skills
+`factory-status` or the runner says the installed factory skills
 are not this kit's version. That happens after `git -C .factory pull`. Run:
 
 ```bash

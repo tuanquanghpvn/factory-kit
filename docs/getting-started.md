@@ -53,7 +53,8 @@ It asks three questions:
 | `2` `.git/info/exclude` | Ignores it on this machine only | You want no change to any file in the repository |
 | `3` leave it | `.factory/` shows as untracked | You will add it as a submodule ([team setup](configuration.md#team-setup)) |
 
-**Install the two skills, `/factory-new` and `/factory-run`, into `~/.claude/skills/`?**
+**Install the skills (`/factory-new`, `/factory-run`, `/factory-stats`, `/factory-review`,
+`/factory-setup`) into `~/.claude/skills/`?**
 Default yes. Skills from an older kit (`/factory-feature`, `/factory-bug`, ...) are
 removed; a skill of the same name that this kit did not install is left alone.
 
@@ -123,7 +124,7 @@ See [what reaches GitHub](configuration.md#what-reaches-github).
 ## 5. Read-only tools (optional)
 
 If debugging needs production data (Sentry, CloudWatch Logs, metrics), run
-`/factory-run setup` in Claude Code, in this repository. See
+`/factory-setup` in Claude Code, in this repository, on the machine that runs the factory. See
 [read-only-tools.md](read-only-tools.md).
 
 ## 6. Protect the main branch
@@ -159,7 +160,7 @@ in mind:
 - **Same GitHub account on both:** nothing to do. **Different accounts:** list both in
   `ALLOWED_AUTHORS` on the running machine, or its runner refuses the issues.
 - `.factory/local/` belongs to each machine: set `config.conf`, check
-  `.factory/gates.sh full`, and repeat `/factory-run setup` if you use read-only tools.
+  `.factory/gates.sh full`, and repeat `/factory-setup` if you use read-only tools.
 - Do not edit an issue after creating it: the hash no longer matches and the runner
   refuses it. Change the spec or plan on machine 1 and create the issue again.
 - The [hub](history-and-improvement.md#the-hub-improving-the-kit-across-repositories) is

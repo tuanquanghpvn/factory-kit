@@ -1,8 +1,10 @@
 # Running the factory
 
-You run the factory from one Claude Code session with `/factory-run`. The work itself
-happens in background processes detached from that session, so you can keep working, ask
-for progress, or close the session.
+You run the factory from one Claude Code session with `/factory-run`, on the machine that
+builds the issues. The work itself happens in background processes detached from that
+session, so you can keep working, ask for progress, or close the session. `/factory-run`
+only runs work; the dashboard, what needs you and the history are in `/factory-stats`
+([History and improvement](history-and-improvement.md)).
 
 ## Contents
 
@@ -43,17 +45,16 @@ sequenceDiagram
 The session is a control room: it checks the issues, starts the batch, and answers your
 questions by reading its state. When the batch ends while the session is open, it tells
 you and summarizes the results. If you close the session, the batch keeps running; ask
-`/factory-run status` in a later session.
+`/factory-run progress` in a later session.
 
 | You say | Claude runs |
 |---|---|
-| `/factory-run` | `factory-status`, then proposes what to run and waits for you |
+| `/factory-run` | `factory-status` and `factory-batch status`, then proposes what to run and waits for you |
 | "Run 12 and 14" | `factory-run --dry-run` on each, then `factory-batch start 12 14` |
 | "Run everything ready" | `factory-batch start --all` |
 | "Two at a time" | `factory-batch start --all --parallel 2` |
 | "How is it going?" | `factory-batch status` |
 | "What is 12 doing?" | `factory-batch log 12` |
-| `/factory-run stats`, "how are we doing?" | `factory-stats`: the dashboard |
 | "Add 15" | `factory-batch add 15` |
 | "Address the comments on 57" | `factory-batch review 57`: 57 may be the PR or the issue; labels the issue `factory:changes-requested` and runs it |
 | "Stop after this one" / "Stop now" | `factory-batch stop` / `factory-batch stop --now` |

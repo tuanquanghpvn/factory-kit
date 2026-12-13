@@ -82,7 +82,7 @@ now_utc() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 # --------------------------------------------------------------------------
 # History. Every run, whatever its end, leaves a structured run.json in its
 # folder and one line in history/runs.jsonl, so later reviews (factory-history,
-# /factory-run review) can see what happened across many runs.
+# /factory-review) can see what happened across many runs.
 RJ="$RUN_DIR/run.json"
 STARTED_EPOCH="$(date +%s)"
 OUTCOME_SET=""

@@ -27,7 +27,7 @@ flowchart LR
         RC["Root cause comment<br/>fix-review"]
         PR["Draft PR<br/>with evidence"]
     end
-    subgraph MAC["Your Mac, /factory-run"]
+    subgraph MAC["The machine that builds, /factory-run"]
         WORK["Implement or fix<br/>in its own worktree"]
         INV["Bug: investigate<br/>failing regression test"]
         CHK["Deterministic checks<br/>+ fresh verifier"]
@@ -64,46 +64,59 @@ branch: `.factory/gates.sh full`.
 Step by step, including gate setup and multiple machines:
 [docs/getting-started.md](docs/getting-started.md).
 
-## Two commands
+## Commands
 
-| Command | Use it when | What it does |
+| Command | Where | What it does |
 |---|---|---|
-| **`/factory-new`** | You have new work: right after `brainstorming` + `writing-plans`, or with a bug (description, issue link, Sentry, logs) | Detects feature or bug, drafts the GitHub issue with you, creates it after your approval |
-| **`/factory-run`** | You want the factory to work, or to know what it is doing | Shows what needs you, agrees with you on what to run, runs it in the background, reports progress and results |
+| **`/factory-new`** | Where you plan | Turns an approved spec + plan, or a bug report (description, issue link, Sentry, logs), into a GitHub issue after your approval |
+| **`/factory-run`** | The machine that builds | Runs issues in the background, addresses your PR review comments, shows progress, stops work |
+| **`/factory-stats`** | Anywhere | Dashboard: what runs, what waits for you, results on GitHub, cost, what to do next |
+| **`/factory-review`** | Now and then | Proposes improvements from the history: this repository, or `kit` for every repository |
+| **`/factory-setup`** | Once, on the machine that builds | Gives the agents read-only access to Sentry, logs, metrics, ... |
 
 ```text
-/factory-run              what needs me, and what should run next
-/factory-run 12 14        run these issues
-/factory-run 12           ... including an issue whose PR you asked changes on
-/factory-run all          run every ready issue, one at a time
-/factory-run status       progress of what is running
-/factory-run stop         finish the current issue, start nothing new
-/factory-run stats        dashboard: what runs, what waits for you, results, cost, what next
-/factory-run review       what to improve in this repository's setup
-/factory-run setup        give the agents read-only access to Sentry, logs, ...
+/factory-run 12 14        run these issues            /factory-stats            dashboard
+/factory-run all          every ready issue           /factory-stats needs      what waits for you
+/factory-run progress     what the runs are doing     /factory-stats history    past runs
+/factory-run stop         finish current, start none  /factory-review kit       improve the kit
 ```
 
-You can also talk normally once it is running: "how is it going?", "stop after this one".
+You can also talk normally: "address the comments on 57", "how is it going?",
+"stop after this one", "how are we doing this week?".
 
-## A typical day
+## Basic workflow
 
-**Feature.**
-1. `superpowers:brainstorming` → approve the design → `superpowers:writing-plans` →
-   approve the plan.
-2. `/factory-new` in the same session. Approve the issue it drafts.
-3. `/factory-run` (any machine with the factory installed).
-4. Review the draft PR `feat: …`. Happy: merge it. Not yet: you and other reviewers
-   comment on it, then tell `/factory-run` "address the comments on 57" (the PR number is
-   fine). The factory works through every comment and answers each on the PR.
+Planning and building can happen on the same machine or on two (for example a laptop for
+planning and a Mac mini that builds). GitHub is the only link between them: the issue
+carries the whole spec and plan.
 
-**Bug, root cause unknown.**
-1. `/factory-new` with what you know. Confirm the **expected behavior**.
-2. `/factory-run`: the factory writes a failing regression test, finds the root cause and
-   posts it on the issue (`factory:fix-review`).
-3. Read it, even on your phone. Comment to steer the fix, then put the
-   `factory:ready-to-implement` label back to approve.
-4. `/factory-run` again: it fixes the bug with the regression test locked.
-5. Review the draft PR `fix: …` and merge it.
+**Once per repository, on each machine:** install (above). On the machine that builds,
+optionally `/factory-setup` for read-only production access.
+
+**A feature**
+
+| Step | Where | You do | The factory does |
+|---|---|---|---|
+| 1 | Planning | `superpowers:brainstorming`, approve the design; `superpowers:writing-plans`, approve the plan | |
+| 2 | Planning | `/factory-new`, approve the issue it drafts | Creates the issue, labelled `factory:ready-to-implement` |
+| 3 | Building | `/factory-run 12` (or `all`) | Implements in its own worktree, runs the gates, proves the tests, verifies with a fresh session, opens a draft PR |
+| 4 | GitHub | Review the draft PR. Happy: **merge**. Not yet: comment, then step 5 | |
+| 5 | Building | `/factory-run` "address the comments on 57" (PR or issue number) | Works through every comment, pushes to the same PR, answers each one on the PR |
+
+**A bug, root cause unknown**
+
+| Step | Where | You do | The factory does |
+|---|---|---|---|
+| 1 | Planning | `/factory-new` with what you know; confirm the **expected behavior** | Creates the issue |
+| 2 | Building | `/factory-run 15` | Writes a failing regression test, finds the root cause, posts it on the issue (`factory:fix-review`) and stops |
+| 3 | GitHub | Read the root cause (even on your phone); comment to steer, put `factory:ready-to-implement` back to approve | |
+| 4 | Building | `/factory-run 15` again | Fixes the bug with the regression test locked, checks, verifies, opens a draft PR |
+| 5 | GitHub | Review and merge, or comment and address as for a feature | |
+
+**Keeping an eye on it:** `/factory-stats` shows what waits for you (PRs to review, root
+causes to approve, issues handed back with the reason) and how the factory is doing. When
+it suggests a review (every 10 runs or so), run `/factory-review` and approve the changes
+you agree with.
 
 ## Guarantees
 
@@ -129,8 +142,8 @@ Details and limits: [docs/security.md](docs/security.md).
 | [How it works](docs/how-it-works.md) | Issue labels, the feature flow, the two-phase bug flow, the checks and the verifier |
 | [Running the factory](docs/running.md) | `/factory-run` and `factory-batch`: background runs, parallel runs, progress, stopping |
 | [Configuration](docs/configuration.md) | Every setting, what stays local, per-repository prompt overrides, team setup |
-| [Read-only tools](docs/read-only-tools.md) | Letting agents read Sentry, logs and metrics while debugging |
-| [History and improvement](docs/history-and-improvement.md) | Run logs, statistics, reviews, and improving the kit across repositories |
+| [Read-only tools](docs/read-only-tools.md) | `/factory-setup`: letting agents read Sentry, logs and metrics while debugging |
+| [History and improvement](docs/history-and-improvement.md) | `/factory-stats`, run logs, `/factory-review`, and improving the kit across repositories |
 | [Security](docs/security.md) | The layers of protection and their limits |
 | [Troubleshooting](docs/troubleshooting.md) | Issues handed back, denied tools, Claude Code not starting |
 | [Development](docs/development.md) | Kit layout, the skills, the test suite |

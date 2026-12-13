@@ -13,13 +13,13 @@ Nothing goes to GitHub.
 - [What each run records](#what-each-run-records)
 - [`factory-history`](#factory-history)
 - [Retention](#retention)
-- [Reviewing a repository: `/factory-run review`](#reviewing-a-repository-factory-run-review)
+- [Reviewing a repository: `/factory-review`](#reviewing-a-repository-factory-review)
 - [The hub: improving the kit across repositories](#the-hub-improving-the-kit-across-repositories)
 
 ## The dashboard: `factory-stats`
 
 One screen with what matters, like Claude Code's `/usage`. In Claude Code:
-`/factory-run stats`. In a terminal: `.factory/bin/factory-stats`.
+`/factory-stats`. In a terminal: `.factory/bin/factory-stats`.
 
 ```text
 Factory · you/app · last 30 days (since 2026-11-12)
@@ -56,7 +56,7 @@ Top problems
 
 Next
   • Review the draft PRs of #9 #11: merge, or comment and add factory:changes-requested
-  • 18 runs since the review of 2026-10-02: /factory-run review
+  • 18 runs since the review of 2026-10-02: /factory-review
 ```
 
 - **Now** comes from GitHub labels and the runs on this machine (`--no-live` skips it).
@@ -66,7 +66,7 @@ Next
 - **On GitHub** comes from `history/outcomes.jsonl`, refreshed after every run.
 - **Usage** adds up Claude Code's own cost estimate per call. It is API-equivalent: on a
   subscription it shows relative cost, not a bill.
-- **Next** lists what needs you, and suggests `/factory-run review` after
+- **Next** lists what needs you, and suggests `/factory-review` after
   `REVIEW_REMINDER_RUNS` (10) runs since the last decision in `decisions.md`.
 
 Options: `--days 7`, `--since 2026-11-01`, `--all`, `--json`.
@@ -81,7 +81,7 @@ flowchart LR
     GH["GitHub: PR merged or closed,<br/>reviews, commits you added,<br/>reverts, root cause approved or not"] -->|"factory-history sync"| OUT["history/outcomes.jsonl"]
     IDX --> STATS["factory-history stats"]
     OUT --> STATS
-    STATS --> REV["/factory-run review<br/>finds repeated patterns,<br/>proposes with evidence"]
+    STATS --> REV["/factory-review<br/>finds repeated patterns,<br/>proposes with evidence"]
     DIR -.->|"transcripts of failed runs"| REV
     REV -->|"you approve"| APPLY["changes in .factory/local/:<br/>config, prompts, settings, tools"]
     APPLY --> DEC["decisions.md<br/>what changed, why, what to expect"]
@@ -162,10 +162,10 @@ deletes everything in an old run folder **except `run.json`**. `history/runs.jso
 `outcomes.jsonl` and `decisions.md` are small and kept forever. To keep transcripts longer,
 raise `RUN_RETENTION_DAYS` in `.factory/local/config.conf`.
 
-## Reviewing a repository: `/factory-run review`
+## Reviewing a repository: `/factory-review`
 
 About once a month, or after 10 to 20 issues, open Claude Code in the repository and run
-`/factory-run review`. Claude:
+`/factory-review`. Claude:
 
 1. Runs `sync` and `stats`, reads `decisions.md`, and checks whether earlier changes worked
    (numbers before and after each decision).
@@ -179,7 +179,7 @@ About once a month, or after 10 to 20 issues, open Claude Code in the repository
    `.factory/local/`, read-only tools, conventions worth writing in `CLAUDE.md`, or kinds of
    issues to stop sending to the factory. If the hub has other repositories, it compares
    this one with them: a problem every repository has belongs to the kit, and goes to
-   `/factory-run kit-review`.
+   `/factory-review kit`.
 5. Applies only what you approve and records it in `decisions.md`, together with the
    proposals you rejected, so they don't come back without new evidence.
 
@@ -201,7 +201,7 @@ flowchart LR
         KD["kit-decisions.md"]
     end
     R --> ST["factory-history stats --hub<br/>by repository, by kit version,<br/>failures shared by repositories"]
-    ST --> KR["/factory-run kit-review<br/>proposes kit changes with evidence"]
+    ST --> KR["/factory-review kit<br/>proposes kit changes with evidence"]
     KR -->|"you approve"| BR["a branch in a factory-template<br/>clone, tests, commit"]
     BR -->|"records the decision"| KD
     BR --> PULL["each repository updates:<br/>git -C .factory pull"]
@@ -218,7 +218,7 @@ replaces that repository's copy in the hub, so the hub always matches. From the 
 - **Shared failures** (`shared_failures`): check failures, hand-back reasons and denied
   tools seen in two or more repositories.
 
-`/factory-run kit-review` also reads `overrides/*.diff`: when two repositories had to add
+`/factory-review kit` also reads `overrides/*.diff`: when two repositories had to add
 the same rule to the same prompt, that rule belongs in the kit. It changes the kit only
 after your approval, on a new branch in a `factory-template` clone (never the installed
 `.factory/`), runs `tests/run.sh`, commits, and pushes only if you ask. Decisions go to

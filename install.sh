@@ -10,8 +10,8 @@
 #        --gitignore     add "/.factory/" to .gitignore (default; commit that one line)
 #        --exclude       add it to .git/info/exclude (this machine only, nothing to commit)
 #        --no-ignore     leave it (it shows as untracked; see the note it prints)
-#   2. install the two Claude Code skills, /factory-new and /factory-run, into
-#      ~/.claude/skills                                        (--skills-dir DIR, --no-skills)
+#   2. install the Claude Code skills (/factory-new, /factory-run, /factory-stats,
+#      /factory-review, /factory-setup) into ~/.claude/skills  (--skills-dir DIR, --no-skills)
 #   3. create the factory:* labels on GitHub                  (--labels, --no-labels)
 #   --yes         take the default answer to every question
 #   --skills-only update the installed skills and nothing else (after git -C .factory pull)
@@ -148,7 +148,7 @@ if [ ! -f "$FACTORY_STATE_DIR/decisions.md" ]; then
 # Factory decisions
 
 Changes to this repository's factory setup (config, prompt overrides, permissions, what
-work to send), each with the evidence behind it. Written by `/factory-run review` after
+work to send), each with the evidence behind it. Written by `/factory-review` after
 you approve a proposal, or by you. Newest first.
 
 <!-- ## YYYY-MM-DD short title
@@ -163,7 +163,7 @@ chmod +x "$HERE"/bin/* "$HERE/gates.sh" "$HERE/prove-test.sh" "$HERE/hooks/guard
 
 # --- 2. Claude Code skills -------------------------------------------------------
 if [ -z "$SKILLS" ]; then
-  case "$(ask "Install the two factory skills (/factory-new, /factory-run) into $SKILL_DIR? [Y/n]" y)" in
+  case "$(ask "Install the factory skills (/factory-new, /factory-run, /factory-stats, /factory-review, /factory-setup) into $SKILL_DIR? [Y/n]" y)" in
     n|N|no) SKILLS=no ;; *) SKILLS=yes ;;
   esac
 fi
@@ -189,11 +189,12 @@ cat <<EOF
 Done. Next:
   1. $REL/gates.sh full                     must print status=GREEN on your base branch
   2. \$EDITOR $REL/local/config.conf        e.g. TEST_FILES_CMD, PROTECTED_GLOBS
-  3. optional, once, in Claude Code: /factory-run setup   read-only MCP/CLI access for every session
-  4. in Claude Code, two commands:
-       /factory-new   after brainstorming + writing-plans (feature), or with a bug report
-       /factory-run   talk about what to run, start it in the background, ask for progress
-  5. now and then: /factory-run review (this repo) and /factory-run kit-review (every repo)
+  3. optional, once, on the machine that runs the factory: /factory-setup   read-only MCP/CLI access
+  4. in Claude Code:
+       /factory-new     after brainstorming + writing-plans (feature), or with a bug report
+       /factory-run     on the machine that builds: run issues in the background, progress, stop
+       /factory-stats   anywhere: dashboard, what needs you, history
+  5. now and then: /factory-review (this repo) and /factory-review kit (every repo)
 History of each run is copied to the hub ${FACTORY_HUB_DIR:-~/.factory-hub} after every run (AUTO_EXPORT).
 Update the kit later with: git -C $REL pull && $REL/install.sh --skills-only
 EOF

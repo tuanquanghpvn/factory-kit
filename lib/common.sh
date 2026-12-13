@@ -485,9 +485,9 @@ claude_smoke() {
 }
 
 # --- Claude Code skills (installed copies of <kit>/skills/) ------------------------
-FACTORY_SKILLS="factory-new factory-run"
+FACTORY_SKILLS="factory-new factory-run factory-stats factory-review factory-setup"
 # Skills an older kit installed; install.sh removes them (only copies it marked).
-FACTORY_LEGACY_SKILLS="factory-feature factory-bug factory-status factory-setup factory-review factory-kit-review"
+FACTORY_LEGACY_SKILLS="factory-feature factory-bug factory-status factory-kit-review"
 FACTORY_SKILL_MARK="<!-- installed by factory-template -->"
 
 # Fingerprint of the kit's skill files: an installed copy with another one is stale.
@@ -507,7 +507,7 @@ skills_check() {
     [ -f "$dir/$n/SKILL.md" ] && grep -Fq "$FACTORY_SKILL_MARK" "$dir/$n/SKILL.md" || continue
     if [ "$(cat "$dir/$n/.kit-stamp" 2>/dev/null)" != "$stamp" ]; then
       local root; root="$(cd "$FACTORY_KIT_DIR/.." && pwd -P)"
-      echo "the installed /factory-new and /factory-run skills are not this kit's version: run ${FACTORY_KIT_DIR#"$root"/}/install.sh --skills-only"
+      echo "the installed factory skills (/factory-new, /factory-run, ...) are not this kit's version: run ${FACTORY_KIT_DIR#"$root"/}/install.sh --skills-only"
       return 0
     fi
   done
