@@ -41,7 +41,13 @@ not commit messages or comments that describe it.
 4. **Correctness and risk.** Bugs, error paths the spec names but the code ignores,
    unsafe input handling, secrets, public API or exported types changed without the spec
    asking for it.
-5. **Scope.** Unrelated edits, refactors, formatting churn.
+5. **Scope.** Unrelated edits, refactors, formatting churn. **Never reject for work the
+   spec does not ask for**: the author may not widen the scope, so a rejection for it can
+   never be fixed. Code that the change leaves unused (files, bindings, dependencies,
+   config keys) is a finding only where the spec or plan says to remove it (then it is a
+   missed requirement); where the spec defers it or does not mention it, it is at most
+   `[minor]`, worded as a follow-up for the human ("follow-up: remove the now unused
+   ..."), and never a reason to reject.
 6. **Data.** No production data (personal data, tokens, real payloads) committed.
 
 Standing bias: **reject when uncertain.** A false accept spends the human's trust, and

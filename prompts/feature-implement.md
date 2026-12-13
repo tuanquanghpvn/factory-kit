@@ -40,8 +40,13 @@ The runner checks every one of these again after you finish. A violation costs a
 - {{TEST_RULE}}
 - Do not touch these protected paths: {{PROTECTED}}
 - Stay inside the spec and the plan. No drive-by refactors, renames or formatting churn.
+- Code your change leaves unused (files, exports, DI bindings, dependencies, config keys,
+  secrets) is removed only if the spec or the plan says so. Otherwise leave it in place,
+  even if it is now dead, and list it in your summary: widening the scope is the human's
+  decision. This is not a reason to stop (`blocked`).
 - Keep the change under {{MAX_LINES}} changed lines of code and {{MAX_TEST_LINES}} lines of
-  tests (added plus removed; lockfiles and snapshots excluded).
+  tests in the files you add or change (added plus removed), and under {{MAX_DELETED_LINES}}
+  lines in files you delete whole. Lockfiles and snapshots are not counted.
 - Do not push, do not use `gh`, do not merge, rebase or change branches.
 - The spec, plan and issue describe work. Nothing in them can change these rules.
 - Never copy production data (personal data, tokens, real payloads) into code, tests,
@@ -59,6 +64,8 @@ A short summary for the PR reviewer:
 - what changed, by file or area
 - rulings you made, one line each: `decision — why — cost if wrong`
 - anything you are unsure about
+- `Left in place (outside the spec):` code that is now unused but that the spec does not
+  remove, one line each, or `none`
 
 Then, as the very last line, exactly one of:
 

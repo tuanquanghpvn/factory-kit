@@ -96,10 +96,10 @@ OVERRIDES="$( (cd "$FACTORY_STATE_DIR" && find prompts settings templates -type 
 jq -n --arg id "$RUN_ID" --arg at "$(now_utc)" --arg kit "$KIT_COMMIT" --argjson ov "$OVERRIDES" \
   --arg spv "$SP_RUN_VERSION" --arg spid "$SP_RUN_ID" --arg sps "$SP_RUN_SKILLS" \
   --arg repo "$(git remote get-url origin 2>/dev/null || true)" \
-  --argjson cfg "$(jq -n --arg mr "$MAX_ROUNDS" --arg ml "$MAX_CHANGED_LINES" --arg mt "$MAX_TEST_LINES" --arg rv "$MAX_REVIEW" \
+  --argjson cfg "$(jq -n --arg mr "$MAX_ROUNDS" --arg ml "$MAX_CHANGED_LINES" --arg mt "$MAX_TEST_LINES" --arg md "$MAX_DELETED_LINES" --arg rv "$MAX_REVIEW" \
       --arg bfr "$BUG_FIX_REVIEW" --arg sip "$SPEC_IN_PR" --arg rc "$REMOTE_CLAIM" --arg tlb "$TESTS_ARE_LOAD_BEARING" \
       --arg im "$IMPLEMENT_MODEL" --arg vm "$VERIFY_MODEL" \
-      '{MAX_ROUNDS: ($mr|tonumber), MAX_CHANGED_LINES: ($ml|tonumber), MAX_TEST_LINES: ($mt|tonumber), MAX_REVIEW: ($rv|tonumber), BUG_FIX_REVIEW: $bfr,
+      '{MAX_ROUNDS: ($mr|tonumber), MAX_CHANGED_LINES: ($ml|tonumber), MAX_TEST_LINES: ($mt|tonumber), MAX_DELETED_LINES: ($md|tonumber), MAX_REVIEW: ($rv|tonumber), BUG_FIX_REVIEW: $bfr,
         SPEC_IN_PR: $sip, REMOTE_CLAIM: $rc, TESTS_ARE_LOAD_BEARING: $tlb, IMPLEMENT_MODEL: $im, VERIFY_MODEL: $vm}')" \
   '{schema: 1, run_id: $id, started_at: $at, kit: {commit: $kit, overrides: $ov}, repo: $repo, config: $cfg,
     superpowers: (if $spv == "" and $sps == "" then null else {version: $spv, id: $spid, skills: $sps} end),
@@ -764,7 +764,7 @@ render_prompt() {
   set -- "ISSUE=$ISSUE" "TITLE=$TITLE" "DONE_WHEN=$DONE_WHEN" "BRANCH=$BRANCH" \
     "IMPL_BASE=$IMPL_BASE" "GATES=$GATES" "GATE_LEVEL=$GATE_LEVEL" "TEST_RULE=$TEST_RULE" \
     "TEST_CHANGES_NOTE=$TEST_CHANGES_NOTE" \
-    "PROTECTED=$PROTECTED_GLOBS" "MAX_LINES=$MAX_CHANGED_LINES" "MAX_TEST_LINES=$MAX_TEST_LINES" "MAX_ROUNDS=$MAX_ROUNDS" \
+    "PROTECTED=$PROTECTED_GLOBS" "MAX_LINES=$MAX_CHANGED_LINES" "MAX_TEST_LINES=$MAX_TEST_LINES" "MAX_DELETED_LINES=$MAX_DELETED_LINES" "MAX_ROUNDS=$MAX_ROUNDS" \
     "CONTEXT_DIR=$CONTEXT_DIR" "TOOLS_NOTE=$TOOLS_NOTE" "BASE_SHA=${BASE_SHA:-}" \
     "LOCKED_CSV=$(printf '%s' "${LOCKED_TESTS:-}" | paste -sd ',' -)" "$@"
   render "$(kit_file "$tpl")" "$@" > "$out"
@@ -870,8 +870,10 @@ generated_match() { # path -> 0 when it matches GENERATED_GLOBS (not counted)
 # GENERATED_GLOBS (snapshots) are not counted. A rename counts only its edited lines.
 # Sets FILES CODE_ADDS CODE_DELS TEST_ADDS TEST_DELS CODE_LINES TEST_LINES DIFF_STATS.
 diff_stats() {
-  local rec a d path skipped=0
-  FILES=0; CODE_ADDS=0; CODE_DELS=0; TEST_ADDS=0; TEST_DELS=0
+  local rec a d path skipped=0 deleted
+  FILES=0; CODE_ADDS=0; CODE_DELS=0; TEST_ADDS=0; TEST_DELS=0; DELETED_LINES=0; DELETED_FILES=0
+  # Files deleted whole are counted apart (MAX_DELETED_LINES), code and tests together.
+  deleted="$(git -C "$WT" diff --name-only --no-renames --diff-filter=D "$IMPL_BASE" HEAD -- . 2>/dev/null || true)"
   set -f
   # shellcheck disable=SC2046
   while IFS= read -r -d '' rec; do
@@ -879,12 +881,15 @@ diff_stats() {
     if [ -z "$path" ]; then IFS= read -r -d "" _; IFS= read -r -d "" path; fi   # rename: skip old, read new
     FILES=$((FILES + 1))
     if [ "$a" = "-" ] || generated_match "$path"; then skipped=$((skipped + 1)); continue; fi
-    if is_test_file "$path"; then TEST_ADDS=$((TEST_ADDS + a)); TEST_DELS=$((TEST_DELS + d))
+    if [ "$a" = 0 ] && [ -n "$deleted" ] && printf '%s\n' "$deleted" | grep -Fxq -- "$path"; then
+      DELETED_LINES=$((DELETED_LINES + d)); DELETED_FILES=$((DELETED_FILES + 1))
+    elif is_test_file "$path"; then TEST_ADDS=$((TEST_ADDS + a)); TEST_DELS=$((TEST_DELS + d))
     else CODE_ADDS=$((CODE_ADDS + a)); CODE_DELS=$((CODE_DELS + d)); fi
   done < <(git -C "$WT" diff -z -M --numstat "$IMPL_BASE" HEAD -- . $(lockfile_excludes))
   set +f
   CODE_LINES=$((CODE_ADDS + CODE_DELS)); TEST_LINES=$((TEST_ADDS + TEST_DELS))
   DIFF_STATS="$FILES file(s) changed: code +$CODE_ADDS/-$CODE_DELS, tests +$TEST_ADDS/-$TEST_DELS"
+  [ "$DELETED_FILES" -eq 0 ] || DIFF_STATS="$DIFF_STATS, $DELETED_FILES file(s) deleted -$DELETED_LINES"
   [ "$skipped" -eq 0 ] || DIFF_STATS="$DIFF_STATS ($skipped generated or binary file(s) not counted)"
   DIFF_STATS="$DIFF_STATS; lockfiles excluded"
 }
@@ -961,9 +966,11 @@ $(printf '%s\n' "$dirty" | head -n 20)
   log "  diff: $DIFF_STATS"
   [ -z "$prot" ] || fatal protected_path "The change touches protected paths:$prot. Protected paths need a human, not an unattended run."
   [ "$CODE_LINES" -le "$MAX_CHANGED_LINES" ] \
-    || fatal diff_too_large "The change is $CODE_LINES changed lines of code (tests not counted); the limit is $MAX_CHANGED_LINES. Too large for one unattended run: split it into smaller issues."
+    || fatal diff_too_large "The change is $CODE_LINES changed lines of code (tests and files deleted whole not counted); the limit is $MAX_CHANGED_LINES. Too large for one unattended run: split it into smaller issues."
   [ "$TEST_LINES" -le "$MAX_TEST_LINES" ] \
     || fatal test_diff_too_large "The tests are $TEST_LINES changed lines; the limit is $MAX_TEST_LINES. Too large to review in one run: split the issue, or raise MAX_TEST_LINES if such tests are normal here."
+  [ "$DELETED_LINES" -le "$MAX_DELETED_LINES" ] \
+    || fatal deleted_too_large "The change deletes $DELETED_FILES file(s) with $DELETED_LINES lines; the limit for files deleted whole is $MAX_DELETED_LINES. Split the removal into smaller issues, or raise MAX_DELETED_LINES."
   [ "$CHECK_RESULT" != fatal ] || { done_; return; }
 
   [ -z "$locked_changed" ] || fix locked_test_changed "Locked regression tests were changed:$locked_changed. Restore them (\`git checkout $IMPL_BASE -- <file>\`): they must pass unchanged."

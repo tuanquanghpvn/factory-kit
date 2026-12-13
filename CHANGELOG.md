@@ -4,6 +4,25 @@ All notable changes, newest first. Versions follow [semver](https://semver.org/)
 version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 `factory--v<version>`.
 
+## 1.3.0 - 2026-12-13
+
+### Changed
+
+- **Files deleted whole have their own limit.** `MAX_CHANGED_LINES` and `MAX_TEST_LINES`
+  now count only files that are added or changed; the lines of files deleted whole count
+  toward the new `MAX_DELETED_LINES` (default 2000), and over it the issue is parked as
+  `check:deleted_too_large`. Removal work is no longer held to the 400-line code limit.
+  The diff summary shows deleted files apart (`1 file(s) deleted -300`).
+- **Dead code outside the spec is the human's call.** The implementer removes unused code
+  (files, bindings, dependencies, config keys, secrets) only where the spec or plan says
+  so, and lists what it left in place in its summary. The verifier never rejects for work
+  the spec does not ask for: code left unused is at most a `[minor]` follow-up. Before,
+  the two could disagree until the rounds ran out.
+- **`/factory:new` traces removals.** When the plan removes something, it lists what only
+  that code used (files, bindings, dependencies, config keys, secrets, tests) and asks
+  whether the chain goes in this issue (spec, plan, `--test-change`) or stays for a
+  follow-up issue. Its size estimate counts deleted files apart.
+
 ## 1.2.0 - 2026-12-13
 
 ### Added

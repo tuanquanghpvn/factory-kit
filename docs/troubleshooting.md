@@ -38,6 +38,7 @@ Common reasons:
 | `check:protected_path` | The work needs a protected file: do that part yourself, or narrow the plan |
 | `check:diff_too_large` | Too much code for one run: split the plan into smaller issues (`/factory:new` proposes a split when its estimate is high), or raise `MAX_CHANGED_LINES` |
 | `check:test_diff_too_large` | The tests alone are over `MAX_TEST_LINES`: split the issue, or raise the limit if such tests are normal in this repository |
+| `check:deleted_too_large` | The files deleted whole are over `MAX_DELETED_LINES`: split the removal into smaller issues, or raise the limit |
 | `rounds_exhausted` | Read the last findings in the comment; the plan may be ambiguous or the task too large |
 | `agent_blocked`, `agent_blocked_architecture` | The agent needs a decision; answer it in the plan or the issue and create a new issue |
 | `investigation_not_reproduced` | Add reproduction steps or data to the report, then put `ready-to-implement` back |

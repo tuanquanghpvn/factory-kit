@@ -319,12 +319,12 @@ Problems fall into two kinds:
 |---|---|
 | Clean worktree with commits | Everything judged must be in a commit |
 | `PROTECTED_GLOBS` | Auth, migrations, CI, the factory's config are never changed unattended |
-| `MAX_CHANGED_LINES` (code), `MAX_TEST_LINES` (tests) | Nobody reviews a 2,000-line diff well. Code and tests are counted apart, added plus removed lines; lockfiles, binary files and snapshots are not counted, and a renamed file counts only its edited lines |
+| `MAX_CHANGED_LINES` (code), `MAX_TEST_LINES` (tests), `MAX_DELETED_LINES` (files deleted whole) | Nobody reviews a 2,000-line diff well. In files that are added or changed, code and tests are counted apart, added plus removed lines. A file deleted whole counts only toward `MAX_DELETED_LINES`: checking that nothing still uses it is the gates' job, so removals are not held to the code limit. Lockfiles, binary files and snapshots are not counted, and a renamed file counts only its edited lines |
 | No edits to existing or locked tests | Agents like to change assertions to match wrong code. The only exceptions are the files the approved issue lists under [Tests that may change](#existing-tests-that-may-change) |
 | Features add a test | `done_when` must be proven by a test |
 | `gates.sh` | Types, lint, tests, build; its `FACTORY_GATES:` line is the verdict nobody argues with |
 | `prove-test.sh` | Reverts every non-test file and runs the new tests: they **must fail** |
-| Verifier | Reads the diff cold, without the author's story; rejects when unsure. Findings are `[critical]`, `[important]` or `[minor]`, as in `superpowers:requesting-code-review`: any critical or important finding rejects. When superpowers is installed, it also reviews against that skill's `code-reviewer.md` checklist, and for features it runs the plan's own verification steps |
+| Verifier | Reads the diff cold, without the author's story; rejects when unsure, but never for work the spec does not ask for (code the change leaves unused is a `[minor]` follow-up unless the spec removes it; the implementer leaves it in place and lists it in its summary). Findings are `[critical]`, `[important]` or `[minor]`, as in `superpowers:requesting-code-review`: any critical or important finding rejects. When superpowers is installed, it also reviews against that skill's `code-reviewer.md` checklist, and for features it runs the plan's own verification steps |
 
 The implementer, fixer, investigator and verifier are **separate `claude` processes**, not
 subagents of one session.

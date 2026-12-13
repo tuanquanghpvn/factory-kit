@@ -110,7 +110,7 @@ constraints.
 | `pr_opened` | Draft PR opened | |
 | `pr_updated` | Your review addressed; the PR was updated and each comment answered | |
 | `root_cause_posted` | Bug: root cause posted, waiting for approval | |
-| `parked` | Claimed, then handed back to you | `check:protected_path`, `check:diff_too_large`, `check:test_diff_too_large`, `rounds_exhausted`, `agent_blocked`, `agent_blocked_architecture`, `investigation_not_reproduced`, `claude_call_failed`, `verifier_no_verdict`, `stopped_by_user`, `branch_moved`, `runner_crashed` |
+| `parked` | Claimed, then handed back to you | `check:protected_path`, `check:diff_too_large`, `check:test_diff_too_large`, `check:deleted_too_large`, `rounds_exhausted`, `agent_blocked`, `agent_blocked_architecture`, `investigation_not_reproduced`, `claude_call_failed`, `verifier_no_verdict`, `stopped_by_user`, `branch_moved`, `runner_crashed` |
 | `stopped` | You stopped it before the claim; the issue is still ready | `stopped_by_user` |
 | `invalid_issue` | Invalid issue, handed back before any work | `missing_handoff`, `hash_mismatch` |
 | `refused` | Not run, nothing written | `untrusted_author`, `untrusted_editor`, `approval_missing`, `untrusted_requester`, `no_open_pr`, `no_review_comments`, `public_repo_tools` |

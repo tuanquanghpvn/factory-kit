@@ -160,6 +160,10 @@ chosen by `FAKE_SCENARIO`. It covers:
   modified or deleted (prompt, verifier note, PR section, `run.json`); editing the list
   afterwards is refused; without a list, deleting a test is fed back; the hook allows
   listed files for the implementer and the fixer only.
+- **Size and scope:** a file deleted whole counts only toward `MAX_DELETED_LINES` (shown
+  apart in the diff, recorded in `run.json`), and over it the issue is parked with its own
+  category; the implementer and verifier prompts leave code outside the spec in place and
+  never reject for it.
 - **Features:** success, edited existing tests, weak tests, verifier rejection, protected
   paths, oversized diffs, edited issues, untrusted authors, a full review queue, two runs
   racing for one issue, a red base, Claude Code failures, issues from linked worktrees.

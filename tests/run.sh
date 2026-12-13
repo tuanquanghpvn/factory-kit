@@ -256,7 +256,26 @@ check "context folder hides itself from git (no .git/info/exclude needed)" '[ -f
 
 echo "== diff over the line limit -> parked"
 setup; run big
-check "exit 6, needs-info, size named" '[ "$RC" -eq 6 ] && [ "$(labels_of 1)" = "factory:needs-info" ] && grep -q "lines of code (tests not counted); the limit is 400" "$FAKE_GH_DIR/comments/1.md"'
+check "exit 6, needs-info, size named" '[ "$RC" -eq 6 ] && [ "$(labels_of 1)" = "factory:needs-info" ] && grep -q "lines of code (tests and files deleted whole not counted); the limit is 400" "$FAKE_GH_DIR/comments/1.md"'
+
+echo "== files deleted whole are counted apart (MAX_DELETED_LINES)"
+with_legacy() { # a 300-line module on main that the change deletes
+  seq 1 300 | sed 's/^/\/\/ legacy line /' > src/legacy.js
+  git add src/legacy.js && git commit -q -m "legacy module" && git push -q origin main
+}
+setup; with_legacy; echo 'MAX_CHANGED_LINES=50' >> "$ST/config.conf"
+run delete-legacy
+check "a 300-line file deleted whole does not count toward MAX_CHANGED_LINES" '[ "$RC" -eq 0 ] && [ "$(labels_of 1)" = "factory:awaiting-review" ]'
+check "the diff shows the deleted file apart" 'jq -r .diff "$(last_run_dir)/run.json" | grep -q "1 file(s) deleted -300" && jq -r ".[-1].body" "$FAKE_GH_DIR/prs.json" | grep -q "1 file(s) deleted -300"'
+check "run.json records the limit; the agent is told it" 'jq -e ".config.MAX_DELETED_LINES == 2000" "$(last_run_dir)/run.json" >/dev/null && grep -q "under 2000" "$FAKE_CLAUDE_DIR/implementer-1.prompt"'
+setup; with_legacy; echo 'MAX_DELETED_LINES=100' >> "$ST/config.conf"
+run delete-legacy
+check "over MAX_DELETED_LINES -> parked with its own reason" '[ "$RC" -eq 6 ] && grep -q "deletes 1 file(s) with 300 lines; the limit for files deleted whole is 100" "$FAKE_GH_DIR/comments/1.md" && [ "$(jq -r .reason_category "$(last_run_dir)/run.json")" = "check:deleted_too_large" ]'
+
+echo "== dead code outside the spec: left in place, never a reason to reject"
+setup; run good
+check "the implementer leaves unused code the spec does not remove, and lists it" 'grep -q "removed only if the spec or the plan says so" "$FAKE_CLAUDE_DIR/implementer-1.prompt" && grep -q "Left in place (outside the spec):" "$FAKE_CLAUDE_DIR/implementer-1.prompt"'
+check "the verifier never rejects for work the spec does not ask for" 'grep -q "Never reject for work the" "$FAKE_CLAUDE_DIR/verifier-1.prompt" && grep -q "follow-up" "$FAKE_CLAUDE_DIR/verifier-1.prompt"'
 
 echo "== code and tests are counted apart; generated snapshots are not counted"
 setup; run test-heavy

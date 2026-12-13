@@ -16,7 +16,7 @@ Copy into the task list:
 ```
 - [ ] 0. Design and plan with superpowers (skip if both are already approved)
 - [ ] 1. Find the spec and the plan
-- [ ] 2. Estimate the size; propose a split if it is too large
+- [ ] 2. Trace removals; estimate the size; propose a split if it is too large
 - [ ] 3. Draft title, done_when, gate, execution
 - [ ] 4. Human approves the draft
 - [ ] 5. Create the issue (or the issues of a split)
@@ -40,6 +40,9 @@ Copy into the task list:
      execution sub-skill and do not implement anything here**: the factory implements, on
      the machine that builds. Remember the choice as `execution` (`subagent-driven` or
      `native`) and continue with step 1.
+   - **Removing something** (a function, endpoint, feature, integration)? Before the
+     design is approved, trace what it leaves unused (step 2, "Removals") so the spec says
+     whether that goes too or stays for later. Settling it here saves a re-plan.
    - If the human stops before approving the design or the plan, stop too: no issue
      without both approvals.
 
@@ -48,19 +51,36 @@ Copy into the task list:
    and `docs.plans` from `factory-status --paths`, then in `docs/superpowers/specs/` and
    `docs/superpowers/plans/`. Show both paths.
 
-2. **Estimate the size before anything is built.** A run that grows past a limit is
-   handed back only after the agent has done all the work, so catch it here.
-   - Read the limits: `MAX_CHANGED_LINES` (code), `MAX_TEST_LINES` (tests) and
-     `PROTECTED_GLOBS` from `config.conf` in the data folder (an uncommented line wins),
-     else from the kit's `defaults.conf`. Lines are counted as added plus removed; lockfiles and
-     snapshots are not counted.
-   - Go through the plan task by task. For each, list the files it creates or changes and
-     a rough number of changed lines, code and tests apart. Use the plan's own code blocks
-     where it has them, and look at the current size of files it changes. Add up.
-   - Show the estimate as a small table (task, files, code lines, test lines, total).
+2. **Trace removals, then estimate the size, before anything is built.** A run that grows
+   past a limit, or that leaves code the verifier calls dead, is handed back only after the
+   agent has done the work, so catch both here.
+   - **Removals.** If the plan removes code, find what only that code used, transitively:
+     files and modules, exports, DI or container bindings, routes, jobs, npm (or other)
+     dependencies, config keys, parameter-store or environment secrets, infrastructure,
+     docs, and the tests of all of these. Use Grep for each name; a thing still used
+     elsewhere stays. Show the chain as a short list and ask the human, for the chain as a
+     whole or per part:
+     - **Remove it in this issue:** add it to the spec and plan (as a task the human
+       approves), and its tests to `--test-change`;
+     - **Leave it for later:** add an "Out of scope" line to the spec naming what stays
+       unused, and offer to create a follow-up issue now with `--hold`.
+     The factory never removes code the spec does not name, and its verifier does not hold
+     that against a run, so anything not decided here simply stays.
+   - Read the limits: `MAX_CHANGED_LINES` (code), `MAX_TEST_LINES` (tests),
+     `MAX_DELETED_LINES` (files deleted whole) and `PROTECTED_GLOBS` from `config.conf` in
+     the data folder (an uncommented line wins), else from the kit's `defaults.conf`. In
+     files that are added or changed, lines are counted as added plus removed, code and
+     tests apart; a file deleted whole counts only toward `MAX_DELETED_LINES` (its current
+     length). Lockfiles and snapshots are not counted.
+   - Go through the plan task by task. For each, list the files it creates, changes or
+     deletes, and a rough number of lines: code, tests, and deleted whole. Use the plan's
+     own code blocks where it has them, and the current size of the files it changes or
+     deletes. Add up.
+   - Show the estimate as a small table (task, files, code lines, test lines, deleted
+     lines).
    - **A protected path** in the plan: the run would hand it back. Say so; that part needs
      the human, or the plan must avoid it.
-   - **Over about 80% of either limit:** propose a split along task boundaries. Each part
+   - **Over about 80% of any limit:** propose a split along task boundaries. Each part
      must ship on its own: it builds, its tests pass, and it has its own checkable
      `done_when`. Prefer an order where earlier parts lay foundations (types, data access)
      and later parts use them. Wait for the human to approve the split. Then, per part,

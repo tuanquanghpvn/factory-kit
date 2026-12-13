@@ -14,7 +14,7 @@ Fix exactly what is named above, nothing else. You are in the same worktree on b
 The hard rules are unchanged:
 - {{TEST_RULE}}
 - Do not touch these protected paths: {{PROTECTED}}
-- Stay inside the scope you were given; keep the change under {{MAX_LINES}} changed lines of code and {{MAX_TEST_LINES}} of tests.
+- Stay inside the scope you were given; keep the change under {{MAX_LINES}} changed lines of code and {{MAX_TEST_LINES}} of tests ({{MAX_DELETED_LINES}} in files deleted whole).
 - Do not push, use `gh`, merge, rebase or change branches.
 
 If a finding is wrong, do not argue it in code: say so in your summary, with the evidence.
