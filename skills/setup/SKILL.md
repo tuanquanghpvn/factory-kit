@@ -19,9 +19,17 @@ If the human only asks about read-only tools (`tools`, "let the factory read Sen
 
 1. **Check the machine.** `git --version`, `jq --version`, `node --version`,
    `claude --version`, `gh auth status`. Anything missing or signed out: say how to fix
-   it (macOS: `brew install <name>`; `gh auth login`) and stop until it is fixed. Check
-   that superpowers is enabled (its skills are listed in this session); if not, warn:
-   the factory's agents follow superpowers skills.
+   it (macOS: `brew install <name>`; `gh auth login`) and stop until it is fixed.
+   Superpowers is a dependency of the factory plugin, so installing the factory installs
+   it. Read `.superpowers` from `factory-status --paths` and report its version:
+   - `found` is false: say to run `claude plugin install superpowers@claude-plugins-official`
+     (on a machine where no interactive session has run yet, first
+     `claude plugin marketplace add anthropics/claude-plugins-official`), then
+     `/reload-plugins`, and stop until it is found.
+   - `installed` lists more than one marketplace (for example
+     `superpowers@superpowers-marketplace` as well): every superpowers skill is loaded
+     twice. Recommend keeping the dependency's copy and running
+     `claude plugin uninstall superpowers@<the other marketplace>`; do not run it yourself.
 
 2. **Find the repository.** `factory-status --paths` and `factory-status --check`.
    - `not inside a git repository` or `no usable 'origin' remote`: stop and explain.

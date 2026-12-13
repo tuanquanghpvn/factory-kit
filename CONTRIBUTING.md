@@ -8,6 +8,7 @@ we can agree on the approach.
 ```bash
 git clone https://github.com/tuanquanghpvn/factory-template.git
 cd factory-template
+claude plugin install superpowers@claude-plugins-official   # the plugin's dependency
 claude --plugin-dir .      # a Claude Code session that loads this copy of the plugin
 ```
 

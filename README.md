@@ -52,8 +52,10 @@ separate Claude session, which never saw the author's reasoning, to verify the d
 
 ## Install
 
-Requirements: macOS (Linux works too), `git`, `gh` (signed in), `jq`, `node`, Claude Code
-(signed in) and the [superpowers](https://github.com/obra/superpowers) plugin.
+Requirements: macOS (Linux works too), `git`, `gh` (signed in), `jq`, `node` and Claude Code
+(signed in). The [superpowers](https://github.com/obra/superpowers) plugin is a dependency:
+installing the factory installs it from Anthropic's official marketplace
+(`superpowers@claude-plugins-official`).
 
 Once per machine, in a terminal:
 
@@ -63,6 +65,9 @@ claude plugin install factory@factory-template
 ```
 
 (or, in Claude Code 2.1.275 and later, `/plugin install factory --marketplace tuanquanghpvn/factory-template`)
+
+On a machine where Claude Code has never run interactively, add the official marketplace
+first: `claude plugin marketplace add anthropics/claude-plugins-official`.
 
 Then, in Claude Code, in each repository: **`/factory:setup`**. It checks the tools,
 registers the repository, creates the GitHub labels, offers read-only production access

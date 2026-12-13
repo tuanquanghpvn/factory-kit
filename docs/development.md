@@ -73,6 +73,16 @@ into the batch's `meta.json` and runs its workers with them, so a plugin update 
 batch leaves it on its version. A worktree is found by its branch (`git worktree list`),
 so moving `WORKTREE_ROOT` does not lose existing ones.
 
+## Dependencies
+
+`.claude-plugin/plugin.json` declares `"dependencies": ["superpowers@claude-plugins-official"]`,
+and `marketplace.json` allows that marketplace in `allowCrossMarketplaceDependenciesOn`, so
+installing, re-installing or updating the factory installs superpowers too. There is no
+version range: superpowers' repository has no `superpowers--v*` release tags for a range to
+resolve against, and a range on a plugin with its own repository fails the install when no
+tag matches. Which version runs is recorded per run instead
+([configuration](configuration.md#permissions-for-superpowers-scripts)).
+
 ## The skills
 
 The five commands are Claude Code skills in the standard layout: a folder with a short
@@ -119,7 +129,10 @@ FACTORY_KIT_DIR=~/src/factory-template factory status --paths   # the terminal c
 ```
 
 A `--plugin-dir` copy takes precedence over the installed plugin for that session; edits
-apply after `/reload-plugins`. Runs record the kit version as `<version>+<commit>` (and
+apply after `/reload-plugins`. The copy needs its dependency installed
+(`claude plugin install superpowers@claude-plugins-official`), or it does not load; to work on
+superpowers at the same time, pass its clone too: `claude --plugin-dir ~/src/superpowers
+--plugin-dir .`. Runs record the kit version as `<version>+<commit>` (and
 `-dirty` with uncommitted changes), so history tells development runs apart.
 
 ## Tests
@@ -170,6 +183,10 @@ chosen by `FAKE_SCENARIO`. It covers:
   and their shared failures.
 - **Skills and templates:** the skill format, issue templates and overrides, the bug
   report's required sections.
+- **Superpowers:** the dependency in the manifests; the copy from the install record over
+  another marketplace, an old cached version and other plugins' scripts; project scope of
+  another repository ignored; the fallback ordering versions as numbers; the version in
+  `run.json`, `factory status`, `--paths` and history stats; not installed.
 - **Releases:** `tests/release/release.py` refuses a version without a dated changelog
   section, an undated or impossible date, `## Unreleased` below a release, versions out of
   order, and a version older than the last tag; it prints the release notes.
@@ -191,7 +208,7 @@ keeps the pins current) and read-only permissions unless a job needs more:
 
 | Workflow | When | What |
 |---|---|---|
-| `test` | Every push to any branch, pull requests from forks, by hand | The suite on macOS (system bash 3.2 first on `PATH`) and Linux; shellcheck and actionlint; `claude plugin validate --strict` for the plugin and the marketplace; `release.py check` and `claude plugin tag --dry-run`; the documentation (links, anchors, Mermaid diagrams) |
+| `test` | Every push to any branch, pull requests from forks, by hand | The suite on macOS (system bash 3.2 first on `PATH`) and Linux; shellcheck and actionlint; `claude plugin validate --strict` for the plugin and the marketplace; `release.py check` and `claude plugin tag --dry-run`; installing the plugin from the checkout into an empty Claude Code config, which must install superpowers with it; the documentation (links, anchors, Mermaid diagrams) |
 | `secrets` | Every push, pull requests, weekly, by hand | gitleaks on the new commits, and on the whole history weekly. `.gitleaks.toml` allows only the fake keys of the scrubbing tests |
 | `release` | After `test` passes for a push to `main`, or by hand on `main` | Tags and publishes the version in `plugin.json` if it has no tag yet ([Releasing](#releasing)) |
 

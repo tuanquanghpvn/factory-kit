@@ -56,10 +56,14 @@ On each machine, for each repository:
    finishes the set-up (terminal command, labels, tools).
 3. Add the `PATH` line it prints to your shell profile, for the `factory` command.
 
-From a terminal instead: `~/.claude/plugins/cache/factory-template/factory/1.0.0/bin/factory
+From a terminal instead: `~/.claude/plugins/cache/factory-template/factory/<version>/bin/factory
 init --migrate --dry-run`, then the same without `--dry-run`, in each repository.
 
 Do the planning machine first, then the machine that builds, once it is idle.
+
+Installing the plugin also installs `superpowers@claude-plugins-official`, its dependency.
+If you installed superpowers from its own marketplace before, keep one copy:
+`claude plugin uninstall superpowers@superpowers-marketplace`.
 
 ## What the migration does
 

@@ -39,7 +39,7 @@ for machine settings such as `WORKTREE_ROOT`, in `~/.factory-hub/config.conf`.
 | `FEATURE_BRANCH_PREFIX` / `BUG_BRANCH_PREFIX` | `factory/feat-` / `factory/fix-` | Branch names |
 | `IMPLEMENT_MODEL` / `VERIFY_MODEL` | empty | For example, the strongest model for the verifier |
 | `CLAUDE_PREFLIGHT` / `CLAUDE_PREFLIGHT_MODEL` | `true` / `haiku` | A tiny `claude -p` call before claiming, so a sign-in or limit problem never leaves an issue stuck |
-| `SUPERPOWERS_SCRIPT_DIRS` | empty (found automatically) | Folders of superpowers helper scripts |
+| `SUPERPOWERS_SCRIPT_DIRS` | empty (from the installed superpowers) | Folders of superpowers helper scripts, to override the ones found |
 | `RUN_RETENTION_DAYS` | 90 | After this, a run folder keeps only `run.json` |
 | `REVIEW_COMMENTS_FROM` | `everyone` | Whose PR comments the review loop addresses: `everyone` (collaborators only on a public repository), `collaborators` (owners, organization members, collaborators) or `allowed` (`ALLOWED_AUTHORS`). Starting the loop is always `ALLOWED_AUTHORS`' decision |
 | `REVIEW_BOTS` | `false` | Also address comments by bots (GitHub Apps such as AI reviewers or CI, which only repository admins install), whatever `REVIEW_COMMENTS_FROM` says |
@@ -192,5 +192,18 @@ in the Claude Code documentation. Each person's hub and worktrees stay on their 
 Superpowers skills run helper scripts by absolute path: `subagent-driven-development`
 uses `sdd-workspace`, `task-brief`, `review-package` and `sdd-repo`; `executing-plans` uses
 `task-start` and `task-done`; `systematic-debugging` uses `find-polluter.sh`. The runner
-finds their folders under `~/.claude/plugins` and `~/.claude/skills` and allows exactly
-those files, for the working roles only (not the verifier).
+allows exactly those files, for the working roles only (not the verifier), from the
+superpowers copy that Claude Code loads:
+
+1. the `installPath` of `superpowers@...` in `~/.claude/plugins/installed_plugins.json`
+   (or under `CLAUDE_CONFIG_DIR`): `superpowers@claude-plugins-official`, the factory's
+   dependency, first; a local or project-scope install counts only for its own repository;
+2. without an install record, the highest version in Claude Code's plugin cache, compared
+   as numbers (10.0.0 is newer than 9.9.9);
+3. then skills copied by hand into `~/.claude/skills`.
+
+Old version folders that Claude Code keeps in its cache after an update, marketplace
+clones and other plugins' skills with the same names are never allowed. The verifier's
+code-reviewer checklist comes from the same copy. Each run records the superpowers
+version in `run.json` (`superpowers.version`, `.id`, `.skills`); `factory status` shows it,
+and `factory history stats` counts runs by superpowers version.

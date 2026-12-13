@@ -30,6 +30,10 @@ where the limits are.
   `--settings`, turn off `factory@factory-template` (and a development copy,
   `factory@inline`). Those settings outrank yours, so an agent never sees the factory's
   skills or its scripts on `PATH`, while superpowers and your other plugins still load.
+- **Only the loaded superpowers' helper scripts are allowed.** The working roles may run
+  superpowers' helper scripts by absolute path, and only those of the copy Claude Code
+  loads ([configuration](configuration.md#permissions-for-superpowers-scripts)): not old
+  cached versions, not other plugins' scripts with the same names.
 - **The guard hook runs only in the agents' sessions.** It is passed with `--settings` too;
   the plugin declares no hooks, so nothing of the factory runs in your own sessions.
 - **The factory's data is out of the agents' reach.** The hub and the other worktrees lie

@@ -1,11 +1,12 @@
 {
   "name": "factory",
   "displayName": "Factory",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "A local software factory on superpowers: /factory:new turns a description into a GitHub issue, /factory:run builds issues into draft PRs in the background with deterministic checks and a fresh verifier, /factory:stats, /factory:review and /factory:setup around them. Never merges.",
   "author": { "name": "tuanquanghpvn", "url": "https://github.com/tuanquanghpvn" },
   "homepage": "https://github.com/tuanquanghpvn/factory-template",
   "repository": "https://github.com/tuanquanghpvn/factory-template",
   "license": "MIT",
+  "dependencies": ["superpowers@claude-plugins-official"],
   "keywords": ["factory", "superpowers", "github", "issues", "pull-requests", "worktrees", "automation"]
 }

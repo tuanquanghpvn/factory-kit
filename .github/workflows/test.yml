@@ -90,6 +90,19 @@ jobs:
         run: python3 tests/release/release.py check
       - name: The release tag would be accepted
         run: claude plugin tag --dry-run --force .
+      - name: Install from this checkout, with the superpowers dependency
+        run: |
+          export CLAUDE_CONFIG_DIR="$RUNNER_TEMP/claude-config"
+          claude plugin marketplace add anthropics/claude-plugins-official
+          claude plugin marketplace add "$GITHUB_WORKSPACE"
+          claude plugin install factory@factory-template
+          claude plugin list
+          f="$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json"
+          jq -e '.plugins["superpowers@claude-plugins-official"][0].installPath' "$f"
+          kit="$(jq -r '.plugins["factory@factory-template"][0].installPath' "$f")"
+          git init -q "$RUNNER_TEMP/r" && git -C "$RUNNER_TEMP/r" remote add origin https://github.com/me/demo.git
+          (cd "$RUNNER_TEMP/r" && FACTORY_HUB_DIR="$RUNNER_TEMP/hub" "$kit/bin/factory-status" --paths) | tee "$RUNNER_TEMP/paths.json"
+          jq -e '.superpowers.found and .superpowers.id == "superpowers@claude-plugins-official"' "$RUNNER_TEMP/paths.json"
 
   docs:
     name: documentation

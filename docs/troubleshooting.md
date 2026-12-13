@@ -12,6 +12,7 @@
 - [The factory commands are missing in Claude Code](#the-factory-commands-are-missing-in-claude-code)
 - [The terminal command cannot find the plugin](#the-terminal-command-cannot-find-the-plugin)
 - [Two plugins named factory](#two-plugins-named-factory)
+- [Superpowers is missing or loads twice](#superpowers-is-missing-or-loads-twice)
 - [A syntax error on macOS](#a-syntax-error-on-macos)
 
 ## An issue was handed back
@@ -147,6 +148,26 @@ plugin:
 If another marketplace also has a plugin named `factory`, Claude Code loads one of them
 and `/plugin` reports the conflict. `claude plugin list` shows which marketplace each
 comes from; disable the other one, or install this one only.
+
+## Superpowers is missing or loads twice
+
+The factory depends on `superpowers@claude-plugins-official`; `factory status` shows the
+version it uses on its first line.
+
+- **`superpowers NOT FOUND`**, or a run logs `superpowers not found`: install it with
+  `claude plugin install superpowers@claude-plugins-official` (add the marketplace first
+  with `claude plugin marketplace add anthropics/claude-plugins-official` if Claude Code
+  says it is unknown), then `/reload-plugins`. Re-running `claude plugin install
+  factory@factory-template` also installs a missing dependency.
+- **The factory is disabled with a dependency error** in `/plugin`'s **Errors** tab:
+  superpowers was disabled or uninstalled. Enable or install it as above.
+- **Every superpowers skill appears twice**, and runs log `installed from several
+  marketplaces`: superpowers is installed from its own marketplace as well. Keep the
+  official copy: `claude plugin uninstall superpowers@superpowers-marketplace`.
+- **An older superpowers than on GitHub**: the official marketplace pins each plugin to a
+  commit and moves it forward on its own schedule; Claude Code updates it automatically
+  (auto-update is on for that marketplace). The factory uses whichever version is
+  installed.
 
 ## A syntax error on macOS
 

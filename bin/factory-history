@@ -341,7 +341,8 @@ stats)
               factory_revisions: ($P | map(.factory_revisions // 0) | add // 0),
               reverted: ($P | map(select(.reverted)) | length)},
         root_causes: ($RC | count_by(.state)),
-        kit_versions: ($R | count_by(.kit.commit))
+        kit_versions: ($R | count_by(.kit.commit)),
+        superpowers_versions: ($R | count_by(.superpowers.version // "not recorded"))
       }
       | if $hub == 1 then . + {
           repos: ($R | map(.repo) | unique | length),
@@ -391,6 +392,7 @@ stats)
     "  revised by the factory after your review: \(.prs.revised_by_factory) PR(s), \(.prs.factory_revisions) revision(s)",
     "", "Root causes (after sync):", (.root_causes | rows("")),
     "", "Kit versions used:", (.kit_versions | rows("")),
+    "", "Superpowers versions used:", (.superpowers_versions | rows("")),
     (if .repos then
       ("", "Repositories in the hub: \(.repos)",
        (.by_repo[] | "  \(.repo): \(.runs) run(s), \(.pr_opened) PR(s), \(.parked) handed back, \(.merged) merged (\(.merge_pct // "-")%), reworked \(.reworked), reverted \(.reverted), $\(.cost_usd)"),

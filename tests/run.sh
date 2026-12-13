@@ -135,6 +135,53 @@ echo "== superpowers not installed -> run continues with a clear warning"
 setup; rm -rf "$CLAUDE_CONFIG_DIR/plugins"; run good
 check "warning logged" 'grep -q "no superpowers helper scripts found" <<<"$OUT"'
 
+echo "== superpowers: the copy Claude Code loads, and only its scripts"
+setup
+CC="$CLAUDE_CONFIG_DIR/plugins/cache"
+mk_sp() { # DIR VERSION : a superpowers copy with its helper scripts and checklist
+  mkdir -p "$1/skills/subagent-driven-development/scripts" "$1/skills/executing-plans/scripts" \
+           "$1/skills/requesting-code-review" "$1/.claude-plugin"
+  echo '#!/bin/sh' > "$1/skills/subagent-driven-development/scripts/sdd-workspace"
+  echo '#!/bin/sh' > "$1/skills/executing-plans/scripts/task-done"
+  echo "# checklist $2" > "$1/skills/requesting-code-review/code-reviewer.md"
+  printf '{"name":"superpowers","version":"%s"}\n' "$2" > "$1/.claude-plugin/plugin.json"
+}
+mk_sp "$CC/claude-plugins-official/superpowers/10.0.0" 10.0.0      # the installed copy
+mk_sp "$CC/claude-plugins-official/superpowers/9.9.8" 9.9.8        # an old copy kept in the cache
+mk_sp "$CC/superpowers-marketplace/superpowers/11.0.0" 11.0.0      # another marketplace
+mkdir -p "$CLAUDE_CONFIG_DIR/plugins/marketplaces/x/plugins/other/skills/executing-plans/scripts"
+echo '#!/bin/sh' > "$CLAUDE_CONFIG_DIR/plugins/marketplaces/x/plugins/other/skills/executing-plans/scripts/evil"
+cat > "$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json" <<JSON
+{"version":2,"plugins":{
+  "superpowers@superpowers-marketplace":[{"scope":"user","installPath":"$CC/superpowers-marketplace/superpowers/11.0.0","version":"11.0.0"}],
+  "superpowers@claude-plugins-official":[{"scope":"user","installPath":"$CC/claude-plugins-official/superpowers/10.0.0","version":"10.0.0"}],
+  "superpowers@elsewhere":[{"scope":"project","projectPath":"/some/other/repo","installPath":"$CC/superpowers-marketplace/superpowers/11.0.0","version":"11.0.0"}]}}
+JSON
+SPI="$CC/claude-plugins-official/superpowers/10.0.0/skills"
+run good
+RD="$(last_run_dir)"
+check "the dependency's install record wins over the other marketplace and the old cache" 'jq -e --arg r "Bash(bash $SPI/executing-plans/scripts/task-done:*)" ".permissions.allow | index(\$r)" "$RD/implementer-settings.json" >/dev/null'
+check "no script of another copy or another plugin is allowed" '! grep -q "superpowers/9.9.9\|superpowers/9.9.8\|superpowers/11.0.0\|/evil" "$RD/implementer-settings.json"'
+check "run.json records the superpowers version and copy" 'jq -e --arg s "$SPI" ".superpowers == {version: \"10.0.0\", id: \"superpowers@claude-plugins-official\", skills: \$s}" "$RD/run.json" >/dev/null'
+check "the log names it, and warns about two marketplaces" 'grep -q "superpowers: 10.0.0 (superpowers@claude-plugins-official)" "$RD/run.log" && grep -q "installed from several marketplaces" "$RD/run.log"'
+check "the verifier's checklist comes from that copy" 'grep -q "checklist 10.0.0" "$FAKE_CLAUDE_DIR/verifier-1.checklist"'
+"${B}factory-status" --paths > "$W/sp.json"
+check "status --paths: version, copy, the dependency and every install" 'jq -e ".superpowers.found and .superpowers.version == \"10.0.0\" and .superpowers.dependency == \"superpowers@claude-plugins-official\" and (.superpowers.installed | length) == 3" "$W/sp.json" >/dev/null'
+"${B}factory-status" > "$W/st.txt" 2>&1
+check "status shows the superpowers version" 'head -n 1 "$W/st.txt" | grep -q "superpowers 10.0.0"'
+"${B}factory-history" stats > "$W/hs.txt" 2>&1
+check "history stats count runs by superpowers version" 'grep -A3 "Superpowers versions used" "$W/hs.txt" | grep -q "10.0.0"'
+jq '.plugins["superpowers@claude-plugins-official"][0] += {scope: "project", projectPath: "/some/other/repo"}' \
+  "$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json" > "$W/ip.json" && mv "$W/ip.json" "$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json"
+check "a project-scope install of another repository is not used" '[ "$("${B}factory-status" --paths | jq -r .superpowers.version)" = "11.0.0" ]'
+rm "$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json"
+check "without an install record: the highest version as a number (10.0.0 over 9.9.9)" '[ "$("${B}factory-status" --paths | jq -r .superpowers.version)" = "11.0.0" ] && rm -rf "$CC/superpowers-marketplace" && [ "$("${B}factory-status" --paths | jq -r .superpowers.version)" = "10.0.0" ]'
+rm -rf "$CLAUDE_CONFIG_DIR/plugins"
+"${B}factory-status" > "$W/st.txt" 2>&1
+check "not installed: status says so and how to install it" 'head -n 1 "$W/st.txt" | grep -q "superpowers NOT FOUND (claude plugin install superpowers@claude-plugins-official)" && [ "$("${B}factory-status" --paths | jq -r .superpowers.found)" = false ]'
+run good
+check "not installed: the run warns that the factory depends on it" 'grep -q "superpowers not found" <<<"$OUT" && jq -e ".superpowers == null" "$(last_run_dir)/run.json" >/dev/null'
+
 echo "== modified existing test -> fed back, fixed in round 2"
 setup; run modify-test
 check "exit 0 after 2 rounds" '[ "$RC" -eq 0 ] && [ "$(cat "$FAKE_CLAUDE_DIR/implementer.count")" = 2 ]'
@@ -311,6 +358,8 @@ PJ="$KIT_SRC/.claude-plugin/plugin.json"; MJ="$KIT_SRC/.claude-plugin/marketplac
 check "plugin.json: name factory, a semver version" 'jq -e ".name == \"factory\" and (.version | test(\"^[0-9]+\\\\.[0-9]+\\\\.[0-9]+$\"))" "$PJ" >/dev/null'
 check "marketplace.json: factory-template, one entry from the root" 'jq -e ".name == \"factory-template\" and .owner.name != null and (.plugins | length) == 1 and .plugins[0].name == \"factory\" and .plugins[0].source == \"./\"" "$MJ" >/dev/null'
 check "no hooks/hooks.json: the guard hook must not run in the user's own sessions" '[ ! -e "$KIT_SRC/hooks/hooks.json" ]'
+check "plugin.json depends on superpowers from the official marketplace" 'jq -e ".dependencies | index(\"superpowers@claude-plugins-official\")" "$PJ" >/dev/null'
+check "the marketplace allows that cross-marketplace dependency" 'jq -e ".allowCrossMarketplaceDependenciesOn | index(\"claude-plugins-official\")" "$MJ" >/dev/null'
 check "the kit version comes from plugin.json" '( . "$KIT_SRC/lib/common.sh"; case "$(kit_version)" in "$(jq -r .version "$PJ")"*) exit 0 ;; *) exit 1 ;; esac )'
 
 echo "== migrate an install from before the plugin"

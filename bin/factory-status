@@ -16,11 +16,15 @@ load_config
 # --check: exit 0 when this repository is set up, 3 with a one-line reason when not.
 case "${1:-}" in
   --paths)
+    superpowers_locate || true
     jq -n --arg kit "$FACTORY_KIT_DIR" --arg version "$(kit_version)" --arg repo "$FACTORY_REPO" \
+      --arg spv "$SP_VERSION" --arg spid "$SP_ID" --arg sps "$SP_SKILLS" \
+      --argjson spall "$(superpowers_installed_ids | jq -R . | jq -s -c .)" --arg dep "$SP_DEPENDENCY" \
       --arg key "$FACTORY_REPO_KEY" --arg hub "$HUB_DIR" --arg data "$FACTORY_STATE_DIR" \
       --arg worktrees "$FACTORY_WORKTREES" --arg set_up "$([ -n "$FACTORY_STATE_DIR" ] && [ -f "$FACTORY_STATE_DIR/config.conf" ] && echo true || echo false)" \
       '{kit: $kit, version: $version, repo: $repo, key: $key, hub: $hub, data: $data, worktrees: $worktrees,
         docs: {specs: ($data + "/docs/specs"), plans: ($data + "/docs/plans"), bugs: ($data + "/docs/bugs")},
+        superpowers: {found: ($sps != ""), version: $spv, id: $spid, skills: $sps, dependency: $dep, installed: $spall},
         set_up: ($set_up == "true")}'
     exit 0 ;;
   --check)
@@ -35,7 +39,8 @@ require_cmd gh jq git
 ROOT="$(main_root)" || exit 1
 cd "$ROOT"
 require_setup
-printf 'Factory %s · %s\n\n' "$(kit_version)" "$FACTORY_REPO_KEY"
+if superpowers_locate; then SPH="superpowers ${SP_VERSION:-unknown}"; else SPH="superpowers NOT FOUND (claude plugin install $SP_DEPENDENCY)"; fi
+printf 'Factory %s · %s · %s\n\n' "$(kit_version)" "$FACTORY_REPO_KEY" "$SPH"
 
 list() { # label heading
   local rows

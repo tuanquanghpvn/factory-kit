@@ -4,6 +4,29 @@ All notable changes, newest first. Versions follow [semver](https://semver.org/)
 version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 `factory--v<version>`.
 
+## 1.1.0 - 2026-12-13
+
+### Added
+
+- **Superpowers is a dependency.** `plugin.json` declares
+  `superpowers@claude-plugins-official`, so installing or updating the factory installs it
+  from Anthropic's official marketplace. If you have superpowers from
+  `superpowers-marketplace` too, keep one copy
+  ([troubleshooting](docs/troubleshooting.md#superpowers-is-missing-or-loads-twice)).
+- Each run records the superpowers version and copy in `run.json`; `factory status` shows
+  it, `factory status --paths` reports it with every superpowers install, and
+  `factory history stats` counts runs by superpowers version.
+- `/factory:setup` reports the superpowers version and warns when it is missing or
+  installed from two marketplaces.
+
+### Fixed
+
+- The agents were allowed the helper scripts of every superpowers-like folder under
+  `~/.claude/plugins` (old cached versions, marketplace clones, other plugins' skills with
+  the same names). Now only the copy Claude Code loads, from its install record.
+- The verifier's code-reviewer checklist could come from an old cached superpowers, and
+  versions were compared as text (9.9.9 above 10.0.0).
+
 ## 1.0.0 - 2026-12-13
 
 The factory becomes a Claude Code plugin. Moving an existing install:

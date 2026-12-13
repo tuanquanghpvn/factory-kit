@@ -98,7 +98,7 @@ constraints.
 
 | File | Contents | Used for |
 |---|---|---|
-| `run.json` | Kit version (commit, `-dirty` if you edited the kit), the overrides in use, key settings, issue, kind, phases, **outcome and reason category**, every round (check failures by category, gates, prove-test, repro, diff, verifier verdict), every Claude call (role, session, model, cost, turns, denied tools), PR, head commit, timing | Statistics, comparing kit versions |
+| `run.json` | Kit version (commit, `-dirty` if you edited the kit), the superpowers version and copy it used, the overrides in use, key settings, issue, kind, phases, **outcome and reason category**, every round (check failures by category, gates, prove-test, repro, diff, verifier verdict), every Claude call (role, session, model, cost, turns, denied tools), PR, head commit, timing | Statistics, comparing kit versions |
 | `*.stream.jsonl.gz` | The full transcript of each Claude session (`--output-format stream-json`): everything the agent said, every tool call and result | Seeing where an agent went wrong |
 | `checks-N.md`, `gates-N.log`, `prove-N.log`, `verify-*` | Output of the deterministic checks and the verifier | Debugging one round |
 | `run.log` | The whole terminal log | Reading the run as it happened |

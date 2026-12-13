@@ -184,6 +184,7 @@ FACTORY_IMPLEMENT: status=done"
       *) good_fix ;;
     esac ;;
   verifier)
+    [ ! -f "$CTX/code-reviewer.md" ] || cp "$CTX/code-reviewer.md" "$D/verifier-$n.checklist"
     reply="1. [minor] src/math.js:2 fine.
 FACTORY_VERIFY: verdict=accepted"
     if [ "$SC" = reject-once ] && [ "$n" -eq 1 ]; then

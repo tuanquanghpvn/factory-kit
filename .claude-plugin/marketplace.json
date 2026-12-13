@@ -1,6 +1,7 @@
 {
   "name": "factory-template",
   "owner": { "name": "tuanquanghpvn", "url": "https://github.com/tuanquanghpvn" },
+  "allowCrossMarketplaceDependenciesOn": ["claude-plugins-official"],
   "description": "The factory plugin: GitHub issues built into draft PRs on your own machine, with superpowers.",
   "plugins": [
     {

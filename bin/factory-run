@@ -88,9 +88,13 @@ RJ="$RUN_DIR/run.json"
 STARTED_EPOCH="$(date +%s)"
 OUTCOME_SET=""
 KIT_COMMIT="$(kit_version)"   # plugin version, plus +commit[-dirty] for a development clone
+# The superpowers copy the agents' sessions load (the factory depends on it).
+if superpowers_locate; then SP_RUN_VERSION="$SP_VERSION"; SP_RUN_ID="$SP_ID"; SP_RUN_SKILLS="$SP_SKILLS"
+else SP_RUN_VERSION=""; SP_RUN_ID=""; SP_RUN_SKILLS=""; fi
 OVERRIDES="$( (cd "$FACTORY_STATE_DIR" && find prompts settings templates -type f 2>/dev/null | sort | while IFS= read -r f; do
   printf '%s %s\n' "$f" "$(sha256_stdin < "$f" | cut -c1-12)"; done) | jq -R -s -c 'split("\n") | map(select(. != "") | split(" ") | {file: .[0], sha: .[1]})')"
 jq -n --arg id "$RUN_ID" --arg at "$(now_utc)" --arg kit "$KIT_COMMIT" --argjson ov "$OVERRIDES" \
+  --arg spv "$SP_RUN_VERSION" --arg spid "$SP_RUN_ID" --arg sps "$SP_RUN_SKILLS" \
   --arg repo "$(git remote get-url origin 2>/dev/null || true)" \
   --argjson cfg "$(jq -n --arg mr "$MAX_ROUNDS" --arg ml "$MAX_CHANGED_LINES" --arg mt "$MAX_TEST_LINES" --arg rv "$MAX_REVIEW" \
       --arg bfr "$BUG_FIX_REVIEW" --arg sip "$SPEC_IN_PR" --arg rc "$REMOTE_CLAIM" --arg tlb "$TESTS_ARE_LOAD_BEARING" \
@@ -98,6 +102,7 @@ jq -n --arg id "$RUN_ID" --arg at "$(now_utc)" --arg kit "$KIT_COMMIT" --argjson
       '{MAX_ROUNDS: ($mr|tonumber), MAX_CHANGED_LINES: ($ml|tonumber), MAX_TEST_LINES: ($mt|tonumber), MAX_REVIEW: ($rv|tonumber), BUG_FIX_REVIEW: $bfr,
         SPEC_IN_PR: $sip, REMOTE_CLAIM: $rc, TESTS_ARE_LOAD_BEARING: $tlb, IMPLEMENT_MODEL: $im, VERIFY_MODEL: $vm}')" \
   '{schema: 1, run_id: $id, started_at: $at, kit: {commit: $kit, overrides: $ov}, repo: $repo, config: $cfg,
+    superpowers: (if $spv == "" and $sps == "" then null else {version: $spv, id: $spid, skills: $sps} end),
     issue: null, title: null, kind: null, phases: [], outcome: null, reason_category: null, reason: null,
     rounds: [], claude: {calls: [], cost_usd: 0, turns: 0, denied: []}}' > "$RJ"
 
@@ -175,6 +180,11 @@ trap 'on_signal 129' HUP
 "$KIT/bin/factory-history" prune --quiet >/dev/null 2>&1 || true   # retention: RUN_RETENTION_DAYS
 
 log "run: $RUN_ID | kit: $KIT ($KIT_COMMIT) | data: $FACTORY_STATE_DIR | worktrees: $FACTORY_WORKTREES"
+if [ "$(superpowers_installed_ids | wc -l | tr -d ' ')" -gt 1 ]; then
+  log "warning: superpowers is installed from several marketplaces ($(superpowers_installed_ids | tr '\n' ' ')): every superpowers skill loads twice; keep $SP_DEPENDENCY"
+fi
+if [ -n "$SP_RUN_SKILLS" ]; then log "superpowers: ${SP_RUN_VERSION:-unknown} ($SP_RUN_ID) at $SP_RUN_SKILLS"
+else log "warning: superpowers not found under ${CLAUDE_CONFIG_DIR:-$HOME/.claude}: the factory depends on it (claude plugin install $SP_DEPENDENCY)"; fi
 log "config:${FACTORY_CONFIG_FILES:- (defaults only)}"
 log "spec in PR: $SPEC_IN_PR | remote claim: $REMOTE_CLAIM | bug fix review: $BUG_FIX_REVIEW"
 TOOLS="$(tools_json)"

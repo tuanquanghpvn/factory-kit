@@ -29,8 +29,9 @@ flowchart LR
 ## 1. Install the plugin
 
 You need `git`, `gh` (signed in with `gh auth login`), `jq`, `node`, `perl` (part of
-macOS), Claude Code signed in, and the superpowers plugin enabled at **user scope**.
-Once per machine:
+macOS) and Claude Code signed in. Superpowers comes with the plugin: the factory declares
+`superpowers@claude-plugins-official` as a dependency, so the install below installs and
+enables it too, at the same scope. Once per machine:
 
 ```bash
 brew install gh jq
@@ -41,7 +42,17 @@ claude plugin install factory@factory-template
 In Claude Code 2.1.275 and later, `/plugin install factory --marketplace
 tuanquanghpvn/factory-template` does both in one step.
 
-Check: `claude plugin list` shows `factory@factory-template`, and a new Claude Code session
+Claude Code adds the official marketplace (`claude-plugins-official`) the first time you
+start an interactive session. On a machine where that never happened, a scripted install
+adds it first: `claude plugin marketplace add anthropics/claude-plugins-official`.
+
+**Superpowers already installed from its own marketplace** (`superpowers@superpowers-marketplace`)?
+The factory still installs the official copy, and every superpowers skill then loads twice.
+Keep one: `claude plugin uninstall superpowers@superpowers-marketplace`. `/factory:setup`
+points this out.
+
+Check: `claude plugin list` shows `factory@factory-template` and
+`superpowers@claude-plugins-official`, and a new Claude Code session
 lists `/factory:new`, `/factory:run`, `/factory:stats`, `/factory:review` and
 `/factory:setup`.
 
@@ -57,7 +68,7 @@ It asks before each step that writes:
 
 | Step | What it does |
 |---|---|
-| Check the machine | `git`, `jq`, `node`, `claude`, `gh` signed in, superpowers enabled |
+| Check the machine | `git`, `jq`, `node`, `claude`, `gh` signed in; the superpowers version, and a warning if it is missing or installed from two marketplaces |
 | Find the repository | The main checkout, named `owner__repo` after its `origin` remote. One checkout per repository is registered on a machine |
 | Move an old install | Only if `<repo>/.factory` holds an install from before the plugin ([migrating.md](migrating.md)) |
 | Set the repository up | `~/.factory-hub/repos/<owner__repo>/` with a `config.conf` whose lines are all commented out; the `factory:*` labels on GitHub, if you agree (once per GitHub repository) |
@@ -154,7 +165,7 @@ A common setup: create issues on one machine, run them on another.
 
 - **Machine 1** (planning): install the plugin, `/factory:setup`, then `/factory:new`.
 - **Machine 2** (running): clone the repository, install the plugin, sign in to `gh` and
-  Claude Code, install superpowers, `/factory:setup`, then `/factory:run`.
+  Claude Code, `/factory:setup`, then `/factory:run`. Superpowers comes with the plugin.
 
 The issue carries the whole spec and plan, so machine 2 needs no local copy of them. Keep
 in mind:
