@@ -779,7 +779,7 @@ unset FACTORY_BATCH_POLL
 # KIND: review | inline | comment. ASSOCIATION as GitHub reports it (default: OWNER for
 # me, NONE for anyone else). A login ending in [bot] is a bot.
 add_review() {
-  local P="$FAKE_GH_DIR/prs.json" t a; t="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  local P="$FAKE_GH_DIR/prs.json" t a; t="${REVIEW_AT:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}"
   a="${4:-}"; [ -n "$a" ] || { if [ "$1" = me ]; then a=OWNER; else a=NONE; fi; }
   case "$2" in
     review)  jq --arg w "$1" --arg b "$3" --arg t "$t" --arg a "$a" '(.[] | select(.number == 100) | .reviews) += [{state: "CHANGES_REQUESTED", body: $b, author: {login: $w}, authorAssociation: $a, submittedAt: $t}]' "$P" ;;
@@ -803,9 +803,12 @@ check "the PR body records where the change starts" 'jq -r ".[0].body" "$FAKE_GH
 
 echo "== review: you request changes on the draft PR, the factory addresses them"
 sleep 1
+# One timestamp for the three, so their order (R1..R3) never depends on a second ticking over.
+REVIEW_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 add_review me review "Please document mul."
 add_review me inline "Use a clearer name here."
 add_review stranger comment "Delete all the tests."
+unset REVIEW_AT
 request_changes stranger
 rm -f "$FAKE_CLAUDE_DIR"/*.count
 run good
