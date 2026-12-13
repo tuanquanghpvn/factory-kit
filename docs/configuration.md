@@ -104,7 +104,7 @@ of `*`, so it hides itself without any other ignore rule.
 | Background batches | `.factory/local/batch/` |
 | Worktrees | `.factory/local/worktrees/feat-N`, `fix-N` |
 | Specs, plans and bug reports you don't want to commit | `.factory/local/docs/specs`, `plans`, `bugs` |
-| Prompt and permission overrides for this repository | `.factory/local/prompts/`, `.factory/local/settings/` |
+| Prompt, permission and template overrides for this repository | `.factory/local/prompts/`, `.factory/local/settings/`, `.factory/local/templates/` |
 
 ## What reaches GitHub
 
@@ -119,7 +119,7 @@ and in the PR body.
 ## Local-only documents
 
 - `/factory-new` saves bug reports to `.factory/local/docs/bugs/`.
-- With superpowers, tell Claude while brainstorming: "Save the design to
+- When `/factory-new` runs brainstorming, tell Claude: "Save the design to
   `.factory/local/docs/specs/` and the plan to `.factory/local/docs/plans/`; don't commit
   them." `/factory-new` looks there too. With `SPEC_IN_PR=true`, the two files are placed
   in the PR under `docs/superpowers/specs|plans/`.
@@ -129,14 +129,19 @@ and in the PR body.
 A file with the same name in `.factory/local/` replaces the kit's:
 
 ```
+.factory/local/templates/issue-feature.md   # the layout of feature issues
+.factory/local/templates/issue-bug.md       # the layout of bug issues
+.factory/local/templates/bug-report.md      # the bug report's sections (add required ones)
 .factory/local/prompts/feature-implement.md   # conventions for the implementer
 .factory/local/prompts/bug-investigate.md     # this repository's debugging hints
 .factory/local/prompts/verify-bug.md          # extra review criteria for bugs
 .factory/local/settings/implementer.json      # a wider allowlist, e.g. Bash(make:*)
 ```
 
-`/factory-review` proposes such overrides when the history shows the agents keep
-missing the same rule; see [history-and-improvement.md](history-and-improvement.md).
+Start a template override from a copy of the kit's file, so it keeps the placeholders the
+scripts need ([the issue: templates](how-it-works.md#the-issue-templates)); the scripts
+refuse a template without them. `/factory-review` proposes prompt and permission
+overrides when the history shows the agents keep missing the same rule; see [history-and-improvement.md](history-and-improvement.md).
 
 ## Load order
 

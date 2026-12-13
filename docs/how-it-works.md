@@ -1,16 +1,70 @@
 # How it works
 
-The issue lifecycle, the feature flow, the two-phase bug flow, and the loop of work,
-checks and verification that both flows share.
+How work starts, what an issue looks like, the issue lifecycle, the feature flow, the
+two-phase bug flow, and the loop of work, checks and verification that both flows share.
 
 ## Contents
 
+- [Starting work: `/factory-new`](#starting-work-factory-new)
+- [The issue: templates](#the-issue-templates)
 - [Issue lifecycle (labels)](#issue-lifecycle-labels)
 - [Feature flow](#feature-flow)
 - [Bug flow: investigate, then fix](#bug-flow-investigate-then-fix)
 - [The work, check, verify loop](#the-work-check-verify-loop)
 - [Review loop: you request changes on the PR](#review-loop-you-request-changes-on-the-pr)
 - [How the superpowers workflow maps onto the factory](#how-the-superpowers-workflow-maps-onto-the-factory)
+
+## Starting work: `/factory-new`
+
+Every piece of work starts the same way: `/factory-new` and a sentence about what you
+want. It decides whether that is a feature or a bug, says which way it read it, and asks
+one question when both fit.
+
+```mermaid
+flowchart TD
+    D["/factory-new + one sentence"] --> K{"feature or bug?"}
+    K -->|"new behavior,<br/>or a change to working behavior"| B["superpowers:brainstorming<br/>you approve the design"]
+    B --> P["superpowers:writing-plans<br/>you approve the plan, pick the execution method"]
+    P --> S["size estimate,<br/>split if too large"]
+    K -->|"broken: error, crash,<br/>regression, Sentry link"| E["systematic-debugging, Phase 1 only<br/>errors, reproduction, recent changes"]
+    E --> R["bug report from the template<br/>you confirm the expected behavior"]
+    K -->|"both fit"| Q["one question"] --> K
+    S --> I["Draft issue: you approve"]
+    R --> I
+    I --> GH["GitHub issue<br/>ready-to-implement"]
+```
+
+- **Feature:** `writing-plans` asks you to choose subagent-driven or native execution, as
+  usual, but nothing is implemented in your session: the choice goes into the issue and
+  the factory implements on the machine that builds. With approved spec and plan paths
+  already in hand, `/factory-new <spec> <plan>` skips straight to sizing.
+- **Bug:** the session only gathers evidence (read the errors, pin down reproduction,
+  check recent changes). It adds no instrumentation, tests no hypothesis and fixes
+  nothing: the factory investigates with a fresh context and a failing regression test,
+  and stops for you to approve the root cause.
+
+## The issue: templates
+
+Factory issues look the same every time, because the scripts fill in templates that are
+part of the kit:
+
+| Template | Used for |
+|---|---|
+| `.factory/templates/issue-feature.md` | Feature issues: summary (done when, gate, execution, base branch), the spec and plan in collapsed sections, what happens next |
+| `.factory/templates/issue-bug.md` | Bug issues: summary (done when, gate, origin), the bug report, what happens next |
+| `.factory/templates/bug-report.md` | The bug report `/factory-new` fills in: Expected behavior, Actual behavior, Steps to reproduce (required), Evidence, Scope, Notes |
+
+The templates decide the layout; the parts the runner reads do not come from them. The
+placeholders `{{HANDOFF}}` (the machine-readable block with the content hash), `{{SPEC}}`
+and `{{PLAN}}` or `{{BUG_REPORT}}` (the documents between their markers) must each appear
+once on a line of their own, and a template may not contain a factory marker of its own.
+Every other placeholder (`{{DONE_WHEN}}`, `{{GATE}}`, ...) is optional. To change the
+layout for one repository, see [per-repository
+overrides](configuration.md#per-repository-overrides).
+
+In the bug report template, a section whose guidance comment starts with `required:` must
+be filled in, or `factory-bug` refuses the report. The guidance comments are dropped when
+the report goes into the issue.
 
 ## Issue lifecycle (labels)
 
@@ -337,8 +391,8 @@ sees comments written after this handover.
 
 | superpowers step | In the factory |
 |---|---|
-| `brainstorming` | You, before `/factory-new` |
-| `writing-plans` | You; the issue carries the whole plan, and `/factory-new` sizes it |
+| `brainstorming` | You, inside `/factory-new` for a feature |
+| `writing-plans` | You, inside `/factory-new`; the issue carries the whole plan, and `/factory-new` sizes it |
 | `using-git-worktrees` | The runner: a worktree per issue, project setup, a green baseline |
 | `subagent-driven-development` / `executing-plans` | The implementer, the method you chose in `writing-plans` |
 | `test-driven-development` | Named in every implement, fix and review prompt; `prove-test.sh` checks the tests fail without the change |
@@ -346,5 +400,5 @@ sees comments written after this handover.
 | `requesting-code-review` | The fresh verifier: same severities, and its `code-reviewer.md` checklist when installed |
 | `receiving-code-review` | The review loop above |
 | `finishing-a-development-branch` | The runner: push, draft PR, worktree cleanup. Merging is yours |
-| `systematic-debugging` | The two-phase bug flow |
+| `systematic-debugging` | Phase 1 evidence in `/factory-new`, with you; the rest in the two-phase bug flow |
 

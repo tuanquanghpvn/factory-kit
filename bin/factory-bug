@@ -62,16 +62,32 @@ cd "$ROOT"
 TITLE="$(one_line "$TITLE")"; DONE_WHEN="$(one_line "$DONE_WHEN")"
 refuse_marker_comments "$REPORT_ABS"
 
-# The one field the factory cannot invent.
-grep -Eiq '^#+ *(expected|hành vi đúng|correct behavio)' "$REPORT_ABS" \
-  || die "the report needs an 'Expected behavior' section: what correct looks like is your call, not the agent's"
+# The report follows templates/bug-report.md (or local/templates/ to override).
+# Sections whose guidance comment starts with "required:" must be present and
+# filled in. Expected behavior is the one field the factory cannot invent.
+REPORT_TEMPLATE="$(issue_template bug-report.md)"
+REQUIRED="$(awk '/^##+ / { h = $0; sub(/^##+ +/, "", h); next }
+  h != "" && /^[[:space:]]*<!--[[:space:]]*required:/ { print h } { if ($0 !~ /^[[:space:]]*$/) h = "" }' "$REPORT_TEMPLATE")"
+while IFS= read -r section; do
+  [ -n "$section" ] || continue
+  msg="the report needs a filled-in '$section' section (see ${REPORT_TEMPLATE#"$ROOT"/})"
+  case "$(printf '%s' "$section" | tr '[:upper:]' '[:lower:]')" in
+    "expected behavior") msg="$msg: what correct looks like is your call, not the agent's" ;;
+  esac
+  awk -v want="$section" '
+    function norm(s) { s = tolower(s); sub(/^#+ +/, "", s); sub(/[[:space:]]+$/, "", s); return s }
+    /^#+ / { inside = (norm($0) == tolower(want)); if (inside) found = 1; next }
+    inside && $0 !~ /^[[:space:]]*$/ && $0 !~ /^[[:space:]]*<!--.*-->[[:space:]]*$/ { filled = 1 }
+    END { exit (found && filled) ? 0 : 1 }' "$REPORT_ABS" || die "$msg"
+done <<EOF_REQ
+$REQUIRED
+EOF_REQ
 
 BODY="$(mktemp "${TMPDIR:-/tmp}/factory-bug.XXXXXX")"
 trap 'rm -f "$BODY" "$BODY.tmp"' EXIT
 
-{
-  printf '> Created by `factory-bug` from a bug report the human approved.\n'
-  printf '> Editing the report below invalidates the hash; the runner will then refuse this issue.\n\n'
+TEMPLATE="$(issue_template issue-bug.md HANDOFF BUG_REPORT)"
+HANDOFF="$(
   printf '%s\n' "$HANDOFF_BEGIN"
   printf '```yaml\n'
   printf 'kind: bug\n'
@@ -82,11 +98,16 @@ trap 'rm -f "$BODY" "$BODY.tmp"' EXIT
   printf 'content_sha256: PENDING\n'
   printf 'created_at: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   printf '```\n'
-  printf '%s\n\n' "$HANDOFF_END"
-  [ -z "$ORIGIN" ] || printf 'Originally reported in #%s.\n\n' "$ORIGIN"
-  printf '## Bug report\n\n'
-  printf '%s\n' "$BUG_BEGIN"; emit_doc "$REPORT_ABS"; printf '%s\n' "$BUG_END"
-} > "$BODY"
+  printf '%s\n' "$HANDOFF_END"
+)"
+# The template's guidance comments are dropped from the report on the way in.
+REPORT_BLOCK="$(printf '%s\n' "$BUG_BEGIN"
+  emit_doc "$REPORT_ABS" | grep -v '^[[:space:]]*<!--.*-->[[:space:]]*$' || true
+  printf '%s\n' "$BUG_END")"
+ORIGIN_TEXT="—"; [ -z "$ORIGIN" ] || ORIGIN_TEXT="#$ORIGIN"
+
+fill_template "$TEMPLATE" "HANDOFF=$HANDOFF" "BUG_REPORT=$REPORT_BLOCK" "TITLE=$TITLE" \
+  "DONE_WHEN=$DONE_WHEN" "GATE=$GATE" "BASE_BRANCH=$BASE" "ORIGIN=$ORIGIN_TEXT" > "$BODY"
 
 finish_issue_body "$BODY" bug
 SIZE="$(wc -c < "$BODY" | tr -d ' ')"

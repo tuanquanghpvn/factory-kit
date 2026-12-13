@@ -25,6 +25,7 @@ factory-template/            cloned into <repo>/.factory
   settings/*.json            base permissions for the working roles and the verifier
   prompts/                   feature-implement, bug-investigate, bug-fix, address-review,
                              revise, verify-feature, verify-bug, pr-body-feature, pr-body-bug
+  templates/                 issue-feature, issue-bug, bug-report: the layout of factory issues
   skills/factory-new/        SKILL.md + feature.md, bug.md
   skills/factory-run/        SKILL.md + run.md
   skills/factory-stats/      SKILL.md
@@ -43,7 +44,9 @@ The five commands are Claude Code skills in the standard layout: a folder with a
 `SKILL.md` (frontmatter, what and when, a routing table) and supporting files in the same
 folder, linked one level deep and read only when needed.
 
-- `factory-new` routes to `feature.md` or `bug.md`. Claude may suggest it on its own.
+- `factory-new` is the single entry for new work: it reads the description and routes to
+  `feature.md` (brainstorming and writing-plans first) or `bug.md` (Phase 1 evidence).
+  Claude may suggest it on its own.
 - `factory-run` routes to `run.md` (run, review changes, progress, stop). It sets
   `disable-model-invocation: true`: only the human starts it, since it spends usage and
   claims issues.

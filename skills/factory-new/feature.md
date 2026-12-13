@@ -1,17 +1,20 @@
 # Feature issue
 
-Package the design and plan the human approved in this session as one GitHub issue that
-the factory runner can build unattended.
+Take the human's description through design and plan with superpowers, then package the
+approved design and plan as one GitHub issue that the factory builds unattended.
 
-Use this only after the human approved both the design (`superpowers:brainstorming`) and
-the plan (`superpowers:writing-plans`). If either is not approved yet, say so and offer to
-continue with the missing superpowers step first.
+## Contents
+
+- Steps
+- 0. Design and plan with superpowers
+- 1-6. From the approved plan to the issue
 
 ## Steps
 
 Copy into the task list:
 
 ```
+- [ ] 0. Design and plan with superpowers (skip if both are already approved)
 - [ ] 1. Find the spec and the plan
 - [ ] 2. Estimate the size; propose a split if it is too large
 - [ ] 3. Draft title, done_when, gate, execution
@@ -20,6 +23,19 @@ Copy into the task list:
 - [ ] 6. Report the issues and the next step
 ```
 
+
+0. **Design and plan with superpowers.** Skip this step if the human gave paths to a spec
+   and a plan they approved, or both were approved earlier in this session.
+   - Invoke `superpowers:brainstorming` with the human's description as the idea. Follow it
+     fully: its questions, the design sections, the human's approval, the spec file. It
+     ends by invoking `superpowers:writing-plans`; follow that too.
+   - At the **Execution Handoff** of `writing-plans`, ask the human to review the plan and
+     choose **Subagent-driven** or **Native**, as the skill says, but **do not invoke the
+     execution sub-skill and do not implement anything here**: the factory implements, on
+     the machine that builds. Remember the choice as `execution` (`subagent-driven` or
+     `native`) and continue with step 1.
+   - If the human stops before approving the design or the plan, stop too: no issue
+     without both approvals.
 
 1. **Find the two files.** Use the paths the human gave, if any. Otherwise look, newest
    first, in `docs/superpowers/specs/` and `docs/superpowers/plans/`, then in the
@@ -54,14 +70,16 @@ Copy into the task list:
      "`test/export.test.ts` passes and `GET /reports.csv` returns `text/csv` with a header
      row" is. If you cannot write a checkable one, the plan is not ready: say so.
    - `gate`: `full` by default; `fast` only for docs-only work.
-   - `execution`: the method the human chose at the end of `writing-plans`
+   - `execution`: the method the human chose at the Execution Handoff of `writing-plans`
      (`subagent-driven` or `native`). If they did not choose, ask.
    - `--no-test` only when the plan changes no behavior.
    - For a split: one set of fields per part.
 
 4. **Wait for approval** of that draft. Apply any edits the human makes.
 
-5. **Create the issue:**
+5. **Create the issue.** The script fills in `.factory/templates/issue-feature.md` (or the
+   override in `.factory/local/templates/`); preview the body with `--dry-run` if the human
+   wants to see it.
    ```bash
    .factory/bin/factory-feature --spec <spec> --plan <plan> --title "<title>" \
      --done-when "<done_when>" --gate <gate> --execution <execution> [--no-test] [--hold]

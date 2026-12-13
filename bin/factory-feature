@@ -86,9 +86,8 @@ refuse_marker_comments "$SPEC_ABS" "$PLAN_ABS"
 BODY="$(mktemp "${TMPDIR:-/tmp}/factory-feature.XXXXXX")"
 trap 'rm -f "$BODY" "$BODY.tmp"' EXIT
 
-{
-  printf '> Created by `factory-feature` from an approved superpowers spec and plan.\n'
-  printf '> Editing the spec or plan below invalidates the hash; the runner will then refuse this issue.\n\n'
+TEMPLATE="$(issue_template issue-feature.md HANDOFF SPEC PLAN)"
+HANDOFF="$(
   printf '%s\n' "$HANDOFF_BEGIN"
   printf '```yaml\n'
   printf 'kind: feature\n'
@@ -102,13 +101,17 @@ trap 'rm -f "$BODY" "$BODY.tmp"' EXIT
   printf 'content_sha256: PENDING\n'
   printf 'created_at: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   printf '```\n'
-  printf '%s\n\n' "$HANDOFF_END"
-  printf '## Spec\n\n<details><summary><code>%s</code></summary>\n\n' "$SPEC_REL"
-  printf '%s\n' "$SPEC_BEGIN"; emit_doc "$SPEC_ABS"; printf '%s\n' "$SPEC_END"
-  printf '\n</details>\n\n## Plan\n\n<details><summary><code>%s</code></summary>\n\n' "$PLAN_REL"
-  printf '%s\n' "$PLAN_BEGIN"; emit_doc "$PLAN_ABS"; printf '%s\n' "$PLAN_END"
-  printf '\n</details>\n'
-} > "$BODY"
+  printf '%s\n' "$HANDOFF_END"
+)"
+SPEC_BLOCK="$(printf '%s\n' "$SPEC_BEGIN"; emit_doc "$SPEC_ABS"; printf '%s\n' "$SPEC_END")"
+PLAN_BLOCK="$(printf '%s\n' "$PLAN_BEGIN"; emit_doc "$PLAN_ABS"; printf '%s\n' "$PLAN_END")"
+NEEDS_TEST="yes"; [ "$REQUIRES_TEST" = true ] || NEEDS_TEST="no (no behavior change)"
+
+# The layout comes from templates/issue-feature.md (or local/templates/ to override);
+# the handoff block, the spec and plan between their markers, and the hash do not.
+fill_template "$TEMPLATE" "HANDOFF=$HANDOFF" "SPEC=$SPEC_BLOCK" "PLAN=$PLAN_BLOCK" \
+  "TITLE=$TITLE" "DONE_WHEN=$DONE_WHEN" "GATE=$GATE" "EXECUTION=$EXECUTION" \
+  "REQUIRES_TEST=$NEEDS_TEST" "BASE_BRANCH=$BASE" "SPEC_PATH=$SPEC_REL" "PLAN_PATH=$PLAN_REL" > "$BODY"
 
 # Hash exactly what the runner will extract, so the two can never disagree.
 finish_issue_body "$BODY" feature

@@ -237,7 +237,7 @@ echo "== install --exclude: nothing to commit"
 setup exclude
 check "repository status clean" '[ -z "$(git status --porcelain)" ]'
 check "ignored on this machine only" 'grep -qx "/.factory/" .git/info/exclude && [ ! -e .gitignore ]'
-check "local data folders created inside .factory/local" 'for d in runs bugs history worktrees docs/specs docs/plans docs/bugs prompts settings; do [ -d ".factory/local/$d" ] || exit 1; done'
+check "local data folders created inside .factory/local" 'for d in runs bugs history worktrees docs/specs docs/plans docs/bugs prompts settings templates; do [ -d ".factory/local/$d" ] || exit 1; done'
 check "personal config created, defaults commented out" 'grep -q "^# MAX_REVIEW=3" .factory/local/config.conf && grep -q "^TEST_FILES_CMD" .factory/local/config.conf'
 check "nothing of the factory inside .git" '[ ! -e .git/factory ]'
 check "kit clone ignores its local data" '[ -z "$(git -C .factory status --porcelain)" ]'
@@ -351,7 +351,7 @@ check "blocks writes to .factory-context" '[ "$CTX_RC" = 2 ]'
 echo "== bug: investigate -> root cause posted -> waits for your approval"
 setup; make_bug 7
 check "bug issue queued with the bug kind" '[ "$(labels_of 2)" = "factory:ready-to-implement" ] && [ "$(kind_of 2)" = "factory:bug" ]'
-check "handoff says kind: bug and names the origin" 'jq -r ".[1].body" "$FAKE_GH_DIR/issues.json" | grep -qx "kind: bug" && jq -r ".[1].body" "$FAKE_GH_DIR/issues.json" | grep -q "Originally reported in #7"'
+check "handoff says kind: bug and names the origin" 'jq -r ".[1].body" "$FAKE_GH_DIR/issues.json" | grep -qx "kind: bug" && jq -r ".[1].body" "$FAKE_GH_DIR/issues.json" | grep -q "Originally reported in\*\* | #7 |"'
 run bug-good 2
 check "exit 0, issue -> fix-review" '[ "$RC" -eq 0 ] && [ "$(labels_of 2)" = "factory:fix-review" ]'
 check "root cause comment posted with the runner's own repro line" 'grep -q "factory-rootcause:v1" "$FAKE_GH_DIR/comments/2.md" && grep -q "REPRODUCE: status=FAILS_ON_UNFIXED_CODE" "$FAKE_GH_DIR/comments/2.md" && grep -q "^## Root cause" "$FAKE_GH_DIR/comments/2.md"'
@@ -419,6 +419,35 @@ echo "== bug: report without expected behavior is refused"
 setup
 printf '# x\n## Actual behavior\nbroken\n' > .factory/local/docs/bugs/bad.md
 check "factory-bug refuses" '! factory-bug --report .factory/local/docs/bugs/bad.md --title x --done-when y >/dev/null 2>&1'
+
+echo "== issue templates: the kit's layout, local overrides, guards"
+setup
+SPEC=docs/superpowers/specs/2026-12-12-mul-design.md; PLAN=docs/superpowers/plans/2026-12-12-mul.md
+BODY_F="$(factory-feature --spec "$SPEC" --plan "$PLAN" --title "Add mul" --done-when "a | b passes" --dry-run 2>/dev/null)"
+CELL='| **Done when** | a \| b passes |'
+check "feature issue follows templates/issue-feature.md, hash filled in" 'grep -q "^## Summary" <<<"$BODY_F" && grep -qF -- "$CELL" <<<"$BODY_F" && grep -q "^## What happens next" <<<"$BODY_F" && grep -Eq "^content_sha256: [0-9a-f]{64}$" <<<"$BODY_F" && grep -q "^done_when: a | b passes$" <<<"$BODY_F"'
+cp "$SPEC" .factory/local/docs/specs/braces.md; echo 'literal {{PLAN}} and {{DONE_WHEN}} stay' >> .factory/local/docs/specs/braces.md
+BODY_B="$(factory-feature --spec .factory/local/docs/specs/braces.md --plan "$PLAN" --title x --done-when y --dry-run 2>/dev/null)"
+check "placeholders inside the spec are not expanded" 'grep -qF "literal {{PLAN}} and {{DONE_WHEN}} stay" <<<"$BODY_B"'
+cp "$KIT_SRC/templates/issue-feature.md" .factory/local/templates/issue-feature.md
+echo "LOCAL TEMPLATE NOTE" >> .factory/local/templates/issue-feature.md
+N="$(factory-feature --spec "$SPEC" --plan "$PLAN" --title "Add mul" --done-when "test/mul.test.js passes" 2>/dev/null)"; N="${N##*/}"
+check "a local template override is used" 'jq -r --argjson n "$N" "map(select(.number==\$n))[0].body" "$FAKE_GH_DIR/issues.json" | grep -q "LOCAL TEMPLATE NOTE"'
+run good "$N"
+check "the runner accepts an issue made from an override" '[ "$RC" -eq 0 ]'
+grep -v "^{{PLAN}}" "$KIT_SRC/templates/issue-feature.md" > .factory/local/templates/issue-feature.md
+check "a template without a block placeholder is refused" '! factory-feature --spec "$SPEC" --plan "$PLAN" --title x --done-when y --dry-run >/dev/null 2>&1'
+{ cat "$KIT_SRC/templates/issue-feature.md"; echo "<!-- factory-spec:begin -->"; } > .factory/local/templates/issue-feature.md
+check "a template with its own factory marker is refused" '! factory-feature --spec "$SPEC" --plan "$PLAN" --title x --done-when y --dry-run >/dev/null 2>&1'
+rm -f .factory/local/templates/issue-feature.md
+awk '/^## Expected behavior/ { print; print "Returns 5."; next } /^## Actual behavior/ { print; print "Returns 23."; next }
+     /^## Steps to reproduce/ { print; print "add(\"2\", \"3\")"; next } { print }' "$KIT_SRC/templates/bug-report.md" > .factory/local/docs/bugs/t.md
+BODY_G="$(factory-bug --report .factory/local/docs/bugs/t.md --title t --done-when d --dry-run 2>/dev/null)"
+check "bug report from the template: accepted, guidance comments dropped" 'grep -q "^Returns 5.$" <<<"$BODY_G" && ! grep -q "required:" <<<"$BODY_G" && ! grep -q "Redacted:" <<<"$BODY_G" && grep -q "^## What happens next" <<<"$BODY_G"'
+sed '/^Returns 5.$/d' .factory/local/docs/bugs/t.md > .factory/local/docs/bugs/empty.md
+check "a required section left empty is refused" '! factory-bug --report .factory/local/docs/bugs/empty.md --title t --done-when d --dry-run >/dev/null 2>&1'
+{ cat "$KIT_SRC/templates/bug-report.md"; printf '\n## Impact\n<!-- required: who is affected -->\n'; } > .factory/local/templates/bug-report.md
+check "a section the local template requires is enforced" '! factory-bug --report .factory/local/docs/bugs/t.md --title t --done-when d --dry-run >/dev/null 2>&1'
 
 echo "== bug: release after investigation clears the saved state"
 setup; make_bug; run bug-good 2

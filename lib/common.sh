@@ -127,7 +127,7 @@ load_config() {
 ensure_state_dirs() {
   mkdir -p "$FACTORY_STATE_DIR/runs" "$FACTORY_STATE_DIR/bugs" "$FACTORY_WORKTREES" "$FACTORY_STATE_DIR/history" \
     "$FACTORY_DOCS/specs" "$FACTORY_DOCS/plans" "$FACTORY_DOCS/bugs" \
-    "$FACTORY_STATE_DIR/prompts" "$FACTORY_STATE_DIR/settings"
+    "$FACTORY_STATE_DIR/prompts" "$FACTORY_STATE_DIR/settings" "$FACTORY_STATE_DIR/templates"
 }
 
 # make_self_ignoring DIR : a .gitignore of "*" inside DIR hides it from git
@@ -322,6 +322,39 @@ refuse_marker_comments() { # files...
       die "$f contains a factory marker comment; remove it first"
     fi
   done
+}
+
+# Issue templates: <kit>/templates/NAME, or <kit>/local/templates/NAME to override.
+# issue_template NAME BLOCK... : prints the template's path after checking that it
+# has each block placeholder (a line `{{BLOCK}}`, exactly once) and no factory marker
+# of its own: the markers and the hash come only from the placeholders.
+issue_template() {
+  local name="$1" f b; shift
+  f="$(kit_file "templates/$name")"
+  [ -f "$f" ] || die "template not found: templates/$name"
+  if grep -Fq '<!-- factory-' "$f" || grep -Fq '<!-- /factory-' "$f"; then
+    die "$f contains a factory marker comment; use the {{...}} placeholders instead"
+  fi
+  for b in "$@"; do
+    [ "$(grep -c "^{{$b}}[[:space:]]*\$" "$f")" = 1 ] || die "$f must contain the line {{$b}} exactly once"
+  done
+  printf '%s\n' "$f"
+}
+
+# fill_template TEMPLATE KEY=VALUE... : replaces each {{KEY}} in one pass, so text
+# inside a value is never expanded again. One-line values have | escaped (they may
+# sit in a table cell); unknown placeholders are left as they are.
+fill_template() {
+  local tpl="$1" kv; shift
+  local args=()
+  for kv in "$@"; do args+=(--arg "${kv%%=*}" "${kv#*=}"); done
+  local vars; vars="$(jq -n -c ${args[@]+"${args[@]}"} '$ARGS.named')"
+  jq -Rjs --argjson v "$vars" '
+    gsub("\\{\\{(?<k>[A-Z_]+)\\}\\}";
+      (.k as $k | $v[$k]) as $x
+      | if $x == null then "{{" + .k + "}}"
+        elif ($x | test("\n")) then $x
+        else ($x | gsub("\\|"; "\\|")) end)' < "$tpl"
 }
 
 # finish_issue_body BODY KIND : fill in the content hash, check the size.

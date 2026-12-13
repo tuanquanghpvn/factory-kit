@@ -138,8 +138,9 @@ on top of it.
 Pick something small, for example "add `formatBytes` with tests", and take it through the
 whole feature flow:
 
-1. `superpowers:brainstorming`, then `superpowers:writing-plans`.
-2. `/factory-new`, and approve the issue it drafts.
+1. `/factory-new add formatBytes with tests`. It runs `superpowers:brainstorming` and
+   `superpowers:writing-plans` with you; approve the design and the plan.
+2. Approve the issue it drafts.
 3. `/factory-run`, and agree to run that issue.
 4. Review the draft PR.
 

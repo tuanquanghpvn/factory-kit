@@ -68,7 +68,7 @@ Step by step, including gate setup and multiple machines:
 
 | Command | Where | What it does |
 |---|---|---|
-| **`/factory-new`** | Where you plan | Turns an approved spec + plan, or a bug report (description, issue link, Sentry, logs), into a GitHub issue after your approval |
+| **`/factory-new`** | Where you plan | Starts **any** work from one sentence: runs brainstorming and planning for a feature, gathers evidence for a bug, and ends with a GitHub issue after your approval |
 | **`/factory-run`** | The machine that builds | Runs issues in the background, addresses your PR review comments, shows progress, stops work |
 | **`/factory-stats`** | Anywhere | Dashboard: what runs, what waits for you, results on GitHub, cost, what to do next |
 | **`/factory-review`** | Now and then | Proposes improvements from the history: this repository, or `kit` for every repository |
@@ -86,9 +86,20 @@ You can also talk normally: "address the comments on 57", "how is it going?",
 
 ## Basic workflow
 
+Every piece of work starts the same way: **`/factory-new` and one sentence about what you
+want**. You don't pick a superpowers skill; `/factory-new` reads the sentence, says
+whether it is a feature or a bug, and takes you to the issue:
+
+```text
+/factory-new add CSV export to the reports page             -> feature: brainstorm, plan, issue
+/factory-new checkout returns 500 when the cart is empty    -> bug: evidence, expected behavior, issue
+/factory-new https://sentry.io/organizations/acme/issues/1  -> bug
+```
+
 Planning and building can happen on the same machine or on two (for example a laptop for
 planning and a Mac mini that builds). GitHub is the only link between them: the issue
-carries the whole spec and plan.
+carries everything, and every issue follows the same template
+([`.factory/templates/`](templates/)).
 
 **Once per repository, on each machine:** install (above). On the machine that builds,
 optionally `/factory-setup` for read-only production access.
@@ -97,8 +108,8 @@ optionally `/factory-setup` for read-only production access.
 
 | Step | Where | You do | The factory does |
 |---|---|---|---|
-| 1 | Planning | `superpowers:brainstorming`, approve the design; `superpowers:writing-plans`, approve the plan | |
-| 2 | Planning | `/factory-new`, approve the issue it drafts | Creates the issue, labelled `factory:ready-to-implement` |
+| 1 | Planning | `/factory-new add CSV export to the reports page`. Answer the brainstorming questions, approve the design, approve the plan, pick the execution method | Runs `superpowers:brainstorming` and `writing-plans` with you, estimates the size (proposes a split if too large) |
+| 2 | Planning | Approve the issue it drafts | Creates the issue from the template, labelled `factory:ready-to-implement` |
 | 3 | Building | `/factory-run 12` (or `all`) | Implements in its own worktree, runs the gates, proves the tests, verifies with a fresh session, opens a draft PR |
 | 4 | GitHub | Review the draft PR. Happy: **merge**. Not yet: comment, then step 5 | |
 | 5 | Building | `/factory-run` "address the comments on 57" (PR or issue number) | Works through every comment, pushes to the same PR, answers each one on the PR |
@@ -107,7 +118,7 @@ optionally `/factory-setup` for read-only production access.
 
 | Step | Where | You do | The factory does |
 |---|---|---|---|
-| 1 | Planning | `/factory-new` with what you know; confirm the **expected behavior** | Creates the issue |
+| 1 | Planning | `/factory-new checkout returns 500 when the cart is empty` (or a Sentry, log or issue link). Confirm the **expected behavior**, approve the issue | Gathers evidence the `systematic-debugging` way (errors, reproduction, recent changes; no fixing), fills in the bug report template, creates the issue |
 | 2 | Building | `/factory-run 15` | Writes a failing regression test, finds the root cause, posts it on the issue (`factory:fix-review`) and stops |
 | 3 | GitHub | Read the root cause (even on your phone); comment to steer, put `factory:ready-to-implement` back to approve | |
 | 4 | Building | `/factory-run 15` again | Fixes the bug with the regression test locked, checks, verifies, opens a draft PR |

@@ -7,6 +7,7 @@
 - [Denied tool calls](#denied-tool-calls)
 - [Claude Code did not start](#claude-code-did-not-start)
 - [The run refused to start](#the-run-refused-to-start)
+- [Creating the issue was refused](#creating-the-issue-was-refused)
 - [Skills are not this kit's version](#skills-are-not-this-kits-version)
 - [Tests or lint in your main checkout see the worktrees](#tests-or-lint-in-your-main-checkout-see-the-worktrees)
 - [A syntax error on macOS](#a-syntax-error-on-macos)
@@ -89,6 +90,17 @@ To skip this check, set `CLAUDE_PREFLIGHT=false`.
 | No open pull request | The PR was merged or closed; nothing to revise |
 | No review comments to address | Comment on the PR first; only comments after the last handover count, from the reviewers `REVIEW_COMMENTS_FROM` allows. The label goes back to `awaiting-review` |
 | A pull request the factory did not open | The number given is a PR whose branch is not `factory/feat-N` or `factory/fix-N` |
+
+## Creating the issue was refused
+
+`factory-feature` or `factory-bug` stops before creating anything:
+
+| Message | Fix |
+|---|---|
+| `the report needs a filled-in '<section>' section` | Fill in that section of the bug report. Sections whose guidance comment starts with `required:` in `bug-report.md` must have content |
+| `... must contain the line {{SPEC}} exactly once` (or `HANDOFF`, `PLAN`, `BUG_REPORT`) | A template override in `.factory/local/templates/` lost a placeholder. Copy the kit's file again and redo your change |
+| `... contains a factory marker comment` | Remove `<!-- factory-... -->` lines from the spec, plan, report or template; the scripts add the markers |
+| `issue body is N bytes` | GitHub allows about 65 KB. Split the work into smaller issues |
 
 ## Skills are not this kit's version
 
