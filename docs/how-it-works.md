@@ -251,8 +251,8 @@ what was tried and what data is missing.
 - **To steer the fix:** comment on the issue. Comments by people in `ALLOWED_AUTHORS`
   written after the report reach the fixer, ranked above the report. Other people's
   comments are ignored.
-- **To approve:** put the `factory:ready-to-implement` label back, then `/factory:run`. A
-  batch started with `all` picks it up by itself.
+- **To approve:** put the `factory:ready-to-implement` label back, then `/factory:run N`.
+  With `/factory:loop start` on, the loop picks it up by itself.
 - **To reject:** close the issue, or `factory release N --to info`.
 
 To skip this stop for every bug, set `BUG_FIX_REVIEW=auto`. The PR then says the root
