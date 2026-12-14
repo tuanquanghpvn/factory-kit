@@ -16,6 +16,7 @@ factory-kit/
   bin/factory-init           set a repository up; --migrate moves an install from before the plugin
   bin/factory-feature        spec + plan (+ task contract) -> feature issue, hash-pinned
   bin/factory-plan           task contracts: validate, list, show
+  bin/factory-restack        stacked PRs: replay or retarget after their base moved or merged
   bin/factory-test-files     run a few test files where the runner takes packages (go, cargo)
   bin/factory-bug            bug report -> bug issue, hash-pinned
   bin/factory-run            the runner: feature, bug investigation, bug fix, review changes

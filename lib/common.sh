@@ -171,7 +171,7 @@ load_config() {
   ALLOWED_AUTHORS=""
   PROTECTED_GLOBS=".factory/** .claude/** .github/workflows/**"
   TESTS_ARE_LOAD_BEARING=true
-  LANGUAGE=""; TEST_FILE_REGEX=""; TEST_FILES_CMD=""; CONTRACT_GLOBS="docs/plans/*.md"
+  LANGUAGE=""; TEST_FILE_REGEX=""; TEST_FILES_CMD=""; CONTRACT_GLOBS="docs/plans/*.md"; STACKING=true
   REQUIRED_FAST=""; REQUIRED_FULL=""
   GATE_CMD_TYPES=""; GATE_CMD_LINT=""; GATE_CMD_TEST=""; GATE_CMD_BUILD=""
   BASELINE_GATES=full; SETUP_CMD=""
@@ -231,7 +231,7 @@ load_config() {
 # Machine and trust settings (who may queue work, budgets, tools, models) stay
 # out of it: they belong to each person's hub. PROTECTED_GLOBS there only adds.
 SHARED_CONFIG_REL=".factory/config.conf"
-SHARED_KEYS="LANGUAGE BASE_BRANCH MAX_REVIEW MAX_CHANGED_LINES MAX_TEST_LINES MAX_DELETED_LINES GENERATED_GLOBS MAX_ROUNDS PROTECTED_GLOBS TEST_FILE_REGEX TEST_FILES_CMD REQUIRED_FAST REQUIRED_FULL GATE_CMD_TYPES GATE_CMD_LINT GATE_CMD_TEST GATE_CMD_BUILD BASELINE_GATES SETUP_CMD SPEC_IN_PR CONTRACT_GLOBS"
+SHARED_KEYS="LANGUAGE BASE_BRANCH MAX_REVIEW MAX_CHANGED_LINES MAX_TEST_LINES MAX_DELETED_LINES GENERATED_GLOBS MAX_ROUNDS PROTECTED_GLOBS TEST_FILE_REGEX TEST_FILES_CMD REQUIRED_FAST REQUIRED_FULL GATE_CMD_TYPES GATE_CMD_LINT GATE_CMD_TEST GATE_CMD_BUILD BASELINE_GATES SETUP_CMD SPEC_IN_PR CONTRACT_GLOBS STACKING"
 
 # shared_config_file : the shared settings file of this repository, if there is one.
 # An install from before the plugin also lived in <repo>/.factory: never read that.
@@ -953,6 +953,71 @@ install_deps() {
   [ -n "$cmd" ] || return 0
   printf '%s\n' "$cmd"
   (cd "$wt" && bash -c "$cmd") > "$logf" 2>&1
+}
+
+# ---- dependencies and stacked pull requests ------------------------------------
+# A feature issue built from a task contract names the tasks it depends on
+# (handoff `depends_on`, task ids). Each one is found by its issue (`task_id`) and
+# that issue's pull request (branch FEATURE_BRANCH_PREFIX<n>):
+#   merged into the trunk            satisfied
+#   open (a draft PR waiting for you) the issue builds on top of it: a stacked PR
+#                                     (STACKING=true; with false, it waits for the merge)
+#   anything else                    it waits: not built yet, handed back, closed
+# At most one dependency may still be open; with more, the issue waits.
+
+is_factory_branch() { case "$1" in "$FEATURE_BRANCH_PREFIX"*|"$BUG_BRANCH_PREFIX"*) return 0 ;; esac; return 1; }
+
+# dependency_state DEPENDS_ON : sets DEP_STATE (none, merged, stack or wait), and for a
+# stack DEP_BRANCH, DEP_PR (url) and DEP_ISSUE; for wait, DEP_REASON.
+dependency_state() {
+  DEP_STATE=none; DEP_BRANCH=""; DEP_PR=""; DEP_ISSUE=""; DEP_REASON=""
+  [ -n "$(printf '%s' "$1" | tr -d ' ,')" ] || return 0
+  local issues t n br pr st base open_n=0 waits=""
+  issues="$(gh issue list --state all --label "$LABEL_KIND_FEATURE" --limit 500 --json number,body 2>/dev/null || echo '[]')"
+  for t in $(printf '%s' "$1" | tr ',' ' '); do
+    n="$(jq -r --arg t "$t" '[.[] | select((.body // "") | split("\n") | map(sub("\r$"; "")) | index("task_id: " + $t))]
+                             | sort_by(.number) | last | .number // empty' <<<"$issues")"
+    if [ -z "$n" ]; then waits="$waits; \`$t\` has no factory issue yet"; continue; fi
+    br="$FEATURE_BRANCH_PREFIX$n"
+    pr="$(gh pr list --head "$br" --state all --json number,url,state,baseRefName,mergedAt 2>/dev/null \
+          | jq -c 'sort_by(.number) | last // empty' 2>/dev/null || true)"
+    if [ -z "$pr" ]; then waits="$waits; #$n (\`$t\`) has no pull request yet"; continue; fi
+    st="$(jq -r .state <<<"$pr")"; base="$(jq -r '.baseRefName // ""' <<<"$pr")"
+    case "$st" in
+      MERGED)
+        if is_factory_branch "$base"; then waits="$waits; #$n (\`$t\`) was merged into \`$base\`, not the trunk"; fi ;;
+      OPEN)
+        open_n=$((open_n + 1)); DEP_BRANCH="$br"; DEP_PR="$(jq -r .url <<<"$pr")"; DEP_ISSUE="$n" ;;
+      *) waits="$waits; #$n (\`$t\`): its pull request was closed without merging" ;;
+    esac
+  done
+  if [ -n "$waits" ]; then DEP_STATE="wait"; DEP_REASON="${waits#; }"
+  elif [ "$open_n" -eq 0 ]; then DEP_STATE=merged
+  elif [ "$open_n" -eq 1 ] && [ "${STACKING:-true}" = true ]; then DEP_STATE=stack
+  elif [ "$open_n" -eq 1 ]; then DEP_STATE="wait"; DEP_REASON="#$DEP_ISSUE is not merged yet (STACKING=false)"
+  else DEP_STATE="wait"; DEP_REASON="$open_n of its dependencies are still open pull requests; a PR stacks on one at most"; fi
+  return 0
+}
+
+# runnable_ready_issues : the issues labeled ready whose dependencies allow a run now,
+# oldest first. Bugs and issues without dependencies are always runnable.
+runnable_ready_issues() {
+  local n deps
+  while IFS= read -r n; do
+    [ -n "$n" ] || continue
+    deps="$(gh issue view "$n" --json body 2>/dev/null | jq -r '.body // ""' \
+            | extract_block "$HANDOFF_BEGIN" "$HANDOFF_END" | handoff_field depends_on)"
+    if [ -n "$deps" ]; then
+      dependency_state "$deps"
+      [ "$DEP_STATE" != wait ] || continue
+    fi
+    printf '%s\n' "$n"
+  done < <(gh_issue_numbers_with_label "$LABEL_READY" 2>/dev/null || true)
+}
+
+# pr_marker_field BODY_FILE KEY : a value of the factory-pr:v1 marker of a PR body.
+pr_marker_field() {
+  grep -o '<!-- factory-pr:v1 [^>]*-->' "$1" | tail -n 1 | tr ' ' '\n' | sed -n "s/^$2=//p" | head -n 1
 }
 
 # over_budget LIMIT AMOUNT : AMOUNT (US dollars) is above LIMIT; an empty LIMIT is no limit.

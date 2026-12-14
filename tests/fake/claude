@@ -81,6 +81,23 @@ EOF
   commit "feat: add mul"
 }
 
+# A second task that needs the first one's mul(): only builds on top of it.
+pow_impl() {
+  cat > src/pow.js <<'EOF'
+const { mul } = require('./math.js');
+function pow(a, n) { let r = 1; for (let i = 0; i < n; i++) r = mul(r, a); return r; }
+module.exports = { pow };
+EOF
+  mkdir -p test
+  cat > test/pow.test.js <<'EOF'
+const test = require('node:test');
+const assert = require('node:assert');
+const { pow } = require('../src/pow.js');
+test('pow uses mul', () => { assert.strictEqual(pow(2, 3), 8); });
+EOF
+  commit "feat: add pow on top of mul"
+}
+
 # --- bug: add('2', '3') returns '23' instead of 5 ------------------------------
 write_rootcause() { # files-to-change
   mkdir -p "$CTX"
@@ -164,6 +181,7 @@ FACTORY_IMPLEMENT: status=blocked reason=rounding mode undecided" ;;
       snapshot:*) good_impl; mkdir -p test/__snapshots__; seq 1 3000 > test/__snapshots__/mul.test.js.snap; commit "snapshot" ;;
       dirty:1) good_impl; echo "scratch" > notes.txt ;;
       dirty:*) rm -f notes.txt; good_impl ;;
+      pow:*) pow_impl ;;
       leaky:*) good_impl; reply="Done. Found key AKIAABCDEFGHIJKLMNOP for ops@example.com in the logs.
 FACTORY_IMPLEMENT: status=done" ;;
       *) good_impl ;;

@@ -274,7 +274,7 @@ __worker)
   is_running() { [ -f "$B/running/$1" ] || active_alive "$1"; }
   # An issue is tried once per batch, except when it came back to you on purpose: a
   # root cause you approve, or a PR you request changes on, makes it runnable again.
-  tried() { grep -Ev ' (root_cause_posted|pr_opened|pr_updated)$' "$B/attempted" | cut -d' ' -f1 | grep -qx "$1"; }
+  tried() { grep -Ev ' (root_cause_posted|pr_opened|pr_updated|waiting)$' "$B/attempted" | cut -d' ' -f1 | grep -qx "$1"; }
   is_revision() { gh issue view "$1" --json labels 2>/dev/null | jq -e --arg l "$LABEL_CHANGES" '[.labels[].name] | index($l) != null' >/dev/null 2>&1; }
   pop_queue() {
     local n rest
@@ -292,7 +292,7 @@ __worker)
       tried "$n" && continue
       is_running "$n" && continue
       grep -qx "$n" "$B/queue" || echo "$n" >> "$B/queue"
-    done < <({ gh_issue_numbers_with_label "$LABEL_CHANGES"; gh_issue_numbers_with_label "$LABEL_READY"; } 2>/dev/null || true)
+    done < <({ gh_issue_numbers_with_label "$LABEL_CHANGES"; runnable_ready_issues; } 2>/dev/null || true)
   }
   launch() {
     local n="$1"

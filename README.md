@@ -162,6 +162,13 @@ machine:** `/factory:setup`.
 | 4 | Building | `/factory:run 15` again | Fixes the bug with the regression test locked, checks, verifies, opens a draft PR |
 | 5 | GitHub | Review and merge, or comment and address as for a feature | |
 
+**A larger feature** is split into parts at planning time, each with its own task contract
+that depends on the one before. All parts are queued at once: the factory builds part 2
+on top of part 1's open PR (a stacked PR that shows only part 2's changes), and so on, up
+to `MAX_REVIEW` PRs waiting for you. You review and merge from the bottom up; `factory
+restack` moves the rest onto `main` after each merge, squash or merge commit
+([stacked PRs](docs/running.md#dependent-tasks-and-stacked-pull-requests)).
+
 **Letting it run by itself:** on the machine that builds, `/factory:setup watch` turns on
 the watch. Every few minutes it runs what is labeled ready, the review changes you asked
 for and the code reviews you requested, and stops starting work while too many PRs wait

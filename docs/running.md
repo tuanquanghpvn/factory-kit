@@ -14,6 +14,7 @@ is the terminal command `factory stop`. Reviewing a pull request is
 - [From a terminal: `factory batch` and `factory run`](#from-a-terminal-factory-batch-and-factory-run)
 - [How a batch behaves](#how-a-batch-behaves)
 - [The watch: running by itself](#the-watch-running-by-itself)
+- [Dependent tasks and stacked pull requests](#dependent-tasks-and-stacked-pull-requests)
 - [Code review: `/factory:code-review`](#code-review-factorycode-review)
 - [Budgets and Claude usage limits](#budgets-and-claude-usage-limits)
 - [Notifications](#notifications)
@@ -96,6 +97,10 @@ checkout.
   the base branch is red or setup fails, since every issue would fail the same way.
 - **It checks Claude Code once** when it starts: if Claude Code doesn't start, nothing is
   started or claimed and the reason is shown.
+- **Tasks that depend on others wait.** An issue whose task contract depends on a task
+  without a pull request yet is skipped, and taken as soon as that PR opens (it is then
+  [stacked](#dependent-tasks-and-stacked-pull-requests) on it). `factory run N` on such an
+  issue exits 8 and claims nothing.
 - **One batch at a time per repository.** State lives in `batch/` in the repository's data folder. A batch keeps the plugin version it started with, even if the plugin updates while it runs.
 
 ## The watch: running by itself
@@ -110,7 +115,8 @@ flowchart LR
     P -->|yes| Z["start nothing"]
     P -->|no| R["each watched repository"]
     R --> CR["PRs labeled factory:review-requested<br/>by ALLOWED_AUTHORS: code review"]
-    R --> Q{"changes requested or ready issues?<br/>decisions waiting < MAX_REVIEW?<br/>free slot (WATCH_MAX_ACTIVE)?"}
+    R --> RS["stacked PRs whose base moved or merged:<br/>factory restack"]
+    RS --> Q{"changes requested or ready issues<br/>not waiting for a dependency?<br/>decisions waiting < MAX_REVIEW?<br/>free slot (WATCH_MAX_ACTIVE)?"}
     Q -->|yes| B["factory batch start --all"]
     Q -->|no| W["wait for the next check"]
 ```
@@ -125,16 +131,64 @@ flowchart LR
 - **Per repository.** Only repositories with `WATCH=true` (set by `factory watch on` in
   them) are touched. `factory watch off` stops watching one; the schedule goes with the
   last one (`off --all` for every repository).
-- **What it starts, in order:** code reviews requested with the
-  `factory:review-requested` label (applied by someone in `ALLOWED_AUTHORS`), then a
-  batch with `--all`: review changes first, then ready issues. Everything a batch does
-  applies, back-pressure included.
+- **What it does, in order:** code reviews requested with the
+  `factory:review-requested` label (applied by someone in `ALLOWED_AUTHORS`); when no batch
+  runs, [`factory restack`](#dependent-tasks-and-stacked-pull-requests) for stacked PRs
+  whose base moved or merged; then a batch with `--all`: review changes first, then ready
+  issues whose dependencies allow it. Everything a batch does applies, back-pressure
+  included.
 - **What holds it back:** `MAX_REVIEW` (it waits for you to review), `WATCH_MAX_ACTIVE`
   batches and reviews already running on this machine (1 by default, all repositories
   together), `MAX_COST_PER_DAY`, a Claude usage limit, and `factory watch pause`.
 - **Where to look:** `/factory:status` shows the watch, or `factory watch status`
   (`--json`): the schedule, a pause and its reason, the cost of the last 24 hours, and
   the last check per repository. Its log is `~/.factory-hub/watch/watch.log`.
+
+## Dependent tasks and stacked pull requests
+
+A split feature, or any task contract with `depends_on`, becomes issues that are all
+ready at once: the factory works out the order. A task whose dependencies are **merged**
+builds on the trunk. One whose dependency has an **open pull request** (waiting for your
+review) is built on top of it: a **stacked PR**. Anything else (not built yet, handed back,
+closed) **waits**, without claiming anything. With `STACKING=false` it also waits for the
+merge.
+
+```text
+main ── PR #2 (task 1, base: main)
+          └── PR #4 (task 2, base: factory/feat-1)   shows only task 2's changes
+                └── PR #6 (task 3, base: factory/feat-3)
+```
+
+A stacked PR says so at the top ("Stacked on #2: merge that pull request first") and
+targets its base's branch, so its diff is its own work only. Merge from the bottom of the
+stack up. `MAX_REVIEW` still holds: three PRs waiting, stacked or not, and nothing new
+starts.
+
+`factory restack` (the watch runs it before starting work; run it yourself after a merge)
+keeps each stacked PR right:
+
+| What happened to the PR it builds on | What restack does |
+|---|---|
+| Got more commits (a review round, a fix you pushed) | Replays this PR's own commits on top (`git rebase --onto`), runs the gates again, force-pushes with a lease |
+| Merged with a **merge commit** | Changes the base to the trunk. Nothing is rewritten: the commits it was built on are in the trunk as they were |
+| Merged by **squash** or rebase | Replays only this PR's own commits onto the trunk (the squashed commit is not replayed twice), runs the gates, force-pushes with a lease, changes the base to the trunk |
+| Closed without merging | Comments once; nothing changes |
+
+After every replay the PR gets a comment with the gates' verdict, and its factory marker
+moves to the new base. Gates that are not green after a replay remove `factory:verified`
+and notify you. A replay that **conflicts** changes nothing: the PR gets one comment
+naming the files, and the decision is yours (rebase by hand, or close it and run the
+issue again). A lease that fails (someone pushed to the branch meanwhile) is simply tried
+again next time.
+
+If a stacked PR is merged into its base branch after that branch's own PR had already
+merged, its changes never reach the trunk: restack says so once on the PR. Merging from
+the bottom up avoids it. GitHub changes a stacked PR's base to the trunk by itself when
+the branch below it is deleted after its merge; restack still replays the commits a
+squash made redundant.
+
+`factory restack --dry-run` shows what it would do; `factory restack 6` handles one PR (or
+issue).
 
 ## Code review: `/factory:code-review`
 

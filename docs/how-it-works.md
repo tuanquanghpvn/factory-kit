@@ -377,7 +377,7 @@ What a contract changes in a run:
 | `verification` | The runner: after green gates, it runs each command in the worktree itself and needs exit 0 (`CONTRACT_VERIFY:`). A failing command is fed back like red gates |
 | `non_goals` | The PR's **Out of scope** |
 | `risk`, the whole contract | The PR's **How it was checked**, and the contract folded in the PR |
-| `depends_on` | Recorded on the issue, for the order of work |
+| `depends_on` | The order of work: the issue waits until the tasks it depends on have a pull request, and builds on top of an open one ([stacked PRs](running.md#dependent-tasks-and-stacked-pull-requests)) |
 
 ## The pull request description
 

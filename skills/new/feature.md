@@ -159,12 +159,16 @@ Copy into the task list:
    builds from the issue, so it does not wait for the plan document to be committed.
    Add `--hold` if the human wants the issue created but not queued yet.
 
-   For a split, create the parts in order. Part 1 is queued; create the later parts with
-   `--hold`, because each one builds on the merged code of the parts before it (the
-   factory branches from the base branch). The human queues part k+1 after merging part
-   k, by adding the `factory:ready-to-implement` label to its issue.
+   For a split, create the parts in order, all queued (no `--hold`): each part's contract
+   depends on the part before, and the factory works out the order. A part waits until
+   the part before has a pull request, then builds on top of it (a stacked PR that shows
+   only its own changes); `factory restack` moves it onto the trunk once the part before
+   merges. The human reviews and merges from the bottom of the stack up. If the
+   repository sets `STACKING=false`, a part waits for the merge instead. Use `--hold` only
+   when the human wants to decide later whether a part runs at all.
 
-7. **Report** the issue URL (for a split: every part, in order, and which one is queued),
+7. **Report** the issue URL (for a split: every part, in order, and that they will be
+   built one on top of the other, as stacked PRs to merge from the bottom up),
    and that `/factory:run` (on this machine or another one with the factory installed)
    will pick it up. Then the plan document: it is the team's view of the workstream, so
    suggest committing `docs/plans/<workstream>.md` in a small pull request of its own
