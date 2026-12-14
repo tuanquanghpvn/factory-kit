@@ -1240,6 +1240,20 @@ check "status (text): on, budget, repositories, last check" 'grep -q "^Watch: on
 "${B}factory-stop" > "$W/stop.txt" 2>&1
 check "factory stop: pauses the loop until resumed" 'grep -q "loop paused" "$W/stop.txt" && [ "$(sed -n 1p "$FACTORY_HUB_DIR/watch/paused-until")" = 9999999999 ]'
 "${B}factory-watch" resume > /dev/null 2>&1
+# macOS keeps background jobs out of ~/Documents (TCC): a home whose Documents is this world.
+mkdir -p "$W/home"; ln -s "$W" "$W/home/Documents"
+HOME="$W/home" "${B}factory-watch" on > "$W/on-docs.txt" 2>&1
+check "on, checkout in ~/Documents: warns that macOS keeps the schedule out, and how to move it" 'grep -q "macOS keeps the schedule out" "$W/on-docs.txt" && grep -q "the checkout is in ~/Documents" "$W/on-docs.txt" && grep -q "factory init --relink" "$W/on-docs.txt"'
+HOME="$W/home" "${B}factory-watch" status --json > "$W/ws-docs.json"; HOME="$W/home" "${B}factory-watch" status > "$W/ws-docs.txt" 2>&1
+check "status: the repository is marked (macos_blocked), in JSON and text" 'jq -e ".repositories[0].macos_blocked | map(select(startswith(\"the checkout is in ~/Documents\"))) | length == 1" "$W/ws-docs.json" >/dev/null && grep -q "macOS may keep the schedule out" "$W/ws-docs.txt"'
+"${B}factory-watch" status --json > "$W/ws-nodocs.json"
+check "status: elsewhere, nothing marked" 'jq -e ".repositories[0].macos_blocked == []" "$W/ws-nodocs.json" >/dev/null'
+mkdir -p "$W/denyls"; printf '#!/bin/sh
+[ "$1" = "%s" ] && { echo "ls: Operation not permitted" >&2; exit 1; }
+exec /bin/ls "$@"
+' "$(pwd -P)" > "$W/denyls/ls"; chmod +x "$W/denyls/ls"
+HOME="$W/home" PATH="$W/denyls:$PATH" "${B}factory-watch" tick
+check "tick: macOS refuses the checkout -> blocked by macOS, said in the last check" 'jq -e ".repos[0].state | startswith(\"blocked by macOS: the checkout is in ~/Documents\")" "$FACTORY_HUB_DIR/watch/last-tick.json" >/dev/null'
 echo 'WATCH=false' >> "$ST/config.conf"; "${B}factory-watch" tick
 check "a repository with WATCH=false is not touched" 'jq -e ".repos[0].state == \"not watched\"" "$FACTORY_HUB_DIR/watch/last-tick.json" >/dev/null'
 "${B}factory-watch" off > /dev/null 2>&1
@@ -1521,13 +1535,23 @@ setup
 mkdir -p "$W/bin"; printf '#!/bin/sh\necho "$@" >> "%s/launchctl.log"\n' "$W" > "$W/bin/launchctl"; chmod +x "$W/bin/launchctl"
 export FACTORY_WATCH_PLATFORM=macos FACTORY_LAUNCH_AGENTS_DIR="$W/agents" FACTORY_LAUNCHCTL="$W/bin/launchctl" FAKE_SCENARIO=good
 mkdir -p "$FACTORY_HUB_DIR/watch"; echo 9999999999 > "$FACTORY_HUB_DIR/watch/paused-until"
+printf '#!/bin/sh\necho "factory: unknown command: $1" >&2; exit 2\n' > "$FACTORY_HUB_DIR/bin/factory"   # an older kit's copy
 "${B}factory-loop" start > "$W/ls.txt" 2>&1; RC=$?
+check "start: the schedule's terminal command is this kit's again" 'cmp -s "$KIT_SRC/bin/factory" "$FACTORY_HUB_DIR/bin/factory" && [ -x "$FACTORY_HUB_DIR/bin/factory" ]'
 check "start: this repository loops, the schedule is installed, a pause is lifted" '[ "$RC" -eq 0 ] && grep -qx "WATCH=true" "$ST/config.conf" && [ -f "$W/agents/com.factory-kit.watch.plist" ] && [ ! -e "$FACTORY_HUB_DIR/watch/paused-until" ] && grep -q "the first check runs now" "$W/ls.txt"'
 for _ in $(seq 1 60); do [ "$(labels_of 1)" = "factory:awaiting-review" ] && break; sleep 1; done
 check "start: the first check ran right away and built the ready issue" '[ "$(labels_of 1)" = "factory:awaiting-review" ]'
 "${B}factory-loop" status --json > "$W/lst.json"
 check "status: on here, with its last check" 'jq -e "(.repositories | map(select(.watched)) | length) == 1" "$W/lst.json" >/dev/null && [ -f "$FACTORY_HUB_DIR/watch/last-tick.json" ]'
 "${B}factory-batch" wait --timeout 60 >/dev/null 2>&1
+check "status: a schedule that checks is not failing" 'jq -e ".schedule.failing == null" "$W/lst.json" >/dev/null'
+cp "$FACTORY_HUB_DIR/watch/last-tick.json" "$W/last-tick.keep"; cp "$FACTORY_HUB_DIR/watch/schedule" "$W/schedule.keep"
+jq '.at = "2000-01-01T00:00:00Z"' "$W/last-tick.keep" > "$FACTORY_HUB_DIR/watch/last-tick.json"
+printf '300\n946684800\n' > "$FACTORY_HUB_DIR/watch/schedule"
+echo "factory: unknown command: watch" >> "$FACTORY_HUB_DIR/watch/launchd.log"
+"${B}factory-loop" status --json > "$W/lsf.json"; "${B}factory-loop" status > "$W/lsf.txt" 2>&1
+check "status: on, but no check for three intervals -> failing, with the schedule's last error" 'jq -e ".schedule.failing.no_check_since == \"2000-01-01T00:00:00Z\" and (.schedule.failing.last_line | test(\"unknown command\"))" "$W/lsf.json" >/dev/null && grep -q "NOT RUNNING" "$W/lsf.txt" && grep -q "factory loop start" "$W/lsf.txt"'
+cp "$W/last-tick.keep" "$FACTORY_HUB_DIR/watch/last-tick.json"; cp "$W/schedule.keep" "$FACTORY_HUB_DIR/watch/schedule"
 "${B}factory-loop" stop > "$W/lsp.txt" 2>&1
 check "stop: no longer loops here; says what runs finishes" 'grep -qx "WATCH=false" "$ST/config.conf" && grep -q "nothing new starts" "$W/lsp.txt"'
 "${B}factory-loop" start >/dev/null 2>&1; "${B}factory-loop" stop --all > "$W/lsa.txt" 2>&1

@@ -196,7 +196,20 @@ version it uses on its first line.
 - **`not watched`**: the loop is off in that repository: `/factory:loop start` there.
 - **`idle` with ready issues**: they wait for a task they depend on (no pull request for it
   yet). `factory run N` says which one.
-- **No check for a long time**: the schedule is not running. On macOS,
+- **`blocked by macOS`**, or `not inside a git repository` in `watch.log` though the
+  checkout is fine from a terminal: the checkout (or `WORKTREE_ROOT`) is in `~/Documents`,
+  `~/Desktop`, `~/Downloads`, iCloud Drive, a cloud storage folder or another disk. macOS
+  closes these to background jobs like the schedule and shows no prompt; the refusal is
+  in the system log (`kTCCServiceSystemPolicyDocumentsFolder`, "prompting is 'Deny'").
+  Move the checkout out, for example `mv ~/Documents/<repo> ~/code/`, then in the new
+  place `factory init --relink` and `factory loop start`; for `WORKTREE_ROOT`, set it in
+  the hub's `config.conf` to a folder outside. Full Disk Access for the program the
+  schedule runs also works, but opens every folder to it.
+- **No check for a long time** (`NOT RUNNING` in `factory loop status`, after three
+  intervals without a check): the schedule runs nothing, or its checks fail. Its last
+  line is shown. `factory: unknown command: watch` there means the schedule ran a
+  terminal command from an older kit: `factory loop start` copies this kit's again (with
+  4.0.0 itself: `/factory:init`). On macOS,
   `launchctl print gui/$(id -u)/com.factory-kit.watch` shows the LaunchAgent, and
   `~/.factory-hub/watch/launchd.log` its output. `command not found` there means `claude`,
   `gh` or `node` moved since `factory loop start`: run it again from a terminal where they
