@@ -47,8 +47,9 @@ Propose, in a few lines: the ready issues with number, title and kind (feature o
 the order they would run, and how. Then wait for the human's answer.
 
 - Named issues ("12 and 14") -> `start 12 14`.
-- "All", "everything ready" -> `start --all`. It also picks up issues that become ready
-  while it runs, such as a root cause the human approves.
+- "All", "everything ready": say that `/factory:loop start` does this and keeps going.
+  If the human wants one pass only -> `start --all`: every ready issue (in dependency
+  order), and those that become ready while it runs, then it stops.
 - **One at a time is the default.** Use `--parallel K` only when the human asks for it, and
   say in one line: Claude usage goes K times faster, and test suites that share ports or a
   database may collide.

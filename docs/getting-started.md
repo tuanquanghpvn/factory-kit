@@ -2,11 +2,11 @@
 
 Install the factory plugin, set a repository up, make it trust your test setup, and run a
 first issue. Every step has a command to check the result. Coming from an install in
-`<repo>/.factory`: read [migrating.md](migrating.md) first; `/factory:setup` does the move.
+`<repo>/.factory`: read [migrating.md](migrating.md) first; `/factory:init` does the move.
 
 ```mermaid
 flowchart LR
-    A["1. Install<br/>the plugin"] --> B["2. /factory:setup<br/>in the repository"]
+    A["1. Install<br/>the plugin"] --> B["2. /factory:init<br/>in the repository"]
     B --> C["3. Gates<br/>GREEN"]
     C --> D["4. Choose what<br/>reaches GitHub"]
     D --> E["5. Read-only tools<br/>optional"]
@@ -48,20 +48,20 @@ adds it first: `claude plugin marketplace add anthropics/claude-plugins-official
 
 **Superpowers already installed from its own marketplace** (`superpowers@superpowers-marketplace`)?
 The factory still installs the official copy, and every superpowers skill then loads twice.
-Keep one: `claude plugin uninstall superpowers@superpowers-marketplace`. `/factory:setup`
+Keep one: `claude plugin uninstall superpowers@superpowers-marketplace`. `/factory:init`
 points this out.
 
 Check: `claude plugin list` shows `factory@factory-kit` and
 `superpowers@claude-plugins-official`, and a new Claude Code session
-lists `/factory:new`, `/factory:run`, `/factory:status`, `/factory:code-review`, `/factory:improve` and
-`/factory:setup`.
+lists `/factory:init`, `/factory:new`, `/factory:run`, `/factory:loop`, `/factory:status`,
+`/factory:code-review` and `/factory:improve`.
 
 ## 2. Set the repository up
 
 In Claude Code, in the repository (any checkout or linked worktree of it):
 
 ```
-/factory:setup
+/factory:init
 ```
 
 It asks before each step that writes:
@@ -71,11 +71,14 @@ It asks before each step that writes:
 | Check the machine | `git`, `jq`, `node`, `claude`, `gh` signed in; the superpowers version, and a warning if it is missing or installed from two marketplaces |
 | Find the repository | The main checkout, named `owner__repo` after its `origin` remote. One checkout per repository is registered on a machine |
 | Move an old install | Only if `<repo>/.factory` holds an install from before the plugin ([migrating.md](migrating.md)) |
-| Set the repository up | `~/.factory-hub/repos/<owner__repo>/` with a `config.conf` whose lines are all commented out; the `factory:*` labels on GitHub, if you agree (once per GitHub repository) |
+| Register the repository on this machine | `~/.factory-hub/repos/<owner__repo>/` with a `config.conf` whose lines are all commented out; the `factory:*` labels on GitHub, if you agree (once per GitHub repository) |
+| The team's files | If the repository has no `.factory/config.conf` yet, and you agree: it, `docs/plans/README.md` and a section in `AGENTS.md`, for you to commit (step 3). If a teammate committed them already, they are used as they are |
+| Gates | Run on the base branch until green (step 3) |
 | Read-only tools | Optional, see step 5 |
 | This machine, first time | The `factory` terminal command in `~/.factory-hub/bin` (it prints the `PATH` line for your shell profile); on macOS, keeping the worktrees out of Time Machine and Spotlight |
 
-It writes nothing inside the repository: no folder, no ignore line, nothing in `.git`.
+Apart from the team's files you agree to, it writes nothing inside the repository: no
+ignore line, nothing in `.git`.
 
 From a terminal, without Claude Code, the same set-up is the plugin's own copy of the
 command: `~/.claude/plugins/cache/factory-kit/factory/<version>/bin/factory init --labels`.
@@ -84,7 +87,7 @@ After that, `factory` is in `~/.factory-hub/bin`.
 Check:
 
 ```bash
-git status                  # unchanged
+git status                  # unchanged, or only the team's files you agreed to
 factory status --check      # set up: me__my-repo (/path/to/my-repo), data in ~/.factory-hub/...
 factory status --paths      # where the kit, the data and the worktrees are
 ```
@@ -103,11 +106,9 @@ The last line must be `FACTORY_GATES: level=full status=GREEN ...`. For Node, th
 detect the `typecheck`, `lint`, `test` and `build` scripts in `package.json`. Go, Rust and
 Python repositories get their language's commands ([languages](configuration.md#languages)).
 
-On a repository a team shares, or one that is not Node, run **`/factory:init`**: it writes
-`.factory/config.conf` with the detected language's gates and test layout, the task
-contract format in `docs/plans/README.md` and a section in `AGENTS.md`, and helps you fit
-the commands to what your CI runs. Commit those files: every machine that builds then uses
-the same gates ([shared settings](configuration.md#shared-settings)).
+`/factory:init` runs them for you and, when it wrote the team's files, helps you fit the
+commands in `.factory/config.conf` to what your CI runs. Commit those files: every machine
+that builds then uses the same gates ([shared settings](configuration.md#shared-settings)).
 
 If it prints `MISCONFIGURED`, or your commands differ, set them in `.factory/config.conf`
 (shared) or, for this machine only, in the repository's `config.conf` in the hub
@@ -145,7 +146,7 @@ See [what reaches GitHub](configuration.md#what-reaches-github).
 ## 5. Read-only tools (optional)
 
 If debugging needs production data (Sentry, CloudWatch Logs, metrics), say so during
-`/factory:setup`, or later run `/factory:setup tools`, on the machine that runs the
+`/factory:init`, or later run `/factory:init tools`, on the machine that runs the
 factory. See [read-only-tools.md](read-only-tools.md).
 
 ## 6. Protect the main branch
@@ -162,7 +163,7 @@ whole feature flow:
 1. `/factory:new add formatBytes with tests`. It runs `superpowers:brainstorming` and
    `superpowers:writing-plans` with you; approve the design and the plan.
 2. Approve the issue it drafts.
-3. `/factory:run`, and agree to run that issue.
+3. `/factory:run 12` (its number).
 4. Review the draft PR.
 
 From a terminal instead: `factory run --dry-run 12` (checks the issue, changes nothing),
@@ -172,9 +173,9 @@ then `factory run 12`.
 
 A common setup: create issues on one machine, run them on another.
 
-- **Machine 1** (planning): install the plugin, `/factory:setup`, then `/factory:new`.
+- **Machine 1** (planning): install the plugin, `/factory:init`, then `/factory:new`.
 - **Machine 2** (running): clone the repository, install the plugin, sign in to `gh` and
-  Claude Code, `/factory:setup`, then `/factory:run`. Superpowers comes with the plugin.
+  Claude Code, `/factory:init`, then `/factory:run`. Superpowers comes with the plugin.
 
 The issue carries the whole spec and plan, so machine 2 needs no local copy of them. Keep
 in mind:
@@ -184,8 +185,8 @@ in mind:
 - Each machine has its own hub: check `factory gates full`, and repeat the read-only tools
   on the machine that runs the factory. Gates and limits that `/factory:init` put in
   `.factory/config.conf` come with the repository; pull before the first run.
-- **Let machine 2 run by itself:** `/factory:setup watch` there, in each repository it
-  should watch ([the watch](running.md#the-watch-running-by-itself)). Then labeling an
+- **Let machine 2 work by itself:** `/factory:loop start` there, in each repository it
+  should work on ([the loop](running.md#the-loop-working-by-itself)). Then labeling an
   issue `factory:ready-to-implement` on GitHub, from any device, is all it takes.
 - Do not edit an issue after creating it: the hash no longer matches and the runner
   refuses it. Change the spec or plan on machine 1 and create the issue again.

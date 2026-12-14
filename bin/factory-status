@@ -30,7 +30,7 @@ case "${1:-}" in
   --check)
     main_root >/dev/null 2>"${TMPDIR:-/tmp}/factory-check.$$" || { sed 's/^\[factory\] error: //' "${TMPDIR:-/tmp}/factory-check.$$"; rm -f "${TMPDIR:-/tmp}/factory-check.$$"; exit 3; }
     rm -f "${TMPDIR:-/tmp}/factory-check.$$"
-    [ -f "$FACTORY_STATE_DIR/config.conf" ] || { echo "not set up: run /factory:setup in Claude Code (or \`factory init\`) in $FACTORY_REPO"; exit 3; }
+    [ -f "$FACTORY_STATE_DIR/config.conf" ] || { echo "not set up: run /factory:init in Claude Code (or \`factory init\`) in $FACTORY_REPO"; exit 3; }
     echo "set up: $FACTORY_REPO_KEY ($FACTORY_REPO), data in $FACTORY_STATE_DIR"
     exit 0 ;;
 esac

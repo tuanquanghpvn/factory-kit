@@ -55,11 +55,11 @@ for machine settings such as `WORKTREE_ROOT`, in `~/.factory-hub/config.conf`.
 | `AUTO_SYNC` | `true` | After each run: fetch GitHub outcomes into the history |
 | `WORKTREE_ROOT` | `~/factory-worktrees` | Where worktrees go, as `<WORKTREE_ROOT>/<owner__repo>/feat-N`; a machine setting. `FACTORY_WORKTREE_ROOT` overrides it |
 | `SYNC_SETTLE_DAYS` | 30 | A PR merged or closed longer ago is not fetched again |
-| `WATCH` | `false` | This repository is watched: the watch runs its ready issues and requested code reviews by itself. Set by `factory watch on` / `off` ([the watch](running.md#the-watch-running-by-itself)) |
-| `WATCH_MAX_ACTIVE` | 1 | Batches and code reviews the watch lets run at once on this machine, every repository together; a machine setting |
-| `WATCH_INTERVAL` | 300 | Seconds between the watch's checks, when it is turned on |
+| `WATCH` | `false` | The loop works in this repository: it runs its ready issues and requested code reviews by itself. Set by `factory loop start` / `stop` ([the loop](running.md#the-loop-working-by-itself)) |
+| `WATCH_MAX_ACTIVE` | 1 | Batches and code reviews the loop lets run at once on this machine, every repository together; a machine setting |
+| `WATCH_INTERVAL` | 300 | Seconds between the loop's checks, when it is turned on |
 | `MAX_COST_PER_RUN` | empty (no limit) | US dollars of Claude cost after which a run is handed back (`budget_exceeded`) |
-| `MAX_COST_PER_DAY` | empty (no limit) | The watch starts nothing new while the last 24 hours cost more, every repository on this machine; a machine setting ([budgets](running.md#budgets-and-claude-usage-limits)) |
+| `MAX_COST_PER_DAY` | empty (no limit) | The loop starts nothing new while the last 24 hours cost more, every repository on this machine; a machine setting ([budgets](running.md#budgets-and-claude-usage-limits)) |
 | `NOTIFY_WEBHOOK` | empty | Also post notifications to an ntfy topic URL or a Slack incoming webhook, for a phone; a machine setting |
 | `CODE_REVIEW_RUN_CODE` | `allowed` | `allowed`: a code review installs and runs the gates of a PR by someone in `ALLOWED_AUTHORS` from a branch of this repository, and only reads every other PR. `never`: every review only reads |
 | `CODE_REVIEW_MAX_LINES` | 3000 | A larger PR is still reviewed, riskiest parts first, and the review says what it did not cover |
@@ -89,7 +89,7 @@ machine:
 `CONTRACT_GLOBS`, `STACKING`.
 
 Any other key is ignored with a note: who may queue work (`ALLOWED_AUTHORS`), whose review
-comments count, tools, budgets, models and the watch stay in each person's hub, so a
+comments count, tools, budgets, models and the loop stay in each person's hub, so a
 commit to the repository cannot widen what the factory trusts. `PROTECTED_GLOBS` there
 **adds** paths to the kit's protected list; it cannot remove one. The agents never change
 `.factory/**` (a protected path): a person does, in a normal pull request. The file is read
@@ -124,7 +124,7 @@ flowchart LR
     subgraph HUB["~/.factory-hub  (this machine's data)"]
         MCFG["config.conf: machine settings"]
         BIN["bin/factory: terminal command"]
-        WATCHD["watch/: the watch's log, last check, pause"]
+        WATCHD["watch/: the loop's log, last check, pause"]
         subgraph RD["repos/&lt;owner__repo&gt;/"]
             CFG["config.conf, tools.json, checkout"]
             OVR["prompts/, settings/, templates/ overrides"]

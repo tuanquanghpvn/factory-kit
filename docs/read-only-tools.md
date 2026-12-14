@@ -6,7 +6,7 @@ You grant that read access **once per repository**, and **every session** of the
 
 ```mermaid
 flowchart LR
-    S["/factory:setup<br/>in Claude Code"] --> P["Proposed read-only tools<br/>you approve"]
+    S["/factory:init<br/>in Claude Code"] --> P["Proposed read-only tools<br/>you approve"]
     P --> T["factory-tools<br/>writes tools.json in the hub"]
     T --> R["Every run"]
     R --> PF{"Preflight<br/>e.g. aws sts get-caller-identity"}
@@ -16,7 +16,7 @@ flowchart LR
 
 ## Set it up
 
-In Claude Code, in the repository, run `/factory:setup`. Claude:
+In Claude Code, in the repository, run `/factory:init`. Claude:
 
 1. Looks at the MCP servers you have and the CLIs the repository uses.
 2. Proposes **read-only items only**: MCP tools by exact name

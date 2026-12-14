@@ -221,7 +221,7 @@ if [ "$OK" -ne 1 ]; then
   if until="$(usage_limit_reset "$OUT" "$OUT.err")"; then
     watch_pause "$until" "Claude usage limit (code review of #$PR)"
     rj '.outcome = "usage_limit"'
-    log "Claude usage limit reached; the review is not done (the label stays, so the watch retries after the reset)"
+    log "Claude usage limit reached; the review is not done (the label stays, so the loop retries after the reset)"
     exit 7
   fi
   rj '.outcome = "failed"'
