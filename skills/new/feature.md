@@ -7,7 +7,7 @@ approved design and plan as one GitHub issue that the factory builds unattended.
 
 - Steps
 - 0. Design and plan with superpowers
-- 1-6. From the approved plan to the issue
+- 1-7. From the approved plan to the issue
 
 ## Steps
 
@@ -17,10 +17,11 @@ Copy into the task list:
 - [ ] 0. Design and plan with superpowers (skip if both are already approved)
 - [ ] 1. Find the spec and the plan
 - [ ] 2. Trace removals; estimate the size; propose a split if it is too large
-- [ ] 3. Draft title, done_when, gate, execution
-- [ ] 4. Human approves the draft
-- [ ] 5. Create the issue (or the issues of a split)
-- [ ] 6. Report the issues and the next step
+- [ ] 3. Write the task contract(s) in docs/plans/ and validate them
+- [ ] 4. Draft title, gate, execution (done_when comes from the contract)
+- [ ] 5. Human approves the contracts and the draft
+- [ ] 6. Create the issue (or the issues of a split)
+- [ ] 7. Report the issues, the plan to commit, and the next step
 ```
 
 
@@ -89,13 +90,44 @@ Copy into the task list:
      before it merged`), and use the same spec.
    - Under the limits: say so in one line and continue.
 
-3. **Draft the handoff fields**, then show them to the human in one message:
+3. **Write the task contracts.** Every issue the factory builds carries a task contract:
+   a short, checkable agreement the runner and the verifier hold the work to, and that a
+   reviewer reads in the PR. The format is software-factory's, described in
+   `docs/plans/README.md` (written by `/factory:init`; if it is missing, read it from
+   `<kit>/templates/plans-readme.md`).
+   - **Where:** one plan document per workstream in the repository, at
+     `docs/plans/<workstream>.md` (the `CONTRACT_GLOBS` of the config). Reuse an existing
+     one when this work continues its workstream; otherwise write a new one with:
+     a **Plan at a Glance** (Problem, Goal, In scope, Out of scope, Approach, First task),
+     **Locked decisions** (a table of the choices made in the design), an **Execution
+     plan** (milestones and their tasks) and **Task Contracts**: a fenced `yaml` list.
+   - **One contract per issue**, so one per part of a split. `id` is the workstream's
+     short name and a two-digit number (`csv-export-t01`), unique across plans.
+     - `goal`: the one observable deliverable of this issue.
+     - `spec_refs`: the spec path and heading anchors the issue implements.
+     - `depends_on`: for a split, the id of the part before (part 1: `[]`); also any task
+       of an earlier workstream that must be merged first.
+     - `non_goals`: what this issue must not do, from the spec's out-of-scope items and
+       the other parts' work ("Excel export (t02)").
+     - `acceptance`: observable conditions, one per line, each one a reviewer or a test
+       can check. These replace `done_when` unless the human wants a shorter one.
+     - `verification`: commands that only read or test and prove the acceptance, such as
+       the new test file (`npm test -- test/export.test.ts`, `go test ./internal/export/`).
+       The runner runs each one itself after the gates. Nothing that reaches outside the
+       worktree (`gh`, `git push`, `curl`, `sudo`): such steps are done by hand.
+     - `risk`: `low`, `medium` or `high`; and, when they help, `scope` (the paths from the
+       size estimate), `invariants`, `edge_cases`.
+   - **Validate:** `factory-plan validate docs/plans/<workstream>.md`. Fix every error
+     (missing key, placeholder, unknown dependency, refused command) before showing it.
+   - The contracts are part of what the human approves in step 5.
+
+4. **Draft the handoff fields**, then show them to the human in one message:
    - `title`: short and imperative, what a reviewer sees in the PR list. The PR gets a
      `feat:` prefix automatically.
-   - `done_when`: ONE line that a machine or a reader can check. Name the test file or
-     the command and the observable result. "Export works" is not checkable;
-     "`test/export.test.ts` passes and `GET /reports.csv` returns `text/csv` with a header
-     row" is. If you cannot write a checkable one, the plan is not ready: say so.
+   - `done_when`: by default the contract's acceptance criteria (leave `--done-when` out).
+     Give a shorter ONE line only if the human wants it; it must still name the test file
+     or command and the observable result. If the acceptance criteria are not checkable,
+     the plan is not ready: say so.
    - `gate`: `full` by default; `fast` only for docs-only work.
    - `execution`: the method the human chose at the Execution Handoff of `writing-plans`
      (`subagent-driven` or `native`). If they did not choose, ask.
@@ -112,16 +144,19 @@ Copy into the task list:
      stays locked.
    - For a split: one set of fields per part.
 
-4. **Wait for approval** of that draft. Apply any edits the human makes.
+5. **Wait for approval** of the contracts and that draft. Apply any edits the human makes
+   (and validate again after editing a contract).
 
-5. **Create the issue.** The script fills in `<kit>/templates/issue-feature.md` (or the
+6. **Create the issue.** The script fills in `<kit>/templates/issue-feature.md` (or the
    override in the data folder's `templates/`); preview the body with `--dry-run` if the human
    wants to see it.
    ```bash
    factory-feature --spec <spec> --plan <plan> --title "<title>" \
-     --done-when "<done_when>" --gate <gate> --execution <execution> [--no-test] \
-     [--test-change "<path>: <reason>" ...] [--hold]
+     --contract docs/plans/<workstream>.md#<id> --gate <gate> --execution <execution> \
+     [--done-when "<done_when>"] [--no-test] [--test-change "<path>: <reason>" ...] [--hold]
    ```
+   The issue carries the contract, pinned by its hash with the spec and plan: the factory
+   builds from the issue, so it does not wait for the plan document to be committed.
    Add `--hold` if the human wants the issue created but not queued yet.
 
    For a split, create the parts in order. Part 1 is queued; create the later parts with
@@ -129,6 +164,10 @@ Copy into the task list:
    factory branches from the base branch). The human queues part k+1 after merging part
    k, by adding the `factory:ready-to-implement` label to its issue.
 
-6. **Report** the issue URL (for a split: every part, in order, and which one is queued),
+7. **Report** the issue URL (for a split: every part, in order, and which one is queued),
    and that `/factory:run` (on this machine or another one with the factory installed)
-   will pick it up. Do not start implementing in this session.
+   will pick it up. Then the plan document: it is the team's view of the workstream, so
+   suggest committing `docs/plans/<workstream>.md` in a small pull request of its own
+   ("docs: plan <workstream>"), which the team can review while the factory builds. Give
+   the commands; run them only if the human asks. Do not start implementing in this
+   session.

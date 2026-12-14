@@ -14,6 +14,9 @@
 #   --no-test                           work with no behavior change (skips the new-test rule)
 #   --test-change "PATH: REASON"        an existing test the run may change or delete, and why
 #                                       (repeatable; every other existing test stays locked)
+#   --contract PLAN#ID                  the task contract this issue builds (docs/plans/*.md,
+#                                       factory plan validate); pinned with the spec and plan.
+#                                       Without --done-when, its acceptance criteria are done_when
 #   --base BRANCH                       branch to build on (default: local.conf or origin HEAD)
 #   --hold                              create the issue without queueing it
 #   --dry-run                           print the issue body, create nothing
@@ -35,9 +38,9 @@ KIT="$(cd "$(dirname "$SELF")/.." && pwd)"
 load_config
 
 SPEC=""; PLAN=""; TITLE=""; DONE_WHEN=""; GATE="full"; EXECUTION="subagent-driven"
-REQUIRES_TEST=true; BASE="$BASE_BRANCH"; HOLD=0; DRY=0; TEST_CHANGES=()
+REQUIRES_TEST=true; BASE="$BASE_BRANCH"; HOLD=0; DRY=0; TEST_CHANGES=(); CONTRACT=""
 
-usage() { sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//'; }
 need_value() { [ $# -ge 2 ] && [ -n "$2" ] || die "$1 needs a value"; }
 
 while [ $# -gt 0 ]; do
@@ -50,6 +53,7 @@ while [ $# -gt 0 ]; do
     --execution)  need_value "$@"; EXECUTION="$2"; shift 2 ;;
     --test-change) need_value "$@"; TEST_CHANGES+=("$(one_line "$2")"); shift 2 ;;
     --base)       need_value "$@"; BASE="$2"; shift 2 ;;
+    --contract)   need_value "$@"; CONTRACT="$2"; shift 2 ;;
     --no-test)    REQUIRES_TEST=false; shift ;;
     --hold)       HOLD=1; shift ;;
     --dry-run)    DRY=1; shift ;;
@@ -58,8 +62,8 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-[ -n "$SPEC" ] && [ -n "$PLAN" ] && [ -n "$TITLE" ] && [ -n "$DONE_WHEN" ] \
-  || { usage >&2; die "--spec, --plan, --title and --done-when are required"; }
+[ -n "$SPEC" ] && [ -n "$PLAN" ] && [ -n "$TITLE" ] && { [ -n "$DONE_WHEN" ] || [ -n "$CONTRACT" ]; } \
+  || { usage >&2; die "--spec, --plan, --title and --done-when (or --contract) are required"; }
 case "$GATE" in fast|full) ;; *) die "--gate must be fast or full" ;; esac
 case "$EXECUTION" in subagent-driven|native) ;; *) die "--execution must be subagent-driven or native" ;; esac
 
@@ -85,6 +89,19 @@ cd "$ROOT"   # git and gh must act on the served repository, not on the kit clon
 SPEC_REL="$(pr_path "$SPEC_ABS" docs/superpowers/specs)"
 PLAN_REL="$(pr_path "$PLAN_ABS" docs/superpowers/plans)"
 
+# The task contract: validated, then carried in the issue in its canonical form.
+CONTRACT_YAML=""; TASK_ID=""; DEPENDS_ON=""; CONTRACT_REL=""
+if [ -n "$CONTRACT" ]; then
+  case "$CONTRACT" in *'#'*) ;; *) die "--contract needs PLAN#ID, like docs/plans/export.md#export-t01" ;; esac
+  require_cmd node
+  C_FILE="$(abs_existing "${CONTRACT%%#*}" "$ROOT")"; TASK_ID="${CONTRACT#*#}"
+  CONTRACT_YAML="$(node "$KIT/lib/contracts.mjs" yaml "$C_FILE" "$TASK_ID")" || die "--contract $CONTRACT is not a valid task contract (factory plan validate)"
+  C_JSON="$(node "$KIT/lib/contracts.mjs" get "$C_FILE" "$TASK_ID" 2>/dev/null)"
+  DEPENDS_ON="$(jq -r '.depends_on | join(",")' <<<"$C_JSON")"
+  CONTRACT_REL="$(pr_path "$C_FILE" docs/plans)"
+  [ -n "$DONE_WHEN" ] || DONE_WHEN="$(jq -r '.acceptance | join("; ")' <<<"$C_JSON")"
+  refuse_marker_comments "$C_FILE"
+fi
 TITLE="$(one_line "$TITLE")"; DONE_WHEN="$(one_line "$DONE_WHEN")"
 refuse_marker_comments "$SPEC_ABS" "$PLAN_ABS"
 for tc in ${TEST_CHANGES[@]+"${TEST_CHANGES[@]}"}; do check_test_change "$tc" "$BASE"; done
@@ -105,6 +122,11 @@ HANDOFF="$(
   printf 'execution: %s\n' "$EXECUTION"
   printf 'requires_test: %s\n' "$REQUIRES_TEST"
   printf 'base_branch: %s\n' "$BASE"
+  if [ -n "$TASK_ID" ]; then
+    printf 'task_id: %s\n' "$TASK_ID"
+    printf 'depends_on: %s\n' "$DEPENDS_ON"
+    printf 'contract_path: %s\n' "$CONTRACT_REL"
+  fi
   printf 'content_sha256: PENDING\n'
   printf 'created_at: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   printf '```\n'
@@ -112,6 +134,11 @@ HANDOFF="$(
 )"
 SPEC_BLOCK="$(printf '%s\n' "$SPEC_BEGIN"; emit_doc "$SPEC_ABS"; printf '%s\n' "$SPEC_END")"
 PLAN_BLOCK="$(printf '%s\n' "$PLAN_BEGIN"; emit_doc "$PLAN_ABS"; printf '%s\n' "$PLAN_END")"
+CONTRACT_SECTION=""
+if [ -n "$CONTRACT_YAML" ]; then
+  CONTRACT_SECTION="$(printf '## Task contract\n\n`%s` in `%s`. The verifier checks each acceptance criterion; the runner runs each verification command.\n\n%s\n```yaml\n%s\n```\n%s' \
+    "$TASK_ID" "$CONTRACT_REL" "$CONTRACT_BEGIN" "$CONTRACT_YAML" "$CONTRACT_END")"
+fi
 NEEDS_TEST="yes"; [ "$REQUIRES_TEST" = true ] || NEEDS_TEST="no (no behavior change)"
 
 # The layout comes from templates/issue-feature.md (or local/templates/ to override);
@@ -119,8 +146,10 @@ NEEDS_TEST="yes"; [ "$REQUIRES_TEST" = true ] || NEEDS_TEST="no (no behavior cha
 fill_template "$TEMPLATE" "HANDOFF=$HANDOFF" "SPEC=$SPEC_BLOCK" "PLAN=$PLAN_BLOCK" \
   "TITLE=$TITLE" "DONE_WHEN=$DONE_WHEN" "GATE=$GATE" "EXECUTION=$EXECUTION" \
   "REQUIRES_TEST=$NEEDS_TEST" "BASE_BRANCH=$BASE" "SPEC_PATH=$SPEC_REL" "PLAN_PATH=$PLAN_REL" \
-  "TESTS=$TESTS_SECTION" > "$BODY"
+  "TESTS=$TESTS_SECTION" "CONTRACT=$CONTRACT_SECTION" > "$BODY"
 add_test_changes "$BODY" "$TESTS_SECTION"
+# A template without {{CONTRACT}} (an override from before contracts) gets it at the end.
+[ -z "$CONTRACT_SECTION" ] || grep -Fxq "$CONTRACT_BEGIN" "$BODY" || printf '\n%s\n' "$CONTRACT_SECTION" >> "$BODY"
 
 # Hash exactly what the runner will extract, so the two can never disagree.
 finish_issue_body "$BODY" feature

@@ -11,6 +11,8 @@ worktree only.
 - Done when: {{DONE_WHEN}}
 - Branch `{{BRANCH}}` is already checked out at this worktree. Base commit: `{{IMPL_BASE}}`.
 
+{{CONTRACT_NOTE}}
+
 {{TOOLS_NOTE}}
 
 ## How

@@ -1,8 +1,8 @@
 ---
 name: new
-description: Starts any new piece of work for the local factory from a one-line description and ends with one GitHub issue the factory can build unattended. Decides whether it is a feature or a bug; for a feature it runs superpowers brainstorming and writing-plans with the human, for a bug it gathers evidence the superpowers systematic-debugging way and has the human confirm the expected behavior; then it drafts the issue from the kit's templates and creates it only after approval. Use when the human types /factory:new with a description, a bug link, or approved spec and plan paths, or wants work queued for the factory.
+description: Starts any new piece of work for the local factory from a one-line description and ends with one GitHub issue the factory can build unattended. Decides whether it is a feature or a bug; for a feature it runs superpowers brainstorming and writing-plans with the human and writes the task contracts in docs/plans/, for a bug it gathers evidence the superpowers systematic-debugging way and has the human confirm the expected behavior; then it drafts the issue from the kit's templates and creates it only after approval. Use when the human types /factory:new with a description, a bug link, or approved spec and plan paths, or wants work queued for the factory.
 argument-hint: "<what you want, in a sentence> | <bug link> | <spec and plan paths>"
-allowed-tools: Bash(factory-feature *) Bash(factory-bug *) Bash(factory-status *) Bash(factory-tools show *) Bash(gh issue view *) Bash(git log *) Bash(git status *) Bash(git rev-parse *) Bash(ls *) Read Glob Grep Write
+allowed-tools: Bash(factory-feature *) Bash(factory-bug *) Bash(factory-plan *) Bash(factory-status *) Bash(factory-tools show *) Bash(gh issue view *) Bash(git log *) Bash(git status *) Bash(git rev-parse *) Bash(ls *) Read Glob Grep Write
 ---
 
 # Factory: new work

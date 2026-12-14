@@ -6,6 +6,8 @@ the factory to one repository.
 ## Contents
 
 - [Settings](#settings)
+- [Shared settings](#shared-settings)
+- [Languages](#languages)
 - [Where everything lives](#where-everything-lives)
 - [What reaches GitHub](#what-reaches-github)
 - [Specs, plans and bug reports](#specs-plans-and-bug-reports)
@@ -33,9 +35,12 @@ for machine settings such as `WORKTREE_ROOT`, in `~/.factory-hub/config.conf`.
 | `ALLOWED_AUTHORS` | your `gh` account | Who may write and edit issues, approve root causes and steer fixes |
 | `PROTECTED_GLOBS` | `.factory/** .claude/** .github/workflows/** **/migrations/** **/*.sql .env*` | Paths never changed unattended |
 | `TESTS_ARE_LOAD_BEARING` | `true` | A run may add tests, never modify, rename or delete an existing one, except those its issue lists under [Tests that may change](how-it-works.md#existing-tests-that-may-change). `false` lets the agents change existing tests where the approved input changes the behavior they pin |
-| `TEST_FILES_CMD` | `npm test --` | Command that runs a few given test files |
-| `REQUIRED_FAST` / `REQUIRED_FULL` | `types lint` / `types lint test` | Gates that must pass |
-| `GATE_CMD_TYPES`, `_LINT`, `_TEST`, `_BUILD` | empty (detected) | Override a detected gate command |
+| `LANGUAGE` | detected | `node`, `go`, `rust` or `python`: picks the defaults of the next four rows ([languages](#languages)) |
+| `TEST_FILE_REGEX` | the language's | Which files are tests (Node: `test/`, `*.test.ts`...; Go: `*_test.go`; Rust: `tests/*.rs`; Python: `test_*.py`, `*_test.py`, `tests/`) |
+| `TEST_FILES_CMD` | the language's | Command that runs a few given test files (Node: `npm test --`) |
+| `REQUIRED_FAST` / `REQUIRED_FULL` | `types lint` / `types lint test` | Gates that must pass (`lint` / `lint test` for Python without mypy) |
+| `GATE_CMD_TYPES`, `_LINT`, `_TEST`, `_BUILD` | the language's (Node: detected from `package.json`) | Override a gate command |
+| `CONTRACT_GLOBS` | `docs/plans/*.md` | The plans that hold [task contracts](how-it-works.md#task-contracts) |
 | `SPEC_IN_PR` / `REMOTE_CLAIM` | `true` / `true` | See [what reaches GitHub](#what-reaches-github) |
 | `ALLOW_TOOLS_ON_PUBLIC_REPO` | `false` | Allow read-only production tools on a public repository |
 | `FEATURE_BRANCH_PREFIX` / `BUG_BRANCH_PREFIX` | `factory/feat-` / `factory/fix-` | Branch names |
@@ -63,6 +68,50 @@ for machine settings such as `WORKTREE_ROOT`, in `~/.factory-hub/config.conf`.
 | Branch | `factory/feat-N` | `factory/fix-N` |
 | Worktree | `~/factory-worktrees/<owner__repo>/feat-N` | `~/factory-worktrees/<owner__repo>/fix-N` |
 | PR title | `feat: ...` | `fix: ...` |
+
+## Shared settings
+
+The repository can carry settings that everyone who builds it shares, committed with the
+code: `.factory/config.conf` at its root. `/factory:init` (or `factory init --shared`)
+writes it from the detected language, with the plan format in `docs/plans/README.md` and a
+short section in `AGENTS.md`, for you to review and commit.
+
+It is **read, never run as a script**: only `KEY=VALUE` lines, values taken as written
+(`"double"` with `\"`, `'single'` or bare up to a `#` comment), no `$(...)` or variable
+expansion. And only these keys, which describe the repository rather than a person or a
+machine:
+
+`LANGUAGE`, `BASE_BRANCH`, `MAX_REVIEW`, `MAX_CHANGED_LINES`, `MAX_TEST_LINES`,
+`MAX_DELETED_LINES`, `GENERATED_GLOBS`, `MAX_ROUNDS`, `PROTECTED_GLOBS`, `TEST_FILE_REGEX`,
+`TEST_FILES_CMD`, `REQUIRED_FAST`, `REQUIRED_FULL`, `GATE_CMD_TYPES`, `GATE_CMD_LINT`,
+`GATE_CMD_TEST`, `GATE_CMD_BUILD`, `BASELINE_GATES`, `SETUP_CMD`, `SPEC_IN_PR`,
+`CONTRACT_GLOBS`.
+
+Any other key is ignored with a note: who may queue work (`ALLOWED_AUTHORS`), whose review
+comments count, tools, budgets, models and the watch stay in each person's hub, so a
+commit to the repository cannot widen what the factory trusts. `PROTECTED_GLOBS` there
+**adds** paths to the kit's protected list; it cannot remove one. The agents never change
+`.factory/**` (a protected path): a person does, in a normal pull request. The file is read
+from the checkout the factory is registered with, so pull before a run picks up a change.
+
+## Languages
+
+`LANGUAGE` (empty = detected from the repository's root: `package.json`, then `go.mod`,
+`Cargo.toml`, `pyproject.toml`/`setup.py`/`requirements.txt`) fills in each of these that
+no config file sets:
+
+| | Node | Go | Rust | Python |
+|---|---|---|---|---|
+| types | `typecheck` script, or `tsc --noEmit` | `go build ./...` | `cargo check --all-targets` | `mypy .` when `[tool.mypy]` or `mypy.ini` exists |
+| lint | `lint` script | `go vet ./...` | `cargo clippy --all-targets -- -D warnings` | `ruff check .` |
+| test | `test` script | `go test ./...` | `cargo test` | `python -m pytest -q` |
+| test files | `test/`, `tests/`, `__tests__/`, `*.test.*`, `*.spec.*` | `*_test.go` | `tests/**/*.rs` | `tests/`, `test_*.py`, `*_test.py` |
+| `TEST_FILES_CMD` | `npm test --` | `factory-test-files go` (its packages) | `factory-test-files cargo` (`--test` per file) | pytest |
+
+With `uv.lock` or `poetry.lock`, Python commands run through `uv run` or `poetry run`. A
+repository with both `package.json` and another language is Node unless `LANGUAGE` says
+otherwise. These are starting points: set the commands your CI really runs (`go test -race
+./...`, a clippy ratchet) in `.factory/config.conf`.
 
 ## Where everything lives
 
@@ -181,14 +230,16 @@ overrides when the history shows the agents keep missing the same rule; see [his
 ```mermaid
 flowchart LR
     A["Defaults<br/>in the code"] --> B["defaults.conf<br/>in the plugin"]
-    B --> M["~/.factory-hub/config.conf<br/>this machine"]
+    B --> S[".factory/config.conf<br/>in the repository, shared<br/>(some keys only)"]
+    S --> M["~/.factory-hub/config.conf<br/>this machine"]
     M --> C["repos/&lt;owner__repo&gt;/config.conf<br/>this repository"]
     C --> D["Environment<br/>FACTORY_CLAUDE_BIN, FACTORY_WORKTREE_ROOT"]
     D --> E(["Final value"])
 ```
 
 The hub itself moves only with the `FACTORY_HUB_DIR` environment variable: its location
-is needed before any config file can be read.
+is needed before any config file can be read. Last, the [language](#languages) fills in
+the test layout and gate settings that are still empty.
 
 ## Team setup
 
@@ -197,6 +248,11 @@ version in `plugin.json` with a tag, so a team stays on one version until each p
 `claude plugin update`. To pin a team to a version, see
 [Versions and updates](https://code.claude.com/docs/en/plugins/loading.md#versions-and-updates)
 in the Claude Code documentation. Each person's hub and worktrees stay on their machine.
+
+What the team shares lives in the repository: the [shared settings](#shared-settings)
+(gates, test layout, limits) and the plans with their [task contracts](how-it-works.md#task-contracts)
+in `docs/plans/`. Run `/factory:init` once and commit what it writes; every machine that
+builds then uses the same gates.
 
 ## Permissions for superpowers scripts
 

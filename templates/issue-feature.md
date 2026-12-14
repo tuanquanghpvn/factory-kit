@@ -14,6 +14,8 @@
 | **Needs a new test** | {{REQUIRES_TEST}} |
 | **Base branch** | `{{BASE_BRANCH}}` |
 
+{{CONTRACT}}
+
 ## Spec
 
 <details><summary><code>{{SPEC_PATH}}</code></summary>

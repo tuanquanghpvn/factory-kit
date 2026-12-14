@@ -56,6 +56,10 @@ straight to it:
    most: `ALLOWED_AUTHORS` (empty means the signed-in `gh` user), `BASE_BRANCH`,
    `TEST_FILES_CMD`. Edit only what they ask for.
 
+   On a repository a team shares, or one that is not Node: offer `/factory:init`, which
+   writes the files the team commits (`.factory/config.conf` with the gates of the
+   detected language, the plan format, a section in `AGENTS.md`).
+
 5. **Read-only tools (optional).** Offer them; if wanted, follow [tools.md](tools.md).
 
 6. **On the machine that builds: the watch (optional).** Offer to let the factory run by

@@ -11,6 +11,7 @@ two-phase bug flow, and the loop of work, checks and verification that both flow
 - [Feature flow](#feature-flow)
 - [Bug flow: investigate, then fix](#bug-flow-investigate-then-fix)
 - [The work, check, verify loop](#the-work-check-verify-loop)
+- [Task contracts](#task-contracts)
 - [The pull request description](#the-pull-request-description)
 - [Existing tests that may change](#existing-tests-that-may-change)
 - [Review loop: you request changes on the PR](#review-loop-you-request-changes-on-the-pr)
@@ -334,6 +335,50 @@ Problems fall into two kinds:
 The implementer, fixer, investigator and verifier are **separate `claude` processes**, not
 subagents of one session.
 
+## Task contracts
+
+A task contract is a short, checkable agreement about one issue: what it delivers, what it
+must not do, how to tell that it is done, and how risky it is. `/factory:new` writes one
+per issue with you, after the plan, in a plan document of the repository
+(`docs/plans/<workstream>.md`, `CONTRACT_GLOBS`). The format is
+[software-factory's](https://github.com/PaddyMc/software-factory), so a plan works in
+either factory:
+
+```yaml
+- id: export-t01
+  goal: "CSV export of the reports table"
+  spec_refs: ["docs/specs/export.md#csv"]
+  depends_on: []
+  non_goals: ["Excel export"]
+  acceptance:
+    - "GET /reports.csv returns text/csv with a header row"
+  verification: ["npm test -- test/export.test.ts"]
+  risk: low
+```
+
+Eight keys are required; `scope`, `invariants` and `edge_cases` are optional; any other key
+is reported and ignored. `factory plan validate` checks them: the keys, unique ids,
+dependencies that exist and do not loop, no placeholder (`TODO`, `<NAME>`), and no
+verification command that reaches outside the worktree (`gh`, `git push`, `curl`, `ssh`,
+`sudo`...). The YAML read is a small safe subset (strings, lists, `>` and `|` blocks);
+anything else is an error with its line.
+
+`factory-feature --contract docs/plans/x.md#x-t01` puts the contract in the issue, pinned
+by the same hash as the spec and plan, and records `task_id` and `depends_on` in the
+handoff block. Without `--done-when`, the acceptance criteria are `done_when`. The factory
+builds from the issue, so the plan document can be committed (and reviewed by the team)
+on its own schedule.
+
+What a contract changes in a run:
+
+| Key | Used by |
+|---|---|
+| `goal`, `acceptance`, `non_goals`, `scope`, `invariants`, `edge_cases` | The implementer and the verifier, as binding input. The verifier checks each acceptance criterion by number; an unmet one rejects, and work in a non-goal is a scope finding |
+| `verification` | The runner: after green gates, it runs each command in the worktree itself and needs exit 0 (`CONTRACT_VERIFY:`). A failing command is fed back like red gates |
+| `non_goals` | The PR's **Out of scope** |
+| `risk`, the whole contract | The PR's **How it was checked**, and the contract folded in the PR |
+| `depends_on` | Recorded on the issue, for the order of work |
+
 ## The pull request description
 
 A draft PR is written for the person who reviews it, in the order they need it. What a
@@ -346,7 +391,7 @@ folded.
 | `Closes #N` | the runner | Closes the issue on merge (and `Fixes #original` for a bug) |
 | **What & why** | the verifier | What changes for a user or maintainer, and the problem it solves |
 | **Changes** | the verifier | At most five bullets, each naming its main files |
-| **Out of scope** | the runner, from the spec | The spec's `Non-goals` (or `Out of scope`) section, when it has one |
+| **Out of scope** | the runner, from the task contract or the spec | The contract's `non_goals`; without a contract, the spec's `Non-goals` (or `Out of scope`) section |
 | **What to check** | the verifier | What a human should look at before merging: open decisions, risky code with `file:line`, `[minor]` findings, follow-ups, the plan's "Review Focus" items |
 | **How it was checked** | the runner | The gates line, the test proof, the verifier's verdict and round, `done_when`, the diff size; for a bug, the reproduction |
 | Root cause (bugs) | the investigator, approved by you | As posted on the issue |

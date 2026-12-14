@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# factory-test-files KIND FILE... - run only these test files, for test runners that take
+# packages or targets rather than files. The runner uses it (TEST_FILES_CMD) to prove that
+# new tests fail without the change.
+#
+#   factory-test-files go FILE...      go test on the packages (directories) of the files
+#   factory-test-files cargo FILE...   cargo test --test NAME for each tests/NAME.rs; a file
+#                                      deeper under tests/ runs every integration test
+#
+# Run it from the repository (or worktree) root. Extra environment and flags: none; set
+# TEST_FILES_CMD to your own command when these are not enough.
+
+set -uo pipefail
+kind="${1:-}"; [ $# -gt 0 ] && shift
+[ $# -gt 0 ] || { echo "usage: factory-test-files go|cargo FILE..." >&2; exit 2; }
+
+case "$kind" in
+  go)
+    pkgs=()
+    for f in "$@"; do
+      d="$(dirname "$f")"; p="./$d"; [ "$d" = . ] && p="."
+      case " ${pkgs[*]-} " in *" $p "*) ;; *) pkgs+=("$p") ;; esac
+    done
+    echo "go test ${pkgs[*]}"
+    exec go test "${pkgs[@]}" ;;
+  cargo)
+    args=(); all=0
+    for f in "$@"; do
+      case "$f" in
+        tests/*/*) all=1 ;;
+        tests/*.rs) n="$(basename "$f" .rs)"; args+=(--test "$n") ;;
+        *) all=1 ;;
+      esac
+    done
+    if [ "$all" -eq 1 ] || [ ${#args[@]} -eq 0 ]; then echo "cargo test --tests"; exec cargo test --tests; fi
+    echo "cargo test ${args[*]}"
+    exec cargo test "${args[@]}" ;;
+  *) echo "factory-test-files: unknown kind '$kind' (go or cargo)" >&2; exit 2 ;;
+esac

@@ -14,6 +14,8 @@ a human reviewer yet.
   - `{{PROOF_LINE}}`
   - {{DIFF_STATS}}
 
+{{CONTRACT_NOTE}}
+
 {{TOOLS_NOTE}}
 
 {{REVIEW_CHECKLIST}}
@@ -30,7 +32,10 @@ not commit messages or comments that describe it.
 1. **Spec compliance.** For each requirement in the spec and each task in the plan: is it
    implemented? If something is missing, is the omission harmless? Is anything built that
    the spec does not ask for?
-2. **Done when, and the plan's own verification.** Is `done_when` literally true? Run the
+2. **Done when, the contract's acceptance criteria, and the plan's own verification.** If
+   there is a task contract above, check each acceptance criterion by its number and say
+   in one line how you checked it; an unmet one is `[important]`, and work that does one
+   of its non-goals is a scope finding. Is `done_when` literally true? Run the
    narrowest command that shows it, such as the specific test file. The plan lists
    verification steps for its tasks (commands with their expected output): run the ones
    that only read or test, and compare. A mismatch is a finding. You may run tests and

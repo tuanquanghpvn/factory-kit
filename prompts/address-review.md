@@ -13,6 +13,8 @@ asked for changes. Address their review on branch `{{BRANCH}}`, in this worktree
 - The PR so far: `git diff {{IMPL_BASE}}..HEAD`. The branch is at the PR's current head
   `{{REVIEW_HEAD}}`, including any commits the human pushed.
 
+{{CONTRACT_NOTE}}
+
 {{TOOLS_NOTE}}
 
 ## How
