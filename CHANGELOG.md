@@ -4,7 +4,7 @@ All notable changes, newest first. Versions follow [semver](https://semver.org/)
 version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 `factory--v<version>`.
 
-## Unreleased
+## 4.0.0 - 2026-12-14
 
 ### Breaking
 
@@ -42,7 +42,7 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
   contract depends on another task waits (no claim, `factory run` exits 8) until that
   task has a PR, then builds on top of it: its PR targets that branch and shows only its
   own changes. The parts of a split are all queued at once instead of held. `factory
-  restack` (run by the watch) replays a stacked PR when its base gets new commits, retargets
+  restack` (run by the loop) replays a stacked PR when its base gets new commits, retargets
   it when the base merges with a merge commit, and replays only its own commits onto the
   trunk after a squash merge (`git rebase --onto`), re-running the gates and force-pushing
   with a lease; a conflict changes nothing and is reported once. `STACKING=false` waits
