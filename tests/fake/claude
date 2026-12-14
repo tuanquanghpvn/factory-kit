@@ -207,7 +207,38 @@ FACTORY_IMPLEMENT: status=done"
     esac ;;
   verifier)
     [ ! -f "$CTX/code-reviewer.md" ] || cp "$CTX/code-reviewer.md" "$D/verifier-$n.checklist"
+    # An accepting verifier writes the PR summary (a draft first, then the final one),
+    # except in the no-summary scenario.
+    if [ -f "$CTX/bug.md" ]; then
+      sum="TITLE: fix: Convert numeric strings before adding them in add()
+## What & why
+add() concatenated numeric strings instead of adding them. It now converts both
+arguments with Number(), where the bad value enters.
+## Changes
+- \`src/math.js\`: add() converts its arguments
+## What to check
+- \`src/math.js:1\` Number('') is 0: the bug report does not say what empty input should do"
+    else
+      sum="TITLE: Multiply two numbers with mul()
+## What & why
+Adds \`mul(a, b)\` next to \`add\`, so callers can multiply without a loop.
+## Changes
+- \`src/math.js\`: new \`mul\`, exported with \`add\`
+- \`test/mul.test.js\`: positive, zero and negative factors
+## What to check
+- \`src/math.js:2\` no overflow handling; the spec does not ask for it"
+    fi
     reply="1. [minor] src/math.js:2 fine.
+FACTORY_SUMMARY: begin
+TITLE: a first draft
+## What & why
+draft
+FACTORY_SUMMARY: end
+FACTORY_SUMMARY: begin
+$sum
+FACTORY_SUMMARY: end
+FACTORY_VERIFY: verdict=accepted"
+    [ "$SC" != no-summary ] || reply="1. [minor] src/math.js:2 fine.
 FACTORY_VERIFY: verdict=accepted"
     if [ "$SC" = reject-once ] && [ "$n" -eq 1 ]; then
       reply="1. [blocker] src/math.js:2 mul ignores the overflow case named in the spec.

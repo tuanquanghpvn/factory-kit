@@ -1,16 +1,14 @@
 Closes #{{ISSUE}}{{ORIGIN_LINE}}
 
-> Draft opened by the local factory. A human reviews it and decides; the factory never merges.
-
-## Bug
-
-{{TITLE}}. Done when: {{DONE_WHEN}}
+{{SUMMARY_REGION}}
 
 ## Root cause ({{ROOTCAUSE_STATUS}})
 
 {{ROOTCAUSE}}
 
-## Evidence (produced by the runner, not by the agent)
+{{TEST_CHANGES}}
+
+<details><summary>Evidence, as the runner recorded it when it opened this PR</summary>
 
 ```text
 {{REPRO_LINE}}
@@ -23,14 +21,20 @@ FACTORY_VERIFY: verdict=accepted (fresh session, round {{ROUND}} of {{MAX_ROUNDS
 - Fix diff: {{DIFF_STATS}}
 - Run `{{RUN_ID}}`, logs on the machine that ran it: `{{RUN_DIR}}`
 
-{{TEST_CHANGES}}
+</details>
 
-## Verifier findings
+<details><summary>The verifier's report</summary>
 
 {{VERIFY_FINDINGS}}
 
-## Fixer's summary (the author's own account: weigh it accordingly)
+</details>
+
+<details><summary>The fixer's notes (the author's own account: weigh it accordingly)</summary>
 
 {{IMPL_SUMMARY}}
+
+</details>
+
+<sub>Draft opened by the local factory. A human reviews it and decides; the factory never merges.</sub>
 
 <!-- factory-pr:v1 impl_base={{IMPL_BASE}} base_sha={{BASE_SHA}} locked_tests={{LOCKED_CSV}} -->

@@ -4,6 +4,21 @@ All notable changes, newest first. Versions follow [semver](https://semver.org/)
 version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 `factory--v<version>`.
 
+## Unreleased
+
+### Changed
+
+- **A PR description written for the reviewer.** The draft PR now opens with what changed
+  and why, the main changes, what is out of scope (the spec's non-goals), what to check
+  before merging (with `file:line`) and how it was checked. The verifier, a session that
+  never saw the author's reasoning, writes the summary and the PR title; without one, the
+  runner builds it from the diff and says so. The runner's evidence, the verifier's
+  report and the implementer's notes are folded below it
+  ([the pull request description](docs/how-it-works.md#the-pull-request-description)).
+- **The description follows the review.** After the factory addresses your comments, it
+  rebuilds that top part for the whole PR as it is now, instead of only commenting. PRs
+  opened by an older factory keep their description.
+
 ## 3.0.0 - 2026-12-14
 
 ### Breaking
