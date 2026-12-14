@@ -34,7 +34,7 @@ flowchart LR
         RC["Root cause comment<br/>fix-review"]
         PR["Draft PR<br/>with evidence"]
     end
-    subgraph MAC["The machine that builds, /factory:run"]
+    subgraph MAC["The machine that builds<br/>/factory:run N, or /factory:loop start"]
         WORK["Implement or fix<br/>in its own worktree"]
         INV["Bug: investigate<br/>failing regression test"]
         CHK["Deterministic checks<br/>+ fresh verifier"]

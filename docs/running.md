@@ -11,7 +11,7 @@ pull request is [`/factory:code-review`](#code-review-factorycode-review).
 ## Contents
 
 - [From a Claude session: `/factory:run`](#from-a-claude-session-factoryrun)
-- [From a terminal: `factory batch` and `factory run`](#from-a-terminal-factory-batch-and-factory-run)
+- [From a terminal: `factory loop`, `factory batch` and `factory run`](#from-a-terminal-factory-loop-factory-batch-and-factory-run)
 - [How a batch behaves](#how-a-batch-behaves)
 - [The loop: working by itself](#the-loop-working-by-itself)
 - [Dependent tasks and stacked pull requests](#dependent-tasks-and-stacked-pull-requests)
@@ -63,16 +63,20 @@ for each issue, 3 worktree, 4 claim, 5 and 6 bug investigation and its checks, 7
 implementer or fixer, 8 deterministic checks, 9 fresh verifier, 10 draft PR. The number
 after the dot is the round (`8.2` = checks, round 2).
 
-## From a terminal: `factory batch` and `factory run`
+## From a terminal: `factory loop`, `factory batch` and `factory run`
 
 ```bash
-factory batch start --all             # every ready issue, one at a time
+factory loop start                    # work by itself in this repository (what is ready runs now)
+factory loop stop [--now] [--all]     # stop here (running issues finish, or --now); --all: everywhere
+factory loop status                   # on or off, paused, the last check
+
+factory batch start --all             # one pass: every ready issue, one at a time, then it stops
 factory batch start 12 14 --parallel 2
 factory batch status                  # running: issue, step, time; queue; results
 factory batch wait                    # block until the batch ends
 factory batch log 12
 factory batch review 57               # you reviewed PR 57 (or issue 57): address the comments
-factory stop [--now]                  # every batch and review on this machine; pauses the loop
+factory stop [--now]                  # = factory loop stop --all [--now]
 
 factory run                           # one issue, in the foreground: the oldest ready one
 factory run 12                        # ... or this one
