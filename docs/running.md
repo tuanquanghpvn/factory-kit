@@ -77,6 +77,9 @@ factory stop [--now]                  # every batch and review on this machine; 
 factory run                           # one issue, in the foreground: the oldest ready one
 factory run 12                        # ... or this one
 factory run --dry-run 12              # check the issue, change nothing
+
+factory restack [--dry-run]           # stacked PRs whose base moved or merged (the watch does it too)
+factory plan validate                 # the task contracts in docs/plans/
 ```
 
 On macOS the Mac is kept awake (`caffeinate`) during runs and batches, and a notification

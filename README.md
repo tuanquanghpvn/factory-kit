@@ -109,12 +109,14 @@ Seven commands, one job each:
 /factory:run 12 14                run these issues             /factory:status 12         one issue: where, why
 /factory:run all                  every ready issue            /factory:status 7 days     the numbers
 /factory:code-review 57           review PR 57                 /factory:setup watch       run by itself
+/factory:init                     gates + contracts for a team
 ```
 
 You can also talk normally: "address the comments on 57", "how is it going?", "why was
 12 handed back?", "how are we doing this week?". To stop, in a terminal: `factory stop`
 (or `factory stop --now`). From a terminal, the same scripts run as `factory <command>`:
-`factory batch status`, `factory watch status`, `factory code-review 57`.
+`factory batch status`, `factory watch status`, `factory code-review 57`, `factory plan
+validate` (task contracts), `factory restack` (stacked PRs after a merge).
 
 **Labels do the small things**, from GitHub, even on a phone: `factory:ready-to-implement`
 queues an issue (and approves a bug's root cause), `factory:changes-requested` asks the
@@ -186,7 +188,10 @@ changes you agree with.
   tools. Only the runner pushes the branch and opens the draft PR.
 - **Only your issues run:** issues written or edited by anyone outside `ALLOWED_AUTHORS`
   are refused before anything is written.
-- **What you approved is what runs:** the spec and plan are pinned by a SHA-256 hash.
+- **What you approved is what runs:** the spec, plan and task contract are pinned by a
+  SHA-256 hash, and the runner runs the contract's verification commands itself.
+- **No force push** except `factory restack` moving an open stacked PR onto what it builds
+  on, always with a lease on the commit it read.
 - **No unattended pile-up:** when the PRs and root causes waiting for you reach
   `MAX_REVIEW` (3), the factory stops starting work.
 - **Protected paths** (migrations, CI, `.env*`, `.claude/`) are never changed; such work is handed back to you.

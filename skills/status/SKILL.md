@@ -2,7 +2,7 @@
 name: status
 description: Shows the factory's state, read-only - right now (what needs the human, what runs on this machine and at which step, the watch, the log of one issue) and over time (a dashboard of delivered PRs, merge rate, hand-back reasons and cost, and the run history). Changes nothing. Use when the human types /factory:status, or asks how the factory is doing, what is running, what needs them, why an issue was handed back, what it cost, or about past runs.
 argument-hint: "[days | issue number | history]"
-allowed-tools: Bash(factory-status) Bash(factory-status *) Bash(factory-batch status *) Bash(factory-batch log *) Bash(factory-watch status *) Bash(factory-stats) Bash(factory-stats *) Bash(factory-history list *) Bash(factory-history stats *) Bash(factory-history show *) Bash(factory-history sync *) Bash(factory-history hub *) Read
+allowed-tools: Bash(factory-restack --dry-run*) Bash(factory-status) Bash(factory-status *) Bash(factory-batch status *) Bash(factory-batch log *) Bash(factory-watch status *) Bash(factory-stats) Bash(factory-stats *) Bash(factory-history list *) Bash(factory-history stats *) Bash(factory-history show *) Bash(factory-history sync *) Bash(factory-history hub *) Read
 ---
 
 # Factory: status
@@ -38,6 +38,10 @@ Answer in this order, leaving out what is empty:
    verifier, 10 draft PR; the number after the dot is the round (`8.2` = checks, round 2).
 3. **The watch**, if it is on: paused or not (and why), the last check per repository,
    and the Claude cost of the last 24 hours against `MAX_COST_PER_DAY`.
+4. **Stacked PRs and waiting issues**, when there are any: `factory-restack --dry-run`
+   lists stacked PRs whose base moved or merged (the watch moves them; the human merges
+   from the bottom of a stack up). A ready issue that never starts may wait for a task it
+   depends on: `factory-batch log N` or its last run says which.
 
 Nothing runs here, and the issues are labeled `factory:in-progress`? They run on another
 machine: say so. To stop work, the human runs `factory stop` in a terminal on the machine

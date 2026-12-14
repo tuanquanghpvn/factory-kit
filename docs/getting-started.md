@@ -181,8 +181,9 @@ in mind:
 
 - **Same GitHub account on both:** nothing to do. **Different accounts:** list both in
   `ALLOWED_AUTHORS` on the running machine, or its runner refuses the issues.
-- Each machine has its own hub: set `config.conf`, check `factory gates full`, and repeat
-  the read-only tools on the machine that runs the factory.
+- Each machine has its own hub: check `factory gates full`, and repeat the read-only tools
+  on the machine that runs the factory. Gates and limits that `/factory:init` put in
+  `.factory/config.conf` come with the repository; pull before the first run.
 - **Let machine 2 run by itself:** `/factory:setup watch` there, in each repository it
   should watch ([the watch](running.md#the-watch-running-by-itself)). Then labeling an
   issue `factory:ready-to-implement` on GitHub, from any device, is all it takes.
