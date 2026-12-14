@@ -6,11 +6,14 @@ Closes #{{ISSUE}}
 
 {{TEST_CHANGES}}
 
+{{CONTRACT_DETAILS}}
+
 <details><summary>Evidence, as the runner recorded it when it opened this PR</summary>
 
 ```text
 {{GATES_LINE}}
 {{PROOF_LINE}}
+{{CONTRACT_LINE}}
 FACTORY_VERIFY: verdict=accepted (fresh session, round {{ROUND}} of {{MAX_ROUNDS}})
 ```
 

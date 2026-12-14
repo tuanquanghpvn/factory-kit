@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# gates.sh [fast|full] - deterministic verdict for a Node/TypeScript repository.
+# gates.sh [fast|full] - deterministic verdict for a repository: Node scripts from
+# package.json, or the commands of its language (GATE_CMD_*, set by the language preset).
 #
 #   fast  types + lint            (seconds; run on every edit)
 #   full  + test, + build if any  (the level required before a PR)

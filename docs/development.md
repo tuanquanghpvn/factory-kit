@@ -14,7 +14,9 @@ factory-kit/
   defaults.conf              defaults (don't edit in an install; values go in the hub's config.conf)
   bin/factory                the terminal command: `factory <command>` runs bin/factory-<command>
   bin/factory-init           set a repository up; --migrate moves an install from before the plugin
-  bin/factory-feature        spec + plan -> feature issue, hash-pinned
+  bin/factory-feature        spec + plan (+ task contract) -> feature issue, hash-pinned
+  bin/factory-plan           task contracts: validate, list, show
+  bin/factory-test-files     run a few test files where the runner takes packages (go, cargo)
   bin/factory-bug            bug report -> bug issue, hash-pinned
   bin/factory-run            the runner: feature, bug investigation, bug fix, review changes
   bin/factory-batch          background runs (one at a time or parallel), status, wait, stop
@@ -28,7 +30,7 @@ factory-kit/
   bin/factory-gates          the gates on your own checkout
   bin/factory-release        release a claim
   bin/factory-labels         create the labels
-  gates.sh                   deterministic verdict for Node/TypeScript
+  gates.sh                   deterministic verdict (Node scripts, or the language's commands)
   prove-test.sh              the new tests must fail without the change
   hooks/guard.sh             role-aware PreToolUse hook (passed with --settings, not a plugin hook)
   settings/*.json            base permissions: implementer (working roles), verifier (and a
@@ -36,14 +38,18 @@ factory-kit/
   prompts/                   feature-implement, bug-investigate, bug-fix, address-review,
                              revise, verify-feature, verify-bug, pr-body-feature, pr-body-bug,
                              code-review
-  templates/                 issue-feature, issue-bug, bug-report: the layout of factory issues
+  templates/                 issue-feature, issue-bug, bug-report: the layout of factory issues;
+                             plans-readme, agents-section: what `factory init --shared` writes
   skills/new/                SKILL.md + feature.md, bug.md          -> /factory:new
   skills/run/                SKILL.md + run.md                      -> /factory:run
   skills/status/             SKILL.md                               -> /factory:status
   skills/code-review/        SKILL.md                               -> /factory:code-review
   skills/improve/            SKILL.md + repo.md, kit.md             -> /factory:improve
   skills/setup/              SKILL.md + tools.md, watch.md          -> /factory:setup
-  lib/common.sh              shared functions: paths, config, GitHub, rendering
+  skills/init/               SKILL.md                               -> /factory:init
+  lib/common.sh              shared functions: paths, config (shared settings, language
+                             presets), GitHub, rendering
+  lib/contracts.mjs          task contracts: a safe YAML subset, validation (node, no deps)
   lib/migrate.sh             moving an install from before the plugin
   install.sh                 only prints the plugin install steps
   tests/run.sh               end-to-end tests

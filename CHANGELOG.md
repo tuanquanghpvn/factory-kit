@@ -6,6 +6,27 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 
 ## Unreleased
 
+### Added
+
+- **Task contracts, in software-factory's format.** `/factory:new` writes one contract per
+  issue in `docs/plans/<workstream>.md` (goal, spec refs, dependencies, non-goals,
+  acceptance, verification, risk; optional scope, invariants, edge cases), and
+  `factory-feature --contract plan.md#id` pins it in the issue. The implementer and the
+  verifier get it as binding input (the verifier checks each acceptance criterion), the
+  runner runs its verification commands itself after the gates, and the PR shows its
+  non-goals and the contract. `factory plan validate|list|show` checks plans; plans written
+  for software-factory validate as they are ([task contracts](docs/how-it-works.md#task-contracts)).
+- **Shared settings in the repository.** `/factory:init` (`factory init --shared`) writes
+  `.factory/config.conf`, `docs/plans/README.md` and a section in `AGENTS.md` for the team
+  to commit, so every machine that builds uses the same gates and test layout. The file is
+  read as plain `KEY=VALUE` data for repository settings only; who may queue work, budgets
+  and tools stay in each person's hub ([shared settings](docs/configuration.md#shared-settings)).
+- **Go, Rust and Python.** `LANGUAGE` (detected from the repository's root) sets the test
+  layout and gate commands: `go build/vet/test` with `*_test.go`, `cargo check/clippy/test`
+  with `tests/*.rs`, `ruff`/`pytest` (and `mypy` when configured) for Python. Before,
+  these repositories needed every `GATE_CMD_*`, `TEST_FILE_REGEX` and `TEST_FILES_CMD` set
+  by hand, or their tests counted as code ([languages](docs/configuration.md#languages)).
+
 ### Changed
 
 - **A PR description written for the reviewer.** The draft PR now opens with what changed

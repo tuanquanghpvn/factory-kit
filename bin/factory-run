@@ -34,6 +34,7 @@ while [ -L "$SELF" ]; do
   case "$LINK" in /*) SELF="$LINK" ;; *) SELF="$(dirname "$SELF")/$LINK" ;; esac
 done
 KIT="$(cd "$(dirname "$SELF")/.." && pwd)"
+PATH="$KIT/bin:$PATH"   # the kit's helpers (factory-test-files) for TEST_FILES_CMD and contracts
 # shellcheck source=../lib/common.sh
 . "$KIT/lib/common.sh"
 load_config
@@ -292,6 +293,15 @@ if [ "$KIND" = feature ]; then
                        native) EXEC_SKILL="executing-plans" ;;
                        *) park_unclaimed "execution must be subagent-driven or native." ;; esac
   case "$REQUIRES_TEST" in true|false) ;; *) park_unclaimed "requires_test must be true or false." ;; esac
+  TASK_ID="$(field task_id)"; DEPENDS_ON="$(field depends_on)"; CONTRACT_PATH="$(field contract_path)"
+  if [ -n "$TASK_ID" ]; then
+    has_block "$CONTRACT_BEGIN" "$CONTRACT_END" < "$RUN_DIR/body.md" || park_unclaimed "task_id is set but the task contract block is missing or broken." invalid_contract
+    extract_block "$CONTRACT_BEGIN" "$CONTRACT_END" < "$RUN_DIR/body.md" | sed '/^```/d' > "$RUN_DIR/contract.yaml"
+    node "$KIT/lib/contracts.mjs" parse-block "$RUN_DIR/contract.yaml" > "$RUN_DIR/contract.json" 2> "$RUN_DIR/contract.err" \
+      || park_unclaimed "The task contract is not valid: $(head -n 3 "$RUN_DIR/contract.err" | tr '\n' ' ')" invalid_contract
+    [ "$(jq -r .id "$RUN_DIR/contract.json")" = "$TASK_ID" ] || park_unclaimed "task_id \`$TASK_ID\` does not match the contract's id." invalid_contract
+    rj --slurpfile c "$RUN_DIR/contract.json" --arg p "$CONTRACT_PATH" '.contract = ($c[0] + {path: $p})'
+  fi
 else
   has_block "$BUG_BEGIN" "$BUG_END" < "$RUN_DIR/body.md" || park_unclaimed "The bug report block is missing or broken."
   ORIGIN="$(field origin_issue)"
@@ -325,6 +335,23 @@ BASE="${ISSUE_BASE:-${BASE_BRANCH:-$(default_base_branch)}}"
 BUG_DIR="$ST/bugs/$ISSUE"
 LOCK="$ST/bugs/$ISSUE.lock"
 ROOTCAUSE_STATUS=""; LOCKED_TESTS=""; REPRO_LINE=""; REVIEW_NOTE=""
+TASK_ID="${TASK_ID:-}"; DEPENDS_ON="${DEPENDS_ON:-}"; CONTRACT_PATH="${CONTRACT_PATH:-}"
+CONTRACT_NOTE=""; CONTRACT_LINE=""
+if [ -n "$TASK_ID" ]; then
+  # What the implementer and the verifier are told: the contract, binding.
+  CONTRACT_NOTE="$(jq -r --arg p "$CONTRACT_PATH" '
+    def items(f): if (f | length) == 0 then "- (none)" else (f | map("- " + .) | join("\n")) end;
+    "## The task contract (approved with the spec; binding)\n\n"
+    + "`\(.id)` in `\($p)`: \(.goal) Risk: \(.risk).\n\n"
+    + "Acceptance criteria, each one must be true:\n"
+    + ([.acceptance | to_entries[] | "\(.key + 1). \(.value)"] | join("\n")) + "\n\n"
+    + "Non-goals, work that does any of these is out of scope:\n" + items(.non_goals) + "\n\n"
+    + "Verification: the runner runs each command itself in the worktree, after the gates, and needs exit 0:\n"
+    + (if (.verification | length) == 0 then "- (none)" else (.verification | map("- `" + . + "`") | join("\n")) end)
+    + (if .scope then "\n\nScope, the paths this task should touch:\n" + items(.scope) else "" end)
+    + (if .invariants then "\n\nInvariants, what must stay true:\n" + items(.invariants) else "" end)
+    + (if .edge_cases then "\n\nEdge cases the tests must cover:\n" + items(.edge_cases) else "" end)' "$RUN_DIR/contract.json")"
+fi
 
 # gather_review SINCE : the review of the open PR by people in ALLOWED_AUTHORS, written
 # after SINCE (when the factory last handed the PR over), numbered R1..Rn
@@ -759,7 +786,7 @@ render_prompt() {
     "IMPL_BASE=$IMPL_BASE" "GATES=$GATES" "GATE_LEVEL=$GATE_LEVEL" "TEST_RULE=$TEST_RULE" \
     "TEST_CHANGES_NOTE=$TEST_CHANGES_NOTE" \
     "PROTECTED=$PROTECTED_GLOBS" "MAX_LINES=$MAX_CHANGED_LINES" "MAX_TEST_LINES=$MAX_TEST_LINES" "MAX_DELETED_LINES=$MAX_DELETED_LINES" "MAX_ROUNDS=$MAX_ROUNDS" \
-    "CONTEXT_DIR=$CONTEXT_DIR" "TOOLS_NOTE=$TOOLS_NOTE" "BASE_SHA=${BASE_SHA:-}" \
+    "CONTEXT_DIR=$CONTEXT_DIR" "TOOLS_NOTE=$TOOLS_NOTE" "BASE_SHA=${BASE_SHA:-}" "CONTRACT_NOTE=$CONTRACT_NOTE" \
     "LOCKED_CSV=$(printf '%s' "${LOCKED_TESTS:-}" | paste -sd ',' -)" "$@"
   render "$(kit_file "$tpl")" "$@" > "$out"
 }
@@ -955,6 +982,33 @@ note_approved_test_change() {
 
 # run_checks ROUND : the deterministic gate after a feature implementation or a bug fix.
 # -> CHECK_RESULT=pass|fix|fatal, CHECK_REPORT, GATES_LINE, PROOF_LINE, DIFF_STATS
+# contract_verify ROUND : runs the contract's verification commands in the worktree, as
+# the gates run; sets CONTRACT_LINE. A failing command is fed back to the agent.
+contract_verify() {
+  local round="$1" log="$RUN_DIR/contract-verify-$1.log" n=0 passed=0 failed="" c rc
+  : > "$log"
+  while IFS= read -r c; do
+    [ -n "$c" ] || continue
+    n=$((n + 1))
+    printf '\n=== verification %s: %s ===\n' "$n" "$c" >> "$log"
+    rc=0; (cd "$WT" && CI=1 bash -c "$c") >> "$log" 2>&1 || rc=$?
+    if [ "$rc" -eq 0 ]; then passed=$((passed + 1)); printf 'PASS (exit 0)\n' >> "$log"
+    else failed="$failed"$'\n'"- \`$c\` exited $rc"; printf 'FAIL (exit %s)\n' "$rc" >> "$log"; fi
+  done < <(jq -r '.verification[]' "$RUN_DIR/contract.json")
+  # Verification may build or write caches: leave the worktree as the agent committed it.
+  if [ -n "$(git -C "$WT" status --porcelain)" ]; then
+    git -C "$WT" checkout -q -- . 2>/dev/null || true; git -C "$WT" clean -q -fd >/dev/null 2>&1 || true
+  fi
+  if [ -z "$failed" ]; then CONTRACT_LINE="CONTRACT_VERIFY: status=PASSED commands=$n"
+  else CONTRACT_LINE="CONTRACT_VERIFY: status=FAILED commands=$n passed=$passed"; fi
+  log "  $CONTRACT_LINE"
+  [ -z "$failed" ] || fix contract_verification_failed "The task contract's verification commands must pass, and these did not:$failed
+Last output:
+\`\`\`
+$(tail -n 40 "$log")
+\`\`\`"
+}
+
 run_checks() {
   local round="$1" report="$RUN_DIR/checks-$1.md" ns="$RUN_DIR/name-status-$1.txt"
   local st a b p g new_tests="" bad_tests="" locked_changed="" prot="" dirty prove_tests
@@ -1032,6 +1086,11 @@ $(tail -n 60 "$RUN_DIR/gates-$round.log")
 \`\`\`"
        done_; return ;;
   esac
+
+  if [ -n "$TASK_ID" ]; then
+    contract_verify "$round"
+    [ "$CHECK_RESULT" = pass ] || { done_; return; }
+  fi
 
   prove_tests="$new_tests"
   [ "$PHASE" = fix ] && prove_tests="$LOCKED_TESTS"$'\n'"$new_tests"
@@ -1207,7 +1266,10 @@ pr_summary_region() {
   fi
   [ -n "$check" ] || check="Nothing flagged."
   scope=""
-  if [ "$KIND" = feature ] && [ -f "$WT/$SPEC_PATH" ]; then
+  if [ -n "$TASK_ID" ]; then
+    scope="$(jq -r '.non_goals[]? | "- " + .' "$RUN_DIR/contract.json" | bullets 8 "the task contract below")"
+  fi
+  if [ -z "$scope" ] && [ "$KIND" = feature ] && [ -f "$WT/$SPEC_PATH" ]; then
     scope="$(summary_section "Non-goals" < "$WT/$SPEC_PATH" | bullets 5 "\`$SPEC_PATH\`")"
     [ -n "$scope" ] || scope="$(summary_section "Out of scope" < "$WT/$SPEC_PATH" | bullets 5 "\`$SPEC_PATH\`")"
   fi
@@ -1216,8 +1278,13 @@ pr_summary_region() {
   printf '## What to check\n\n%s\n\n## How it was checked\n\n' "$check"
   [ "$KIND" != bug ] || printf -- '- Reproduced on the unfixed code: `%s`\n' "$REPRO_LINE"
   printf -- '- Gates, run by the runner (not the agent): `%s`\n' "$GATES_LINE"
+  [ -z "$CONTRACT_LINE" ] || printf -- '- The task contract'\''s verification commands, run by the runner: `%s`\n' "$CONTRACT_LINE"
   printf -- '- The new tests fail without the change: `%s`\n' "$PROOF_LINE"
   printf -- '- A separate verifier, which never saw the author'\''s reasoning, accepted it: fresh session, round %s of %s\n' "$ROUND" "$MAX_ROUNDS"
+  if [ -n "$TASK_ID" ]; then
+    printf -- '- Task contract `%s` (risk: %s): the verifier checked each of its %s acceptance criteria\n' \
+      "$TASK_ID" "$(jq -r .risk "$RUN_DIR/contract.json")" "$(jq '.acceptance | length' "$RUN_DIR/contract.json")"
+  fi
   printf -- '- Done when: %s\n- Diff: %s\n' "$DONE_WHEN" "$DIFF_STATS"
   [ -z "$note" ] || printf '\n<sub>%s</sub>\n' "$note"
   printf '%s\n' "$PR_REGION_END"
@@ -1489,6 +1556,11 @@ $(printf '%s' "$APPROVED_TEST_CHANGES" | awk -F'\t' 'NF { gsub(/\|/, "\\|", $3);
 fi
 pr_summary_region "$RUN_DIR/summary-$ROUND.md" > "$RUN_DIR/pr-region.md"
 SUMMARY_REGION="$(cat "$RUN_DIR/pr-region.md")"
+CONTRACT_DETAILS=""
+if [ -n "$TASK_ID" ]; then
+  CONTRACT_DETAILS="$(printf '<details><summary>Task contract <code>%s</code> (<code>%s</code>)</summary>\n\n```yaml\n%s\n```\n\n</details>' \
+    "$TASK_ID" "$CONTRACT_PATH" "$(cat "$RUN_DIR/contract.yaml")")"
+fi
 [ -z "$PR_SUMMARY_TITLE" ] || log "  PR title from the verifier's summary: $PR_SUMMARY_TITLE"
 if [ "$KIND" = bug ]; then
   PR_TITLE="$(conventional_title fix "${PR_SUMMARY_TITLE:-$TITLE}")"
@@ -1497,13 +1569,13 @@ if [ "$KIND" = bug ]; then
     "GATES_LINE=$GATES_LINE" "PROOF_LINE=$PROOF_LINE" "DIFF_STATS=$DIFF_STATS" "REPRO_LINE=$REPRO_LINE" \
     "ORIGIN_LINE=$ORIGIN_LINE" "ROOTCAUSE=$(sanitize_agent_text < "$CTX/rootcause.md" | sed 's/^#/##/')" \
     "RUN_ID=$RUN_ID" "RUN_DIR=$RUN_DIR" "VERIFY_FINDINGS=$VERIFY_TEXT" "IMPL_SUMMARY=${IMPL_SUMMARY:-_(none)_}" \
-    "TEST_CHANGES=$TEST_CHANGES_SECTION" "SUMMARY_REGION=$SUMMARY_REGION"
+    "TEST_CHANGES=$TEST_CHANGES_SECTION" "SUMMARY_REGION=$SUMMARY_REGION" "CONTRACT_DETAILS=$CONTRACT_DETAILS" "CONTRACT_LINE=$CONTRACT_LINE"
 else
   PR_TITLE="$(conventional_title feat "${PR_SUMMARY_TITLE:-$TITLE}")"
   render_prompt prompts/pr-body-feature.md "$RUN_DIR/pr-body.md" "${PV[@]}" "ROUND=$ROUND" \
     "GATES_LINE=$GATES_LINE" "PROOF_LINE=$PROOF_LINE" "DIFF_STATS=$DIFF_STATS" "SPEC_NOTE=$SPEC_NOTE" \
     "RUN_ID=$RUN_ID" "RUN_DIR=$RUN_DIR" "VERIFY_FINDINGS=$VERIFY_TEXT" "IMPL_SUMMARY=${IMPL_SUMMARY:-_(none)_}" \
-    "TEST_CHANGES=$TEST_CHANGES_SECTION" "SUMMARY_REGION=$SUMMARY_REGION"
+    "TEST_CHANGES=$TEST_CHANGES_SECTION" "SUMMARY_REGION=$SUMMARY_REGION" "CONTRACT_DETAILS=$CONTRACT_DETAILS" "CONTRACT_LINE=$CONTRACT_LINE"
 fi
 cat -s "$RUN_DIR/pr-body.md" | scrub_secrets > "$RUN_DIR/pr-body.scrubbed.md"
 PR_URL="$(gh pr create --draft --base "$BASE" --head "$BRANCH" --title "$PR_TITLE" --body-file "$RUN_DIR/pr-body.scrubbed.md")"

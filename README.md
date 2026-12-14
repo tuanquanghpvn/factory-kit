@@ -17,9 +17,11 @@ draft PR.
 - **Merging is always yours.** The factory never merges.
 
 No server, no cloud, no orchestrator: the queue is GitHub Issues and labels, the workspace
-is `git worktree`, the agents are `claude -p`. Nothing of the factory lives in your
-repository: its code is the plugin, its data is in `~/.factory-hub`, its worktrees in
-`~/factory-worktrees`. Inspired by
+is `git worktree`, the agents are `claude -p`. The factory's code is the plugin, its data
+is in `~/.factory-hub`, its worktrees in `~/factory-worktrees`. In your repository there
+is only what your team chooses to share (`/factory:init`): the gates and the task
+contracts, in the format of [software-factory](https://github.com/PaddyMc/software-factory).
+Inspired by
 [addyosmani/factory](https://github.com/addyosmani/factory).
 
 ```mermaid
@@ -82,7 +84,7 @@ Where things live:
 | The code (skills, scripts, prompts, templates) | The plugin, updated with `claude plugin update factory@factory-kit` |
 | Each repository's config, runs, history, overrides | `~/.factory-hub/repos/<owner__repo>/` |
 | One worktree per issue | `~/factory-worktrees/<owner__repo>/` (`WORKTREE_ROOT`) |
-| In your repository | Nothing: no folder, no ignore line, nothing in `.git` |
+| In your repository | Nothing, unless you run `/factory:init`: then the files you commit for the team (`.factory/config.conf`, `docs/plans/`, a section in `AGENTS.md`) |
 
 Step by step, including gate setup and several machines:
 [docs/getting-started.md](docs/getting-started.md). Coming from an install in
@@ -90,15 +92,16 @@ Step by step, including gate setup and several machines:
 
 ## Commands
 
-Six commands, one job each:
+Seven commands, one job each:
 
 | Command | Your job | What it does |
 |---|---|---|
-| **`/factory:new <sentence>`** | Create work (where you plan) | Runs brainstorming and planning for a feature, gathers evidence for a bug, and ends with a GitHub issue after your approval |
+| **`/factory:new <sentence>`** | Create work (where you plan) | Runs brainstorming and planning for a feature and writes its task contracts, gathers evidence for a bug, and ends with a GitHub issue after your approval |
 | **`/factory:run [N... \| all]`** | Run work (the machine that builds) | Runs issues into draft PRs in the background, including the review comments you left on its PRs |
 | **`/factory:status`** | Look | Now: what needs you, what runs and at which step, the watch, logs. Over time: delivered PRs, merge rate, hand-back reasons, cost |
 | **`/factory:code-review <PR>`** | Review a pull request | A fresh reviewer reads any PR, against its approved spec if it has one, and shows or posts its findings as comments. Never approves |
 | **`/factory:setup`** | Set up and change | Sets the repository and the machine up: labels, read-only production tools, and the **watch** (the factory runs by itself), budgets, phone notifications |
+| **`/factory:init`** | Share with the team | Writes the files the team commits: `.factory/config.conf` (gates and test layout for Node, Go, Rust or Python, limits) and the task contract format in `docs/plans/` |
 | **`/factory:improve`** | Improve the factory | Proposes changes from the history: this repository, or `kit` for every repository |
 
 ```text

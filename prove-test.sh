@@ -16,6 +16,7 @@ KIT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/common.sh
 . "$KIT/lib/common.sh"
 load_config
+PATH="$KIT/bin:$PATH"   # the kit's own helpers (factory-test-files) for TEST_FILES_CMD
 
 [ $# -ge 3 ] || { echo "usage: prove-test.sh BASE TEST_CMD TEST_FILE..." >&2; exit 2; }
 BASE="$1"; CMD="$2"; shift 2

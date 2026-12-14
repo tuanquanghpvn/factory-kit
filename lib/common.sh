@@ -29,6 +29,8 @@ PLAN_BEGIN='<!-- factory-plan:begin -->'
 PLAN_END='<!-- factory-plan:end -->'
 BUG_BEGIN='<!-- factory-bug:begin -->'
 BUG_END='<!-- factory-bug:end -->'
+CONTRACT_BEGIN='<!-- factory-contract:begin -->'   # the task contract (docs/plans/*.md), as approved
+CONTRACT_END='<!-- factory-contract:end -->'
 TESTS_BEGIN='<!-- factory-tests:begin -->'   # existing tests the human allows to change
 TESTS_END='<!-- factory-tests:end -->'
 ROOTCAUSE_MARK='<!-- factory-rootcause:v1 -->'
@@ -169,9 +171,8 @@ load_config() {
   ALLOWED_AUTHORS=""
   PROTECTED_GLOBS=".factory/** .claude/** .github/workflows/**"
   TESTS_ARE_LOAD_BEARING=true
-  TEST_FILE_REGEX='(^|/)(__tests__|tests?)/|\.(test|spec)\.[cm]?[jt]sx?$'
-  TEST_FILES_CMD="npm test --"
-  REQUIRED_FAST="types lint"; REQUIRED_FULL="types lint test"
+  LANGUAGE=""; TEST_FILE_REGEX=""; TEST_FILES_CMD=""; CONTRACT_GLOBS="docs/plans/*.md"
+  REQUIRED_FAST=""; REQUIRED_FULL=""
   GATE_CMD_TYPES=""; GATE_CMD_LINT=""; GATE_CMD_TEST=""; GATE_CMD_BUILD=""
   BASELINE_GATES=full; SETUP_CMD=""
   REMOVE_WORKTREE_ON_SUCCESS=true
@@ -192,14 +193,28 @@ load_config() {
   CODE_REVIEW_RUN_CODE=allowed; CODE_REVIEW_MAX_LINES=3000
   WORKTREE_ROOT="${HOME:-~}/factory-worktrees"
   FACTORY_CONFIG_FILES=""
-  local f hub="$HUB_DIR"
-  for f in "$FACTORY_KIT_DIR/defaults.conf" "$HUB_DIR/config.conf" ${FACTORY_STATE_DIR:+"$FACTORY_STATE_DIR/config.conf"}; do
+  local f hub="$HUB_DIR" protected
+  if [ -f "$FACTORY_KIT_DIR/defaults.conf" ]; then
+    # shellcheck source=/dev/null
+    . "$FACTORY_KIT_DIR/defaults.conf"
+    FACTORY_CONFIG_FILES="$FACTORY_KIT_DIR/defaults.conf"
+  fi
+  # The repository's own settings, committed and shared by everyone who works on it.
+  protected="$PROTECTED_GLOBS"
+  f="$(shared_config_file)"
+  if [ -n "$f" ]; then
+    load_shared_config "$f"
+    FACTORY_CONFIG_FILES="$FACTORY_CONFIG_FILES $f"
+  fi
+  PROTECTED_GLOBS="$protected${SHARED_PROTECTED_GLOBS:+ $SHARED_PROTECTED_GLOBS}"   # a repository only adds to them
+  for f in "$HUB_DIR/config.conf" ${FACTORY_STATE_DIR:+"$FACTORY_STATE_DIR/config.conf"}; do
     [ -f "$f" ] || continue
     # shellcheck source=/dev/null
     . "$f"
     FACTORY_CONFIG_FILES="$FACTORY_CONFIG_FILES $f"
   done
   HUB_DIR="$hub"
+  apply_language_preset
   [ -n "${FACTORY_CLAUDE_BIN:-}" ] && CLAUDE_BIN="$FACTORY_CLAUDE_BIN"
   [ -n "${FACTORY_WORKTREE_ROOT:-}" ] && WORKTREE_ROOT="$FACTORY_WORKTREE_ROOT"
   # shellcheck disable=SC2088  # a literal ~/ prefix from a config file, expanded here
@@ -207,6 +222,101 @@ load_config() {
   [ -d "$WORKTREE_ROOT" ] && WORKTREE_ROOT="$(cd "$WORKTREE_ROOT" && pwd -P)"
   if [ -n "$FACTORY_REPO_KEY" ]; then FACTORY_WORKTREES="$WORKTREE_ROOT/$FACTORY_REPO_KEY"; else FACTORY_WORKTREES=""; fi
   return 0
+}
+
+# ---- the repository's shared settings -----------------------------------------
+# <repository>/.factory/config.conf is committed with the code, so everyone who
+# builds the repository gets the same gates, test layout and limits. It is read,
+# never sourced: only KEY=VALUE lines for the keys below, without expansion.
+# Machine and trust settings (who may queue work, budgets, tools, models) stay
+# out of it: they belong to each person's hub. PROTECTED_GLOBS there only adds.
+SHARED_CONFIG_REL=".factory/config.conf"
+SHARED_KEYS="LANGUAGE BASE_BRANCH MAX_REVIEW MAX_CHANGED_LINES MAX_TEST_LINES MAX_DELETED_LINES GENERATED_GLOBS MAX_ROUNDS PROTECTED_GLOBS TEST_FILE_REGEX TEST_FILES_CMD REQUIRED_FAST REQUIRED_FULL GATE_CMD_TYPES GATE_CMD_LINT GATE_CMD_TEST GATE_CMD_BUILD BASELINE_GATES SETUP_CMD SPEC_IN_PR CONTRACT_GLOBS"
+
+# shared_config_file : the shared settings file of this repository, if there is one.
+# An install from before the plugin also lived in <repo>/.factory: never read that.
+shared_config_file() {
+  local root="${FACTORY_REPO:-}" f
+  [ -n "$root" ] || return 0
+  f="$root/$SHARED_CONFIG_REL"
+  [ -f "$f" ] && [ ! -e "$root/.factory/bin/factory-run" ] && printf '%s\n' "$f"
+  return 0
+}
+
+# load_shared_config FILE : sets the SHARED_KEYS it names; PROTECTED_GLOBS goes to
+# SHARED_PROTECTED_GLOBS. Values are taken as written: "double" (with \" and \\),
+# 'single' or bare (up to a # comment). Other lines are ignored, with a note for a
+# key that is not shared.
+load_shared_config() {
+  local key val
+  SHARED_PROTECTED_GLOBS=""
+  while IFS="$(printf '\t')" read -r key val; do
+    [ -n "$key" ] || continue
+    if ! word_in_list "$key" "$SHARED_KEYS"; then
+      [ "${FACTORY_QUIET_CONFIG:-0}" = 1 ] || log "$1: $key is not a shared setting (ignored; set it in the hub)"
+      continue
+    fi
+    if [ "$key" = PROTECTED_GLOBS ]; then SHARED_PROTECTED_GLOBS="$val"; else printf -v "$key" '%s' "$val"; fi
+  done < <(perl -ne '
+    s/\r?\n\z//;
+    next unless /^([A-Z][A-Z0-9_]*)=(.*)$/;
+    my ($k, $v) = ($1, $2);
+    if ($v =~ /^"((?:[^"\\]|\\.)*)"/) { $v = $1; $v =~ s/\\(["\\\$`])/$1/g; }
+    elsif ($v =~ /^\x27([^\x27]*)\x27/) { $v = $1; }
+    else { $v =~ s/\s+#.*$//; $v =~ s/\s+$//; }
+    $v =~ tr/\t\n/  /;
+    print "$k\t$v\n";' "$1")
+}
+
+# ---- language presets ------------------------------------------------------------
+# detect_language DIR : node, go, rust or python, from the files at the root.
+# package.json wins (the factory started with Node; a repository with both keeps it).
+detect_language() {
+  local d="${1:-.}"
+  if [ -f "$d/package.json" ]; then echo node
+  elif [ -f "$d/go.mod" ]; then echo go
+  elif [ -f "$d/Cargo.toml" ]; then echo rust
+  elif [ -f "$d/pyproject.toml" ] || [ -f "$d/setup.py" ] || [ -f "$d/setup.cfg" ] || [ -f "$d/requirements.txt" ]; then echo python
+  else echo node; fi
+}
+
+# language_preset LANG DIR : KEY<TAB>VALUE lines, the defaults for that language.
+language_preset() {
+  local d="${2:-.}" p="" py="python -m pytest -q"
+  case "$1" in
+    node)
+      printf 'TEST_FILE_REGEX\t%s\n' '(^|/)(__tests__|tests?)/|\.(test|spec)\.[cm]?[jt]sx?$'
+      printf 'TEST_FILES_CMD\tnpm test --\nREQUIRED_FAST\ttypes lint\nREQUIRED_FULL\ttypes lint test\n' ;;
+    go)
+      printf 'TEST_FILE_REGEX\t%s\n' '_test\.go$'
+      printf 'TEST_FILES_CMD\tfactory-test-files go\nREQUIRED_FAST\ttypes lint\nREQUIRED_FULL\ttypes lint test\n'
+      printf 'GATE_CMD_TYPES\tgo build ./...\nGATE_CMD_LINT\tgo vet ./...\nGATE_CMD_TEST\tgo test ./...\n' ;;
+    rust)
+      printf 'TEST_FILE_REGEX\t%s\n' '(^|/)tests/.*\.rs$'
+      printf 'TEST_FILES_CMD\tfactory-test-files cargo\nREQUIRED_FAST\ttypes lint\nREQUIRED_FULL\ttypes lint test\n'
+      printf 'GATE_CMD_TYPES\tcargo check --all-targets\nGATE_CMD_LINT\tcargo clippy --all-targets -- -D warnings\nGATE_CMD_TEST\tcargo test\n' ;;
+    python)
+      if [ -f "$d/uv.lock" ]; then p="uv run "; py="uv run pytest -q"
+      elif [ -f "$d/poetry.lock" ]; then p="poetry run "; py="poetry run pytest -q"; fi
+      printf 'TEST_FILE_REGEX\t%s\n' '(^|/)tests?/.*\.py$|(^|/)test_[^/]*\.py$|_test\.py$'
+      printf 'TEST_FILES_CMD\t%s\nGATE_CMD_LINT\t%sruff check .\nGATE_CMD_TEST\t%s\n' "$py" "$p" "$py"
+      if [ -f "$d/mypy.ini" ] || grep -q '^\[tool\.mypy\]' "$d/pyproject.toml" 2>/dev/null; then
+        printf 'GATE_CMD_TYPES\t%smypy .\nREQUIRED_FAST\ttypes lint\nREQUIRED_FULL\ttypes lint test\n' "$p"
+      else
+        printf 'REQUIRED_FAST\tlint\nREQUIRED_FULL\tlint test\n'
+      fi ;;
+  esac
+}
+
+# apply_language_preset : fills each of these settings that no config file set.
+apply_language_preset() {
+  local dir="${FACTORY_REPO:-$PWD}" k v
+  [ -n "$LANGUAGE" ] || LANGUAGE="$(detect_language "$dir")"
+  case "$LANGUAGE" in node|go|rust|python) ;; *) log "LANGUAGE=$LANGUAGE is not one of node, go, rust, python: using node"; LANGUAGE=node ;; esac
+  while IFS="$(printf '\t')" read -r k v; do
+    [ -n "$k" ] || continue
+    eval "[ -n \"\${$k:-}\" ]" || printf -v "$k" '%s' "$v"
+  done < <(language_preset "$LANGUAGE" "$dir")
 }
 
 # Create this repository's data folders (idempotent) and register this checkout.
@@ -372,6 +482,10 @@ content_hash_of_body() { # $1 = kind (feature|bug), $2 = body file
       extract_block "$SPEC_BEGIN" "$SPEC_END" < "$2"
       printf '\n--factory-plan--\n'
       extract_block "$PLAN_BEGIN" "$PLAN_END" < "$2"
+    fi
+    if has_block "$CONTRACT_BEGIN" "$CONTRACT_END" < "$2"; then
+      printf '\n--factory-contract--\n'
+      extract_block "$CONTRACT_BEGIN" "$CONTRACT_END" < "$2"
     fi
     if has_block "$TESTS_BEGIN" "$TESTS_END" < "$2"; then
       printf '\n--factory-tests--\n'

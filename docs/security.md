@@ -26,6 +26,24 @@ where the limits are.
    product code and the fixer's edits to the locked regression test. The hook is a second
    layer; the checks in 2 are what count.
 
+## Files in the repository
+
+The factory writes into the repository only what you ask `/factory:init` (`factory init
+--shared`) to write, for you to commit: `.factory/config.conf`, `docs/plans/README.md` and
+a marked section of `AGENTS.md`. `/factory:setup` and every run still write nothing there.
+
+`.factory/config.conf` is read as data, never run: plain `KEY=VALUE` lines, no expansion,
+and only keys that describe the repository (gates, test layout, limits). Trust settings
+(`ALLOWED_AUTHORS`, whose review comments count, tools, budgets) are refused there, and
+its `PROTECTED_GLOBS` can only add paths. So a commit to the repository can change which
+commands the gates run, as `package.json` scripts always could, but not who may queue work
+or what is protected. Agents cannot edit `.factory/**`.
+
+Task contracts are input like the spec: pinned by the issue's hash, and their
+`verification` commands run in the worktree with the same permissions as the gates. A
+command that reaches outside it (`gh`, `git push`, `curl`, `wget`, `ssh`, `scp`, `sudo`,
+`kubectl`, `docker push`, `terraform apply`) is refused when the contract is validated.
+
 ## The plugin and the agents
 
 - **The factory plugin is off in the agents' sessions.** Each role's settings, passed with

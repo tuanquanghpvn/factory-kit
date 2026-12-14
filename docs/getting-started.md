@@ -99,9 +99,18 @@ git switch main && git pull
 factory gates full
 ```
 
-The last line must be `FACTORY_GATES: level=full status=GREEN ...`. The gates detect the
-`typecheck`, `lint`, `test` and `build` scripts in `package.json`. If it prints
-`MISCONFIGURED`, or your commands differ, set them in the repository's `config.conf`
+The last line must be `FACTORY_GATES: level=full status=GREEN ...`. For Node, the gates
+detect the `typecheck`, `lint`, `test` and `build` scripts in `package.json`. Go, Rust and
+Python repositories get their language's commands ([languages](configuration.md#languages)).
+
+On a repository a team shares, or one that is not Node, run **`/factory:init`**: it writes
+`.factory/config.conf` with the detected language's gates and test layout, the task
+contract format in `docs/plans/README.md` and a section in `AGENTS.md`, and helps you fit
+the commands to what your CI runs. Commit those files: every machine that builds then uses
+the same gates ([shared settings](configuration.md#shared-settings)).
+
+If it prints `MISCONFIGURED`, or your commands differ, set them in `.factory/config.conf`
+(shared) or, for this machine only, in the repository's `config.conf` in the hub
 (`factory status --paths` prints the data folder):
 
 ```bash
