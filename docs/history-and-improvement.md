@@ -112,13 +112,14 @@ constraints.
 | `root_cause_posted` | Bug: root cause posted, waiting for approval | |
 | `parked` | Claimed, then handed back to you | `check:protected_path`, `check:diff_too_large`, `check:test_diff_too_large`, `check:deleted_too_large`, `rounds_exhausted`, `agent_blocked`, `agent_blocked_architecture`, `investigation_not_reproduced`, `claude_call_failed`, `verifier_no_verdict`, `stopped_by_user`, `branch_moved`, `runner_crashed` |
 | `stopped` | You stopped it before the claim; the issue is still ready | `stopped_by_user` |
-| `invalid_issue` | Invalid issue, handed back before any work | `missing_handoff`, `hash_mismatch` |
+| `invalid_issue` | Invalid issue, handed back before any work | `missing_handoff`, `hash_mismatch`, `invalid_contract` |
+| `waiting` | Waits for a task it depends on; nothing claimed, still ready | `dependency` |
 | `refused` | Not run, nothing written | `untrusted_author`, `untrusted_editor`, `approval_missing`, `untrusted_requester`, `no_open_pr`, `no_review_comments`, `public_repo_tools` |
 | `preflight_failed` | A check before the claim failed, nothing written | `claude_unavailable`, `preflight` (read-only tools) |
 | `claimed_elsewhere`, `queue_full`, `baseline_red`, `setup_failed` | Stopped before any work | |
 
 Each round also records its check failures by category (`existing_test_changed`,
-`not_proven`, `gates_red`, `no_new_test`, `repro_passes_unfixed`, `review_items_unanswered`, ...), which shows which
+`not_proven`, `gates_red`, `contract_verification_failed`, `no_new_test`, `repro_passes_unfixed`, `review_items_unanswered`, ...), which shows which
 checks cost the most rounds. Dry runs and runs with nothing to do are not recorded.
 
 ## `factory-history`

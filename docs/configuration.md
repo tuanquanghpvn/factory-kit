@@ -163,8 +163,9 @@ Commands find the repository from the current folder: any subfolder, and any lin
 worktree (an Orca workspace, for example), resolves to the main checkout. One checkout per
 repository is registered on a machine; `factory init --relink` moves the registration.
 
-The factory writes nothing to your repository or its `.git/` besides git's own worktree
-records. The `.factory-context/` folder in each worktree contains a `.gitignore` of `*`, so
+Runs write nothing to your repository or its `.git/` besides git's own worktree records.
+The only files the factory puts in the repository are the [shared settings](#shared-settings)
+that `/factory:init` writes when you ask, for you to commit. The `.factory-context/` folder in each worktree contains a `.gitignore` of `*`, so
 it hides itself without any other ignore rule.
 
 | What | Where, in `~/.factory-hub/repos/<owner__repo>/` |

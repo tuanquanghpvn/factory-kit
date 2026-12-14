@@ -73,8 +73,8 @@ affected: nothing is ever pushed to it.
 - **Only issues by `ALLOWED_AUTHORS` run.** The author and the last editor of the body must
   both be listed (default: your `gh` account). Otherwise the runner refuses and writes
   nothing back.
-- **What you approved is what runs.** The spec and plan, or the bug report, are pinned by a
-  SHA-256 hash in the issue. Any later edit makes the hash mismatch and the issue is handed
+- **What you approved is what runs.** The spec, plan and task contract, or the bug report,
+  are pinned by a SHA-256 hash in the issue. Any later edit makes the hash mismatch and the issue is handed
   back.
 - **Approvals are checked.** A root cause counts as approved only if someone in
   `ALLOWED_AUTHORS` put `factory:ready-to-implement` back after the investigation. Only

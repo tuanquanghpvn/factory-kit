@@ -14,6 +14,8 @@
 - [Two plugins named factory](#two-plugins-named-factory)
 - [Superpowers is missing or loads twice](#superpowers-is-missing-or-loads-twice)
 - [The watch does not start anything](#the-watch-does-not-start-anything)
+- [A stacked PR was not moved](#a-stacked-pr-was-not-moved)
+- [Gates MISCONFIGURED on Go, Rust or Python](#gates-misconfigured-on-go-rust-or-python)
 - [A code review was read only](#a-code-review-was-read-only)
 - [A syntax error on macOS](#a-syntax-error-on-macos)
 
@@ -94,6 +96,8 @@ To skip this check, set `CLAUDE_PREFLIGHT=false`.
 | Setup left files behind (exit 5) | Commit the lockfile, ignore build output |
 | Preflight failed (exit 5) | A read-only tool's login expired, for example `aws sso login` |
 | Already claimed (exit 4) | Another run or machine holds the issue; `factory release N` if that is stale |
+| Waits for the tasks it depends on (exit 8) | Its task contract depends on a task without a pull request yet, closed, or merged into another factory branch. Nothing was claimed; it runs once that PR opens ([stacked PRs](running.md#dependent-tasks-and-stacked-pull-requests)) |
+| The task contract is not valid | `factory plan validate` on the plan names the problem; fix it, then create the issue again |
 | Not set up for the factory | Run `/factory:setup` in the repository ([below](#not-set-up-or-registered-at-another-checkout)) |
 | `factory:changes-requested` not applied by someone in `ALLOWED_AUTHORS` | Only allowed people can ask the factory to revise; apply the label yourself |
 | No open pull request | The PR was merged or closed; nothing to revise |
@@ -189,11 +193,41 @@ version it uses on its first line.
   limit until it resets. `factory watch resume` starts it again.
 - **`budget`**: the last 24 hours cost more than `MAX_COST_PER_DAY`.
 - **`not watched`**: run `factory watch on` in that repository.
+- **`idle` with ready issues**: they wait for a task they depend on (no pull request for it
+  yet). `factory run N` says which one.
 - **No check for a long time**: the schedule is not running. On macOS,
   `launchctl print gui/$(id -u)/com.factory-kit.watch` shows the LaunchAgent, and
   `~/.factory-hub/watch/launchd.log` its output. `command not found` there means `claude`,
   `gh` or `node` moved since `factory watch on`: run it again from a terminal where they
   work. A Mac that sleeps runs the missed check when it wakes.
+
+## A stacked PR was not moved
+
+`factory restack --dry-run` says what it would do with each stacked PR, and
+`restack.log` in the repository's data folder what the watch did.
+
+- **"conflicts moving onto ..."**: replaying its commits onto the new base conflicts, so
+  nothing was pushed and the PR has one comment naming the files. Rebase it by hand
+  (`git rebase --onto <new base> <old base>`; the old base is `base_sha` in the PR's
+  factory marker), or close it and run its issue again.
+- **"its branch moved on origin meanwhile"**: someone pushed to it; the lease protected
+  that push. The next restack tries again.
+- **"merged into ..., not the trunk"**: the PR it builds on was merged into another factory
+  branch; merge that one first.
+- **"These changes never reached the trunk"** on a merged PR: it was merged into its base
+  branch after that branch's own PR had merged. Open a new PR from its branch to the
+  trunk, or cherry-pick its commits. Merge stacks from the bottom up.
+- **Gates not green after a move:** `factory:verified` was removed; the PR comment shows
+  the gates line. Look before merging.
+
+## Gates MISCONFIGURED on Go, Rust or Python
+
+The language is detected from the repository's root (`go.mod`, `Cargo.toml`,
+`pyproject.toml`); a root with `package.json` as well is Node. Set `LANGUAGE` if the
+detection is wrong, and set the commands your CI runs: `/factory:init` writes them into
+`.factory/config.conf`, and `factory gates full` must end with `status=GREEN`
+([languages](configuration.md#languages)). Python needs `ruff` and `pytest` installed (or
+`uv`/`poetry` with a lockfile).
 
 ## A code review was read only
 

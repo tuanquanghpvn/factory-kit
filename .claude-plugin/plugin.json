@@ -2,11 +2,26 @@
   "name": "factory",
   "displayName": "Factory",
   "version": "3.0.0",
-  "description": "A local software factory on superpowers: /factory:new turns a description into a GitHub issue, /factory:run builds issues into draft PRs with deterministic checks and a fresh verifier (or the watch does it by itself), /factory:code-review reviews any PR, /factory:status, /factory:improve and /factory:setup around them. Never merges.",
-  "author": { "name": "tuanquanghpvn", "url": "https://github.com/tuanquanghpvn" },
+  "description": "A local software factory on superpowers: /factory:new turns a description into a GitHub issue with an approved spec, plan and task contract, /factory:run builds issues into draft PRs with deterministic checks and a fresh verifier (dependent tasks as stacked PRs, or the watch does it by itself), /factory:code-review reviews any PR, /factory:init shares gates and contracts with the team, /factory:status, /factory:improve and /factory:setup around them. Never merges.",
+  "author": {
+    "name": "tuanquanghpvn",
+    "url": "https://github.com/tuanquanghpvn"
+  },
   "homepage": "https://github.com/tuanquanghpvn/factory-kit",
   "repository": "https://github.com/tuanquanghpvn/factory-kit",
   "license": "MIT",
-  "dependencies": ["superpowers@claude-plugins-official"],
-  "keywords": ["factory", "superpowers", "github", "issues", "pull-requests", "worktrees", "automation"]
+  "dependencies": [
+    "superpowers@claude-plugins-official"
+  ],
+  "keywords": [
+    "factory",
+    "superpowers",
+    "github",
+    "issues",
+    "pull-requests",
+    "worktrees",
+    "automation",
+    "task-contracts",
+    "stacked-prs"
+  ]
 }
