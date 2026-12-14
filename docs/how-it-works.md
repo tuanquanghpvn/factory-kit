@@ -11,6 +11,7 @@ two-phase bug flow, and the loop of work, checks and verification that both flow
 - [Feature flow](#feature-flow)
 - [Bug flow: investigate, then fix](#bug-flow-investigate-then-fix)
 - [The work, check, verify loop](#the-work-check-verify-loop)
+- [The pull request description](#the-pull-request-description)
 - [Existing tests that may change](#existing-tests-that-may-change)
 - [Review loop: you request changes on the PR](#review-loop-you-request-changes-on-the-pr)
 - [How the superpowers workflow maps onto the factory](#how-the-superpowers-workflow-maps-onto-the-factory)
@@ -333,6 +334,41 @@ Problems fall into two kinds:
 The implementer, fixer, investigator and verifier are **separate `claude` processes**, not
 subagents of one session.
 
+## The pull request description
+
+A draft PR is written for the person who reviews it, in the order they need it. What a
+change does and why comes first; the runner's machine-readable evidence comes last,
+folded.
+
+| Section | Written by | What it holds |
+|---|---|---|
+| Title | the verifier (the issue's title when it gave none), with `feat:` or `fix:` | What the change does, at most 72 characters |
+| `Closes #N` | the runner | Closes the issue on merge (and `Fixes #original` for a bug) |
+| **What & why** | the verifier | What changes for a user or maintainer, and the problem it solves |
+| **Changes** | the verifier | At most five bullets, each naming its main files |
+| **Out of scope** | the runner, from the spec | The spec's `Non-goals` (or `Out of scope`) section, when it has one |
+| **What to check** | the verifier | What a human should look at before merging: open decisions, risky code with `file:line`, `[minor]` findings, follow-ups, the plan's "Review Focus" items |
+| **How it was checked** | the runner | The gates line, the test proof, the verifier's verdict and round, `done_when`, the diff size; for a bug, the reproduction |
+| Root cause (bugs) | the investigator, approved by you | As posted on the issue |
+| Folded: evidence, the verifier's report, the implementer's notes | the runner, the verifier, the author | The raw `FACTORY_*` lines and run id, every finding, and the author's own account |
+
+The summary comes from the verifier because it did not write the change and never saw the
+author's reasoning. An accepting verifier ends its reply with a block between
+`FACTORY_SUMMARY: begin` and `FACTORY_SUMMARY: end`; the runner takes the last complete
+one, caps each section, and scrubs it like everything it posts. When the verifier gives no
+usable summary, the runner builds one from the diff (the files with the most changed
+lines) and the verifier's `[minor]` findings, and says so under it.
+
+The top part sits between `<!-- factory-summary:begin -->` and
+`<!-- factory-summary:end -->`. When the factory [addresses your review](#review-loop-you-request-changes-on-the-pr),
+it rebuilds that part for the whole PR as it is then, and keeps the rest of the
+description (with any edits you made outside the markers). Edits inside the markers are
+replaced. A PR opened by an older factory, without the markers, keeps its description and
+only gets the comment.
+
+The factory does not use the repository's own pull request template: every factory PR has
+this shape, so a reviewer knows where to look.
+
 ## Existing tests that may change
 
 With `TESTS_ARE_LOAD_BEARING=true` (the default) a run may add tests but never modify,
@@ -429,7 +465,8 @@ sequenceDiagram
    doing what you asked is an important finding.
 7. **The runner pushes to the same branch** (never forced; if someone pushed meanwhile it
    hands the issue back), posts one comment on the PR answering each item with the
-   evidence, and the issue goes back to `factory:awaiting-review`.
+   evidence, rebuilds the top of the [PR description](#the-pull-request-description) for
+   the whole PR, and the issue goes back to `factory:awaiting-review`.
 
 If you still are not satisfied, comment again and put the label back: the next run only
 sees comments written after this handover.

@@ -122,6 +122,11 @@ case "$1 ${2:-}" in
     jq -e --argjson n "$n" 'map(select(.number == $n))[0] // error("no such pr")' "$P" ;;
   "pr edit")
     mkdir -p "$S/prs"; echo "pr edit $*" >> "$S/prs/edits.log"
+    bf="$(opt body-file "$@" || true)"; P="$S/prs.json"
+    if [ -n "$bf" ] && [ -f "$P" ]; then
+      n="$(printf '%s' "$3" | sed -E 's|.*/pull/([0-9]+)$|\1|')"; cp "$bf" "$S/prs/body-edit-$n.md"
+      jq --argjson n "$n" --rawfile b "$bf" 'map(if .number == $n then .body = $b else . end)' "$P" > "$P.tmp" && mv "$P.tmp" "$P"
+    fi
     rl="$(opt remove-label "$@" || true)"; P="$S/prs.json"
     if [ -n "$rl" ] && [ -f "$P" ]; then
       n="$(printf '%s' "$3" | sed -E 's|.*/pull/([0-9]+)$|\1|')"

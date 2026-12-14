@@ -524,6 +524,80 @@ conventional_title() { # $1 type (feat|fix), $2 title
   esac
 }
 
+# --- the PR summary -----------------------------------------------------------
+# An accepting verifier ends its reply with a summary for the human reviewer, in
+# a fixed shape, between these two lines. The last complete block wins (agents
+# redraft). The runner puts what it builds from it between the region markers
+# of the PR body, and rebuilds that region after every review round.
+SUMMARY_BEGIN='FACTORY_SUMMARY: begin'
+SUMMARY_END='FACTORY_SUMMARY: end'
+PR_REGION_BEGIN='<!-- factory-summary:begin -->'
+PR_REGION_END='<!-- factory-summary:end -->'
+
+# summary_block < reply : the last complete summary block, without its markers.
+summary_block() {
+  perl -0777 -ne 'my @b = /^FACTORY_SUMMARY: begin[ \t]*\r?\n(.*?)^FACTORY_SUMMARY: end[ \t]*\r?$/msg; print $b[-1] if @b' || true
+}
+
+# without_summary < reply : the reply with every summary block taken out.
+without_summary() {
+  perl -0777 -pe 's/^FACTORY_SUMMARY: begin[ \t]*\r?\n.*?^FACTORY_SUMMARY: end[ \t]*\r?(\n|\z)//msg' || true
+}
+
+# shorten LIMIT < line : the first line, cut at a word boundary with an ellipsis.
+shorten() {
+  perl -CS -e 'my $l = shift; my $s = <STDIN> // ""; chomp $s; $s =~ s/\s+/ /g; $s =~ s/^ | $//g;
+    if (length($s) > $l) { $s = substr($s, 0, $l - 1); $s =~ s/\s+\S*$// if $s =~ /\s/; $s .= "\x{2026}" }
+    print "$s\n"' "$1"
+}
+
+# summary_title < block : the TITLE line, without a Conventional Commits type.
+summary_title() {
+  sed -n 's/^TITLE:[[:space:]]*//p' | head -n 1 | sed -E 's/^[a-z]+(\([^)]*\))?!?:[[:space:]]+//' | shorten 72
+}
+
+# summary_section NAME < block : the text under the heading NAME, up to the
+# next heading, without leading or trailing blank lines. Headings of any level,
+# or a line that is only **NAME**, match; case and a trailing colon are ignored.
+summary_section() {
+  awk -v want="$1" '
+    function key(s) { sub(/^[ \t]*#+[ \t]*/, "", s); gsub(/\*\*/, "", s); sub(/[ \t:]+$/, "", s); sub(/^[ \t]+/, "", s); return tolower(s) }
+    /^[ \t]*#+[ \t]/ || /^[ \t]*\*\*[^*]+\*\*:?[ \t]*$/ { on = (key($0) == tolower(want)); next }
+    on { buf[++n] = $0 }
+    END { s = 1; while (s <= n && buf[s] ~ /^[ \t]*$/) s++
+          e = n; while (e >= s && buf[e] ~ /^[ \t]*$/) e--
+          for (i = s; i <= e; i++) print buf[i] }'
+}
+
+# bullets MAX POINTER < text : the bullet items ("- ", "* ", "1. "), an indented
+# line continuing the one before, as "- item" lines, each at most 400 characters.
+# Past MAX, one last line says how many more there are and where (POINTER).
+bullets() {
+  awk '
+    /^[ \t]*([-*+]|[0-9]+[.)])[ \t]+/ { if (cur != "") print cur; cur = $0; sub(/^[ \t]*([-*+]|[0-9]+[.)])[ \t]+/, "", cur); next }
+    /^[ \t]+[^ \t]/ && cur != "" { l = $0; sub(/^[ \t]+/, "", l); cur = cur " " l; next }
+    { if (cur != "") print cur; cur = "" }
+    END { if (cur != "") print cur }' | {
+    n=0; more=0
+    while IFS= read -r item; do
+      n=$((n + 1))
+      if [ "$n" -le "$1" ]; then printf -- '- %s\n' "$(printf '%s' "$item" | shorten 400)"; else more=$((more + 1)); fi
+    done
+    [ "$more" -eq 0 ] || printf -- '- ... %s more: %s\n' "$more" "$2"
+  }
+}
+
+# replace_region FILE < region : FILE with the text between the region markers
+# replaced. Prints nothing (and fails) when FILE has no region.
+replace_region() {
+  REGION="$(cat)" perl -0777 -e '
+    my $t = do { local $/; open my $f, "<", $ARGV[0] or exit 1; <$f> };
+    my ($b, $e) = ("<!-- factory-summary:begin -->", "<!-- factory-summary:end -->");
+    my $i = index($t, $b); my $j = index($t, $e);
+    exit 1 if $i < 0 || $j < $i;
+    print substr($t, 0, $i), $ENV{REGION}, substr($t, $j + length $e);' "$1"
+}
+
 # --- shared by factory-feature and factory-bug --------------------------------
 
 one_line() { printf '%s' "$1" | tr '\r\n' '  ' | sed 's/  */ /g; s/^ //; s/ $//'; }

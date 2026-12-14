@@ -1176,8 +1176,51 @@ verify() {
   fi
   [ -n "$VERDICT" ] || stop_for_usage_limit "$RUN_DIR/verify-$round-1.json" "$RUN_DIR/verify-$round-2.json" "$RUN_DIR/verify-$round-1.json.err" "$RUN_DIR/verify-$round-2.json.err"
   [ -n "$VERDICT" ] || { park_claimed "The verifier produced no verdict twice. See the logs." verifier_no_verdict; exit 6; }
-  VERIFY_TEXT="$(printf '%s\n' "$RESULT" | sanitize_agent_text)"
+  # The summary for the PR description is kept apart from the findings.
+  printf '%s\n' "$RESULT" | summary_block | sanitize_agent_text > "$RUN_DIR/summary-$round.md"
+  VERIFY_TEXT="$(printf '%s\n' "$RESULT" | without_summary | sanitize_agent_text)"
   log "  $VERDICT"
+}
+
+# pr_summary_region SUMMARY_FILE [NOTE] : the part of the PR description a reviewer
+# reads first, between the region markers: what and why, the main changes, what is
+# out of scope, what to check, and how it was checked. Written by the verifier (a
+# session that did not write the change); built from the diff when it gave no usable
+# summary. Sets PR_SUMMARY_TITLE (empty without one).
+pr_summary_region() {
+  local block why changes check scope note="${2:-}" ptr="the verifier's report below"
+  block="$(cat "$1" 2>/dev/null || true)"
+  PR_SUMMARY_TITLE="$(printf '%s\n' "$block" | summary_title)"
+  why="$(printf '%s\n' "$block" | summary_section "What & why")"
+  [ -n "$why" ] || why="$(printf '%s\n' "$block" | summary_section "What and why")"
+  changes="$(printf '%s\n' "$block" | summary_section "Changes" | bullets 5 "$ptr")"
+  check="$(printf '%s\n' "$block" | summary_section "What to check" | bullets 6 "$ptr")"
+  if [ -z "$why" ] || [ -z "$changes" ]; then
+    PR_SUMMARY_TITLE=""
+    if [ "$KIND" = bug ]; then why="Fixes #$ISSUE, *$TITLE*. The root cause is below."
+    else why="Implements #$ISSUE, *$TITLE*, as the approved spec \`$SPEC_PATH\` and plan \`$PLAN_PATH\` describe."; fi
+    changes="$(git -C "$WT" diff --numstat "$IMPL_BASE"..HEAD -- 2>/dev/null \
+      | awk -F'\t' '{ a = ($1 == "-") ? 0 : $1; d = ($2 == "-") ? 0 : $2; printf "%d\t- `%s`: +%s/-%s\n", a + d, $3, $1, $2 }' \
+      | sort -t "$(printf '\t')" -k1,1nr | cut -f2- | bullets 5 "the diff")"
+    check="$(printf '%s\n' "$VERIFY_TEXT" | grep -i '\[minor\]' | bullets 6 "$ptr" || true)"
+    note="${note:+$note }The verifier gave no summary; this one is built from the diff and its minor findings."
+  fi
+  [ -n "$check" ] || check="Nothing flagged."
+  scope=""
+  if [ "$KIND" = feature ] && [ -f "$WT/$SPEC_PATH" ]; then
+    scope="$(summary_section "Non-goals" < "$WT/$SPEC_PATH" | bullets 5 "\`$SPEC_PATH\`")"
+    [ -n "$scope" ] || scope="$(summary_section "Out of scope" < "$WT/$SPEC_PATH" | bullets 5 "\`$SPEC_PATH\`")"
+  fi
+  printf '%s\n## What & why\n\n%s\n\n## Changes\n\n%s\n\n' "$PR_REGION_BEGIN" "$why" "$changes"
+  [ -z "$scope" ] || printf '## Out of scope\n\n%s\n\n' "$scope"
+  printf '## What to check\n\n%s\n\n## How it was checked\n\n' "$check"
+  [ "$KIND" != bug ] || printf -- '- Reproduced on the unfixed code: `%s`\n' "$REPRO_LINE"
+  printf -- '- Gates, run by the runner (not the agent): `%s`\n' "$GATES_LINE"
+  printf -- '- The new tests fail without the change: `%s`\n' "$PROOF_LINE"
+  printf -- '- A separate verifier, which never saw the author'\''s reasoning, accepted it: fresh session, round %s of %s\n' "$ROUND" "$MAX_ROUNDS"
+  printf -- '- Done when: %s\n- Diff: %s\n' "$DONE_WHEN" "$DIFF_STATS"
+  [ -z "$note" ] || printf '\n<sub>%s</sub>\n' "$note"
+  printf '%s\n' "$PR_REGION_END"
 }
 
 # --------------------------------------------------------------------------
@@ -1403,6 +1446,16 @@ if [ "$PHASE" = review ]; then
   } | scrub_secrets > "$RUN_DIR/review-reply.md"   # keeps its marker: never read back as review
   gh pr comment "$PR_URL" --body-file "$RUN_DIR/review-reply.md" >/dev/null || log "  (could not comment on the PR)"
   gh pr edit "$PR_URL" --add-label "$LABEL_VERIFIED" >/dev/null 2>&1 || true
+  # The description describes the PR as it is now, not as it was first opened.
+  pr_summary_region "$RUN_DIR/summary-$ROUND.md" "Updated after review (run \`$RUN_ID\`): this part describes the whole PR as it is now." \
+    | scrub_secrets > "$RUN_DIR/pr-region.md"
+  gh pr view "$PR_URL" --json body 2>/dev/null | jq -r '.body // ""' > "$RUN_DIR/pr-body-before.md" || true
+  if replace_region "$RUN_DIR/pr-body-before.md" < "$RUN_DIR/pr-region.md" > "$RUN_DIR/pr-body.md"; then
+    gh pr edit "$PR_URL" --body-file "$RUN_DIR/pr-body.md" >/dev/null 2>&1 && log "  PR description updated" \
+      || log "  (could not update the PR description)"
+  else
+    log "  the PR description has no summary region (opened by an older factory): left as it is"
+  fi
   gh_set_label "$ISSUE" "$LABEL_PROGRESS" "$LABEL_REVIEW"
   STAGE="done"
   record_test_changes
@@ -1434,22 +1487,25 @@ The issue allowed these existing tests to change. Every other existing test is u
 |---|---|---|
 $(printf '%s' "$APPROVED_TEST_CHANGES" | awk -F'\t' 'NF { gsub(/\|/, "\\|", $3); printf "| `%s` | %s | %s |\n", $2, $1, $3 }')"
 fi
+pr_summary_region "$RUN_DIR/summary-$ROUND.md" > "$RUN_DIR/pr-region.md"
+SUMMARY_REGION="$(cat "$RUN_DIR/pr-region.md")"
+[ -z "$PR_SUMMARY_TITLE" ] || log "  PR title from the verifier's summary: $PR_SUMMARY_TITLE"
 if [ "$KIND" = bug ]; then
-  PR_TITLE="$(conventional_title fix "$TITLE")"
+  PR_TITLE="$(conventional_title fix "${PR_SUMMARY_TITLE:-$TITLE}")"
   ORIGIN_LINE=""; [ -z "$ORIGIN" ] || ORIGIN_LINE=$'\n'"Fixes #$ORIGIN"
   render_prompt prompts/pr-body-bug.md "$RUN_DIR/pr-body.md" "${PV[@]}" "ROUND=$ROUND" \
     "GATES_LINE=$GATES_LINE" "PROOF_LINE=$PROOF_LINE" "DIFF_STATS=$DIFF_STATS" "REPRO_LINE=$REPRO_LINE" \
     "ORIGIN_LINE=$ORIGIN_LINE" "ROOTCAUSE=$(sanitize_agent_text < "$CTX/rootcause.md" | sed 's/^#/##/')" \
     "RUN_ID=$RUN_ID" "RUN_DIR=$RUN_DIR" "VERIFY_FINDINGS=$VERIFY_TEXT" "IMPL_SUMMARY=${IMPL_SUMMARY:-_(none)_}" \
-    "TEST_CHANGES=$TEST_CHANGES_SECTION"
+    "TEST_CHANGES=$TEST_CHANGES_SECTION" "SUMMARY_REGION=$SUMMARY_REGION"
 else
-  PR_TITLE="$(conventional_title feat "$TITLE")"
+  PR_TITLE="$(conventional_title feat "${PR_SUMMARY_TITLE:-$TITLE}")"
   render_prompt prompts/pr-body-feature.md "$RUN_DIR/pr-body.md" "${PV[@]}" "ROUND=$ROUND" \
     "GATES_LINE=$GATES_LINE" "PROOF_LINE=$PROOF_LINE" "DIFF_STATS=$DIFF_STATS" "SPEC_NOTE=$SPEC_NOTE" \
     "RUN_ID=$RUN_ID" "RUN_DIR=$RUN_DIR" "VERIFY_FINDINGS=$VERIFY_TEXT" "IMPL_SUMMARY=${IMPL_SUMMARY:-_(none)_}" \
-    "TEST_CHANGES=$TEST_CHANGES_SECTION"
+    "TEST_CHANGES=$TEST_CHANGES_SECTION" "SUMMARY_REGION=$SUMMARY_REGION"
 fi
-scrub_secrets < "$RUN_DIR/pr-body.md" > "$RUN_DIR/pr-body.scrubbed.md"
+cat -s "$RUN_DIR/pr-body.md" | scrub_secrets > "$RUN_DIR/pr-body.scrubbed.md"
 PR_URL="$(gh pr create --draft --base "$BASE" --head "$BRANCH" --title "$PR_TITLE" --body-file "$RUN_DIR/pr-body.scrubbed.md")"
 gh pr edit "$PR_URL" --add-label "$LABEL_VERIFIED" >/dev/null 2>&1 || log "  (could not add $LABEL_VERIFIED to the PR)"
 gh_set_label "$ISSUE" "$LABEL_PROGRESS" "$LABEL_REVIEW"
