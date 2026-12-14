@@ -13,7 +13,7 @@ kind of reviewer the factory uses on its own work. This session only starts it a
 reports it; it never edits the PR's code.
 
 Run `factory-status --check` first. If it exits 3, the repository is not set up for the
-factory on this machine: show its one-line reason, tell the human to run `/factory:setup`
+factory on this machine: show its one-line reason, tell the human to run `/factory:init`
 here, and stop.
 
 ## Steps
@@ -41,7 +41,7 @@ Claude Code refuses to start inside this session, tell the human to run the same
 in a terminal.
 
 The human can also ask for a review from GitHub, even from a phone: adding the
-`factory:review-requested` label to a PR makes the watch (on the machine that runs the
+`factory:review-requested` label to a PR makes the loop (on the machine that runs the
 factory) review it and post the result, then remove the label.
 
 ## Rules

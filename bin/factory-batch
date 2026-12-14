@@ -322,7 +322,7 @@ __worker)
       case "$rc" in
         3) echo "too many decisions waiting for you (MAX_REVIEW=$MAX_REVIEW)" > "$B/halt" ;;
         5) echo "#$n: setup, base branch gates or tool preflight failed; every issue would fail the same way" > "$B/halt" ;;
-        7) echo "Claude usage limit reached (#$n); the watch starts again after it resets" > "$B/halt" ;;
+        7) echo "Claude usage limit reached (#$n); the loop starts again after it resets" > "$B/halt" ;;
       esac
     done
   }

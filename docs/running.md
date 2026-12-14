@@ -1,19 +1,19 @@
 # Running the factory
 
-On the machine that builds, the factory runs issues in two ways: when you ask, with
-`/factory:run`, or by itself, with the **watch**. Either way the work happens in
+On the machine that builds, the factory runs issues in two ways: the ones you name, once,
+with `/factory:run 12 14`, or everything that is ready, by itself, with
+`/factory:loop start` until `/factory:loop stop`. Either way the work happens in
 background processes detached from any session, so you can keep working or close the
-session. `/factory:run` only runs work; progress, logs and the numbers are in
-`/factory:status` ([History and improvement](history-and-improvement.md)), and stopping
-is the terminal command `factory stop`. Reviewing a pull request is
-[`/factory:code-review`](#code-review-factorycode-review).
+session. What runs now and what needs you is `/factory:status`; the numbers over time are
+`/factory:improve` ([History and improvement](history-and-improvement.md)). Reviewing a
+pull request is [`/factory:code-review`](#code-review-factorycode-review).
 
 ## Contents
 
 - [From a Claude session: `/factory:run`](#from-a-claude-session-factoryrun)
 - [From a terminal: `factory batch` and `factory run`](#from-a-terminal-factory-batch-and-factory-run)
 - [How a batch behaves](#how-a-batch-behaves)
-- [The watch: running by itself](#the-watch-running-by-itself)
+- [The loop: working by itself](#the-loop-working-by-itself)
 - [Dependent tasks and stacked pull requests](#dependent-tasks-and-stacked-pull-requests)
 - [Code review: `/factory:code-review`](#code-review-factorycode-review)
 - [Budgets and Claude usage limits](#budgets-and-claude-usage-limits)
@@ -31,9 +31,9 @@ sequenceDiagram
     participant R as factory-run<br/>(one worktree per issue)
     participant G as GitHub
 
-    U->>C: /factory:run all
+    U->>C: /factory:run 12 14
     C->>R: --dry-run each issue (hash, author, label)
-    C->>B: factory-batch start --all
+    C->>B: factory-batch start 12 14
     B-->>C: batch id, returns at once
     C->>B: factory-batch wait (background command)
     loop each issue, or K in parallel
@@ -53,8 +53,8 @@ is open, summarizes the results. If you close the session, the batch keeps runni
 |---|---|
 | `/factory:run` | `factory-status` and `factory-batch status`, then proposes what to run and waits for you |
 | "Run 12 and 14" | `factory-run --dry-run` on each, then `factory-batch start 12 14` |
-| "Run everything ready" | `factory-batch start --all` |
-| "Two at a time" | `factory-batch start --all --parallel 2` |
+| "Run everything ready" | Points to `/factory:loop start`; for one pass only, `factory-batch start --all` |
+| "Two at a time" | `factory-batch start 12 14 --parallel 2` |
 | "Add 15" | `factory-batch add 15` |
 | "Address the comments on 57" | `factory-batch review 57`: 57 may be the PR or the issue; labels the issue `factory:changes-requested` and runs it |
 
@@ -72,13 +72,13 @@ factory batch status                  # running: issue, step, time; queue; resul
 factory batch wait                    # block until the batch ends
 factory batch log 12
 factory batch review 57               # you reviewed PR 57 (or issue 57): address the comments
-factory stop [--now]                  # every batch and review on this machine; pauses the watch
+factory stop [--now]                  # every batch and review on this machine; pauses the loop
 
 factory run                           # one issue, in the foreground: the oldest ready one
 factory run 12                        # ... or this one
 factory run --dry-run 12              # check the issue, change nothing
 
-factory restack [--dry-run]           # stacked PRs whose base moved or merged (the watch does it too)
+factory restack [--dry-run]           # stacked PRs whose base moved or merged (the loop does it too)
 factory plan validate                 # the task contracts in docs/plans/
 ```
 
@@ -106,17 +106,21 @@ checkout.
   issue exits 8 and claims nothing.
 - **One batch at a time per repository.** State lives in `batch/` in the repository's data folder. A batch keeps the plugin version it started with, even if the plugin updates while it runs.
 
-## The watch: running by itself
+## The loop: working by itself
 
-`/factory:setup watch` (or `factory watch on` in a repository) lets the machine that
-builds run work without anyone starting it. You label issues and PRs from anywhere,
-GitHub's app included, and review what comes back.
+`/factory:loop start` (or `factory loop start` in a repository) lets the machine that
+builds work without anyone starting each run: it runs what is ready right away, then
+checks every few minutes. You label issues and PRs from anywhere, GitHub's app included,
+and review what comes back. `/factory:loop stop` (or `factory loop stop`) stops it in this
+repository: what runs now finishes, or with `--now` is stopped and handed back. On its
+first start on a machine, `/factory:loop` offers [budgets](#budgets-and-claude-usage-limits)
+and [phone notifications](#notifications).
 
 ```mermaid
 flowchart LR
-    T["every 5 min<br/>factory watch tick"] --> P{"paused, or over<br/>MAX_COST_PER_DAY?"}
+    T["every 5 min<br/>factory loop tick"] --> P{"paused, or over<br/>MAX_COST_PER_DAY?"}
     P -->|yes| Z["start nothing"]
-    P -->|no| R["each watched repository"]
+    P -->|no| R["each repository that loops"]
     R --> CR["PRs labeled factory:review-requested<br/>by ALLOWED_AUTHORS: code review"]
     R --> RS["stacked PRs whose base moved or merged:<br/>factory restack"]
     RS --> Q{"changes requested or ready issues<br/>not waiting for a dependency?<br/>decisions waiting < MAX_REVIEW?<br/>free slot (WATCH_MAX_ACTIVE)?"}
@@ -125,15 +129,16 @@ flowchart LR
 ```
 
 - **A schedule, not a daemon.** On macOS a LaunchAgent
-  (`~/Library/LaunchAgents/com.factory-kit.watch.plist`) runs `factory watch tick` every
+  (`~/Library/LaunchAgents/com.factory-kit.watch.plist`) runs `factory loop tick` every
   `WATCH_INTERVAL` seconds (300); a check that finds nothing to do takes a few seconds.
-  Elsewhere `factory watch on` prints a cron line to add. The schedule calls the
+  Elsewhere `factory loop start` prints a cron line to add. The schedule calls the
   terminal command in `~/.factory-hub/bin/`, so a plugin update does not break it, with
-  the `PATH` of the shell that turned it on: run `factory watch on` again if `claude`,
+  the `PATH` of the shell that turned it on: run `factory loop start` again if `claude`,
   `gh` or `node` move.
-- **Per repository.** Only repositories with `WATCH=true` (set by `factory watch on` in
-  them) are touched. `factory watch off` stops watching one; the schedule goes with the
-  last one (`off --all` for every repository).
+- **Per repository.** Only repositories where the loop was started are touched (`WATCH=true`
+  in their config, set by `factory loop start`). `factory loop stop` stops it in one; the
+  schedule goes with the last one. `factory loop stop --all` stops every repository and
+  every run on the machine.
 - **What it does, in order:** code reviews requested with the
   `factory:review-requested` label (applied by someone in `ALLOWED_AUTHORS`); when no batch
   runs, [`factory restack`](#dependent-tasks-and-stacked-pull-requests) for stacked PRs
@@ -142,8 +147,8 @@ flowchart LR
   included.
 - **What holds it back:** `MAX_REVIEW` (it waits for you to review), `WATCH_MAX_ACTIVE`
   batches and reviews already running on this machine (1 by default, all repositories
-  together), `MAX_COST_PER_DAY`, a Claude usage limit, and `factory watch pause`.
-- **Where to look:** `/factory:status` shows the watch, or `factory watch status`
+  together), `MAX_COST_PER_DAY`, a Claude usage limit, and `factory loop pause`.
+- **Where to look:** `/factory:status` shows the loop, or `factory loop status`
   (`--json`): the schedule, a pause and its reason, the cost of the last 24 hours, and
   the last check per repository. Its log is `~/.factory-hub/watch/watch.log`.
 
@@ -167,7 +172,7 @@ targets its base's branch, so its diff is its own work only. Merge from the bott
 stack up. `MAX_REVIEW` still holds: three PRs waiting, stacked or not, and nothing new
 starts.
 
-`factory restack` (the watch runs it before starting work; run it yourself after a merge)
+`factory restack` (the loop runs it before starting work; run it yourself after a merge)
 keeps each stacked PR right:
 
 | What happened to the PR it builds on | What restack does |
@@ -217,7 +222,7 @@ whose line is part of the diff. Never Approve or Request changes, never a push t
 PR. Text is scrubbed of secrets first.
 
 **From GitHub:** add the `factory:review-requested` label to a PR (you, or anyone in
-`ALLOWED_AUTHORS`); the watch reviews it, posts the result and removes the label. To have
+`ALLOWED_AUTHORS`); the loop reviews it, posts the result and removes the label. To have
 it reviewed again after new commits, add the label again.
 
 Each review is recorded in the data folder (`reviews/<id>/`: `review.json` with the
@@ -228,9 +233,9 @@ body). It counts toward the daily budget.
 
 - **`MAX_COST_PER_RUN`**: after each Claude call, a run that has cost more is handed back
   (`budget_exceeded`) with its work kept. Catches a run going in circles.
-- **`MAX_COST_PER_DAY`**: the watch starts nothing new while runs and reviews of the last
+- **`MAX_COST_PER_DAY`**: the loop starts nothing new while runs and reviews of the last
   24 hours, every repository on this machine, cost more. It notifies once a day.
-- Both are off by default. `/factory:setup` suggests about twice what your runs usually
+- Both are off by default. `/factory:loop start` suggests about twice what your runs usually
   cost (`factory history stats --json --hub`: `cost_usd.per_run_p90`, `per_day_max`).
 - The figures are what Claude Code reports. With a subscription they are what the same use
   would cost on the API, not a bill: still the right measure of how much of the plan the
@@ -239,7 +244,7 @@ body). It counts toward the daily budget.
 **A Claude usage limit** is not a problem with the issue. When Claude Code reports one, a
 feature (or a review change) goes back to the queue as it was, with a comment saying when
 the limit resets; a bug keeps its investigation and is handed back to be released by
-hand. The run exits with 7, the batch stops starting issues, and the watch pauses until
+hand. The run exits with 7, the batch stops starting issues, and the loop pauses until
 the reset time Claude Code reported (an hour when it gives none).
 
 ## Notifications
@@ -248,22 +253,27 @@ On macOS a notification appears when a draft PR opens, an issue is handed back, 
 cause is ready or a code review is posted (`NOTIFY=true`). For a phone, set
 `NOTIFY_WEBHOOK` in the hub's `config.conf`: an [ntfy](https://ntfy.sh) topic URL (pick a
 hard-to-guess topic: anyone who knows it can read it) or a Slack incoming webhook. It
-gets the same events, plus the watch pausing or reaching its budget: titles and links
+gets the same events, plus the loop pausing or reaching its budget: titles and links
 only, scrubbed of secrets.
 
 ## Stopping
 
-`factory stop`, in a terminal on the machine that builds, stops the factory there: every
-repository's batch, and the code reviews. It also **pauses the watch**, so the work is not
-started again at the next check; `factory watch resume` starts it again.
+`/factory:loop stop` asks whether running issues should finish or stop now:
 
-- **`factory stop`**: running issues and reviews finish, nothing new starts.
-- **`factory stop --now`**: running issues are stopped. A claimed issue is handed back to
-  `factory:needs-info` with the reason `stopped_by_user`, and its worktree is kept. An
-  issue not claimed yet stays ready and nothing changes on GitHub. Running reviews stop
-  without posting.
+- **`factory loop stop`**: the loop stops in this repository; running issues finish and
+  open their PRs, nothing new starts.
+- **`factory loop stop --now`**: running issues are stopped too. A claimed issue is handed
+  back to `factory:needs-info` with the reason `stopped_by_user`, and its worktree is kept.
+  An issue not claimed yet stays ready and nothing changes on GitHub.
+- **`factory loop stop --all [--now]`** (the same as `factory stop [--now]`): every
+  repository's loop, batch and code review on this machine; the loop is paused until
+  `factory loop start` or `factory loop resume`. Running reviews stop without posting with
+  `--now`.
+- **A break** without changing which repositories loop: `factory loop pause [MINUTES]`,
+  then `factory loop resume`.
 
-`factory batch stop [--now]` stops only this repository's batch, and leaves the watch on.
+`factory batch stop [--now]` stops only this repository's current batch, and leaves the
+loop on.
 Pressing Ctrl-C on a foreground `factory-run`, or closing its terminal, hands the issue
 back the same way. To run a handed-back issue again: `factory release N`, then start it.
 

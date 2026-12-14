@@ -124,7 +124,7 @@ Four details matter:
 - **Approving a root cause is putting `ready-to-implement` back.** The runner checks the
   label history: whoever applied it must be in `ALLOWED_AUTHORS`, and must have applied it
   **after** the investigation finished.
-- **Nobody has to start the runs.** With the [watch](running.md#the-watch-running-by-itself)
+- **Nobody has to start the runs.** With the [loop](running.md#the-loop-working-by-itself)
   on, the machine that builds picks up `ready-to-implement` and `changes-requested` issues
   and `review-requested` PRs by itself, within the same back-pressure.
 - **The issue closes when you merge**, because the PR says `Closes #N`. A bug reported in

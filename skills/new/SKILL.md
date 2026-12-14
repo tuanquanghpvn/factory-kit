@@ -16,7 +16,7 @@ session never implements, investigates a root cause or fixes anything.
 
 Run `factory-status --check` first. If it exits 3, the repository is not set up for the
 factory on this machine (or another checkout of it is registered): show its one-line
-reason, tell the human to run `/factory:setup` here, and stop.
+reason, tell the human to run `/factory:init` here, and stop.
 
 `factory-status --paths` prints, as JSON, where things are: `kit` (the plugin, with its
 `templates/` and `defaults.conf`), `data` (this repository's data folder) and `docs.specs`,

@@ -19,7 +19,8 @@ patterns across them. Nothing goes to GitHub.
 ## The dashboard: `factory-stats`
 
 One screen with what matters, like Claude Code's `/usage`. In Claude Code:
-`/factory:status` (ask for a period: "this week", "30 days"). In a terminal: `factory stats`.
+`/factory:improve` (ask for a period: "this week", "30 days"), before it proposes anything.
+In a terminal: `factory stats`.
 
 ```text
 Factory · you/app · last 30 days (since 2026-11-12)

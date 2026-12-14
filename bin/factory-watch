@@ -73,7 +73,7 @@ set_repo_watch() { # true|false : WATCH in this repository's config
 }
 install_schedule() { # interval
   local bin="$HUB_DIR/bin/factory"
-  [ -x "$bin" ] || die "$bin is missing; run /factory:setup (or factory init) first"
+  [ -x "$bin" ] || die "$bin is missing; run /factory:init (or factory init) first"
   if [ "$PLATFORM" = macos ]; then
     mkdir -p "$AGENTS"
     {
@@ -164,7 +164,7 @@ pause)
     case "$1" in *[!0-9]*) die "pause takes minutes" ;; esac
     watch_pause $(( $(date +%s) + $1 * 60 )) "paused by you for $1 min"; log "paused for $1 minutes"
   else
-    watch_pause 9999999999 "paused by you"; log "paused until: $(fcmd factory-watch) resume"
+    watch_pause 9999999999 "paused by you"; log "paused until: $(fcmd factory-loop) resume"
   fi
   wlog "pause ${1:-}" ;;
 resume) rm -f "$WD/paused-until"; log "resumed"; wlog "resume" ;;

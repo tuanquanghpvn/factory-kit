@@ -1,5 +1,26 @@
 # Migrating
 
+## To 4.0.0: init, loop, and a status of the present
+
+Nothing to move: update the plugin (`claude plugin update factory@factory-kit`, then
+`/reload-plugins`). The commands now follow what you want to do; your data in
+`~/.factory-hub`, the schedule and every setting keep working.
+
+| Before | From 4.0.0 |
+|---|---|
+| `/factory:setup` | `/factory:init` (it also writes the team's shared files when the repository has none, and gets the gates green) |
+| `/factory:setup tools` | `/factory:init tools` |
+| `/factory:init` (shared files only) | Part of `/factory:init` |
+| `/factory:setup watch`, budgets, notifications | `/factory:loop start` |
+| `factory stop` in a terminal | `/factory:loop stop` (this repository; asks finish or `--now`), or `factory loop stop --all` (`factory stop` still works) |
+| `factory watch on\|off\|status\|pause\|resume` | `factory loop start\|stop\|status\|pause\|resume` (`factory watch` still works) |
+| `/factory:run all` | `/factory:loop start` (keeps going), or `factory batch start --all` for one pass |
+| `/factory:status 7 days`, history | `/factory:improve` (the numbers, then what to change) |
+
+The settings keep their names (`WATCH`, `WATCH_INTERVAL`, `WATCH_MAX_ACTIVE`): they are the
+loop's. A schedule installed before keeps running; `factory loop start` in a repository
+installs it again with the current `PATH`.
+
 ## To 3.0.0: new command names
 
 Nothing to move: update the plugin (`claude plugin update factory@factory-kit`, then
@@ -10,7 +31,7 @@ Nothing to move: update the plugin (`claude plugin update factory@factory-kit`, 
 | `/factory:stats` | `/factory:status` (now and over time) |
 | `/factory:review` | `/factory:improve` (improving the factory; `/factory:code-review` reviews PRs) |
 | `/factory:run progress` | `/factory:status` |
-| `/factory:run stop` | `factory stop` in a terminal (it also pauses the watch) |
+| `/factory:run stop` | `factory stop` in a terminal (it also pauses the watch); from 4.0.0 `/factory:loop stop` |
 
 ## From factory-template to factory-kit (2.0.0)
 

@@ -6,6 +6,23 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 
 ## Unreleased
 
+### Breaking
+
+- **Commands that follow what you want to do.** Every action is a verb; the present is
+  `status`; the past is `improve` ([migrating](docs/migrating.md#to-400-init-loop-and-a-status-of-the-present)):
+  - `/factory:setup` is now **`/factory:init`**, which also writes the team's shared files
+    when the repository has none (for you to commit) and gets the gates green. Safe to run
+    again; `/factory:init tools` for read-only tools.
+  - **`/factory:loop start | stop`** lets the factory work by itself, or stops it: it runs
+    what is ready right away, then checks every few minutes, and offers budgets and phone
+    notifications on its first start. It replaces `/factory:setup watch`, and in a
+    terminal `factory loop start|stop|status|pause|resume` replaces `factory watch ...`
+    and `factory stop` (both still work).
+  - **`/factory:status`** shows the present only: what needs you, what runs, the loop,
+    stacked PRs, waiting issues, one issue. The numbers over time moved to
+    **`/factory:improve`**, which shows them before it proposes changes.
+  - **`/factory:run`** runs the issues you name; for everything ready, `/factory:loop start`.
+
 ### Added
 
 - **Task contracts, in software-factory's format.** `/factory:new` writes one contract per

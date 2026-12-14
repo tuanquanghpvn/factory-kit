@@ -30,7 +30,7 @@ where the limits are.
 
 The factory writes into the repository only what you ask `/factory:init` (`factory init
 --shared`) to write, for you to commit: `.factory/config.conf`, `docs/plans/README.md` and
-a marked section of `AGENTS.md`. `/factory:setup` and every run still write nothing there.
+a marked section of `AGENTS.md`. `/factory:init` and every run still write nothing there.
 
 `.factory/config.conf` is read as data, never run: plain `KEY=VALUE` lines, no expansion,
 and only keys that describe the repository (gates, test layout, limits). Trust settings
@@ -86,7 +86,7 @@ affected: nothing is ever pushed to it.
   can comment, only collaborators' comments are used. Set `REVIEW_COMMENTS_FROM=allowed`
   to take only your own. A review comment cannot change the rules: an item asking to break
   one is declined, and the runner checks the result as strictly as the first run.
-- **Code review requests are checked too.** The watch reviews a PR labeled
+- **Code review requests are checked too.** The loop reviews a PR labeled
   `factory:review-requested` only when someone in `ALLOWED_AUTHORS` applied the label.
 - **The factory never merges.** The result is always a draft PR, and a code review is
   always a review of type Comment: never Approve or Request changes, never a push.
@@ -107,13 +107,14 @@ anything. Running its tests means running its code on your machine, so:
   become a comment: the runner, not the agent, posts it, after scrubbing secrets, as a
   Comment review. Read-only production tools are never given to a code review.
 
-## The watch
+## The loop
 
-The watch runs work without anyone at the machine, so it adds nothing that a run does not
+The loop runs work without anyone at the machine, so it adds nothing that a run does not
 already allow: the same `ALLOWED_AUTHORS` checks on issues, labels and approvals, the same
 back-pressure, and limits of its own (`WATCH_MAX_ACTIVE`, `MAX_COST_PER_DAY`, a pause at a
-Claude usage limit). It is installed only by you (`factory watch on`) and runs as your
-user, with your `PATH`; `factory stop` pauses it.
+Claude usage limit). It is installed only by you (`factory loop start`) and runs as your
+user, with your `PATH`; `factory loop stop` stops it, `factory loop stop --all` (or
+`factory stop`) stops and pauses it everywhere on the machine.
 
 ## What leaves your machine
 

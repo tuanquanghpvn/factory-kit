@@ -189,7 +189,7 @@ jq -r '
           "Handed back to you: \(issues($s.now.needs_info)) (read the factory comment on each)" else empty end),
        (if $s.now and ($s.now.ready | length) > 0 and ($s.now.running | length) == 0
            and (($s.now.prs | length) + ($s.now.root_causes | length)) < $s.max_review then
-          "\($s.now.ready | length) ready to run: /factory:run all" else empty end),
+          "\($s.now.ready | length) ready to run: /factory:run N, or /factory:loop start" else empty end),
        (if $s.runs_since_review >= $s.remind_after then
           "\($s.runs_since_review) runs since " + (if $s.last_review then "the review of \($s.last_review)" else "the start, never reviewed" end) + ": /factory:improve" else empty end),
        (if ($s.synced_hours_ago // 0) >= 24 then "GitHub results are \($s.synced_hours_ago)h old: factory history sync" else empty end),

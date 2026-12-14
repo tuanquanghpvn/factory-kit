@@ -13,7 +13,7 @@
 - [The terminal command cannot find the plugin](#the-terminal-command-cannot-find-the-plugin)
 - [Two plugins named factory](#two-plugins-named-factory)
 - [Superpowers is missing or loads twice](#superpowers-is-missing-or-loads-twice)
-- [The watch does not start anything](#the-watch-does-not-start-anything)
+- [The loop does not start anything](#the-loop-does-not-start-anything)
 - [A stacked PR was not moved](#a-stacked-pr-was-not-moved)
 - [Gates MISCONFIGURED on Go, Rust or Python](#gates-misconfigured-on-go-rust-or-python)
 - [A code review was read only](#a-code-review-was-read-only)
@@ -68,7 +68,7 @@ Then `/factory:run 42`.
 ## Denied tool calls
 
 A log line `denied tool calls` means an agent needed a command it is not allowed to run.
-For read access to a production system, use `/factory:setup`
+For read access to a production system, use `/factory:init`
 ([read-only tools](read-only-tools.md)). For an ordinary working command (a build tool,
 for example), copy the kit's `settings/implementer.json` (`factory status --paths` prints
 the kit) to `settings/` in the repository's data folder and widen it there. `/factory:improve` points these out from the history.
@@ -98,7 +98,7 @@ To skip this check, set `CLAUDE_PREFLIGHT=false`.
 | Already claimed (exit 4) | Another run or machine holds the issue; `factory release N` if that is stale |
 | Waits for the tasks it depends on (exit 8) | Its task contract depends on a task without a pull request yet, closed, or merged into another factory branch. Nothing was claimed; it runs once that PR opens ([stacked PRs](running.md#dependent-tasks-and-stacked-pull-requests)) |
 | The task contract is not valid | `factory plan validate` on the plan names the problem; fix it, then create the issue again |
-| Not set up for the factory | Run `/factory:setup` in the repository ([below](#not-set-up-or-registered-at-another-checkout)) |
+| Not set up for the factory | Run `/factory:init` in the repository ([below](#not-set-up-or-registered-at-another-checkout)) |
 | `factory:changes-requested` not applied by someone in `ALLOWED_AUTHORS` | Only allowed people can ask the factory to revise; apply the label yourself |
 | No open pull request | The PR was merged or closed; nothing to revise |
 | No review comments to address | Comment on the PR first; only comments after the last handover count, from the reviewers `REVIEW_COMMENTS_FROM` allows. The label goes back to `awaiting-review` |
@@ -121,11 +121,11 @@ To skip this check, set `CLAUDE_PREFLIGHT=false`.
 
 | Message | Fix |
 |---|---|
-| `not set up: run /factory:setup ...` | Run `/factory:setup` in Claude Code in the repository (or `factory init`) |
+| `not set up: run /factory:init ...` | Run `/factory:init` in Claude Code in the repository (or `factory init`) |
 | `... is registered at <path>` | Another clone of the same repository is set up on this machine. Work from that one, or run `factory init --relink` here to move the registration (the other clone then stops working with the factory). Linked worktrees of the registered checkout always work |
 | `has no usable 'origin' remote` | The factory names a repository's data after its `origin` remote (`owner__repo`): add it with `git remote add origin ...` |
 | `not inside a git repository` | Run the command from inside a checkout |
-| `an install from before the plugin is in <repo>/.factory` | Run `/factory:setup`, which moves it ([migrating.md](migrating.md)) |
+| `an install from before the plugin is in <repo>/.factory` | Run `/factory:init`, which moves it ([migrating.md](migrating.md)) |
 
 ## The factory commands are missing in Claude Code
 
@@ -150,9 +150,9 @@ plugin:
   Claude Code's folder, set `CLAUDE_CONFIG_DIR` in the shell too.
 - For a development clone, point it there: `FACTORY_KIT_DIR=~/src/factory-kit factory ...`.
 - After the move to `factory@factory-kit` (2.0.0): the copy in `~/.factory-hub/bin` from
-  1.x looks only for the old install id. Run `/factory:setup` once in Claude Code to
+  1.x looks only for the old install id. Run `/factory:init` once in Claude Code to
   refresh it ([migrating](migrating.md#from-factory-template-to-factory-kit-200)).
-- `factory` itself is missing: `/factory:setup` (or `factory init`) copies it to
+- `factory` itself is missing: `/factory:init` (or `factory init`) copies it to
   `~/.factory-hub/bin`; add that folder to `PATH` in your shell profile.
 
 ## Two plugins named factory
@@ -181,30 +181,31 @@ version it uses on its first line.
   (auto-update is on for that marketplace). The factory uses whichever version is
   installed.
 
-## The watch does not start anything
+## The loop does not start anything
 
-`factory watch status` says why, in its last check:
+`factory loop status` says why, in its last check:
 
 - **`waiting for you: N decisions`**: PRs and root causes waiting reached `MAX_REVIEW`.
   Review them; that is the point.
 - **`waiting for a free slot`**: `WATCH_MAX_ACTIVE` batches or reviews already run on this
   machine, possibly in another repository.
-- **`PAUSED`**: by you (`factory watch pause`, or `factory stop`), or at a Claude usage
-  limit until it resets. `factory watch resume` starts it again.
+- **`PAUSED`**: by you (`factory loop pause`, `factory loop stop --all` or `factory stop`),
+  or at a Claude usage limit until it resets. `factory loop resume` (or `factory loop
+  start` in a repository) starts it again.
 - **`budget`**: the last 24 hours cost more than `MAX_COST_PER_DAY`.
-- **`not watched`**: run `factory watch on` in that repository.
+- **`not watched`**: the loop is off in that repository: `/factory:loop start` there.
 - **`idle` with ready issues**: they wait for a task they depend on (no pull request for it
   yet). `factory run N` says which one.
 - **No check for a long time**: the schedule is not running. On macOS,
   `launchctl print gui/$(id -u)/com.factory-kit.watch` shows the LaunchAgent, and
   `~/.factory-hub/watch/launchd.log` its output. `command not found` there means `claude`,
-  `gh` or `node` moved since `factory watch on`: run it again from a terminal where they
+  `gh` or `node` moved since `factory loop start`: run it again from a terminal where they
   work. A Mac that sleeps runs the missed check when it wakes.
 
 ## A stacked PR was not moved
 
 `factory restack --dry-run` says what it would do with each stacked PR, and
-`restack.log` in the repository's data folder what the watch did.
+`restack.log` in the repository's data folder what the loop did.
 
 - **"conflicts moving onto ..."**: replaying its commits onto the new base conflicts, so
   nothing was pushed and the PR has one comment naming the files. Rebase it by hand

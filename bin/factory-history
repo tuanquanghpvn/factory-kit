@@ -265,7 +265,7 @@ share)
 # ---------------------------------------------------------------------------
 hub)
   echo "hub: $HUB_DIR"
-  [ -d "$HUB_DIR/repos" ] || { echo "(empty: run /factory:setup in a repository)"; exit 0; }
+  [ -d "$HUB_DIR/repos" ] || { echo "(empty: run /factory:init in a repository)"; exit 0; }
   printf '%-40s %6s %9s %-20s %s\n' REPO RUNS OUTCOMES LAST-RUN CHECKOUT
   for d in "$HUB_DIR"/repos/*/; do
     d="${d%/}"; [ -d "$d" ] || continue
@@ -330,7 +330,7 @@ stats)
         cost_usd: {total: ($R | map(.claude.cost_usd // 0) | add * 100 | round / 100),
                    per_pr_opened: (if ($opened | length) > 0 then (($R | map(.claude.cost_usd // 0) | add) / ($opened | length) * 100 | round / 100) else null end),
                    per_merged: (if ($merged | length) > 0 then (($R | map(.claude.cost_usd // 0) | add) / ($merged | length) * 100 | round / 100) else null end),
-                   # For budgets (/factory:setup suggests about twice these).
+                   # For budgets (/factory:loop start suggests about twice these).
                    per_run_p90: ($R | map(.claude.cost_usd // 0) | sort | if length > 0 then .[((length * 0.9) | floor | if . >= length then length - 1 else . end)] * 100 | round / 100 else null end),
                    per_day_max: ($R | map(select(.started_at)) | group_by(.started_at[0:10]) | map(map(.claude.cost_usd // 0) | add) | max // null
                                  | if . then . * 100 | round / 100 else null end)},

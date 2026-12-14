@@ -70,7 +70,7 @@ change you may propose, all inside this repository's data folder:
 - `prompts/<name>.md` overrides: copy the kit's prompt from `<kit>/prompts/` and add the
   repo-specific rule or convention the agents keep missing.
 - `settings/implementer.json` override: a legitimate command the agents keep being denied.
-- Read-only tools: suggest `/factory:setup`, which records them with `factory-tools`.
+- Read-only tools: suggest `/factory:init`, which records them with `factory-tools`.
 - **Work to stop sending:** kinds of issues with a poor success rate. Say what to do
   instead (split them, keep them interactive).
 - Suggestions for the repository itself (a missing test command, flaky tests that make

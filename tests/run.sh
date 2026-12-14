@@ -50,7 +50,7 @@ JSON
   git add -A; git commit -q -m init
   git remote add origin "$ORIGIN"; git push -q origin main; git remote set-head origin main >/dev/null
   # The user's flow: the plugin is installed once (here: the source checkout), then
-  # /factory:setup runs `factory init` in the repository. Data goes to the hub,
+  # /factory:init runs `factory init` in the repository. Data goes to the hub,
   # worktrees under WORKTREE_ROOT; nothing is written in the repository.
   export FACTORY_WORKTREE_ROOT="$W/wt"
   B="$KIT_SRC/bin/"
@@ -402,7 +402,7 @@ NR="$(cd "$W/noremote" && "${B}factory-status" --check 2>&1)"; NR_RC=$?
 check "no origin remote: a clear error" '[ "$NR_RC" = 3 ] && grep -q "no usable .origin. remote" <<<"$NR"'
 git init -q --bare "$W/other.git"; git clone -q "$W/other.git" "$W/fresh" 2>/dev/null
 FR="$(cd "$W/fresh" && "${B}factory-status" --check 2>&1)"; FR_RC=$?
-check "not set up yet: says to run /factory:setup" '[ "$FR_RC" = 3 ] && grep -q "/factory:setup" <<<"$FR"'
+check "not set up yet: says to run /factory:init" '[ "$FR_RC" = 3 ] && grep -q "/factory:init" <<<"$FR"'
 check "the runner refuses a repository that is not set up" '! (cd "$W/fresh" && "${B}factory-run" --dry-run 1 >/dev/null 2>&1)'
 
 echo "== the terminal command finds the installed plugin"
@@ -501,7 +501,7 @@ fi
 
 echo "== skills follow the Claude Code skill format"
 SK="$KIT_SRC/skills"
-check "exactly seven skills, named for /factory:<name>" '[ "$(ls "$SK" | LC_ALL=C sort | tr "\n" " ")" = "code-review improve init new run setup status " ]'
+check "exactly seven skills, named for /factory:<name>" '[ "$(ls "$SK" | LC_ALL=C sort | tr "\n" " ")" = "code-review improve init loop new run status " ]'
 for d in "$SK"/*/; do
   n="$(basename "$d")"; f="$d/SKILL.md"
   fm="$(awk 'NR == 1 && $0 != "---" { exit 1 } NR > 1 && $0 == "---" { exit } NR > 1 { print }' "$f")"
@@ -516,11 +516,13 @@ for d in "$SK"/*/; do
   nested=""; for g in "$d"*.md; do b="$(basename "$g")"; [ "$b" = SKILL.md ] && continue; head -n 1 "$g" | grep -q "^---$" && nested="$nested $b"; [ "$(wc -l < "$g")" -le 100 ] || grep -q "^## Contents" "$g" || nested="$nested $b(no contents)"; done
   check "$n: supporting files are plain markdown; long ones start with contents" '[ -z "$nested" ]'
 done
-check "run, code-review, improve, setup and init are only started by the human; new and status may be suggested" 'for n in run code-review improve setup init; do grep -qx "disable-model-invocation: true" "$SK/$n/SKILL.md" || exit 1; done && ! grep -q "disable-model-invocation" "$SK/new/SKILL.md" "$SK/status/SKILL.md"'
+check "run, loop, code-review, improve and init are only started by the human; new and status may be suggested" 'for n in run loop code-review improve init; do grep -qx "disable-model-invocation: true" "$SK/$n/SKILL.md" || exit 1; done && ! grep -q "disable-model-invocation" "$SK/new/SKILL.md" "$SK/status/SKILL.md"'
 check "skills call the scripts by name (the plugin puts bin/ on PATH), never .factory/bin" '! grep -rq "\.factory/bin/factory-" "$SK" && grep -q "factory-feature --spec" "$SK/new/feature.md" && grep -q "factory-batch start" "$SK/run/run.md" && grep -q "factory-status --check" "$SK/run/SKILL.md"'
 check "skills name each other as /factory:<name>" '! grep -rqE "(^|[^a-zA-Z])/factory-(new|run|stats|status|review|code-review|improve|setup)\b" "$SK"'
 check "no skill names a command that no longer exists (/factory:stats, /factory:review)" '! grep -rqE "/factory:(stats|review)([^a-z-]|$)" "$SK" "$KIT_SRC/bin" "$KIT_SRC/defaults.conf"'
-check "run only runs: no progress or stop in it; status only reads" '! grep -qiE "^\| *.(progress|stop)" "$SK/run/SKILL.md" && ! grep -q "factory-batch stop" "$SK/run/run.md" "$SK/status/SKILL.md" && grep -q "factory-watch status" "$SK/status/SKILL.md"'
+check "run only runs: no progress or stop in it; status only reads" '! grep -qiE "^\| *.(progress|stop)" "$SK/run/SKILL.md" && ! grep -q "factory-batch stop" "$SK/run/run.md" "$SK/status/SKILL.md" && grep -q "factory-loop status" "$SK/status/SKILL.md" && ! grep -q "factory-stats" "$SK/status/SKILL.md" && grep -q "factory-stats" "$SK/improve/SKILL.md"'
+check "every skill names /factory:init, none the old /factory:setup" '! grep -rq "factory:setup" "$SK" && grep -q "/factory:init" "$SK/run/SKILL.md"'
+check "loop: start and stop through factory-loop; run points to it for everything ready" 'grep -q "factory-loop start" "$SK/loop/SKILL.md" && grep -q "factory-loop stop --now" "$SK/loop/SKILL.md" && grep -q "/factory:loop start" "$SK/run/SKILL.md"'
 
 echo "== SPEC_IN_PR=false + REMOTE_CLAIM=false: only the code change leaves the machine"
 setup
@@ -1193,7 +1195,7 @@ check "--pending: PRs labeled factory:review-requested by an allowed author only
 review 203 --post
 check "the label is removed once the review is posted" 'jq -e "map(select(.number == 203))[0].labels == []" "$FAKE_GH_DIR/prs.json" >/dev/null'
 FACTORY_KIT_DIR="$KIT_SRC" "$FACTORY_HUB_DIR/bin/factory" > "$W/cmds.txt" 2>&1
-check "factory code-review, watch and stop are in the terminal command" 'grep -q "^  code-review " "$W/cmds.txt" && grep -q "^  watch " "$W/cmds.txt" && grep -q "^  stop " "$W/cmds.txt"'
+check "factory code-review, loop, watch and stop are in the terminal command" 'grep -q "^  code-review " "$W/cmds.txt" && grep -q "^  loop " "$W/cmds.txt" && grep -q "^  watch " "$W/cmds.txt" && grep -q "^  stop " "$W/cmds.txt"'
 
 echo "== watch: runs what is ready, by itself"
 setup
@@ -1236,7 +1238,7 @@ check "tick: a PR labeled for review is reviewed and posted" '[ -e "$FAKE_GH_DIR
 "${B}factory-watch" status > "$W/ws.txt" 2>&1
 check "status (text): on, budget, repositories, last check" 'grep -q "^Watch: on (macos)" "$W/ws.txt" && grep -q "^Budget: " "$W/ws.txt" && grep -q "me__demo  watched" "$W/ws.txt" && grep -q "^Last check: " "$W/ws.txt"'
 "${B}factory-stop" > "$W/stop.txt" 2>&1
-check "factory stop: pauses the watch until resumed" 'grep -q "watch paused" "$W/stop.txt" && [ "$(sed -n 1p "$FACTORY_HUB_DIR/watch/paused-until")" = 9999999999 ]'
+check "factory stop: pauses the loop until resumed" 'grep -q "loop paused" "$W/stop.txt" && [ "$(sed -n 1p "$FACTORY_HUB_DIR/watch/paused-until")" = 9999999999 ]'
 "${B}factory-watch" resume > /dev/null 2>&1
 echo 'WATCH=false' >> "$ST/config.conf"; "${B}factory-watch" tick
 check "a repository with WATCH=false is not touched" 'jq -e ".repos[0].state == \"not watched\"" "$FACTORY_HUB_DIR/watch/last-tick.json" >/dev/null'
@@ -1513,6 +1515,24 @@ jq --arg h "factory/feat-$T2" 'map(if .headRefName == $h then .baseRefName = "fa
 P2="$(jq -r 'map(select(.headRefName == "factory/feat-'"$T2"'"))[0].number' "$FAKE_GH_DIR/prs.json")"
 check "warned once: its changes never reached the trunk" 'grep -q "merged into a branch that had already merged" "$W/rs7.txt" && [ "$(grep -c "factory-restack:lost" "$FAKE_GH_DIR/prs/comments-$P2.md")" = 1 ]'
 
+
+echo "== loop: start, status, stop"
+setup
+mkdir -p "$W/bin"; printf '#!/bin/sh\necho "$@" >> "%s/launchctl.log"\n' "$W" > "$W/bin/launchctl"; chmod +x "$W/bin/launchctl"
+export FACTORY_WATCH_PLATFORM=macos FACTORY_LAUNCH_AGENTS_DIR="$W/agents" FACTORY_LAUNCHCTL="$W/bin/launchctl" FAKE_SCENARIO=good
+mkdir -p "$FACTORY_HUB_DIR/watch"; echo 9999999999 > "$FACTORY_HUB_DIR/watch/paused-until"
+"${B}factory-loop" start > "$W/ls.txt" 2>&1; RC=$?
+check "start: this repository loops, the schedule is installed, a pause is lifted" '[ "$RC" -eq 0 ] && grep -qx "WATCH=true" "$ST/config.conf" && [ -f "$W/agents/com.factory-kit.watch.plist" ] && [ ! -e "$FACTORY_HUB_DIR/watch/paused-until" ] && grep -q "the first check runs now" "$W/ls.txt"'
+for _ in $(seq 1 60); do [ "$(labels_of 1)" = "factory:awaiting-review" ] && break; sleep 1; done
+check "start: the first check ran right away and built the ready issue" '[ "$(labels_of 1)" = "factory:awaiting-review" ]'
+"${B}factory-loop" status --json > "$W/lst.json"
+check "status: on here, with its last check" 'jq -e "(.repositories | map(select(.watched)) | length) == 1" "$W/lst.json" >/dev/null && [ -f "$FACTORY_HUB_DIR/watch/last-tick.json" ]'
+"${B}factory-batch" wait --timeout 60 >/dev/null 2>&1
+"${B}factory-loop" stop > "$W/lsp.txt" 2>&1
+check "stop: no longer loops here; says what runs finishes" 'grep -qx "WATCH=false" "$ST/config.conf" && grep -q "nothing new starts" "$W/lsp.txt"'
+"${B}factory-loop" start >/dev/null 2>&1; "${B}factory-loop" stop --all > "$W/lsa.txt" 2>&1
+check "stop --all: every repository, the schedule removed, the loop paused" '[ ! -e "$W/agents/com.factory-kit.watch.plist" ] && [ -f "$FACTORY_HUB_DIR/watch/paused-until" ] && grep -q "factory loop resume" "$W/lsa.txt"'
+unset FACTORY_WATCH_PLATFORM FACTORY_LAUNCH_AGENTS_DIR FACTORY_LAUNCHCTL
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

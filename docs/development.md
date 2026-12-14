@@ -21,8 +21,9 @@ factory-kit/
   bin/factory-bug            bug report -> bug issue, hash-pinned
   bin/factory-run            the runner: feature, bug investigation, bug fix, review changes
   bin/factory-batch          background runs (one at a time or parallel), status, wait, stop
-  bin/factory-watch          the watch: schedule (LaunchAgent or cron), tick, pause, status
-  bin/factory-stop           stop every batch and review on this machine, pause the watch
+  bin/factory-loop           the loop: start (schedule on + a first check now), stop, status, pause
+  bin/factory-watch          the loop's schedule (LaunchAgent or cron) and its tick
+  bin/factory-stop           stop every batch and review on this machine, pause the loop
   bin/factory-code-review    review any PR: trusted (gates) or read-only, post as a Comment review
   bin/factory-status         the control room; --check and --paths for the skills
   bin/factory-stats          the dashboard: now, delivered, GitHub results, cost, next steps
@@ -46,8 +47,8 @@ factory-kit/
   skills/status/             SKILL.md                               -> /factory:status
   skills/code-review/        SKILL.md                               -> /factory:code-review
   skills/improve/            SKILL.md + repo.md, kit.md             -> /factory:improve
-  skills/setup/              SKILL.md + tools.md, watch.md          -> /factory:setup
-  skills/init/               SKILL.md                               -> /factory:init
+  skills/init/               SKILL.md + tools.md                    -> /factory:init
+  skills/loop/               SKILL.md                               -> /factory:loop
   lib/common.sh              shared functions: paths, config (shared settings, language
                              presets), GitHub, rendering
   lib/contracts.mjs          task contracts: a safe YAML subset, validation (node, no deps)
@@ -205,14 +206,15 @@ chosen by `FAKE_SCENARIO`. It covers:
   and their shared failures.
 - **Skills and templates:** the skill format, issue templates and overrides, the bug
   report's required sections.
-- **Watch:** `on` installs a LaunchAgent (a fake `launchctl`) or prints a cron line,
-  sets `WATCH`; a tick runs ready issues in a batch, idles, waits for you at
-  `MAX_REVIEW`, waits for a slot at `WATCH_MAX_ACTIVE`, stops at `MAX_COST_PER_DAY`,
-  respects a pause and `WATCH=false`, starts requested code reviews; `status`; `off`
-  removes the schedule; `factory stop` pauses it.
+- **Loop and its schedule:** `factory watch on` installs a LaunchAgent (a fake
+  `launchctl`) or prints a cron line, sets `WATCH`; a tick runs ready issues in a batch,
+  idles, waits for you at `MAX_REVIEW`, waits for a slot at `WATCH_MAX_ACTIVE`, stops at
+  `MAX_COST_PER_DAY`, respects a pause and `WATCH=false`, starts requested code reviews;
+  `status`; `off` removes the schedule; `factory stop` pauses it. `factory loop start`
+  lifts a pause and runs the first check at once; `stop`, `stop --all`.
 - **Budgets and usage limits:** `MAX_COST_PER_RUN` hands a run back after the call that
   crosses it; a usage limit requeues a feature (branch and worktree removed), hands a bug
-  back, halts the batch and pauses the watch until the reset; webhook notifications.
+  back, halts the batch and pauses the loop until the reset; webhook notifications.
 - **Code review:** trusted PRs in a worktree after the gates, against the approved spec;
   read-only for other authors, forks and `CODE_REVIEW_RUN_CODE=never` (no repository, no
   shell); not posted without `--post`; a Comment review on the PR's commit with inline

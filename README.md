@@ -72,10 +72,11 @@ claude plugin install factory@factory-kit
 On a machine where Claude Code has never run interactively, add the official marketplace
 first: `claude plugin marketplace add anthropics/claude-plugins-official`.
 
-Then, in Claude Code, in each repository: **`/factory:setup`**. It checks the tools,
-registers the repository, creates the GitHub labels, offers read-only production access
-and the `factory` terminal command, and moves an install from before the plugin
-(`<repo>/.factory`) for you. Make the gates green on your main branch before the first run.
+Then, in Claude Code, in each repository: **`/factory:init`**. It checks the tools,
+registers the repository on this machine, creates the GitHub labels, writes the team's
+factory files when the repository has none yet (for you to commit), gets the gates green,
+offers read-only production access and the `factory` terminal command, and moves an
+install from before the plugin (`<repo>/.factory`) for you. It is safe to run again.
 
 Where things live:
 
@@ -84,7 +85,7 @@ Where things live:
 | The code (skills, scripts, prompts, templates) | The plugin, updated with `claude plugin update factory@factory-kit` |
 | Each repository's config, runs, history, overrides | `~/.factory-hub/repos/<owner__repo>/` |
 | One worktree per issue | `~/factory-worktrees/<owner__repo>/` (`WORKTREE_ROOT`) |
-| In your repository | Nothing, unless you run `/factory:init`: then the files you commit for the team (`.factory/config.conf`, `docs/plans/`, a section in `AGENTS.md`) |
+| In your repository | Only the team's files, when you agree in `/factory:init` and commit them: `.factory/config.conf`, `docs/plans/`, a section in `AGENTS.md` |
 
 Step by step, including gate setup and several machines:
 [docs/getting-started.md](docs/getting-started.md). Coming from an install in
@@ -92,36 +93,36 @@ Step by step, including gate setup and several machines:
 
 ## Commands
 
-Seven commands, one job each:
+Seven commands, one job each. Every action is a verb; looking at the present is `status`:
 
 | Command | Your job | What it does |
 |---|---|---|
 | **`/factory:new <sentence>`** | Create work (where you plan) | Runs brainstorming and planning for a feature and writes its task contracts, gathers evidence for a bug, and ends with a GitHub issue after your approval |
-| **`/factory:run [N... \| all]`** | Run work (the machine that builds) | Runs issues into draft PRs in the background, including the review comments you left on its PRs |
-| **`/factory:status`** | Look | Now: what needs you, what runs and at which step, the watch, logs. Over time: delivered PRs, merge rate, hand-back reasons, cost |
+| **`/factory:run <N...>`** | Run these issues, once (the machine that builds) | Runs the issues you name into draft PRs in the background, including the review comments you left on its PRs |
+| **`/factory:loop start \| stop`** | Let it work by itself, or stop it | Checks GitHub every few minutes and runs what is ready (in dependency order, as stacked PRs), your review changes and requested code reviews; budgets and phone notifications; stops when too much waits for you |
+| **`/factory:status [N]`** | Look, now | What needs you, what runs and at which step, the loop, stacked PRs, waiting issues; one issue: where and why |
 | **`/factory:code-review <PR>`** | Review a pull request | A fresh reviewer reads any PR, against its approved spec if it has one, and shows or posts its findings as comments. Never approves |
-| **`/factory:setup`** | Set up and change | Sets the repository and the machine up: labels, read-only production tools, and the **watch** (the factory runs by itself), budgets, phone notifications |
-| **`/factory:init`** | Share with the team | Writes the files the team commits: `.factory/config.conf` (gates and test layout for Node, Go, Rust or Python, limits) and the task contract format in `docs/plans/` |
-| **`/factory:improve`** | Improve the factory | Proposes changes from the history: this repository, or `kit` for every repository |
+| **`/factory:init`** | Prepare the repository on this machine | Tools, registration, labels, the team's shared files (gates and test layout for Node, Go, Rust or Python, the task contract format), green gates, read-only production tools. Safe to run again |
+| **`/factory:improve`** | Look back, improve | The numbers over a period (delivered PRs, merge rate, hand-back reasons, cost), and changes proposed from them: this repository, or `kit` for every repository |
 
 ```text
+/factory:init                     once per repository, per machine
 /factory:new add CSV export       a feature, a bug, anything   /factory:status            what needs you, what runs
-/factory:run 12 14                run these issues             /factory:status 12         one issue: where, why
-/factory:run all                  every ready issue            /factory:status 7 days     the numbers
-/factory:code-review 57           review PR 57                 /factory:setup watch       run by itself
-/factory:init                     gates + contracts for a team
+/factory:run 12 14                run these issues, once       /factory:status 12         one issue: where, why
+/factory:loop start               work by itself               /factory:loop stop         stop (finish or --now)
+/factory:code-review 57           review PR 57                 /factory:improve 7 days    the numbers, what to change
 ```
 
 You can also talk normally: "address the comments on 57", "how is it going?", "why was
-12 handed back?", "how are we doing this week?". To stop, in a terminal: `factory stop`
-(or `factory stop --now`). From a terminal, the same scripts run as `factory <command>`:
-`factory batch status`, `factory watch status`, `factory code-review 57`, `factory plan
-validate` (task contracts), `factory restack` (stacked PRs after a merge).
+12 handed back?". From a terminal, the same scripts run as `factory <command>`: `factory
+loop start|stop|status`, `factory batch status`, `factory code-review 57`, `factory plan
+validate` (task contracts), `factory restack` (stacked PRs after a merge), `factory stats`
+(the numbers).
 
 **Labels do the small things**, from GitHub, even on a phone: `factory:ready-to-implement`
 queues an issue (and approves a bug's root cause), `factory:changes-requested` asks the
 factory to address your comments on its PR, `factory:review-requested` asks for a code
-review of any PR. With the watch on, the machine that builds picks them up by itself.
+review of any PR. With the loop on, the machine that builds picks them up by itself.
 
 ## Basic workflow
 
@@ -142,7 +143,7 @@ carries everything, and every issue follows the same template
 while you plan: the issue carries them, and the factory commits them in its PR.
 
 **Once per machine:** install the plugin (above). **Once per repository, on each
-machine:** `/factory:setup`.
+machine:** `/factory:init`.
 
 **A feature**
 
@@ -150,9 +151,9 @@ machine:** `/factory:setup`.
 |---|---|---|---|
 | 1 | Planning | `/factory:new add CSV export to the reports page`. Answer the brainstorming questions, approve the design, approve the plan, pick the execution method | Runs `superpowers:brainstorming` and `writing-plans` with you, estimates the size (proposes a split if too large) |
 | 2 | Planning | Approve the issue it drafts | Creates the issue from the template, labelled `factory:ready-to-implement` |
-| 3 | Building | `/factory:run 12` (or `all`), or nothing with the watch on | Implements in its own worktree, runs the gates, proves the tests, verifies with a fresh session, opens a draft PR |
+| 3 | Building | `/factory:run 12`, or nothing with the loop on | Implements in its own worktree, runs the gates, proves the tests, verifies with a fresh session, opens a draft PR |
 | 4 | GitHub | Review the draft PR. Happy: **merge**. Not yet: comment, then step 5 | |
-| 5 | Building | `/factory:run` "address the comments on 57" (PR or issue number), or the `factory:changes-requested` label with the watch on | Works through every comment, pushes to the same PR, answers each one on the PR |
+| 5 | Building | `/factory:run` "address the comments on 57" (PR or issue number), or the `factory:changes-requested` label with the loop on | Works through every comment, pushes to the same PR, answers each one on the PR |
 
 **A bug, root cause unknown**
 
@@ -171,16 +172,17 @@ to `MAX_REVIEW` PRs waiting for you. You review and merge from the bottom up; `f
 restack` moves the rest onto `main` after each merge, squash or merge commit
 ([stacked PRs](docs/running.md#dependent-tasks-and-stacked-pull-requests)).
 
-**Letting it run by itself:** on the machine that builds, `/factory:setup watch` turns on
-the watch. Every few minutes it runs what is labeled ready, the review changes you asked
-for and the code reviews you requested, and stops starting work while too many PRs wait
-for you, past its daily budget, or at a Claude usage limit. You label from anywhere and
-review the PRs that come back.
+**Letting it work by itself:** on the machine that builds, `/factory:loop start`. It runs
+what is ready right away, then checks every few minutes: ready issues, the review changes
+you asked for, the code reviews you requested, stacked PRs to move after a merge. It stops
+starting work while too many PRs wait for you, past its daily budget, or at a Claude usage
+limit. You label from anywhere and review the PRs that come back. `/factory:loop stop`
+stops it (running issues finish, or `--now`).
 
 **Keeping an eye on it:** `/factory:status` shows what waits for you (PRs to review, root
-causes to approve, issues handed back with the reason), what runs, and how the factory is
-doing. When it suggests it (every 10 runs or so), run `/factory:improve` and approve the
-changes you agree with.
+causes to approve, issues handed back with the reason) and what runs now.
+`/factory:improve` shows the numbers over time; when the status suggests it (every 10 runs
+or so), run it and approve the changes you agree with.
 
 ## Guarantees
 
@@ -212,10 +214,10 @@ Details and limits: [docs/security.md](docs/security.md).
 | [Getting started](docs/getting-started.md) | Install the plugin, set a repository up, make gates green, first run, update, several machines |
 | [Migrating](docs/migrating.md) | From `factory@factory-template` to `factory@factory-kit` (2.0.0); from `<repo>/.factory` to the plugin, and rolling back |
 | [How it works](docs/how-it-works.md) | Issue labels, the feature flow, the two-phase bug flow, the checks and the verifier |
-| [Running the factory](docs/running.md) | `/factory:run`, the watch, `/factory:code-review`, progress, stopping, budgets |
+| [Running the factory](docs/running.md) | `/factory:run`, `/factory:loop`, stacked PRs, `/factory:code-review`, progress, stopping, budgets |
 | [Configuration](docs/configuration.md) | Every setting, where data lives, per-repository overrides, team setup |
-| [Read-only tools](docs/read-only-tools.md) | `/factory:setup`: letting agents read Sentry, logs and metrics while debugging |
-| [History and improvement](docs/history-and-improvement.md) | `/factory:status`, run logs, `/factory:improve`, and improving the kit across repositories |
+| [Read-only tools](docs/read-only-tools.md) | `/factory:init`: letting agents read Sentry, logs and metrics while debugging |
+| [History and improvement](docs/history-and-improvement.md) | The numbers and run logs, `/factory:improve`, and improving the kit across repositories |
 | [Security](docs/security.md) | The layers of protection and their limits |
 | [Troubleshooting](docs/troubleshooting.md) | Issues handed back, denied tools, Claude Code not starting, set-up problems |
 | [Development](docs/development.md) | Plugin layout, the skills, the test suite, releasing |

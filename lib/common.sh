@@ -123,10 +123,10 @@ worktree_for() {
   else printf '%s\n' "$2"; fi
 }
 
-# require_setup : stop unless this repository was set up (`factory init`, run by /factory:setup).
+# require_setup : stop unless this repository was set up (`factory init`, run by /factory:init).
 require_setup() {
   [ -f "$FACTORY_STATE_DIR/config.conf" ] \
-    || die "this repository is not set up for the factory yet: run /factory:setup in Claude Code (or \`factory init\`)"
+    || die "this repository is not set up for the factory yet: run /factory:init in Claude Code (or \`factory init\`)"
 }
 
 factory_state_dir() { printf '%s\n' "$FACTORY_STATE_DIR"; }

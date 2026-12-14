@@ -9,7 +9,7 @@
 #                                          from the detected language), docs/plans/README.md
 #                                          (the task contract format) and a section in AGENTS.md
 #
-# Called by /factory:setup and /factory:init. Without --shared it writes under the hub
+# Called by /factory:init. Without --shared it writes under the hub
 # (~/.factory-hub) and WORKTREE_ROOT only; nothing inside the repository.
 #   --labels   also create the factory:* labels on GitHub (idempotent)
 #   --relink   register this checkout for the repository, replacing another one

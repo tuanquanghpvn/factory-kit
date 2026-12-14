@@ -30,7 +30,7 @@ case "${1:-}" in
 esac
 
 watch_pause 9999999999 "stopped with factory stop"
-log "watch paused (start it again with: $(fcmd factory-watch) resume)"
+log "loop paused (start it again with: $(fcmd factory-loop) resume, or $(fcmd factory-loop) start in a repository)"
 
 found=0
 for d in "$HUB_DIR"/repos/*/; do
