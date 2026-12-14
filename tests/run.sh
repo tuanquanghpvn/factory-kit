@@ -950,7 +950,7 @@ check "implementer told to use test-driven-development and verification-before-c
 check "verifier: critical / important / minor, the first two block" 'grep -q "\[critical\]" "$FAKE_CLAUDE_DIR/verifier-1.prompt" && grep -q "Any \`\[critical\]\` or \`\[important\]\` finding means \`rejected\`" "$FAKE_CLAUDE_DIR/verifier-1.prompt"'
 check "verifier gets superpowers' code-reviewer checklist inside the worktree" 'grep -q ".factory-context/code-reviewer.md" "$FAKE_CLAUDE_DIR/verifier-1.prompt" && grep -q "code-reviewer checklist" "$(last_run_dir)/run.log"'
 check "verifier runs the plan's own verification steps" 'grep -q "The plan lists" "$FAKE_CLAUDE_DIR/verifier-1.prompt"'
-check "the PR body records where the change starts" 'jq -r ".[0].body" "$FAKE_GH_DIR/prs.json" | grep -Eq "factory-pr:v1 impl_base=[0-9a-f]{40} base_sha=[0-9a-f]{40} locked_tests= -->"'
+check "the PR body records where the change starts" 'jq -r ".[0].body" "$FAKE_GH_DIR/prs.json" | grep -Eq "factory-pr:v1 impl_base=[0-9a-f]{40} base_sha=[0-9a-f]{40} trunk=main stacked_on= locked_tests= -->"'
 
 echo "== review: you request changes on the draft PR, the factory addresses them"
 sleep 1
@@ -1387,6 +1387,131 @@ check "the plans README holds no contract" '"${B}factory-plan" validate docs/pla
 printf '# Agents\n\nOur own rules.\n' > AGENTS.md; "${B}factory-init" --shared >/dev/null 2>&1; "${B}factory-init" --shared > "$W/is2.txt" 2>&1
 check "AGENTS.md keeps its own text; run twice, nothing changes" 'grep -qx "Our own rules." AGENTS.md && [ "$(grep -c "factory-kit:begin" AGENTS.md)" = 1 ] && grep -q "nothing changed" "$W/is2.txt"'
 check "the guarantee still holds: init without --shared writes nothing in the repository" 'git stash -q -u && "${B}factory-init" >/dev/null 2>&1 && [ -z "$(git status --porcelain)" ]; git stash pop -q'
+
+
+echo "== stacking: a task waits for, then builds on, the pull request of the task it depends on"
+# merge_pr N squash|merge : merges PR N on the fake origin, the way GitHub would.
+merge_pr() {
+  local n="$1" how="$2" head base c="$W/merge-$1"
+  head="$(jq -r --argjson n "$n" 'map(select(.number == $n))[0].headRefName' "$FAKE_GH_DIR/prs.json")"
+  base="$(jq -r --argjson n "$n" 'map(select(.number == $n))[0].baseRefName' "$FAKE_GH_DIR/prs.json")"
+  rm -rf "$c"; git clone -q "$ORIGIN" "$c" 2>/dev/null; git -C "$c" config user.email t@t; git -C "$c" config user.name t
+  git -C "$c" checkout -q "$base"
+  if [ "$how" = squash ]; then git -C "$c" merge -q --squash "origin/$head" >/dev/null && git -C "$c" commit -q -m "squash #$n"
+  else git -C "$c" merge -q --no-ff "origin/$head" -m "Merge pull request #$n"; fi
+  git -C "$c" push -q origin "$base"
+  jq --argjson n "$n" --arg t "$(date -u +%Y-%m-%dT%H:%M:%SZ)" 'map(if .number == $n then .state = "MERGED" | .mergedAt = $t else . end)' \
+    "$FAKE_GH_DIR/prs.json" > "$W/p" && mv "$W/p" "$FAKE_GH_DIR/prs.json"
+}
+# push_to BRANCH FILE TEXT : someone (a review round) adds a commit to BRANCH on origin.
+push_to() {
+  local c="$W/push-$RANDOM"
+  git clone -q "$ORIGIN" "$c" 2>/dev/null; git -C "$c" config user.email t@t; git -C "$c" config user.name t
+  git -C "$c" checkout -q "$1"; printf '%s\n' "$3" >> "$c/$2"; git -C "$c" add -A; git -C "$c" commit -q -m "review: $2"
+  git -C "$c" push -q origin "$1"
+}
+stack_setup() {
+  setup
+  mkdir -p docs/plans
+  cat > docs/plans/s.md <<'PLAN'
+```yaml
+- id: s-t01
+  goal: "mul"
+  spec_refs: []
+  depends_on: []
+  non_goals: ["pow (t02)"]
+  acceptance: ["mul(2, 3) is 6"]
+  verification: []
+  risk: low
+- id: s-t02
+  goal: "pow on top of mul"
+  spec_refs: []
+  depends_on: [s-t01]
+  non_goals: []
+  acceptance: ["pow(2, 3) is 8"]
+  verification: ["node --test test/pow.test.js"]
+  risk: low
+```
+PLAN
+  for t in 1 2; do
+    n="$("${B}factory-feature" --spec docs/superpowers/specs/2026-12-12-mul-design.md --plan docs/superpowers/plans/2026-12-12-mul.md \
+         --title "Task $t" --contract "docs/plans/s.md#s-t0$t" 2>/dev/null)"
+    eval "T$t=${n##*/}"
+  done
+}
+stack_setup
+check "the dependency is recorded on the issue" 'body_of "$T2" | grep -qx "depends_on: s-t01"'
+run pow "$T2"
+check "before the task it depends on has a PR: exit 8, nothing claimed, still ready" '[ "$RC" -eq 8 ] && grep -q "waits for the tasks it depends on" <<<"$OUT" && grep -q "has no pull request yet" <<<"$OUT" && [ "$(labels_of "$T2")" = "factory:ready-to-implement" ] && ! remote_has "factory/feat-$T2"'
+check "the batch and the watch skip it" 'bash -c ". \"$KIT_SRC/lib/common.sh\"; load_config 2>/dev/null; runnable_ready_issues" > "$W/rr.txt"; ! grep -qx "$T2" "$W/rr.txt" && grep -qx "$T1" "$W/rr.txt"'
+run good "$T1"
+P1="$(jq -r 'map(select(.headRefName == "factory/feat-'"$T1"'"))[0].number' "$FAKE_GH_DIR/prs.json")"
+check "the first task's PR targets main" '[ "$RC" -eq 0 ] && [ "$(jq -r "map(select(.number == $P1))[0].baseRefName" "$FAKE_GH_DIR/prs.json")" = main ]'
+check "now the second one is runnable" 'bash -c ". \"$KIT_SRC/lib/common.sh\"; load_config 2>/dev/null; runnable_ready_issues" | grep -qx "$T2"'
+run pow "$T2"
+P2="$(jq -r 'map(select(.headRefName == "factory/feat-'"$T2"'"))[0].number' "$FAKE_GH_DIR/prs.json")"
+B2="$(jq -r "map(select(.number == $P2))[0].body" "$FAKE_GH_DIR/prs.json")"
+check "stacked: built on the first PR's branch, its PR targets that branch" '[ "$RC" -eq 0 ] && [ "$(jq -r "map(select(.number == $P2))[0].baseRefName" "$FAKE_GH_DIR/prs.json")" = "factory/feat-$T1" ] && git fetch -q origin && git merge-base --is-ancestor "origin/factory/feat-$T1" "origin/factory/feat-$T2"'
+check "its tests needed the first task's code (pow uses mul) and passed" 'grep -q "CONTRACT_VERIFY: status=PASSED" <<<"$B2" && grep -q "PROVE_TEST: status=PROVEN" <<<"$B2"'
+check "the PR says what it is stacked on; the marker records it" 'grep -q "^\*\*Stacked on https://github.com/me/demo/pull/$P1\*\*" <<<"$B2" && grep -q "trunk=main stacked_on=factory/feat-$T1 " <<<"$B2"'
+"${B}factory-restack" > "$W/rs0.txt" 2>&1
+check "restack: nothing to do while the base has not moved" 'grep -qx "nothing to restack" "$W/rs0.txt"'
+sleep 1
+jq --argjson n "$P2" --arg t "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '(.[] | select(.number == $n) | .comments) += [{author: {login: "me"}, authorAssociation: "OWNER", body: "Name the loop variable.", createdAt: $t}]' \
+  "$FAKE_GH_DIR/prs.json" > "$W/p" && mv "$W/p" "$FAKE_GH_DIR/prs.json"
+sleep 1; gh issue edit "$T2" --remove-label factory:awaiting-review --add-label factory:changes-requested >/dev/null
+OLD2="$(git ls-remote origin "refs/heads/factory/feat-$T2" | cut -f1)"
+for f in "${FAKE_CLAUDE_DIR:?}"/*.count; do [ -f "$f" ] && mv "$f" "$f.old"; done
+run pow "$T2"
+check "a review round on a stacked PR builds on its base branch, pushes fast-forward" '[ "$RC" -eq 0 ] && grep -q "factory/feat-$T1" "$(last_run_dir)/run.log" && NEW2="$(git ls-remote origin "refs/heads/factory/feat-$T2" | cut -f1)" && [ "$NEW2" != "$OLD2" ] && git fetch -q origin && git merge-base --is-ancestor "$OLD2" "$NEW2" && [ "$(labels_of "$T2")" = "factory:awaiting-review" ]'
+
+push_to "factory/feat-$T1" docs/review-notes.md "reviewed"
+OLD2="$(git ls-remote origin "refs/heads/factory/feat-$T2" | cut -f1)"
+"${B}factory-restack" > "$W/rs1.txt" 2>&1
+git fetch -q origin
+check "the base got a review commit: the stacked PR is replayed on top, gates green, said on the PR" 'grep -q "#$P2: moved onto factory/feat-$T1" "$W/rs1.txt" && git merge-base --is-ancestor "origin/factory/feat-$T1" "origin/factory/feat-$T2" && [ "$(git rev-parse "origin/factory/feat-$T2")" != "$OLD2" ] && grep -q "Factory moved this PR onto .factory/feat-$T1." "$FAKE_GH_DIR/prs/comments-$P2.md" && grep -q "status=GREEN" "$FAKE_GH_DIR/prs/comments-$P2.md"'
+check "its marker points at the new base" 'jq -r "map(select(.number == $P2))[0].body" "$FAKE_GH_DIR/prs.json" | grep -q "base_sha=$(git rev-parse "origin/factory/feat-$T1") "'
+
+merge_pr "$P1" squash
+"${B}factory-restack" > "$W/rs2.txt" 2>&1
+git fetch -q origin
+check "the base was squash-merged: replayed onto main, targets main, only its own commits" 'grep -q "#$P2: moved onto main" "$W/rs2.txt" && [ "$(jq -r "map(select(.number == $P2))[0].baseRefName" "$FAKE_GH_DIR/prs.json")" = main ] && git merge-base --is-ancestor origin/main "origin/factory/feat-$T2" && ! git log --format=%s origin/main..origin/factory/feat-$T2 | grep -q "feat: add mul" && [ "$(git diff --name-only origin/main "origin/factory/feat-$T2" -- src test | sort | tr "\n" " ")" = "src/math.js src/pow.js test/pow.test.js " ] && [ "$(git diff origin/main "origin/factory/feat-$T2" -- src/math.js | grep -c "^[-+][^-+]")" = 1 ]'
+check "the PR body: no longer stacked, marker cleared, note left" 'PB="$(jq -r "map(select(.number == $P2))[0].body" "$FAKE_GH_DIR/prs.json")"; grep -q "stacked_on= locked" <<<"$PB" && grep -q "^_Was stacked on .factory/feat-$T1." <<<"$PB" && ! grep -q "^\*\*Stacked on" <<<"$PB" && grep -q "squash or rebase" "$FAKE_GH_DIR/prs/comments-$P2.md"'
+"${B}factory-restack" > "$W/rs3.txt" 2>&1
+check "then nothing more to do" 'grep -qx "nothing to restack" "$W/rs3.txt"'
+
+echo "== stacking: a merge commit only changes the base; a conflict changes nothing; STACKING=false waits"
+stack_setup
+run good "$T1"; P1="$(jq -r 'map(select(.headRefName == "factory/feat-'"$T1"'"))[0].number' "$FAKE_GH_DIR/prs.json")"
+run pow "$T2"; P2="$(jq -r 'map(select(.headRefName == "factory/feat-'"$T2"'"))[0].number' "$FAKE_GH_DIR/prs.json")"
+OLD2="$(git ls-remote origin "refs/heads/factory/feat-$T2" | cut -f1)"
+merge_pr "$P1" merge
+"${B}factory-restack" > "$W/rs4.txt" 2>&1
+check "merge commit: targets main, nothing rewritten" 'grep -q "#$P2: now targets main" "$W/rs4.txt" && [ "$(jq -r "map(select(.number == $P2))[0].baseRefName" "$FAKE_GH_DIR/prs.json")" = main ] && [ "$(git ls-remote origin "refs/heads/factory/feat-$T2" | cut -f1)" = "$OLD2" ] && grep -q "merged with a merge commit" "$FAKE_GH_DIR/prs/comments-$P2.md"'
+
+stack_setup
+run good "$T1"; P1="$(jq -r 'map(select(.headRefName == "factory/feat-'"$T1"'"))[0].number' "$FAKE_GH_DIR/prs.json")"
+run pow "$T2"; P2="$(jq -r 'map(select(.headRefName == "factory/feat-'"$T2"'"))[0].number' "$FAKE_GH_DIR/prs.json")"
+c="$W/conflict"; git clone -q "$ORIGIN" "$c" 2>/dev/null; git -C "$c" config user.email t@t; git -C "$c" config user.name t; git -C "$c" checkout -q "factory/feat-$T1"
+printf 'module.exports = { pow: () => 0 };\n' > "$c/src/pow.js"; git -C "$c" add -A; git -C "$c" commit -q -m "a conflicting pow"; git -C "$c" push -q origin "factory/feat-$T1"
+OLD2="$(git ls-remote origin "refs/heads/factory/feat-$T2" | cut -f1)"
+"${B}factory-restack" > "$W/rs5.txt" 2>&1; "${B}factory-restack" > "$W/rs6.txt" 2>&1
+check "conflict: nothing pushed, one comment however often it runs" 'grep -q "#$P2: conflicts moving onto factory/feat-$T1: src/pow.js" "$W/rs5.txt" && [ "$(git ls-remote origin "refs/heads/factory/feat-$T2" | cut -f1)" = "$OLD2" ] && [ "$(grep -c "factory-restack:conflict" "$FAKE_GH_DIR/prs/comments-$P2.md")" = 1 ] && grep -q "conflicts in src/pow.js" "$FAKE_GH_DIR/prs/comments-$P2.md"'
+
+stack_setup
+echo "STACKING=false" >> "$ST/config.conf"
+run good "$T1"; run pow "$T2"
+check "STACKING=false: waits until the PR it depends on is merged" '[ "$RC" -eq 8 ] && grep -q "is not merged yet (STACKING=false)" <<<"$OUT"'
+P1="$(jq -r 'map(select(.headRefName == "factory/feat-'"$T1"'"))[0].number' "$FAKE_GH_DIR/prs.json")"
+merge_pr "$P1" squash; run pow "$T2"
+check "...then builds on main" '[ "$RC" -eq 0 ] && [ "$(jq -r "map(select(.headRefName == \"factory/feat-$T2\"))[0].baseRefName" "$FAKE_GH_DIR/prs.json")" = main ]'
+
+echo "== stacking: a stacked PR merged after its base had merged is flagged"
+jq --arg h "factory/feat-$T2" 'map(if .headRefName == $h then .baseRefName = "factory/feat-'"$T1"'" | .state = "MERGED" | .mergedAt = "2999-01-01T00:00:00Z" else . end)' \
+  "$FAKE_GH_DIR/prs.json" > "$W/p" && mv "$W/p" "$FAKE_GH_DIR/prs.json"
+"${B}factory-restack" > "$W/rs7.txt" 2>&1; "${B}factory-restack" > /dev/null 2>&1
+P2="$(jq -r 'map(select(.headRefName == "factory/feat-'"$T2"'"))[0].number' "$FAKE_GH_DIR/prs.json")"
+check "warned once: its changes never reached the trunk" 'grep -q "merged into a branch that had already merged" "$W/rs7.txt" && [ "$(grep -c "factory-restack:lost" "$FAKE_GH_DIR/prs/comments-$P2.md")" = 1 ]'
 
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"

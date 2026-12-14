@@ -24,7 +24,8 @@
 # Exit codes: 0 done (PR opened, root cause posted, or nothing to do), 1 error,
 #             3 too many decisions waiting for you, 4 already claimed,
 #             5 setup, baseline or preflight failed, 6 handed back to a human,
-#             7 Claude usage limit reached (the watch pauses until it resets).
+#             7 Claude usage limit reached (the watch pauses until it resets),
+#             8 waits for a task it depends on (nothing claimed; it stays ready).
 
 set -euo pipefail
 # Resolve symlinks (global install links these scripts into ~/.local/bin).
@@ -335,6 +336,7 @@ BASE="${ISSUE_BASE:-${BASE_BRANCH:-$(default_base_branch)}}"
 BUG_DIR="$ST/bugs/$ISSUE"
 LOCK="$ST/bugs/$ISSUE.lock"
 ROOTCAUSE_STATUS=""; LOCKED_TESTS=""; REPRO_LINE=""; REVIEW_NOTE=""
+TRUNK="$BASE"; STACKED_ON=""; STACKED_PR=""   # a stacked PR builds on another one's branch
 TASK_ID="${TASK_ID:-}"; DEPENDS_ON="${DEPENDS_ON:-}"; CONTRACT_PATH="${CONTRACT_PATH:-}"
 CONTRACT_NOTE=""; CONTRACT_LINE=""
 if [ -n "$TASK_ID" ]; then
@@ -402,7 +404,7 @@ if [ "$REVIEW_MODE" -eq 1 ]; then
     outcome refused untrusted_requester "${REQUESTER:-unknown}"
     exit 6
   fi
-  gh pr list --head "$BRANCH" --state open --json number,url,body,createdAt > "$RUN_DIR/pr.json"
+  gh pr list --head "$BRANCH" --state open --json number,url,body,createdAt,baseRefName > "$RUN_DIR/pr.json"
   PR_URL="$(jq -r '.[0].url // empty' "$RUN_DIR/pr.json")"; PR_NUMBER="$(jq -r '.[0].number // empty' "$RUN_DIR/pr.json")"
   if [ -z "$PR_URL" ]; then
     log "#$ISSUE has no open pull request from $BRANCH: nothing to revise. Refusing."
@@ -414,6 +416,11 @@ if [ "$REVIEW_MODE" -eq 1 ]; then
   MARK_IMPL_BASE="$(printf '%s' "$PR_MARK" | sed -n 's/.* impl_base=\([0-9a-f]*\).*/\1/p')"
   MARK_BASE_SHA="$(printf '%s' "$PR_MARK" | sed -n 's/.* base_sha=\([0-9a-f]*\).*/\1/p')"
   LOCKED_TESTS="$(printf '%s' "$PR_MARK" | sed -n 's/.* locked_tests=\([^ ]*\) -->.*/\1/p' | tr ',' '\n' | grep -v '^$' || true)"
+  # A stacked PR builds on the branch it targets now; the trunk is where it lands.
+  PR_BASE_REF="$(jq -r '.[0].baseRefName // empty' "$RUN_DIR/pr.json")"
+  [ -z "$PR_BASE_REF" ] || BASE="$PR_BASE_REF"
+  MARK_TRUNK="$(printf '%s' "$PR_MARK" | sed -n 's/.* trunk=\([^ ]*\) .*/\1/p')"; [ -z "$MARK_TRUNK" ] || TRUNK="$MARK_TRUNK"
+  STACKED_ON="$(printf '%s' "$PR_MARK" | sed -n 's/.* stacked_on=\([^ ]*\) .*/\1/p')"
   SINCE="$(gh_last_labeled "$ISSUE" "$LABEL_REVIEW")"; SINCE="${SINCE#*$'\t'}"
   [ -n "$SINCE" ] || SINCE="$(jq -r '.[0].createdAt' "$RUN_DIR/pr.json")"
   gather_review "$SINCE"
@@ -433,6 +440,21 @@ if [ "$REVIEW_MODE" -eq 1 ]; then
 elif [ "$KIND" = feature ]; then
   PHASE=feature
   BRANCH="${FEATURE_BRANCH_PREFIX}${ISSUE}"; WT="$FACTORY_WORKTREES/feat-$ISSUE"
+  # The tasks it depends on: merged (build on the trunk), an open PR (build on top of
+  # it: a stacked PR), or not ready (wait; nothing is claimed).
+  if [ -n "$DEPENDS_ON" ]; then
+    dependency_state "$DEPENDS_ON"
+    case "$DEP_STATE" in
+      wait)
+        log "#$ISSUE waits for the tasks it depends on ($DEPENDS_ON): $DEP_REASON"
+        outcome waiting dependency "$DEP_REASON"
+        exit 8 ;;
+      stack)
+        STACKED_ON="$DEP_BRANCH"; STACKED_PR="$DEP_PR"; BASE="$DEP_BRANCH"
+        log "stacked: builds on #$DEP_ISSUE's open pull request $DEP_PR (\`$DEP_BRANCH\`); its PR will target that branch" ;;
+      merged) log "the tasks it depends on are merged: builds on $BASE" ;;
+    esac
+  fi
 else
   BRANCH="${BUG_BRANCH_PREFIX}${ISSUE}"; WT="$FACTORY_WORKTREES/fix-$ISSUE"
   if [ -f "$BUG_DIR/state.env" ]; then
@@ -1556,6 +1578,10 @@ $(printf '%s' "$APPROVED_TEST_CHANGES" | awk -F'\t' 'NF { gsub(/\|/, "\\|", $3);
 fi
 pr_summary_region "$RUN_DIR/summary-$ROUND.md" > "$RUN_DIR/pr-region.md"
 SUMMARY_REGION="$(cat "$RUN_DIR/pr-region.md")"
+STACK_NOTE=""
+if [ -n "$STACKED_ON" ]; then
+  STACK_NOTE="**Stacked on ${STACKED_PR:-\`$STACKED_ON\`}**: merge that pull request first. This one targets its branch \`$STACKED_ON\` and shows only its own changes; once it merges, \`factory restack\` (the watch runs it) moves this one onto \`$TRUNK\`."
+fi
 CONTRACT_DETAILS=""
 if [ -n "$TASK_ID" ]; then
   CONTRACT_DETAILS="$(printf '<details><summary>Task contract <code>%s</code> (<code>%s</code>)</summary>\n\n```yaml\n%s\n```\n\n</details>' \
@@ -1569,13 +1595,15 @@ if [ "$KIND" = bug ]; then
     "GATES_LINE=$GATES_LINE" "PROOF_LINE=$PROOF_LINE" "DIFF_STATS=$DIFF_STATS" "REPRO_LINE=$REPRO_LINE" \
     "ORIGIN_LINE=$ORIGIN_LINE" "ROOTCAUSE=$(sanitize_agent_text < "$CTX/rootcause.md" | sed 's/^#/##/')" \
     "RUN_ID=$RUN_ID" "RUN_DIR=$RUN_DIR" "VERIFY_FINDINGS=$VERIFY_TEXT" "IMPL_SUMMARY=${IMPL_SUMMARY:-_(none)_}" \
-    "TEST_CHANGES=$TEST_CHANGES_SECTION" "SUMMARY_REGION=$SUMMARY_REGION" "CONTRACT_DETAILS=$CONTRACT_DETAILS" "CONTRACT_LINE=$CONTRACT_LINE"
+    "TEST_CHANGES=$TEST_CHANGES_SECTION" "SUMMARY_REGION=$SUMMARY_REGION" "CONTRACT_DETAILS=$CONTRACT_DETAILS" "CONTRACT_LINE=$CONTRACT_LINE" \
+    "STACK_NOTE=$STACK_NOTE" "TRUNK=$TRUNK" "STACKED_ON=$STACKED_ON"
 else
   PR_TITLE="$(conventional_title feat "${PR_SUMMARY_TITLE:-$TITLE}")"
   render_prompt prompts/pr-body-feature.md "$RUN_DIR/pr-body.md" "${PV[@]}" "ROUND=$ROUND" \
     "GATES_LINE=$GATES_LINE" "PROOF_LINE=$PROOF_LINE" "DIFF_STATS=$DIFF_STATS" "SPEC_NOTE=$SPEC_NOTE" \
     "RUN_ID=$RUN_ID" "RUN_DIR=$RUN_DIR" "VERIFY_FINDINGS=$VERIFY_TEXT" "IMPL_SUMMARY=${IMPL_SUMMARY:-_(none)_}" \
-    "TEST_CHANGES=$TEST_CHANGES_SECTION" "SUMMARY_REGION=$SUMMARY_REGION" "CONTRACT_DETAILS=$CONTRACT_DETAILS" "CONTRACT_LINE=$CONTRACT_LINE"
+    "TEST_CHANGES=$TEST_CHANGES_SECTION" "SUMMARY_REGION=$SUMMARY_REGION" "CONTRACT_DETAILS=$CONTRACT_DETAILS" "CONTRACT_LINE=$CONTRACT_LINE" \
+    "STACK_NOTE=$STACK_NOTE" "TRUNK=$TRUNK" "STACKED_ON=$STACKED_ON"
 fi
 cat -s "$RUN_DIR/pr-body.md" | scrub_secrets > "$RUN_DIR/pr-body.scrubbed.md"
 PR_URL="$(gh pr create --draft --base "$BASE" --head "$BRANCH" --title "$PR_TITLE" --body-file "$RUN_DIR/pr-body.scrubbed.md")"

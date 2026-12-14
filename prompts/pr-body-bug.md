@@ -37,4 +37,4 @@ FACTORY_VERIFY: verdict=accepted (fresh session, round {{ROUND}} of {{MAX_ROUNDS
 
 <sub>Draft opened by the local factory. A human reviews it and decides; the factory never merges.</sub>
 
-<!-- factory-pr:v1 impl_base={{IMPL_BASE}} base_sha={{BASE_SHA}} locked_tests={{LOCKED_CSV}} -->
+<!-- factory-pr:v1 impl_base={{IMPL_BASE}} base_sha={{BASE_SHA}} trunk={{TRUNK}} stacked_on={{STACKED_ON}} locked_tests={{LOCKED_CSV}} -->

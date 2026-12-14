@@ -44,6 +44,15 @@ Task contracts are input like the spec: pinned by the issue's hash, and their
 command that reaches outside it (`gh`, `git push`, `curl`, `wget`, `ssh`, `scp`, `sudo`,
 `kubectl`, `docker push`, `terraform apply`) is refused when the contract is validated.
 
+## Force pushes
+
+The runner never force-pushes. `factory restack` does, and only to the factory's own
+branch of an open stacked PR (`factory/feat-N`), to replay that PR's commits onto the
+branch or trunk it builds on. Every such push uses `--force-with-lease` on the commit it
+read, so a push by anyone else in between makes it fail and change nothing. It runs the
+gates on the result and says on the PR what moved. Branch protection on the trunk is not
+affected: nothing is ever pushed to it.
+
 ## The plugin and the agents
 
 - **The factory plugin is off in the agents' sessions.** Each role's settings, passed with

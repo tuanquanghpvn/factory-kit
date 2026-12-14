@@ -265,7 +265,12 @@ __repo)
   if [ -f "$ST/batch/worker.lock/pid" ] && pid_running "$(cat "$ST/batch/worker.lock/pid")"; then
     out "batch running" "$started"; exit 0
   fi
-  changes="$(gh_count_label "$LABEL_CHANGES")"; ready="$(gh_count_label "$LABEL_READY")"
+  # Stacked PRs whose base moved or merged: replayed before new work starts on top of them.
+  if [ "${STACKING:-true}" = true ]; then
+    "$KIT/bin/factory-restack" >> "$ST/restack.log" 2>&1 || true
+  fi
+  # Ready issues that wait for a task they depend on do not count: no batch for them.
+  changes="$(gh_count_label "$LABEL_CHANGES")"; ready="$(runnable_ready_issues | grep -c . || true)"
   if [ "$((changes + ready))" -eq 0 ]; then
     [ "$started" = '[]' ] || state="reviewing"
     out "$state" "$started"; exit 0

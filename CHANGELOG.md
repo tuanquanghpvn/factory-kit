@@ -21,6 +21,15 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
   to commit, so every machine that builds uses the same gates and test layout. The file is
   read as plain `KEY=VALUE` data for repository settings only; who may queue work, budgets
   and tools stay in each person's hub ([shared settings](docs/configuration.md#shared-settings)).
+- **Dependent tasks run in order, as stacked pull requests.** An issue whose task
+  contract depends on another task waits (no claim, `factory run` exits 8) until that
+  task has a PR, then builds on top of it: its PR targets that branch and shows only its
+  own changes. The parts of a split are all queued at once instead of held. `factory
+  restack` (run by the watch) replays a stacked PR when its base gets new commits, retargets
+  it when the base merges with a merge commit, and replays only its own commits onto the
+  trunk after a squash merge (`git rebase --onto`), re-running the gates and force-pushing
+  with a lease; a conflict changes nothing and is reported once. `STACKING=false` waits
+  for the merge instead ([stacked PRs](docs/running.md#dependent-tasks-and-stacked-pull-requests)).
 - **Go, Rust and Python.** `LANGUAGE` (detected from the repository's root) sets the test
   layout and gate commands: `go build/vet/test` with `*_test.go`, `cargo check/clippy/test`
   with `tests/*.rs`, `ruff`/`pytest` (and `mypy` when configured) for Python. Before,
