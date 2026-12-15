@@ -52,7 +52,7 @@ list() { # label heading
 }
 
 
-REVIEW=$(( $(gh_count_label "$LABEL_REVIEW") + $(gh_count_label "$LABEL_FIX_REVIEW") ))
+REVIEW="$(decisions_waiting)"
 printf 'Decisions waiting for you: %s / %s' "$REVIEW" "$MAX_REVIEW"
 [ "$REVIEW" -ge "$MAX_REVIEW" ] && printf '  <- FULL: factory-run will refuse to start'
 printf '\n'

@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # factory-run - take ONE ready issue to its next stop, on this machine.
 #
-#   factory-run                 # oldest issue labeled factory:ready-to-implement
+#   factory-run                 # review changes first, then saved work that is ready
+#                               # again, then the oldest issue labeled
+#                               # factory:ready-to-implement that can run now
 #   factory-run 42              # a specific issue
 #   factory-run --dry-run [42]  # validate and show what would happen; change nothing
 #
@@ -54,7 +56,7 @@ unset REVIEW_CHECKLIST
 while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run) DRY=1; shift ;;
-    -h|--help) sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     ''|*[!0-9]*) die "unknown argument: $1" ;;
     *) ISSUE="$1"; shift ;;
   esac
@@ -213,19 +215,24 @@ fi
 
 # --------------------------------------------------------------------------
 step "1. back-pressure"
-PENDING=$(( $(gh_count_label "$LABEL_REVIEW") + $(gh_count_label "$LABEL_FIX_REVIEW") ))
-log "decisions waiting for you (PRs + bug root causes): $PENDING (limit $MAX_REVIEW)"
-# Review changes you asked for finish work already in flight: they go first, and the
-# limit does not hold them back.
+PENDING="$(decisions_waiting)"
+log "decisions waiting for you (PRs, bug root causes, open questions): $PENDING (limit $MAX_REVIEW)"
+# Review changes you asked for, then saved work that is ready again, finish work already in
+# flight: they go first, and the limit does not hold them back.
 [ -n "$ISSUE" ] || ISSUE="$(gh_issue_numbers_with_label "$LABEL_CHANGES" | awk 'NR == 1')"
-IS_REVISION=0
-if [ -n "$ISSUE" ] && gh issue view "$ISSUE" --json labels > "$RUN_DIR/labels-pick.json" 2>/dev/null \
-   && gh_issue_has_label "$RUN_DIR/labels-pick.json" "$LABEL_CHANGES"; then
-  IS_REVISION=1
-  log "#$ISSUE: you requested changes on its PR; that goes first and is not held back by the limit"
+[ -n "$ISSUE" ] || ISSUE="$(resumable_ready | awk 'NR == 1')"
+FINISHES_WORK=0
+if [ -n "$ISSUE" ] && gh issue view "$ISSUE" --json labels > "$RUN_DIR/labels-pick.json" 2>/dev/null; then
+  if gh_issue_has_label "$RUN_DIR/labels-pick.json" "$LABEL_CHANGES"; then
+    FINISHES_WORK=1
+    log "#$ISSUE: you requested changes on its PR; that goes first and is not held back by the limit"
+  elif gh_issue_has_label "$RUN_DIR/labels-pick.json" "$LABEL_READY" && resume_env "$ISSUE" >/dev/null; then
+    FINISHES_WORK=1
+    log "#$ISSUE: its saved work continues; that goes before new work and is not held back by the limit"
+  fi
 fi
-if [ "$PENDING" -ge "$MAX_REVIEW" ] && [ "$IS_REVISION" -eq 0 ]; then
-  log "too many decisions are waiting for you. Review PRs or approve root causes first; producing more is not progress."
+if [ "$PENDING" -ge "$MAX_REVIEW" ] && [ "$FINISHES_WORK" -eq 0 ]; then
+  log "too many decisions are waiting for you. Review PRs, approve root causes or answer questions first; producing more is not progress."
   notify "Factory stopped" "Decisions waiting: $PENDING/$MAX_REVIEW"
   outcome queue_full back_pressure "$PENDING decisions waiting, limit $MAX_REVIEW"
   exit 3
@@ -233,6 +240,8 @@ fi
 
 # --------------------------------------------------------------------------
 step "2. pick"
+[ -n "$ISSUE" ] || ISSUE="$(runnable_ready_issues | awk 'NR == 1')"
+# None can run: the oldest ready one says why (exit 4 or 8).
 [ -n "$ISSUE" ] || ISSUE="$(gh_issue_numbers_with_label "$LABEL_READY" | awk 'NR == 1')"
 if [ -z "$ISSUE" ]; then log "nothing labeled $LABEL_READY"; outcome nothing_to_do none ""; exit 0; fi
 # Visible to factory-batch status and factory-status while this run works on the issue.
@@ -1256,34 +1265,37 @@ check_run_budget() {
 }
 
 # stop_for_usage_limit OUT_FILE... : Claude Code reports a usage or rate limit. Nothing
-# is wrong with the issue, so a feature (or a review change) goes back to the queue as
-# it was, and the watch pauses until the limit resets. A bug keeps its investigation and
-# is handed back, to be released by hand. Returns when the files report no limit.
+# is wrong with the issue, and the watch pauses until the limit resets. A feature goes back
+# to the queue with its work saved, a review change as it was. A bug is handed back with its
+# work saved, and waits for the label. Returns when the files report no limit.
 stop_for_usage_limit() {
-  local until when
+  local until when kept=""
   until="$(usage_limit_reset "$@" 2>/dev/null)" || return 0
   when="$(date -r "$until" '+%Y-%m-%d %H:%M' 2>/dev/null || date -d "@$until" '+%Y-%m-%d %H:%M' 2>/dev/null || echo "$until")"
   log "Claude usage limit reached; resets around $when"
   watch_pause "$until" "Claude usage limit (#$ISSUE)"
   if [ "$KIND" = bug ] && [ "$REVIEW_MODE" -eq 0 ]; then
-    park_claimed "Claude Code reached its usage limit (resets around $when), so nothing was judged. The investigation is kept. Put \`$LABEL_READY\` back after the reset, or release with \`$(fcmd factory-release) $ISSUE\` to start over." usage_limit
+    park_claimed "Claude Code reached its usage limit (resets around $when), so nothing was judged. The work so far is kept. Put \`$LABEL_READY\` back after the reset, or release with \`$(fcmd factory-release) $ISSUE\` to start over." usage_limit
     exit 7
+  fi
+  if [ "$REVIEW_MODE" -eq 0 ]; then
+    QUESTION="$(handback_question usage_limit)"; HANDBACK_REASON="Claude Code reached its usage limit; the last turn was not judged."
+    if ! save_parked usage_limit; then
+      if ! resume_env "$ISSUE" >/dev/null; then
+        # Ready with its branch on origin and no state, it would never run again.
+        QUESTION=""
+        park_claimed "Claude Code reached its usage limit (resets around $when), and where the work stopped could not be saved." usage_limit
+        exit 7
+      fi
+      log "could not save where the work stopped: the earlier state stays"
+    fi
+    kept=" The work so far is kept on this machine, and continues from where it stopped. To start over, or to free the issue for another machine: \`$(fcmd factory-release) $ISSUE --to ready\`."
   fi
   outcome requeued usage_limit "Claude usage limit; back in the queue, resets around $when"
   STAGE=requeued
-  if [ "$RESUME_BUILD" -eq 1 ]; then
-    # It was continued with the human's answers: the work stays, for the run after the reset.
-    QUESTION="$(handback_question usage_limit)"; HANDBACK_REASON="Claude Code reached its usage limit; the last turn was not judged."
-    save_parked usage_limit || log "could not save where the work stopped: the earlier state stays"
-  else
-    git worktree remove --force "$WT" >/dev/null 2>&1 || true
-    if [ "$REVIEW_MODE" -eq 0 ]; then
-      git branch -D "$BRANCH" >/dev/null 2>&1 || true
-      [ "$REMOTE_CLAIM" != true ] || git push -q origin --delete "$BRANCH" >/dev/null 2>&1 || true
-    fi
-  fi
-  printf '<!-- factory-requeue:v1 -->\n**Factory paused this issue: Claude Code reached its usage limit** (resets around %s). Nothing is wrong with the issue: it is back in the queue as `%s`, and the watch starts it again after the reset.\n\n<sub>run %s</sub>\n' \
-    "$when" "$FROM_LABEL" "$RUN_ID" > "$RUN_DIR/requeue.md"
+  [ "$REVIEW_MODE" -eq 0 ] || git worktree remove --force "$WT" >/dev/null 2>&1 || true
+  printf '<!-- factory-requeue:v1 -->\n**Factory paused this issue: Claude Code reached its usage limit** (resets around %s). Nothing is wrong with the issue: it is back in the queue as `%s`, and the watch starts it again after the reset.%s\n\n<sub>run %s</sub>\n' \
+    "$when" "$FROM_LABEL" "$kept" "$RUN_ID" > "$RUN_DIR/requeue.md"
   gh issue comment "$ISSUE" --body-file "$RUN_DIR/requeue.md" >/dev/null || true
   gh_set_label "$ISSUE" "$LABEL_PROGRESS" "$FROM_LABEL" || true
   notify "Factory paused: Claude usage limit" "resets around $when"

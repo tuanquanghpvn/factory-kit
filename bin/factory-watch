@@ -12,8 +12,9 @@
 #
 # Each check, for every watched repository on this machine: code reviews requested with
 # the factory:review-requested label (by someone in ALLOWED_AUTHORS), then the issues the
-# factory would run anyway (review changes first, then ready issues), through a batch.
-# It starts nothing while the decisions waiting for you reach MAX_REVIEW, while
+# factory would run anyway (review changes first, then saved work that is ready again, then
+# new ready issues), through a batch.
+# It starts nothing new while the decisions waiting for you reach MAX_REVIEW, and nothing while
 # WATCH_MAX_ACTIVE batches and reviews already run on this machine, past MAX_COST_PER_DAY
 # (Claude cost in the last 24 hours, every repository), or while paused. A Claude usage
 # limit pauses it until the limit resets.
@@ -320,14 +321,16 @@ __repo)
   if [ "${STACKING:-true}" = true ]; then
     "$KIT/bin/factory-restack" >> "$ST/restack.log" 2>&1 || true
   fi
-  # Ready issues that wait for a task they depend on do not count: no batch for them.
-  changes="$(gh_count_label "$LABEL_CHANGES")"; ready="$(runnable_ready_issues | grep -c . || true)"
+  # Ready issues that wait for a task they depend on, or that another machine has claimed, do
+  # not count: no batch for them.
+  changes="$(gh_count_label "$LABEL_CHANGES")"; resumable="$(resumable_ready | grep -c . || true)"; ready="$(runnable_ready_issues | grep -c . || true)"
   if [ "$((changes + ready))" -eq 0 ]; then
     [ "$started" = '[]' ] || state="reviewing"
     out "$state" "$started"; exit 0
   fi
-  pending=$(( $(gh_count_label "$LABEL_REVIEW") + $(gh_count_label "$LABEL_FIX_REVIEW") ))
-  if [ "$changes" -eq 0 ] && [ "$pending" -ge "$MAX_REVIEW" ]; then
+  pending="$(decisions_waiting)"
+  # Review changes and saved work finish what is in flight: the limit does not hold them.
+  if [ "$((changes + resumable))" -eq 0 ] && [ "$pending" -ge "$MAX_REVIEW" ]; then
     out "waiting for you: $pending decisions (MAX_REVIEW=$MAX_REVIEW), $ready ready" "$started"; exit 0
   fi
   if [ "$SLOTS" -le 0 ]; then out "$((changes + ready)) to run, waiting for a free slot (WATCH_MAX_ACTIVE=$WATCH_MAX_ACTIVE)" "$started"; exit 0; fi

@@ -28,6 +28,37 @@ resume_env() {
   return 1
 }
 
+# with_saved_work < numbers : those of them that have saved state on this machine.
+with_saved_work() {
+  local n
+  while IFS= read -r n; do
+    if [ -n "$n" ] && resume_env "$n" >/dev/null; then printf '%s\n' "$n"; fi
+  done
+}
+
+# saved_with_label LABEL : the open issues with LABEL and saved state on this machine, oldest
+# first. Without any saved state GitHub is not asked.
+saved_with_label() {
+  local st f; st="$(factory_state_dir)"
+  for f in "$st"/parked/*/state.env "$st"/bugs/*/investigation.env; do
+    [ -f "$f" ] || continue
+    gh_issue_numbers_with_label "$1" | with_saved_work
+    return
+  done
+}
+
+# resumable_ready : the issues whose saved work continues with the next run.
+# open_questions : those that wait for the human first.
+resumable_ready() { saved_with_label "$LABEL_READY"; }
+open_questions() { saved_with_label "$LABEL_NEEDS_INFO"; }
+
+# decisions_waiting : how many decisions wait for the human, the number MAX_REVIEW limits:
+# draft PRs, root causes and open questions.
+decisions_waiting() {
+  local q; q="$(open_questions | grep -c . || true)"
+  echo $(( $(gh_count_label "$LABEL_REVIEW") + $(gh_count_label "$LABEL_FIX_REVIEW") + q ))
+}
+
 # drop_parked N : forgets the saved state of a feature or a fix.
 drop_parked() { rm -rf "$(factory_state_dir)/parked/${1:?}"; }
 

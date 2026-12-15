@@ -5,9 +5,10 @@
 #
 #   factory-batch start [--all] [N ...] [--parallel K]
 #       --all         every issue labeled ready now, and those that become ready
-#                     while the batch runs (an approved root cause, say); issues
-#                     whose PR you requested changes on (factory:changes-requested)
-#                     go first
+#                     while the batch runs (an approved root cause, an answered
+#                     question); issues whose PR you requested changes on
+#                     (factory:changes-requested) go first, then those whose
+#                     saved work continues
 #       N ...         these issues, in this order
 #       --parallel K  up to K issues at once (default 1: one after another)
 #   factory-batch add N ...           queue more issues in the running batch
@@ -22,7 +23,7 @@
 #                                     --now: stop running issues too and hand them back
 #
 # `start` returns at once. The batch keeps going if you close the terminal or the
-# Claude session. It stops starting issues when the decisions waiting for you reach
+# Claude session. It stops starting new issues when the decisions waiting for you reach
 # MAX_REVIEW, and stops altogether when the base branch is red or setup fails, since
 # every other issue would fail the same way. One batch at a time per repository.
 # State: batch/<batch-id>/ in the repository's data folder (worker.log, issue-N.log, results.jsonl).
@@ -63,6 +64,29 @@ worker_pid() { [ -f "$WLOCK/pid" ] && cat "$WLOCK/pid" || true; }
 worker_alive() { local p; p="$(worker_pid)"; [ -n "$p" ] && pid_running "$p"; }
 current_id() { [ -f "$BATCHES/current" ] && cat "$BATCHES/current" || true; }
 
+# The queue of batch $B: one issue number per line. The worker and other factory-batch
+# commands change it at the same time, so each change goes through queue_edit.
+# queue_edit FUNCTION ARGS... : runs FUNCTION while holding the queue's lock, and returns its
+# status. A lock is held for moments: one that is 10 s old was left by a process that died.
+queue_edit() {
+  local lock="$B/queue.lock" rc=0
+  until mkdir "$lock" 2>/dev/null; do
+    [ -d "$B" ] || return 1
+    if perl -e 'my $t = (stat shift)[9]; exit !(defined $t && time - $t >= 10)' "$lock"; then rm -rf "$lock"; else sleep 0.2; fi
+  done
+  "$@" || rc=$?
+  rmdir "$lock" 2>/dev/null || true
+  return "$rc"
+}
+# For queue_edit only:
+queue_write() { awk 'NF && !seen[$0]++' > "$B/queue.tmp" && mv "$B/queue.tmp" "$B/queue"; }   # < numbers; each once
+queue_add() { { cat "$B/queue"; printf '%s\n' "$@"; } | queue_write; }     # N... : last, unless queued already
+queue_front() { { printf '%s\n' "$@"; cat "$B/queue"; } | queue_write; }   # N... : first, in this order
+queue_pop() { # prints the first one and takes it out; 1 when the queue is empty
+  local n; n="$(head -n 1 "$B/queue")"; [ -n "$n" ] || return 1
+  tail -n +2 "$B/queue" | queue_write && echo "$n"
+}
+
 cmd="${1:-status}"; [ $# -gt 0 ] && shift
 
 case "$cmd" in
@@ -99,7 +123,8 @@ nothing was started or claimed. Check \`$CLAUDE_BIN\` in a terminal (sign-in, us
   ID="$(date -u +%Y%m%dT%H%M%SZ)-$$"; B="$BATCHES/$ID"
   mkdir -p "$B/running"
   : > "$B/queue"; : > "$B/attempted"; : > "$B/results.jsonl"
-  for n in $LIST; do echo "$n" >> "$B/queue"; done
+  # shellcheck disable=SC2086
+  [ -z "$LIST" ] || queue_edit queue_add $LIST
   # The kit, repository and data folder are pinned here: the worker and its runs use
   # these, so a plugin update during the batch leaves it on the version it started with.
   jq -n --arg id "$ID" --arg at "$(now)" --argjson all "$ALL" --argjson par "$PAR" --arg list "$LIST" \
@@ -124,7 +149,7 @@ add)
   for n in "$@"; do
     case "$n" in ''|*[!0-9]*) die "not an issue number: $n" ;; esac
     n="$(resolve_issue_number "$n")" || die "#$n is a pull request the factory did not open"
-    echo "$n" >> "$B/queue"; Q="$Q #$n"
+    queue_edit queue_add "$n"; Q="$Q #$n"
   done
   echo "queued in batch $(current_id):$Q" ;;
 
@@ -272,27 +297,42 @@ __worker)
 
   running_count() { local c=0 f; for f in "$B"/running/*; do [ -f "$f" ] && c=$((c + 1)); done; echo "$c"; }
   is_running() { [ -f "$B/running/$1" ] || active_alive "$1"; }
-  # An issue is tried once per batch, except when it came back to you on purpose: a
-  # root cause you approve, or a PR you request changes on, makes it runnable again.
-  tried() { grep -Ev ' (root_cause_posted|pr_opened|pr_updated|waiting)$' "$B/attempted" | cut -d' ' -f1 | grep -qx "$1"; }
-  is_revision() { gh issue view "$1" --json labels 2>/dev/null | jq -e --arg l "$LABEL_CHANGES" '[.labels[].name] | index($l) != null' >/dev/null 2>&1; }
+  # An issue is tried once per batch, except when it came back to you on purpose: a root
+  # cause you approve, a PR you request changes on, or an issue handed back to you
+  # ("back"), which stays away until you put its label back.
+  tried() { grep -Ev ' (root_cause_posted|pr_opened|pr_updated|waiting|back)$' "$B/attempted" | cut -d' ' -f1 | grep -qx "$1"; }
+  has_label() { gh issue view "$1" --json labels 2>/dev/null | jq -e --arg l "$2" '[.labels[].name] | index($l) != null' >/dev/null 2>&1; }
+  is_revision() { has_label "$1" "$LABEL_CHANGES"; }
+  # finishes_work N : it goes on with work in flight, so MAX_REVIEW does not hold it.
+  finishes_work() { is_revision "$1" || { resume_env "$1" >/dev/null && has_label "$1" "$LABEL_READY"; }; }
   pop_queue() {
-    local n rest
+    local n
     while :; do
-      n="$(head -n 1 "$B/queue")"; [ -n "$n" ] || return 1
-      rest="$(tail -n +2 "$B/queue")"; printf '%s' "$rest" > "$B/queue"; [ -z "$rest" ] || echo >> "$B/queue"
-      if is_running "$n"; then wlog "skip #$n: already running"; continue; fi
+      n="$(queue_edit queue_pop)" || return 1
+      if is_running "$n"; then wlog "skip #$n: already running" >&2; continue; fi   # stdout is the number
       echo "$n"; return 0
     done
   }
-  refill() { # --all: runnable issues not tried in this batch; review changes first
+  startable() { # < numbers : those not tried in this batch and not running
     local n
     while IFS= read -r n; do
       [ -n "$n" ] || continue
       tried "$n" && continue
       is_running "$n" && continue
-      grep -qx "$n" "$B/queue" || echo "$n" >> "$B/queue"
-    done < <({ gh_issue_numbers_with_label "$LABEL_CHANGES"; runnable_ready_issues; } 2>/dev/null || true)
+      echo "$n"
+    done
+  }
+  finishing_first() { # --all: review changes, then saved work that is ready again, go before the rest
+    local list
+    list="$({ gh_issue_numbers_with_label "$LABEL_CHANGES" || true; resumable_ready || true; } 2>/dev/null | startable)" || true
+    # shellcheck disable=SC2086
+    [ -z "$list" ] || queue_edit queue_front $list
+  }
+  refill() { # --all: runnable issues not tried in this batch; review changes first
+    local list
+    list="$({ gh_issue_numbers_with_label "$LABEL_CHANGES" || true; runnable_ready_issues || true; } 2>/dev/null | startable)" || true
+    # shellcheck disable=SC2086
+    [ -z "$list" ] || queue_edit queue_add $list
   }
   launch() {
     local n="$1"
@@ -301,7 +341,7 @@ __worker)
     wlog "start #$n (pid $!)"
   }
   reap() {
-    local f n pid rc rid rj
+    local f n pid rc rid rj how
     for f in "$B"/running/*; do
       [ -f "$f" ] || continue
       n="$(basename "$f")"; pid="$(cat "$f")"
@@ -317,7 +357,9 @@ __worker)
       else
         jq -n -c --argjson n "$n" --argjson rc "$rc" '{issue: $n, outcome: "error", reason_category: "no_run_record", exit_code: $rc}' >> "$B/results.jsonl"
       fi
-      echo "$n $(jq -r .outcome <<<"$(tail -n 1 "$B/results.jsonl")")" >> "$B/attempted"
+      how="$(tail -n 1 "$B/results.jsonl" | jq -r .outcome)"
+      if [ -n "$rid" ] && jq -e '.back_to_human == true' "$rj" >/dev/null 2>&1; then how=back; fi
+      echo "$n $how" >> "$B/attempted"
       wlog "done #$n: exit $rc, $(tail -n 1 "$B/results.jsonl" | jq -r '"\(.outcome) \(.reason_category // "")"')"
       case "$rc" in
         3) echo "too many decisions waiting for you (MAX_REVIEW=$MAX_REVIEW)" > "$B/halt" ;;
@@ -331,15 +373,16 @@ __worker)
     reap
     if [ ! -f "$B/stop" ] && [ ! -f "$B/halt" ]; then
       while [ "$(running_count)" -lt "$PAR" ]; do
+        [ "$ALL" = true ] && finishing_first
         if ! next="$(pop_queue)"; then
           [ "$ALL" = true ] && refill
           next="$(pop_queue)" || break
         fi
         # Back-pressure counts the runs in flight too, so parallel runs cannot overshoot.
-        # Review changes you asked for are not held back: they finish work in flight.
-        waiting=$(( $(gh_count_label "$LABEL_REVIEW") + $(gh_count_label "$LABEL_FIX_REVIEW") + $(running_count) ))
-        if [ "$waiting" -ge "$MAX_REVIEW" ] && ! is_revision "$next"; then
-          { echo "$next"; cat "$B/queue"; } > "$B/queue.tmp" && mv "$B/queue.tmp" "$B/queue"
+        # Review changes and saved work are not held back: they finish work in flight.
+        waiting=$(( $(decisions_waiting) + $(running_count) ))
+        if [ "$waiting" -ge "$MAX_REVIEW" ] && ! finishes_work "$next"; then
+          queue_edit queue_front "$next"
           if [ "$(running_count)" -eq 0 ]; then
             echo "too many decisions waiting for you (MAX_REVIEW=$MAX_REVIEW)" > "$B/halt"
           fi
@@ -357,6 +400,6 @@ __worker)
     sleep "$POLL"
   done ;;
 
--h|--help|help) sed -n '2,29p' "$0" | sed 's/^# \{0,1\}//' ;;
+-h|--help|help) sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//' ;;
 *) die "unknown command: $cmd (see --help)" ;;
 esac

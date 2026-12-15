@@ -58,10 +58,13 @@ reply_json() { emit "$(jq -n --arg r "$1" --argjson d "$DENIED" '{type: "result"
   session_id: "sess-fake", num_turns: 3, total_cost_usd: 0.25, permission_denials: $d}')"; }
 
 # A usage limit, as Claude Code reports it (the epoch is when it resets).
-if [ "$SC" = usage-limit ] && [ "$role" != verifier ]; then
-  emit "$(jq -n '{type: "result", subtype: "success", is_error: true, result: "Claude AI usage limit reached|1999999999", session_id: "s", num_turns: 1}')"
+usage_limit() { # session id
+  emit "$(jq -n --arg s "$1" '{type: "result", subtype: "success", is_error: true, result: "Claude AI usage limit reached|1999999999", session_id: $s, num_turns: 1}')"
   exit 1
-fi
+}
+if [ "$SC" = usage-limit ] && [ "$role" != verifier ]; then usage_limit s; fi
+# reject-limit: the first change is rejected, and the next turn reaches the limit.
+if [ "$SC:$role" = reject-limit:implementer ] && [ "$n" -gt 1 ]; then usage_limit s; fi
 # reject-fail: the first change is rejected, and the next turn does not run.
 if [ "$SC" = api-error ] || { [ "$SC:$role" = reject-fail:implementer ] && [ "$n" -gt 1 ]; }; then
   emit "$(jq -n '{type: "result", subtype: "success", is_error: true, result: "Authentication error", session_id: "s", num_turns: 1}')"
@@ -196,6 +199,8 @@ case "$role" in
       blocked:*) reply="The spec does not say which rounding mode to use.
 FACTORY_IMPLEMENT: status=blocked reason=rounding mode undecided" ;;
       ask:1|ask-twice:1|ask-twice:2) half_impl ;;
+      limit-mid:1) half_impl; usage_limit sess-fake ;;   # half way: mul is committed, its test is not written
+      limit-broken:1) half_impl; echo broken > "$(git rev-parse --git-dir)/index"; usage_limit sess-fake ;;
       leaky-ask:1) half_impl; reply="$ASK, key AKIAABCDEFGHIJKLMNOP" ;;   # on the status line
       # An existing test must change: the question has the line that allows it.
       ask-test:1) half_impl; reply="${ASK/- half up (recommended)/- \`test/add.test.js\`: add now rounds}" ;;
@@ -314,7 +319,7 @@ FACTORY_SUMMARY: end
 FACTORY_VERIFY: verdict=accepted"
     [ "$SC" != no-summary ] || reply="1. [minor] src/math.js:2 fine.
 FACTORY_VERIFY: verdict=accepted"
-    if { [ "$SC" = reject-once ] || [ "$SC" = reject-fail ]; } && [ "$n" -eq 1 ]; then
+    if { [ "$SC" = reject-once ] || [ "$SC" = reject-fail ] || [ "$SC" = reject-limit ]; } && [ "$n" -eq 1 ]; then
       reply="1. [blocker] src/math.js:2 mul ignores the overflow case named in the spec.
 FACTORY_VERIFY: verdict=rejected"
     fi

@@ -1395,8 +1395,8 @@ check "...after the first call, not later" '[ "$(cat "$FAKE_CLAUDE_DIR/implement
 echo "== Claude usage limit: a feature goes back to the queue, the watch pauses"
 setup
 run usage-limit
-check "exit 7, issue back to ready, branch gone, nothing to clean up" '[ "$RC" -eq 7 ] && [ "$(labels_of 1)" = "factory:ready-to-implement" ] && ! remote_has factory/feat-1 && [ ! -d "$WTD/feat-1" ] && ! git show-ref --verify --quiet refs/heads/factory/feat-1'
-check "the issue says why, and when it resets" 'grep -q "usage limit" "$FAKE_GH_DIR/comments/1.md" && grep -q "back in the queue" "$FAKE_GH_DIR/comments/1.md"'
+check "exit 7, issue back to ready, branch, worktree and state kept" '[ "$RC" -eq 7 ] && [ "$(labels_of 1)" = "factory:ready-to-implement" ] && remote_has factory/feat-1 && [ -d "$WTD/feat-1" ] && git show-ref --verify --quiet refs/heads/factory/feat-1 && [ "$(. "$ST/parked/1/state.env"; echo "$PARKED_REASON")" = usage_limit ]'
+check "the issue says why, when it resets, and that the work is kept" 'C="$FAKE_GH_DIR/comments/1.md"; grep -q "usage limit" "$C" && grep -q "back in the queue" "$C" && grep -q "The work so far is kept" "$C" && grep -q "factory release 1 --to ready" "$C"'
 check "the watch is paused until the reset Claude reported" '[ "$(sed -n 1p "$FACTORY_HUB_DIR/watch/paused-until")" = 1999999999 ] && [ "$(jq -r .outcome "$(last_run_dir)/run.json")" = requeued ]'
 setup; make_bug; run usage-limit "$BUG_N"
 check "a bug keeps its state: handed back, not requeued" '[ "$RC" -eq 7 ] && [ "$(labels_of "$BUG_N")" = "factory:needs-info" ] && [ "$(jq -r .reason_category "$(last_run_dir)/run.json")" = usage_limit ]'
@@ -1493,9 +1493,16 @@ check "tick: a batch ran the ready issue to a draft PR" '[ "$(labels_of 1)" = "f
 "${B}factory-watch" tick
 check "tick: nothing ready -> idle, nothing started" 'jq -e ".repos[0].state == \"idle\"" "$FACTORY_HUB_DIR/watch/last-tick.json" >/dev/null'
 N2="$("${B}factory-feature" --spec docs/superpowers/specs/2026-12-12-mul-design.md --plan docs/superpowers/plans/2026-12-12-mul.md --title "Second" --done-when "x" 2>/dev/null)"; N2="${N2##*/}"
+git push -q origin "main:refs/heads/factory/feat-$N2"; "${B}factory-watch" tick
+check "tick: only an issue another machine has claimed -> idle" 'jq -e ".repos[0].state == \"idle\"" "$FACTORY_HUB_DIR/watch/last-tick.json" >/dev/null'
+git push -q origin --delete "factory/feat-$N2"
+N3="$(new_feature "Third")"; run blocked "$N3"; export FAKE_SCENARIO=good
 echo 'MAX_REVIEW=1' >> "$ST/config.conf"
 "${B}factory-watch" tick
 check "tick: decisions waiting reach MAX_REVIEW -> waits for you, starts nothing" 'jq -e ".repos[0].state | startswith(\"waiting for you\")" "$FACTORY_HUB_DIR/watch/last-tick.json" >/dev/null && [ "$(labels_of "$N2")" = "factory:ready-to-implement" ]'
+say_on "$N3" "Half up."; ready_again "$N3"
+"${B}factory-watch" tick; "${B}factory-batch" wait --timeout 60 >/dev/null 2>&1
+check "tick: at MAX_REVIEW an answered issue still runs, new work does not" 'jq -e ".repos[0].state == \"batch started\"" "$FACTORY_HUB_DIR/watch/last-tick.json" >/dev/null && [ "$(labels_of "$N3")" = "factory:awaiting-review" ] && [ "$(labels_of "$N2")" = "factory:ready-to-implement" ]'
 sed -i.bak '/^MAX_REVIEW=/d' "$ST/config.conf"
 echo 'WATCH_MAX_ACTIVE=0' >> "$FACTORY_HUB_DIR/config.conf"
 "${B}factory-watch" tick
@@ -1921,6 +1928,67 @@ check "auto: an answer is no approval of the root cause, in the PR and for the v
 check "auto: the verifier of a fix is told that the answers are binding" 'grep -q "The human answered questions" "$V" && grep -q "win over the bug report" "$V" && ! grep -q "handback" "$V"'
 setup; run protected; say_on 1 "I allow .github."; ready_again 1; run protected
 check "an answer does not lift protected paths" '[ "$RC" -eq 6 ] && [ "$(jq -r .reason_category "$(last_run_dir)/run.json")" = "check:protected_path" ]'
+
+echo "== answers: usage limit, order and back-pressure"
+runnable() { bash -c ". \"$KIT_SRC/lib/common.sh\"; load_config; runnable_ready_issues" 2>/dev/null; }
+finished() { batch_status | jq -c "[.batch.finished[] | [.issue, .outcome]]"; }
+setup; run limit-mid; run limit-mid
+check "after a usage limit the feature continues, no question asked" '[ "$RC" -eq 0 ] && grep -q -- "--resume sess-fake" "$FAKE_CLAUDE_DIR/implementer-2.args" && ! grep -q "handed this issue back" "$FAKE_GH_DIR/comments/1.md"'
+setup; run reject-limit; L="$RC"; run good; P="$(last_run_dir)/implementer-1.prompt.md"
+check "a round is rejected, then the usage limit: resuming names the findings" '[ "$L" -eq 7 ] && [ "$RC" -eq 0 ] && grep -q "handback\.md" "$P" && grep -q "mul ignores the overflow case" "$(last_run_dir)/handback.md"'
+setup; run limit-broken
+check "a usage limit, and the work cannot be saved: handed back, not left ready" '[ "$RC" -eq 7 ] && [ "$(labels_of 1)" = "factory:needs-info" ] && [ ! -e "$ST/parked/1" ] && grep -q "could not be saved" "$FAKE_GH_DIR/comments/1.md" && ! grep -q "What it asked" "$FAKE_GH_DIR/comments/1.md"'
+setup; run good; sleep 1; add_review me comment "Rename add."; request_changes; run usage-limit
+check "a review round goes back as it was, without saved state" '[ "$RC" -eq 7 ] && [ "$(labels_of 1)" = "factory:changes-requested" ] && [ ! -e "$WTD/feat-1" ] && remote_has factory/feat-1 && [ ! -e "$ST/parked/1" ] && ! grep -q "work so far is kept" "$FAKE_GH_DIR/comments/1.md"'
+setup; make_bug; run bug-good 2; approve 2; run usage-limit 2
+check "a fix keeps its work and waits for the label" '[ "$RC" -eq 7 ] && [ "$(labels_of 2)" = "factory:needs-info" ] && (. "$ST/parked/2/state.env"; [ "$PARKED_PHASE" = fix ] && [ "$PARKED_REASON" = usage_limit ])'
+setup; : > "$FAKE_GH_DIR/calls.log"
+check "no saved state here: no open questions, and GitHub is not asked" '[ -z "$(bash -c ". \"$KIT_SRC/lib/common.sh\"; load_config; open_questions" 2>&1)" ] && [ ! -s "$FAKE_GH_DIR/calls.log" ]'
+git push -q origin main:refs/heads/factory/feat-1
+check "ready, branch on origin, no state here: not runnable" '[ -z "$(bash -c ". \"$KIT_SRC/lib/common.sh\"; load_config; runnable_ready_issues" 2>/dev/null)" ]'
+N2="$(new_feature two)"; run good
+check "a run without a number skips it and takes the next one" '[ "$RC" -eq 0 ] && [ "$(labels_of "$N2")" = "factory:awaiting-review" ] && [ "$(labels_of 1)" = "factory:ready-to-implement" ]'
+git remote set-url origin "$W/nowhere"
+check "origin cannot be read: nothing is left out" '[ "$(runnable)" = 1 ]'
+setup; N2="$(new_feature two)"; make_bug; run bug-good "$BUG_N"; approve "$BUG_N"; run ask "$N2"; ready_again "$N2"
+check "runnable: saved work first, then the rest; an approved root cause keeps its branch on origin" 'remote_has "factory/fix-$BUG_N" && [ "$(runnable | paste -sd " " -)" = "$N2 1 $BUG_N" ]'
+setup; export FACTORY_BATCH_POLL=1 FAKE_SCENARIO=ask
+N2="$(new_feature two)"; N3="$(new_feature three)"
+FAKE_SLEEP=4 "${B}factory-batch" start --all >/dev/null 2>&1
+# Until the second issue builds: the run of the first has then ended.
+for _ in $(seq 1 120); do batch_status | jq -e --argjson n "$N2" '.running | any(.issue == $n and ((.stage // "") | startswith("7.")))' >/dev/null && break; sleep 0.5; done
+say_on 1 "Half up."; ready_again 1
+"${B}factory-batch" wait --timeout 180 >/dev/null 2>&1
+check "an answered issue runs again in the same batch, before new work" '[ "$(finished)" = "[[1,\"parked\"],[$N2,\"pr_opened\"],[1,\"pr_opened\"],[$N3,\"pr_opened\"]]" ]'
+setup; echo MAX_REVIEW=1 >> "$ST/config.conf"; N2="$(new_feature two)"
+"${B}factory-batch" start --all >/dev/null 2>&1; "${B}factory-batch" wait --timeout 60 >/dev/null 2>&1
+check "an open question counts: no new work at MAX_REVIEW" '[ "$(batch_status | jq -c "[.batch.finished[].issue]")" = "[1]" ] && batch_status | jq -r .batch.halted | grep -q "decisions waiting" && grep -q "Decisions waiting for you: 1 / 1" <<<"$("${B}factory-status" 2>/dev/null)" && [ "$("${B}factory-stats" --json | jq -c .now.questions)" = "[1]" ]'
+"${B}factory-stats" > "$W/stats.txt" 2>&1
+check "the dashboard counts it, and proposes no new run" 'grep -q "Waiting for you .* 1 / 1 .*questions: #1" "$W/stats.txt" && ! grep -q "ready to run" "$W/stats.txt"'
+run ask "$N2"; check "the runner counts it too" '[ "$RC" -eq 3 ]'
+say_on 1 "Half up."; ready_again 1; gh issue edit "$N2" --remove-label factory:ready-to-implement --add-label factory:awaiting-review; N3="$(new_feature three)"
+run ask --dry-run 1; check "at the limit, the answered issue may be named" '[ "$RC" -eq 0 ]'
+"${B}factory-batch" start "$N3" >/dev/null 2>&1; "${B}factory-batch" wait --timeout 60 >/dev/null 2>&1
+check "a new issue is held by the limit, and stays in the queue" '[ "$(finished)" = "[]" ] && [ "$(batch_status | jq -c .batch.queued)" = "[$N3]" ]'
+run ask
+check "at the limit, a run without a number takes the answered issue" '[ "$RC" -eq 0 ] && [ "$(labels_of 1)" = "factory:awaiting-review" ] && [ "$(labels_of "$N3")" = "factory:ready-to-implement" ]'
+setup; N2="$(new_feature two)"; run ask 1; ready_again 1
+"${B}factory-batch" start --all >/dev/null 2>&1; "${B}factory-batch" wait --timeout 60 >/dev/null 2>&1
+check "a refused resume is tried once, not at every check" '[ "$(finished)" = "[[1,\"refused\"],[$N2,\"pr_opened\"]]" ]'
+setup; N2="$(new_feature two)"; run ask 1; ready_again 1
+mkdir "$W/bin"; printf '#!/usr/bin/env bash\ncase "$1 $2 $*" in "issue edit "*needs-info*) exit 1 ;; esac\nexec "%s/fake/gh" "$@"\n' "$HERE" > "$W/bin/gh"; chmod +x "$W/bin/gh"
+PATH="$W/bin:$PATH" "${B}factory-batch" start --all >/dev/null 2>&1; "${B}factory-batch" wait --timeout 60 >/dev/null 2>&1
+check "also when its label could not be set, and it is still ready" '[ "$(labels_of 1)" = "factory:ready-to-implement" ] && [ "$(finished)" = "[[1,\"refused\"],[$N2,\"pr_opened\"]]" ]'
+setup; N2="$(new_feature two)"; N3="$(new_feature three)"; export FAKE_SCENARIO=good
+FAKE_SLEEP=6 "${B}factory-run" 1 > "$W/by-hand.log" 2>&1 & HAND=$!
+until_running 1
+FAKE_SLEEP=6 "${B}factory-batch" start 1 "$N2" >/dev/null 2>&1; QL="$ST/batch/$(cat "$ST/batch/current")/queue.lock"
+for _ in $(seq 1 60); do [ "$(batch_status | jq -c .batch.queued)" = "[]" ] && break; sleep 0.5; done
+mkdir "$QL"; touch -t 202001010000 "$QL"; "${B}factory-batch" add "$N3" "$N3" >/dev/null 2>&1
+check "a queue lock left by a process that died is taken over; an issue is queued once" '[ ! -e "$QL" ] && [ "$(batch_status | jq -c .batch.queued)" = "[$N3]" ]'
+wait "$HAND"; "${B}factory-batch" wait --timeout 120 >/dev/null 2>&1
+check "an issue that already runs is skipped, the next one starts" '[ "$(finished)" = "[[$N2,\"pr_opened\"],[$N3,\"pr_opened\"]]" ]'
+unset FACTORY_BATCH_POLL
 
 echo "== loop: start, status, stop"
 setup

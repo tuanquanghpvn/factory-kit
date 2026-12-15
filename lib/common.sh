@@ -1041,12 +1041,23 @@ dependency_state() {
   return 0
 }
 
-# runnable_ready_issues : the issues labeled ready whose dependencies allow a run now,
-# oldest first. Bugs and issues without dependencies are always runnable.
+# runnable_ready_issues : the issues labeled ready that can run here now. First those whose
+# saved work continues (resumable_ready), then the others whose dependencies allow it, each
+# oldest first. Left out: an issue with its branch on origin and nothing saved here, which
+# another machine has claimed; a run would only exit 4, at every check.
 runnable_ready_issues() {
-  local n deps
+  local n deps ready heads
+  ready="$(gh_issue_numbers_with_label "$LABEL_READY" 2>/dev/null || true)"
+  [ -n "$ready" ] || return 0
+  with_saved_work <<<"$ready"
+  heads="$(git ls-remote --heads origin 2>/dev/null)" || heads=""   # not readable: nothing is left out
   while IFS= read -r n; do
-    [ -n "$n" ] || continue
+    if resume_env "$n" >/dev/null; then continue; fi
+    if [ ! -f "$(factory_state_dir)/bugs/$n/state.env" ]; then   # else the branch is this machine's
+      case "$heads"$'\n' in
+        *"refs/heads/$FEATURE_BRANCH_PREFIX$n"$'\n'*|*"refs/heads/$BUG_BRANCH_PREFIX$n"$'\n'*) continue ;;
+      esac
+    fi
     deps="$(gh issue view "$n" --json body 2>/dev/null | jq -r '.body // ""' \
             | extract_block "$HANDOFF_BEGIN" "$HANDOFF_END" | handoff_field depends_on)"
     if [ -n "$deps" ]; then
@@ -1054,7 +1065,7 @@ runnable_ready_issues() {
       [ "$DEP_STATE" != wait ] || continue
     fi
     printf '%s\n' "$n"
-  done < <(gh_issue_numbers_with_label "$LABEL_READY" 2>/dev/null || true)
+  done <<<"$ready"
 }
 
 # pr_marker_field BODY_FILE KEY : a value of the factory-pr:v1 marker of a PR body.
