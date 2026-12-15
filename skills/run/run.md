@@ -88,7 +88,9 @@ Summarize, in this order:
 2. Bug root causes waiting for approval. The human approves by putting
    `factory:ready-to-implement` back on the issue, and can comment first to steer the fix.
 3. Issues handed back, each with its reason (`outcome` and `reason_category`; the issue
-   comment has the details).
+   comment has the details). A bug handed back during its investigation resumes when the
+   human answers on the issue and puts `factory:ready-to-implement` back; releasing it
+   would delete that work.
 4. Why the batch stopped early, if it did (`halted`: too many decisions waiting, or a red
    base branch).
 

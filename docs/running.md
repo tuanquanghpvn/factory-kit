@@ -252,8 +252,8 @@ body). It counts toward the daily budget.
 
 **A Claude usage limit** is not a problem with the issue. When Claude Code reports one, a
 feature (or a review change) goes back to the queue as it was, with a comment saying when
-the limit resets; a bug keeps its investigation and is handed back to be released by
-hand. The run exits with 7, the batch stops starting issues, and the loop pauses until
+the limit resets; a bug keeps its work and is handed back (an investigation resumes when
+you put `factory:ready-to-implement` back after the reset). The run exits with 7, the batch stops starting issues, and the loop pauses until
 the reset time Claude Code reported (an hour when it gives none).
 
 ## Notifications
@@ -284,7 +284,8 @@ only, scrubbed of secrets.
 `factory batch stop [--now]` stops only this repository's current batch, and leaves the
 loop on.
 Pressing Ctrl-C on a foreground `factory-run`, or closing its terminal, hands the issue
-back the same way. To run a handed-back issue again: `factory release N`, then start it.
+back the same way. To run a handed-back issue again: `factory release N`, then start it. A bug handed back
+during its investigation resumes without a release: put `factory:ready-to-implement` back.
 
 ## Starting from inside a Claude session
 

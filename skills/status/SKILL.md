@@ -30,7 +30,8 @@ Answer in this order, leaving out what is empty:
 1. **What needs the human**, from `factory-status`: draft PRs to review; bug root causes
    to approve (`factory:fix-review`: comment to steer, put `factory:ready-to-implement`
    back to approve); issues handed back (`factory:needs-info`) with the reason from the
-   latest factory comment. If the decisions waiting have reached `MAX_REVIEW`, say
+   latest factory comment (a bug investigation resumes once the human answers on the
+   issue and puts `factory:ready-to-implement` back; no release). If the decisions waiting have reached `MAX_REVIEW`, say
    plainly that nothing new starts until the human decides.
 2. **What runs on this machine:** each running issue with its number, title, current step
    and time on it, then the queue. The steps: 3 worktree, 4 claim, 5 and 6 bug

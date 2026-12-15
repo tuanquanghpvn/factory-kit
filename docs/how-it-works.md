@@ -95,6 +95,7 @@ stateDiagram-v2
     PROGRESS --> REVIEW: draft PR opened
     PROGRESS --> INFO: serious problem, blocked, out of rounds
     INFO --> READY: factory-release --to ready
+    INFO --> READY: bug investigation, you answer and put ready back
     REVIEW --> CHANGES: you comment on the PR and ask for changes
     CHANGES --> PROGRESS: a run claims it, before new work
     REVIEW --> CLOSED: you merge the PR
@@ -218,8 +219,13 @@ flowchart TD
 
 The agent runs `superpowers:systematic-debugging` phases 1 to 3, plus step 1 of phase 4
 (write a failing test). It **must not change product code**: the hook blocks the write,
-and the runner checks the diff afterwards. Diagnostic logging goes in the test file or in
-`.factory-context/scratch/` (a folder that ignores itself).
+and the runner checks the diff afterwards. Scratch scripts go in
+`.factory-context/scratch/` (a folder that ignores itself). A probe that must sit in the
+test tree to run is named `*.factory-probe.test.*`; the runner deletes such untracked files
+after each round, since the agent may not delete files.
+
+It reads the bug report, then your comments on the issue (people in `ALLOWED_AUTHORS`
+only), which are binding and win over the report, and the factory's last hand-back, if any.
 
 It produces:
 
@@ -234,6 +240,7 @@ The runner checks:
 |---|---|
 | Only new test files, nothing else touched | The skill's Iron Law: no fix before the root cause is found |
 | The new test **fails** on the unfixed code | That is the proof of reproduction; a passing test proves nothing |
+| No committed probe (`probe` or `scratch` in a test's file name) | A probe is not a regression test, and it would be locked for the fix |
 | Types and lint are green | The test must fail on its assertion, not on a syntax error |
 | All eight report sections present | Quick to read, and comparable across bugs |
 | "Files to change" avoids `PROTECTED_GLOBS` | A fix in a protected area needs a human from the start |
@@ -244,7 +251,9 @@ worktree are kept for phase 2.
 
 If the bug can't be reproduced, or the agent concludes it is environmental or external,
 the issue goes to `needs-info` with the investigation report. That still helps: it says
-what was tried and what data is missing.
+what was tried and what data is missing. Answer on the issue and put
+`factory:ready-to-implement` back: the next run **resumes** the investigation from its
+branch, with the commits, the report and your answers. `factory release N` starts over.
 
 ### The stop: you approve the root cause
 
