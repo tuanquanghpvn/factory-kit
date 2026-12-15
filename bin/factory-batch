@@ -15,6 +15,12 @@
 #   factory-batch review N ...        you reviewed these PRs: label their issues
 #                                     factory:changes-requested and run them (in the
 #                                     running batch, or a new one)
+#   factory-batch answer N [TEXT | --file PATH | --file -] [--test-change "PATH: REASON"]...
+#                                     issue N was handed back to you: posts your words on it
+#                                     as they are, puts its label back and runs it next (in
+#                                     the running batch, or a new one). --file - reads
+#                                     standard input; --test-change allows an existing test
+#                                     to change (repeatable, also without a text)
 # N is an issue number, or the number of the factory's PR for it.
 #   factory-batch status [--json]     running (issue, step, time), queued, finished
 #   factory-batch wait [--timeout S]  block until the batch ends, then print its status
@@ -41,6 +47,7 @@ load_config
 require_cmd jq perl
 unset CLAUDECODE CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_SESSION_ID CLAUDE_CODE_SSE_PORT 2>/dev/null || true
 
+CALLED_FROM="$PWD"
 ROOT="$(main_root)" || exit 1
 require_setup
 cd "$ROOT"
@@ -74,10 +81,20 @@ queue_write() { awk 'NF && !seen[$0]++' > "$B/queue.tmp" && mv "$B/queue.tmp" "$
 queue_add() { { cat "$B/queue"; printf '%s\n' "$@"; } | queue_write; }     # N... : last, unless queued already
 queue_front() { { printf '%s\n' "$@"; cat "$B/queue"; } | queue_write; }   # N... : first, in this order
 queue_pop() { # prints the first one and takes it out; 1 when the queue is empty
-  local n; n="$(head -n 1 "$B/queue")"; [ -n "$n" ] || return 1
+  local n; rm -f "$B/fresh"; n="$(head -n 1 "$B/queue")"; [ -n "$n" ] || return 1
   tail -n +2 "$B/queue" | queue_write && echo "$n"
 }
 queue_drop() { awk -v n="$1" '$0 != n' "$B/queue" | queue_write; }          # N : taken out
+# An answered issue must not end in the queue of a batch that starts nothing more. So what
+# ends a batch is written under the same lock: "halt" (why it starts nothing more) and
+# "closed" (the worker ends). "fresh" says that an answer came since the last queue_pop.
+queue_first() { # N : answered, its label is back: first. 1 when the batch starts nothing more
+  if [ -e "$B/stop" ] || [ -e "$B/halt" ] || [ -e "$B/closed" ]; then return 1; fi
+  : > "$B/fresh" && queue_front "$1"
+}
+queue_halt() { echo "$1" > "$B/halt"; }                                     # WHY
+queue_halt_full() { [ ! -e "$B/fresh" ] && queue_halt "$1"; }               # WHY : 1 when an answer came meanwhile
+queue_close() { [ ! -s "$B/queue" ] && : > "$B/closed"; }                   # 1 when the queue has an issue
 
 cmd="${1:-status}"; [ $# -gt 0 ] && shift
 
@@ -162,6 +179,119 @@ review)
   # shellcheck disable=SC2086
   if worker_alive; then "$KIT/bin/factory-batch" add $ISSUES
   else "$KIT/bin/factory-batch" start $ISSUES; fi ;;
+
+# ---------------------------------------------------------------------------
+answer)
+  N="${1:-}"
+  case "$N" in ''|*[!0-9]*) die "usage: factory-batch answer N [TEXT | --file PATH | --file -] [--test-change \"PATH: REASON\"]..." ;; esac
+  shift
+  HOW=""; TEXT=""; FROM=""; TEST_CHANGES=()
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --test-change) [ $# -ge 2 ] || die "$1 needs \"PATH: REASON\""; TEST_CHANGES+=("$(one_line "$2")"); shift 2; continue ;;
+      --file) [ -n "${2:-}" ] || die "$1 needs a path, or - for standard input"; FROM="$2"; shift 2 ;;
+      --*) die "unknown argument: ${1%%[[:space:]]*} (a text that starts with -- goes through --file -)" ;;
+      *) TEXT="$1"; shift ;;
+    esac
+    [ -z "$HOW" ] || die "the answer is one text: put it in quotes, or use --file"
+    HOW=given
+  done
+  require_cmd gh
+
+  # Everything is checked before the first write.
+  I="$(resolve_issue_number "$N")" || die "#$N is a pull request the factory did not open"; N="$I"
+  TMP="$(mktemp -d "${TMPDIR:-/tmp}/factory-answer.XXXXXX")"; trap 'rm -rf "$TMP"' EXIT
+  read_issue() { gh issue view "$N" --json state,labels,comments > "$TMP/issue.json" || die "could not read #$N on GitHub"; }
+  read_issue
+  [ "$(jq -r .state "$TMP/issue.json")" = OPEN ] || die "#$N is not open on GitHub: nothing was posted"
+  gh_issue_has_label "$TMP/issue.json" "$LABEL_NEEDS_INFO" \
+    || die "#$N is not waiting for an answer (it is not labeled $LABEL_NEEDS_INFO): nothing was posted"
+  # Its run sets the label first. Until it has ended, the question may not be on the issue
+  # yet, and a batch would skip the issue as already running.
+  still_ending() { active_alive "$N" || { worker_alive && [ -e "$BATCHES/$(current_id)/running/$N" ]; }; }
+  if still_ending; then
+    for _ in $(seq 1 30); do sleep 1; still_ending || break; done
+    ! still_ending || die "the run that handed #$N back is still ending: nothing was posted. Try again in a moment"
+    read_issue
+  fi
+  STATE="$(resume_env "$N")" \
+    || die "no saved work of #$N on this machine, so an answer would not continue it: nothing was posted. If another machine handed it back, answer there; to start over: $(fcmd factory-release) $N --to ready"
+  # shellcheck source=/dev/null
+  . "$STATE"   # PARKED_* FIRST_* SAVED_*
+  ME="$(gh_me)" || die "gh is not authenticated (gh auth login)"
+  [ -n "$ALLOWED_AUTHORS" ] || ALLOWED_AUTHORS="$ME"
+  word_in_list "$ME" "$ALLOWED_AUTHORS" \
+    || die "gh is signed in as '$ME', who is not in ALLOWED_AUTHORS ($ALLOWED_AUTHORS): the answer would not count. Nothing was posted"
+
+  # The words stay in files: no shell and no template sees them.
+  WORDS="$TMP/words"; TEST_LINES="$TMP/lines"; BODY="$TMP/body.md"
+  case "$FROM" in
+    '') printf '%s' "$TEXT" ;;
+    -) cat ;;
+    /*) cat "$FROM" ;;
+    *) cat "$CALLED_FROM/$FROM" ;;
+  esac > "$WORDS" || die "could not read $FROM: nothing was posted"
+  if ! jq -Rse 'test("\\S")' "$WORDS" >/dev/null; then
+    [ "${#TEST_CHANGES[@]}" -gt 0 ] || die "the answer is empty: nothing was posted"
+    : > "$WORDS"
+  fi
+  ! jq -Rse "$JQ_FACTORY_COMMENT"'{body: .} | factory_comment' "$WORDS" >/dev/null \
+    || die "the text holds a factory marker (<!-- factory-...) or starts like one of the factory's comments, so it would not count as yours. Nothing was posted"
+  : > "$TEST_LINES"
+  if [ "${#TEST_CHANGES[@]}" -gt 0 ]; then
+    case "$STATE" in */investigation.env) die "--test-change: #$N stopped in its investigation, which changes no existing test. Nothing was posted" ;; esac
+    # shellcheck source=/dev/null
+    LOCKED="$(f="$ST/bugs/$N/state.env"; LOCKED_TESTS=""; [ ! -f "$f" ] || . "$f"; printf '%s' "$LOCKED_TESTS")"
+    for tc in "${TEST_CHANGES[@]}"; do
+      check_test_change "$tc" "$SAVED_IMPL_BASE"
+      ! grep -Fxq -- "${tc%%: *}" <<<"$LOCKED" || die "--test-change ${tc%%: *}: the locked regression test of this bug; an answer cannot allow it to change"
+      printf -- '- `%s`: %s\n' "${tc%%: *}" "${tc#*: }" >> "$TEST_LINES"
+    done
+  fi
+  # Your words are never altered, so a credential in them is refused, not scrubbed. Only what
+  # has the form of one: an email address or "token: comma" is ordinary text.
+  credentials() { { grep -Eo '\[REDACTED (PRIVATE KEY|AWS KEY|TOKEN|JWT)\]' || true; } | wc -l; }
+  [ "$(cat "$WORDS" "$TEST_LINES" | scrub_secrets 2>/dev/null | credentials)" -le "$(cat "$WORDS" "$TEST_LINES" | credentials)" ] \
+    || die "the answer holds what looks like a key or token, and the issue would show it: nothing was posted"
+
+  # The question as it stands on the issue, so that the runner knows the quote and drops it
+  # (see issue_answers). An HTML comment in it must not pass for a factory marker.
+  issue_answers "$TMP/issue.json" "${PARKED_RUN:-}" "${PARKED_AT:-}" \
+    | jq -r 'map(select(.kind == "question")) | last | .body // empty' > "$TMP/asked"
+  [ -s "$TMP/asked" ] || scrub_secrets < "$(dirname "$STATE")/question.md" > "$TMP/asked" 2>/dev/null || true
+  {
+    if [ -s "$TMP/asked" ]; then sed 's/<!--/\&lt;!--/g; s/^/> /' "$TMP/asked"; echo; fi
+    cat "$WORDS"
+    if [ -s "$TEST_LINES" ]; then
+      if [ -s "$WORDS" ]; then [ -z "$(tail -c 1 "$WORDS")" ] || echo; echo; fi
+      cat "$TEST_LINES"
+    fi
+  } > "$BODY"
+  # Read the lines back as the runner will.
+  if [ -s "$TEST_LINES" ]; then
+    COUNT="$(jq -n --rawfile b "$BODY" '[{kind: "question", at: "1"}, {kind: "answer", at: "2", body: $b}]' | answers_test_changes 1 | wc -l)"
+    ALONE="$(jq -n --rawfile b "$WORDS" '[{kind: "question", at: "1"}, {kind: "answer", at: "2", body: $b}]' | answers_test_changes 1 | wc -l)"
+    [ $((COUNT - ALONE)) -eq "${#TEST_CHANGES[@]}" ] \
+      || die "the text leaves a code fence open, so the --test-change lines after it would not count: close the fence. Nothing was posted"
+  fi
+
+  # The comment goes first: whatever sees the label finds the answer.
+  gh issue comment "$N" --body-file "$BODY" >/dev/null || die "could not post the answer on #$N; its label was not changed"
+  gh_set_label "$N" "$LABEL_NEEDS_INFO" "$LABEL_READY" \
+    || die "the answer is on the issue, but the label could not be changed. Do not answer again: replace $LABEL_NEEDS_INFO with $LABEL_READY on #$N, then $(fcmd factory-batch) start $N"
+  echo "#$N: your answer is on the issue ($LABEL_READY)"
+
+  next_in_batch() { # 0: queued, or said why not; 1: no batch is running
+    worker_alive || return 1
+    B="$BATCHES/$(current_id)"
+    if queue_edit queue_first "$N"; then echo "#$N runs next, in batch $(current_id)"; return 0; fi
+    # Closed: its worker is gone in a moment.
+    if [ -e "$B/closed" ]; then for _ in $(seq 1 20); do worker_alive || return 1; sleep 0.5; done; fi
+    echo "batch $(current_id) starts nothing new$( [ ! -s "$B/halt" ] || printf ' (%s)' "$(cat "$B/halt")"), so #$N stays ready: it runs with the loop, or once that batch has ended with $(fcmd factory-batch) start $N"
+  }
+  # A batch can also start in between (the loop sees the label), and then start refuses.
+  next_in_batch || "$KIT/bin/factory-batch" start "$N" || next_in_batch \
+    || die "no batch was started, but the answer is on the issue and #$N stays ready: it runs with the loop, or with $(fcmd factory-batch) start $N" ;;
 
 # ---------------------------------------------------------------------------
 stop)
@@ -264,7 +394,7 @@ log)
 # ---------------------------------------------------------------------------
 __worker)
   ID="$1"; B="$BATCHES/$ID"
-  mkdir "$WLOCK" 2>/dev/null || { echo "another worker holds $WLOCK"; echo "done" > "$B/state"; exit 1; }
+  mkdir "$WLOCK" 2>/dev/null || { echo "another worker holds $WLOCK"; : > "$B/closed"; echo "done" > "$B/state"; exit 1; }
   echo "$$" > "$WLOCK/pid"
   # macOS: keep the Mac awake for the whole batch, not only during each run.
   if [ "$(uname -s)" = Darwin ] && [ "$USE_CAFFEINATE" = true ] && command -v caffeinate >/dev/null 2>&1; then
@@ -275,6 +405,7 @@ __worker)
   ALL="$(jq -r .all "$B/meta.json")"; PAR="$(jq -r .parallel "$B/meta.json")"
   wlog() { printf '%s %s\n' "$(now)" "$*"; }
   finish() {
+    queue_edit touch "$B/closed" || true   # also when a signal or an error ends the worker
     now > "$B/ended_at"; echo "done" > "$B/state"
     rm -rf "$WLOCK"
     local n_ok n_all
@@ -353,9 +484,9 @@ __worker)
       echo "$n $how" >> "$B/attempted"
       wlog "done #$n: exit $rc, $(tail -n 1 "$B/results.jsonl" | jq -r '"\(.outcome) \(.reason_category // "")"')"
       case "$rc" in
-        3) echo "too many decisions waiting for you (MAX_REVIEW=$MAX_REVIEW)" > "$B/halt" ;;
-        5) echo "#$n: setup, base branch gates or tool preflight failed; every issue would fail the same way" > "$B/halt" ;;
-        7) echo "Claude usage limit reached (#$n); the loop starts again after it resets" > "$B/halt" ;;
+        3) queue_edit queue_halt "too many decisions waiting for you (MAX_REVIEW=$MAX_REVIEW)" ;;
+        5) queue_edit queue_halt "#$n: setup, base branch gates or tool preflight failed; every issue would fail the same way" ;;
+        7) queue_edit queue_halt "Claude usage limit reached (#$n); the loop starts again after it resets" ;;
       esac
     done
   }
@@ -377,7 +508,8 @@ __worker)
           queue_edit queue_front "$next"
           if ! next="$(take_finishing)"; then
             if [ "$(running_count)" -eq 0 ]; then
-              echo "too many decisions waiting for you (MAX_REVIEW=$MAX_REVIEW)" > "$B/halt"
+              # Not when an answer came while this looked: the next turn finds it.
+              queue_edit queue_halt_full "too many decisions waiting for you (MAX_REVIEW=$MAX_REVIEW)" || true
             fi
             break
           fi
@@ -389,11 +521,11 @@ __worker)
     if [ "$(running_count)" -eq 0 ]; then
       if [ -f "$B/stop" ] || [ -f "$B/halt" ]; then break; fi
       [ "$ALL" = true ] && refill
-      [ -s "$B/queue" ] || break
+      if queue_edit queue_close; then break; fi
     fi
     sleep "$POLL"
   done ;;
 
--h|--help|help) sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//' ;;
+-h|--help|help) sed -n '2,35p' "$0" | sed 's/^# \{0,1\}//' ;;
 *) die "unknown command: $cmd (see --help)" ;;
 esac

@@ -717,7 +717,8 @@ save_parked() {
 # park_claimed REASON(markdown) [CATEGORY] : hands the issue back and saves where it
 # stopped, with QUESTION (a text by category when no agent asked) and HANDBACK_SUMMARY.
 park_claimed() {
-  local category="${2:-unknown}" saved="" asked="$QUESTION" report
+  local category="${2:-unknown}" saved="" asked="$QUESTION" report by_command
+  by_command="Or, on this machine, in one step: \`$(fcmd factory-batch) answer $ISSUE \"your answer\"\`, or \`/factory:run\` in Claude Code."
   log "handing #$ISSUE back to a human"
   outcome parked "$category" "$1"
   # The label first: the queue reads it, and whatever ends this run early must not
@@ -744,8 +745,8 @@ park_claimed() {
     fi
     printf -- '- Logs: `%s`\n' "$RUN_DIR"
     if [ "$saved" = investigation ]; then
-      printf -- '- Answer on this issue, then put `%s` back and run `%s %s`: the investigation resumes from its branch with your answers. To start over instead: `%s %s --to ready`.\n' \
-        "$LABEL_READY" "$(fcmd factory-run)" "$ISSUE" "$(fcmd factory-release)" "$ISSUE"
+      printf -- '- Answer on this issue, then put `%s` back and run `%s %s`: the investigation resumes from its branch with your answers. %s To start over instead: `%s %s --to ready`.\n' \
+        "$LABEL_READY" "$(fcmd factory-run)" "$ISSUE" "$by_command" "$(fcmd factory-release)" "$ISSUE"
       # A resumed run that ends before its own report keeps the earlier one: the next
       # resume reads the questions from this comment.
       report="$WT/$CONTEXT_DIR/rootcause.md"
@@ -754,8 +755,8 @@ park_claimed() {
         printf '\n<details><summary>Investigation report</summary>\n\n%s\n\n</details>\n' "$(sanitize_agent_text < "$report")"
       fi
     elif [ "$saved" = work ]; then
-      printf -- '- Answer on this issue, then put `%s` back and run `%s %s`: the work continues from where it stopped. To start over instead: `%s %s --to ready`.\n' \
-        "$LABEL_READY" "$(fcmd factory-run)" "$ISSUE" "$(fcmd factory-release)" "$ISSUE"
+      printf -- '- Answer on this issue, then put `%s` back and run `%s %s`: the work continues from where it stopped. %s To start over instead: `%s %s --to ready`.\n' \
+        "$LABEL_READY" "$(fcmd factory-run)" "$ISSUE" "$by_command" "$(fcmd factory-release)" "$ISSUE"
     else
       printf -- '- Retry after fixing the cause: `%s %s --to ready` then `%s %s`\n' \
         "$(fcmd factory-release)" "$ISSUE" "$(fcmd factory-run)" "$ISSUE"

@@ -161,13 +161,13 @@ answers_from() {
 # issue_answers ISSUE_JSON RUN AT [TO] : what the factory asked since RUN was handed back at
 # AT and what people in ALLOWED_AUTHORS wrote, up to TO, oldest first: a JSON array of
 # {kind: "question"|"answer", at, by, body}. An answer that opens with the question before
-# it, quoted, loses that quote; nothing else of it changes.
+# it, quoted (a "<!--" in it may be escaped), loses that quote; nothing else of it changes.
 issue_answers() {
   local from
   from="$(answers_from "$1" "$2" "$3")" || return 1
   jq -c --arg from "$from" --arg to "${4:-}" --arg ok "$ALLOWED_AUTHORS" --arg me "${ME:-}" \
      --arg b "$QUESTION_REGION_BEGIN" --arg e "$QUESTION_REGION_END" "$JQ_ANSWERS"'
-    def bare: map(sub("\\s+$"; ""));
+    def bare: map(sub("\\s+$"; "") | gsub("<!--"; "&lt;!--"));
     def without_quote($q): split("\n") as $l | ($q | split("\n")) as $ql | $l[:($ql | length)] as $top
       | if ($top | all(startswith(">"))) and ($top | map(sub("^> ?"; "")) | bare) == ($ql | bare)
         then $l[($ql | length):] | join("\n") | sub("^([ \\t\\r]*\\n)+"; "") else . end;
