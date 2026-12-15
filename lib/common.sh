@@ -134,6 +134,40 @@ factory_state_dir() { printf '%s\n' "$FACTORY_STATE_DIR"; }
 # How to tell the user to run a factory command: through the terminal command.
 fcmd() { printf 'factory %s' "${1#factory-}"; }
 
+# macos_private_folder PATH : the folder PATH is in, when macOS closes it to background
+# jobs such as the loop's LaunchAgent: Documents, Desktop, Downloads, iCloud Drive, cloud
+# storage, other disks. A job there gets no prompt, only "Operation not permitted" (TCC).
+macos_private_folder() {
+  local p="$1" h name d
+  h="$(cd "${HOME:-/nonexistent}" 2>/dev/null && pwd -P)" || return 1
+  for name in Documents Desktop Downloads "Library/Mobile Documents" Library/CloudStorage; do
+    d="$(cd "$h/$name" 2>/dev/null && pwd -P)" || d="$h/$name"
+    case "$p/" in
+      "$d/"*)
+        case "$name" in
+          "Library/Mobile Documents") echo "iCloud Drive" ;;
+          *) printf '%s/%s\n' '~' "$name" ;;   # as the human reads it
+        esac
+        return 0 ;;
+    esac
+  done
+  case "$p/" in /Volumes/*) echo "/Volumes (another disk)"; return 0 ;; esac
+  return 1
+}
+
+# install_hub_command : copy this kit's terminal command to $HUB_DIR/bin/factory, a path
+# that stays the same when the plugin updates (the loop's schedule runs it). Copied again
+# whenever it differs: a copy from an older kit may not find this one (before 2.0.0 it
+# looked only for factory@factory-template) and would run that kit's commands.
+install_hub_command() {
+  local dst="$HUB_DIR/bin/factory"
+  cmp -s "$FACTORY_KIT_DIR/bin/factory" "$dst" 2>/dev/null && return 0
+  mkdir -p "$HUB_DIR/bin"
+  cp "$FACTORY_KIT_DIR/bin/factory" "$dst.tmp.$$" && chmod +x "$dst.tmp.$$" && mv "$dst.tmp.$$" "$dst" \
+    || { rm -f "$dst.tmp.$$"; die "could not write $dst"; }
+  log "terminal command: $dst"
+}
+
 # kit_version : the plugin's version, plus the commit (and -dirty) when the kit is
 # a git checkout of its own, as in development.
 kit_version() {

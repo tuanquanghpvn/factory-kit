@@ -26,8 +26,11 @@ here, and stop.
 
 ## Start
 
-1. `factory-loop status --json`: already on here? Then say so, with its last check, and
-   stop.
+1. `factory-loop status --json`: already on here and `.schedule.failing` is null? Then say
+   so, with its last check, and stop. On here but `.schedule.failing` is set: the schedule
+   runs nothing (its last line in `.schedule.failing.log` says why). Say so in one line
+   with that last line, run `factory-loop start` (it installs the schedule and the command
+   it runs again), and report as in steps 5 and 6; no need to ask again.
 2. Explain in three or four lines what it will do, then ask before starting:
    - now, and every few minutes (default 5): code reviews the human requested with
      `factory:review-requested`, stacked PRs moved onto what they build on after a merge,
@@ -56,7 +59,12 @@ here, and stop.
    schedule (a LaunchAgent on macOS; elsewhere it prints a cron line: show it, the human
    adds it with `crontab -e`) and runs the first check now. Another repository loops by
    running `/factory:loop start` there.
-5. Report in two lines: on, what it found to start (`factory-loop status` after a few
+5. If `factory-loop start` printed `macOS keeps the schedule out`, say so before anything
+   else: the checkout (or `WORKTREE_ROOT`) is in a folder macOS closes to background jobs,
+   so the loop is on but every scheduled check will fail. Give the fix it printed (move
+   the checkout, then `factory init --relink` and `/factory:loop start` there). Do not
+   move it yourself: offer to, and do it only on a yes.
+6. Report in two lines: on, what it found to start (`factory-loop status` after a few
    seconds), and that `/factory:status` shows progress. The schedule uses this shell's
    `PATH`: if `claude`, `gh` or `node` later move, run `/factory:loop start` again.
 

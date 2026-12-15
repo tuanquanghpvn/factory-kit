@@ -4,6 +4,26 @@ All notable changes, newest first. Versions follow [semver](https://semver.org/)
 version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 `factory--v<version>`.
 
+## Unreleased
+
+### Fixed
+
+- **The loop said "on" but never ran after an update.** The schedule runs
+  `~/.factory-hub/bin/factory`, which only `/factory:init` copied; a copy from before 2.0.0
+  looks only for `factory@factory-template`, so it ran the old kit and every check failed
+  with `factory: unknown command: watch`. `factory loop start` (and `factory watch on`) now
+  copies this kit's command first.
+- **`factory loop status` shows a schedule that runs nothing.** Installed but no check for
+  three intervals: `NOT RUNNING`, with the last line of `launchd.log` (or `cron.log`) and
+  the fix; `--json` has it in `schedule.failing`. `/factory:status` says so first, and
+  `/factory:loop start` installs the schedule again instead of saying it is already on.
+- **A checkout in `~/Documents` (or Desktop, Downloads, iCloud Drive) never ran from the
+  loop on macOS.** macOS closes these folders to background jobs without a prompt, so
+  every scheduled check failed with `not inside a git repository` while the same check
+  from a terminal worked. `factory loop start` now warns with the fix (move the checkout,
+  `factory init --relink`), the last check says `blocked by macOS`, and `factory loop
+  status` marks the repository (`macos_blocked` in `--json`).
+
 ## 4.0.0 - 2026-12-14
 
 ### Breaking

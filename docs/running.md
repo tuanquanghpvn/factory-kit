@@ -139,6 +139,11 @@ flowchart LR
   terminal command in `~/.factory-hub/bin/`, so a plugin update does not break it, with
   the `PATH` of the shell that turned it on: run `factory loop start` again if `claude`,
   `gh` or `node` move.
+- **On macOS, keep the checkout out of Documents, Desktop, Downloads and iCloud Drive.**
+  macOS closes those folders (and cloud storage folders and other disks) to background
+  jobs without asking: a terminal can read the checkout, the schedule cannot.
+  `factory loop start` warns, and the last check says `blocked by macOS`
+  ([troubleshooting](troubleshooting.md#the-loop-does-not-start-anything)).
 - **Per repository.** Only repositories where the loop was started are touched (`WATCH=true`
   in their config, set by `factory loop start`). `factory loop stop` stops it in one; the
   schedule goes with the last one. `factory loop stop --all` stops every repository and

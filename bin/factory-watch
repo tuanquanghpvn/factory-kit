@@ -20,7 +20,9 @@
 #
 # The schedule: a LaunchAgent on macOS (~/Library/LaunchAgents/com.factory-kit.watch.plist),
 # which runs ~/.factory-hub/bin/factory watch tick. Elsewhere, `on` prints a cron line.
-# State: ~/.factory-hub/watch/ (watch.log, last-tick.json, paused-until).
+# `on` copies this kit's terminal command there first, so the schedule never runs an older
+# kit. status says NOT RUNNING when it is installed and no check ran for three intervals.
+# State: ~/.factory-hub/watch/ (watch.log, last-tick.json, paused-until, schedule).
 
 set -euo pipefail
 SELF="$0"
@@ -65,6 +67,18 @@ active_in() { # data folder -> count
 schedule_installed() {
   case "$PLATFORM" in macos) [ -f "$PLIST" ] ;; *) [ -f "$WD/schedule-cron" ] ;; esac
 }
+# What of a checkout macOS keeps the schedule out of (macOS only), one "what: fix" per line.
+macos_blocked() { # checkout
+  [ "$PLATFORM" = macos ] || return 0
+  local f
+  if f="$(macos_private_folder "$1")"; then
+    printf 'the checkout is in %s: move it out (for example to ~/code/%s), then run `factory init --relink` and `factory loop start` there\n' "$f" "$(basename "$1")"
+  fi
+  if f="$(macos_private_folder "$WORKTREE_ROOT")"; then
+    printf 'WORKTREE_ROOT is in %s: set WORKTREE_ROOT in the hub'"'"'s config.conf to a folder outside it\n' "$f"
+  fi
+  return 0
+}
 set_repo_watch() { # true|false : WATCH in this repository's config
   local f="$FACTORY_STATE_DIR/config.conf"
   [ -f "$f" ] || : > "$f"
@@ -73,7 +87,10 @@ set_repo_watch() { # true|false : WATCH in this repository's config
 }
 install_schedule() { # interval
   local bin="$HUB_DIR/bin/factory"
-  [ -x "$bin" ] || die "$bin is missing; run /factory:init (or factory init) first"
+  # The schedule runs this copy, not the kit: make it this kit's, or it may run an older one.
+  install_hub_command
+  # The interval and when it was set: status tells a schedule that fails from one that waits.
+  printf '%s\n%s\n' "$1" "$(date +%s)" > "$WD/schedule"
   if [ "$PLATFORM" = macos ]; then
     mkdir -p "$AGENTS"
     {
@@ -112,6 +129,7 @@ remove_schedule() {
     [ ! -f "$WD/schedule-cron" ] || log "remove this line from your crontab (crontab -e): $(cat "$WD/schedule-cron")"
     rm -f "$WD/schedule-cron"
   fi
+  rm -f "$WD/schedule"
   log "schedule removed"
 }
 paused_until() { [ -f "$WD/paused-until" ] && sed -n 1p "$WD/paused-until" || echo 0; }
@@ -132,6 +150,10 @@ on)
   log "watching $FACTORY_REPO_KEY (WATCH=true in its config)"
   install_schedule "$INTERVAL"
   wlog "on: $FACTORY_REPO_KEY, every ${INTERVAL}s"
+  while IFS= read -r b; do
+    [ -n "$b" ] || continue
+    log "warning: macOS keeps the schedule out of this repository. It runs in the background, where macOS asks no one and refuses: its checks here fail with \"not inside a git repository\" (a check from a terminal works). Fix: $b."
+  done < <(macos_blocked "$FACTORY_REPO")
   echo "The watch checks every $INTERVAL s. See it with: $(fcmd factory-watch) status" ;;
 
 # ---------------------------------------------------------------------------
@@ -178,15 +200,31 @@ status)
   watched="[]"
   while IFS="$(printf '\t')" read -r key co; do
     w="$(cd "$co" && FACTORY_REPO="$co" "$SELF" __get 2>/dev/null || echo false)"
-    watched="$(jq -c --arg k "$key" --arg c "$co" --arg w "$w" --argjson a "$(active_in "$HUB_DIR/repos/$key")" \
-      '. + [{key: $k, checkout: $c, watched: ($w == "true"), active: $a}]' <<<"$watched")"
+    blk="$(macos_blocked "$co" | jq -R . | jq -s -c .)"
+    watched="$(jq -c --arg k "$key" --arg c "$co" --arg w "$w" --argjson a "$(active_in "$HUB_DIR/repos/$key")" --argjson b "$blk" \
+      '. + [{key: $k, checkout: $c, watched: ($w == "true"), active: $a, macos_blocked: $b}]' <<<"$watched")"
   done < <(repos)
   last='null'; [ -f "$WD/last-tick.json" ] && last="$(cat "$WD/last-tick.json")"
   installed=false; schedule_installed && installed=true
-  S="$(jq -n --argjson inst "$installed" --arg plat "$PLATFORM" --argjson pu "$pu" --arg reason "$reason" \
+  # Installed but no check for three intervals: launchd or cron runs it and it fails (an
+  # older terminal command, a PATH without claude or gh), or nothing runs it at all.
+  failing='null'
+  if [ "$installed" = true ]; then
+    iv="$(sed -n 1p "$WD/schedule" 2>/dev/null || true)"; case "$iv" in ''|*[!0-9]*) iv="$WATCH_INTERVAL" ;; esac
+    on_at="$(sed -n 2p "$WD/schedule" 2>/dev/null || true)"; case "$on_at" in ''|*[!0-9]*) on_at=0 ;; esac
+    last_at="$(jq -r '.at | fromdate' "$WD/last-tick.json" 2>/dev/null || echo 0)"; case "$last_at" in ''|*[!0-9]*) last_at=0 ;; esac
+    ref="$on_at"; [ "$last_at" -le "$ref" ] || ref="$last_at"
+    if [ "$ref" -gt 0 ] && [ $(( $(date +%s) - ref )) -gt $(( 3 * iv + 60 )) ]; then
+      case "$PLATFORM" in macos) slog="$WD/launchd.log" ;; *) slog="$WD/cron.log" ;; esac
+      sline="$(grep -v '^[[:space:]]*$' "$slog" 2>/dev/null | tail -n 1 || true)"
+      failing="$(jq -n --argjson ref "$ref" --arg log "$slog" --arg line "$sline" \
+        '{no_check_since: ($ref | todate), log: $log, last_line: (if $line == "" then null else $line end)}')"
+    fi
+  fi
+  S="$(jq -n --argjson inst "$installed" --arg plat "$PLATFORM" --argjson failing "$failing" --argjson pu "$pu" --arg reason "$reason" \
         --argjson spent "$spent" --arg day "$MAX_COST_PER_DAY" --arg run "$MAX_COST_PER_RUN" --argjson max "$WATCH_MAX_ACTIVE" \
         --argjson repos "$watched" --argjson last "$last" \
-        '{schedule: {installed: $inst, platform: $plat}, paused_until: (if $pu > 0 then ($pu | todate) else null end),
+        '{schedule: {installed: $inst, platform: $plat, failing: $failing}, paused_until: (if $pu > 0 then ($pu | todate) else null end),
           pause_reason: (if $reason == "" then null else $reason end),
           budget: {spent_last_24h: $spent, max_per_day: (if $day == "" then null else ($day | tonumber) end),
                    max_per_run: (if $run == "" then null else ($run | tonumber) end)},
@@ -195,10 +233,14 @@ status)
   jq -r '
     "Watch: " + (if .schedule.installed then "on (" + .schedule.platform + ")" else "off" end)
     + (if .paused_until then "  PAUSED until " + .paused_until + (if .pause_reason then " (" + .pause_reason + ")" else "" end) else "" end),
+    (.schedule.failing // empty | "  NOT RUNNING: no check since \(.no_check_since); the schedule runs nothing or its checks fail."
+       + (if .last_line then "\n  \(.log): \(.last_line)" else "" end)
+       + "\n  To fix: factory loop start in a repository (installs the schedule and its command again)."),
     "Budget: $\(.budget.spent_last_24h * 100 | round / 100) in the last 24 h" + (if .budget.max_per_day then " of $\(.budget.max_per_day)" else " (no daily limit)" end)
       + (if .budget.max_per_run then ", $\(.budget.max_per_run) per run" else "" end),
     "Repositories (at most \(.max_active) running at once):",
-    (.repositories[] | "  \(.key)  " + (if .watched then "watched" else "not watched" end) + (if .active > 0 then ", \(.active) running" else "" end)),
+    (.repositories[] | "  \(.key)  " + (if .watched then "watched" else "not watched" end) + (if .active > 0 then ", \(.active) running" else "" end)
+      + (if .watched then (.macos_blocked // [] | map("\n    macOS may keep the schedule out: " + .) | join("")) else "" end)),
     (if .last_check then "Last check: \(.last_check.at)" + (if .last_check.skipped then "  (" + .last_check.skipped + ")" else "" end),
        (.last_check.repos[]? | "  \(.key): \(.state)" + (if (.started // []) | length > 0 then "  started: " + (.started | join(", ")) else "" end))
      else "Last check: never" end)' <<<"$S" ;;
@@ -233,7 +275,16 @@ tick)
   slots=$((WATCH_MAX_ACTIVE - active)); [ "$slots" -ge 0 ] || slots=0
   results="[]"
   while IFS="$(printf '\t')" read -r key co; do
-    line="$(cd "$co" && FACTORY_REPO="$co" WATCH_SLOTS="$slots" "$SELF" __repo 2>> "$WD/watch.log" | tail -n 1)" || line=""
+    if ! ls "$co" > /dev/null 2>&1; then
+      # macOS refuses a background job in Documents, Desktop, iCloud Drive...: say so.
+      why="$(macos_blocked "$co" | sed -n 1p)"
+      why="${why%%:*}"
+      line="$(jq -n -c --arg k "$key" --arg s "${why:+blocked by macOS: $why (factory loop status)}" --arg co "$co" \
+        '{key: $k, state: (if $s == "" then "cannot read " + $co else $s end), slots_left: null}')"
+      wlog "$key: cannot read $co${why:+ ($why)}"
+    else
+      line="$(cd "$co" && FACTORY_REPO="$co" WATCH_SLOTS="$slots" "$SELF" __repo 2>> "$WD/watch.log" | tail -n 1)" || line=""
+    fi
     jq -e . >/dev/null 2>&1 <<<"$line" || line="$(jq -n -c --arg k "$key" '{key: $k, state: "error (see watch.log)", slots_left: null}')"
     results="$(jq -c --argjson l "$line" '. + [$l | del(.slots_left)]' <<<"$results")"
     left="$(jq -r '.slots_left // empty' <<<"$line")"; [ -z "$left" ] || slots="$left"

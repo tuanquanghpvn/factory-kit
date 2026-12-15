@@ -172,12 +172,8 @@ DECISIONS
 fi
 
 # --- this machine -------------------------------------------------------------------
-mkdir -p "$HUB_DIR/bin" "$WORKTREE_ROOT"
-if ! cmp -s "$KIT/bin/factory" "$HUB_DIR/bin/factory" 2>/dev/null; then
-  cp "$KIT/bin/factory" "$HUB_DIR/bin/factory.tmp.$$" && chmod +x "$HUB_DIR/bin/factory.tmp.$$" \
-    && mv "$HUB_DIR/bin/factory.tmp.$$" "$HUB_DIR/bin/factory"
-  log "terminal command: $HUB_DIR/bin/factory"
-fi
+mkdir -p "$WORKTREE_ROOT"
+install_hub_command
 
 if [ "$LABELS" -eq 1 ]; then
   "$KIT/bin/factory-labels" --apply || log "could not create the labels; run \`factory labels --apply\` later"
