@@ -271,10 +271,20 @@ back_to_human() {
   if gh_set_label "$ISSUE" "$1" "$LABEL_NEEDS_INFO"; then rj '.back_to_human = true' || true; fi
 }
 
+# write_refused REASON : when this issue has saved work, `refused` next to it says that it
+# did not continue: the run id, then the reason.
+write_refused() {
+  local f
+  f="$(resume_env "$ISSUE")" || return 0
+  f="$(dirname "$f")/refused"
+  { printf '%s\n%s\n' "$RUN_ID" "$1" > "$f.tmp" && mv -f "$f.tmp" "$f"; } || log "could not write $f"
+}
+
 park_unclaimed() { # reason [category]
   log "parking #$ISSUE: $1"
   outcome invalid_issue "${2:-invalid_issue}" "$1"
   [ "$DRY" -eq 1 ] && exit 6
+  write_refused "$1"
   printf '<!-- factory-invalid:v1 -->\n**Factory could not start this issue.**\n\n%s\n\nFix the issue (or recreate it with `%s` or `%s`), then put the `%s` label back.\n\n<sub>run %s</sub>\n' \
     "$1" "$(fcmd factory-feature)" "$(fcmd factory-bug)" "$LABEL_READY" "$RUN_ID" > "$RUN_DIR/park.md"
   gh issue comment "$ISSUE" --body-file "$RUN_DIR/park.md" >/dev/null || true
@@ -283,22 +293,20 @@ park_unclaimed() { # reason [category]
 }
 
 # refuse_resume REASON(markdown) CATEGORY : the saved work cannot continue. Nothing is
-# claimed and the state stays, with the refusal next to it (`refused`: the run id, then the
-# reason). The issue says why, and is no longer ready, or the loop would try it again at
-# every check.
+# claimed and the state stays, with the refusal next to it. The issue says why, and is no
+# longer ready, or the loop would try it again at every check. The label goes first, as in
+# park_claimed.
 refuse_resume() {
-  local f
-  log "#$ISSUE cannot continue: $1"
-  outcome refused "$2" "$1"
+  local reason
+  reason="$(printf '%s\n' "$1" | scrub_secrets)"   # it may hold a command and its output
+  log "#$ISSUE cannot continue: $reason"
+  outcome refused "$2" "$reason"
   [ "$DRY" -eq 1 ] && exit 6
-  if f="$(resume_env "$ISSUE")"; then
-    f="$(dirname "$f")/refused"
-    { printf '%s\n%s\n' "$RUN_ID" "$1" > "$f.tmp" && mv -f "$f.tmp" "$f"; } || log "could not write $f"
-  fi
-  printf '<!-- factory-resume-refused:v1 -->\n**Factory could not continue this issue.**\n\n%s\n\n<sub>run %s</sub>\n' \
-    "$1" "$RUN_ID" > "$RUN_DIR/refused.md"
-  gh issue comment "$ISSUE" --body-file "$RUN_DIR/refused.md" >/dev/null || true
+  write_refused "$reason"
   back_to_human "$LABEL_READY"
+  printf '<!-- factory-resume-refused:v1 -->\n**Factory could not continue this issue.**\n\n%s\n\n<sub>run %s</sub>\n' \
+    "$reason" "$RUN_ID" > "$RUN_DIR/refused.md"
+  gh issue comment "$ISSUE" --body-file "$RUN_DIR/refused.md" >/dev/null || true
   exit 6
 }
 
@@ -723,9 +731,23 @@ take_lock() {
   else log "another run is working on #$ISSUE ($LOCK exists)"; outcome claimed_elsewhere lock "$LOCK"; exit 4; fi
 }
 
+# refuse_remade WHAT OUTPUT CATEGORY ADVICE : the worktree of saved work could not be made
+# again. That can be due to this one issue's branch, so it must not halt a batch (exit 5).
+refuse_remade() {
+  refuse_resume "The worktree was deleted, and making it again from the branch \`$BRANCH\` did not work: $1.
+
+\`\`\`text
+$(printf '%s\n' "$2" | sanitize_agent_text)
+\`\`\`
+
+$4 Then put \`$LABEL_READY\` back. Do not commit to the branch: only the commit the work stopped at continues. To start over: \`$(fcmd factory-release) $ISSUE --to ready\`." "$3"
+}
+
 run_setup() {
   local cmd
   if ! cmd="$(install_deps "$WT" "$RUN_DIR/setup.log")"; then
+    [ "$STAGE" != remade ] || refuse_remade "the setup command \`$cmd\` failed" "$(tail -n 20 "$RUN_DIR/setup.log")" setup_failed \
+      "Fix the cause on this machine (tools, network, sign-in), or set \`SETUP_CMD\` to a command that works on this branch."
     tail -n 30 "$RUN_DIR/setup.log"; log "dependency install failed"; outcome setup_failed dependency_install "$cmd"; exit 5
   fi
   [ -z "$cmd" ] || log "setup: $cmd"
@@ -743,38 +765,43 @@ remove_probes() {
 no_leftovers() {
   local left; left="$(git -C "$WT" status --porcelain)"
   [ -z "$left" ] && return 0
+  [ "$STAGE" != remade ] || refuse_remade "setup changed files in it" "$(printf '%s\n' "$left" | sed -n 1,20p)" setup_failed \
+    "Set \`SETUP_CMD\` to a command that leaves no changes on this branch."
   printf '%s\n' "$left" | head -n 20
   log "setup or gates changed the worktree (above). Commit the lockfile to $BASE, add build output to .gitignore, or set SETUP_CMD."
   outcome setup_failed leftovers "$(printf '%s' "$left" | head -n 3 | tr '\n' ' ')"
   exit 5
 }
 
-# open_parked_worktree : WT with the commit and the uncommitted changes of the hand-back, or
-# a refusal. A deleted one is made again from the branch: its uncommitted changes are lost,
-# so only the commit is compared. Sets TREE_NOTE, for the agent.
+# open_parked_worktree : WT on its branch, with the commit and the uncommitted changes of the
+# hand-back, or a refusal. A deleted one is made again from the branch: its uncommitted
+# changes are lost, so only the commit is compared. Sets TREE_NOTE, for the agent.
 open_parked_worktree() {
-  local clean want head tree what="The worktree \`$WT\`" why="" f
+  local clean want head tree ref="refs/heads/$BRANCH" what="The worktree \`$WT\`" why="" f
   clean="$(sha256_stdin < /dev/null)"
   want="${PARKED_TREE:-$clean}"   # an older version saved none, and resumed only a clean worktree
   if [ -d "$WT" ]; then
     head="$(git -C "$WT" rev-parse HEAD 2>/dev/null || true)"
     tree="$(worktree_print "$WT" || true)"
+    ref="$(git -C "$WT" symbolic-ref -q HEAD || true)"   # empty: detached
   else
     what="The branch \`$BRANCH\`"
-    head="$(git rev-parse "refs/heads/$BRANCH")"; tree="$want"
+    head="$(git rev-parse "$ref")"; tree="$want"
   fi
   if [ -z "$head" ] || [ -z "$tree" ]; then why="git cannot read it"
+  elif [ "$ref" != "refs/heads/$BRANCH" ]; then why="it is not on its branch \`$BRANCH\` but on \`${ref:-a detached HEAD}\`"
   elif [ "$head" != "$PARKED_SHA" ]; then why="it is at commit \`${head:0:12}\`, the work stopped at \`${PARKED_SHA:0:12}\`"
   elif [ "$tree" != "$want" ]; then why="its uncommitted changes are not the ones the work stopped with"; fi
   if [ -n "$why" ]; then
     [ ! -d "$WT" ] || git -C "$WT" status --short | sed -n 1,20p || true
     refuse_resume "$what is not as the hand-back left it: $why. Undo what changed since, then put \`$LABEL_READY\` back. To start over: \`$(fcmd factory-release) $ISSUE --to ready\`." worktree_changed
   fi
-  if f="$(resume_env "$ISSUE")"; then rm -f "$(dirname "$f")/refused"; fi   # it goes on now
   if [ ! -d "$WT" ]; then
     git worktree remove --force "$WT" >/dev/null 2>&1 || true   # deleted by hand: git still lists it
-    git worktree add -q "$WT" "$BRANCH"
     STAGE=remade
+    git worktree add -q "$WT" "$BRANCH" 2> "$RUN_DIR/worktree.err" \
+      || refuse_remade "git refused" "$(tail -n 20 "$RUN_DIR/worktree.err")" worktree_changed \
+           "If the branch is checked out somewhere else, switch that checkout to another branch."
     run_setup; no_leftovers
     TREE_NOTE="The worktree was deleted and has been made again from the branch; nothing was uncommitted."
     if [ "$want" != "$clean" ]; then
@@ -786,6 +813,7 @@ open_parked_worktree() {
   else
     TREE_NOTE="The worktree has no uncommitted changes."
   fi
+  if f="$(resume_env "$ISSUE")"; then rm -f "$(dirname "$f")/refused"; fi   # it goes on now
 }
 
 # --------------------------------------------------------------------------

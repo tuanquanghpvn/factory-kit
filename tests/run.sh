@@ -725,8 +725,11 @@ check "a file the investigator itself left does not block the resume; the prompt
 setup; make_bug; run bug-blocked-stray 2; rm -rf "$WTD/fix-2"
 gh issue edit 2 --remove-label factory:needs-info --add-label factory:ready-to-implement
 cp "$ST/config.conf" "$W/config.bak"; echo 'SETUP_CMD="false"' >> "$ST/config.conf"; run bug-blocked-stray 2
-check "setup fails in the worktree made again: it does not stay, or it would pass for the saved one" '[ "$RC" -eq 5 ] && [ ! -e "$WTD/fix-2" ] && [ "$(labels_of 2)" = "factory:ready-to-implement" ]'
-cp "$W/config.bak" "$ST/config.conf"; run bug-blocked-stray 2
+check "setup fails in the worktree made again: refused, and it does not stay, or it would pass for the saved one" '[ "$RC" -eq 6 ] && [ "$(jq -r .reason_category "$(last_run_dir)/run.json")" = setup_failed ] && [ ! -e "$WTD/fix-2" ] && [ "$(labels_of 2)" = "factory:needs-info" ] && [ -f "$ST/bugs/2/refused" ]'
+cp "$W/config.bak" "$ST/config.conf"; gh issue edit 2 --remove-label factory:needs-info --add-label factory:ready-to-implement
+git checkout -q factory/fix-2; run bug-blocked-stray 2
+check "its branch is checked out in the main checkout: refused with git's words, not a crash" '[ "$RC" -eq 6 ] && [ "$(jq -r .reason_category "$(last_run_dir)/run.json")" = worktree_changed ] && [ "$(labels_of 2)" = "factory:needs-info" ] && grep -q "^fatal: .*factory/fix-2" "$FAKE_GH_DIR/comments/2.md"'
+git checkout -q main; gh issue edit 2 --remove-label factory:needs-info --add-label factory:ready-to-implement; run bug-blocked-stray 2
 check "then it resumes from the commits; the file is lost, and the log says so" '[ "$RC" -eq 0 ] && grep -q "uncommitted changes are lost" <<<"$OUT"'
 
 setup; make_bug; run bug-blocked 2
@@ -829,7 +832,7 @@ check "a usage limit while it continues: the work stays and the issue is ready" 
 run ask
 check "after the reset it continues with the same answer" '[ "$RC" -eq 0 ] && grep -q "Half up\." "$(last_run_dir)/guidance.md"'
 setup; run ask-dirty; git worktree remove --force "$WTD/feat-1"; say_on 1 "Half up."; ready_again 1; echo 'SETUP_CMD="false"' >> "$ST/config.conf"; run ask-dirty
-check "setup fails in the worktree made again: exit 5, no worktree left that looks like the saved one" '[ "$RC" -eq 5 ] && [ ! -e "$WTD/feat-1" ] && git show-ref --quiet refs/heads/factory/feat-1 && [ -f "$ST/parked/1/state.env" ] && [ "$(labels_of 1)" = "factory:ready-to-implement" ]'
+check "setup fails in the worktree made again: refused, no worktree left that looks like the saved one" '[ "$RC" -eq 6 ] && [ ! -e "$WTD/feat-1" ] && git show-ref --quiet refs/heads/factory/feat-1 && [ -f "$ST/parked/1/state.env" ] && [ "$(labels_of 1)" = "factory:needs-info" ]'
 setup; run ask; say_on 1 "Half up."; git worktree remove --force "$WTD/feat-1"; git branch -qD factory/feat-1; ready_again 1; run ask
 check "the branch is gone: refused on the issue, the state stays" '[ "$RC" -eq 6 ] && [ "$(labels_of 1)" = "factory:needs-info" ] && [ "$(jq -r .reason_category "$(last_run_dir)/run.json")" = branch_gone ] && grep -q "factory release 1" "$(last_run_dir)/refused.md" && grep -q "factory-resume-refused:v1" "$FAKE_GH_DIR/comments/1.md" && [ -f "$ST/parked/1/state.env" ]'
 setup; echo "SPEC_IN_PR=false" >> "$ST/config.conf"; run ask; echo "SPEC_IN_PR=true" >> "$ST/config.conf"; say_on 1 "Half up."; ready_again 1; run ask
@@ -888,6 +891,24 @@ git worktree remove --force "$WTD/feat-1"; ready_again 1; run good
 check "also when the worktree is gone: none is made" 'refused_ok 1 worktree_changed && [ ! -e "$WTD/feat-1" ]'
 setup; run ask; say_on 1 "Half up."; echo broken > "$(git -C "$WTD/feat-1" rev-parse --git-dir)/index"; ready_again 1; run ask
 check "a worktree git cannot read is refused, never passed" 'refused_ok 1 worktree_changed && [ "$(cat "$FAKE_CLAUDE_DIR/implementer.count")" = 1 ]'
+check "the label is set before the comment is posted" '[ "$(grep -oE "^gh issue (edit|comment) 1 " "$FAKE_GH_DIR/calls.log" | tail -n 2 | paste -sd, -)" = "gh issue edit 1 ,gh issue comment 1 " ]'
+setup; run ask; say_on 1 "Half up."; git -C "$WTD/feat-1" checkout -q -b elsewhere; ready_again 1; run ask
+check "the worktree is on another branch at the same commit: refused" 'refused_ok 1 worktree_changed && grep -q "elsewhere" "$ST/parked/1/refused"'
+git -C "$WTD/feat-1" checkout -q --detach; ready_again 1; run ask
+check "so is a detached one" 'refused_ok 1 worktree_changed && [ "$(cat "$FAKE_CLAUDE_DIR/implementer.count")" = 1 ]'
+git worktree remove --force "$WTD/feat-1"; git checkout -q factory/feat-1; ready_again 1; run ask
+check "the branch is checked out in the main checkout: refused with git's words, no worktree, no lock" 'refused_ok 1 worktree_changed && grep -q "^fatal: .*factory/feat-1" "$FAKE_GH_DIR/comments/1.md" && grep -q "^fatal: .*factory/feat-1" "$ST/parked/1/refused" && [ ! -e "$WTD/feat-1" ] && [ ! -e "$ST/bugs/1.lock" ]'
+git checkout -q main; cp "$ST/config.conf" "$W/config.bak"; ready_again 1
+echo 'SETUP_CMD="echo boom; echo api_key=abcdef123456; false"' >> "$ST/config.conf"; run ask
+check "setup fails in the worktree made again: the comment has the end of its output, scrubbed" 'refused_ok 1 setup_failed && C="$FAKE_GH_DIR/comments/1.md" && grep -qx "boom" "$C" && ! grep -q "abcdef123456" "$C" "$ST/parked/1/refused" "$(last_run_dir)/run.json" && [ ! -e "$WTD/feat-1" ]'
+echo 'SETUP_CMD="echo x > leftover.txt"' >> "$ST/config.conf"; ready_again 1; run ask
+check "setup leaves files there: refused, naming them, without advice for a fresh run" 'refused_ok 1 setup_failed && grep -q "leftover.txt" "$ST/parked/1/refused" && ! grep -qi "lockfile" "$ST/parked/1/refused" && [ ! -e "$WTD/feat-1" ]'
+cp "$W/config.bak" "$ST/config.conf"; ready_again 1; run ask
+check "with the causes gone it continues" '[ "$RC" -eq 0 ]'
+setup; echo 'SETUP_CMD="false"' >> "$ST/config.conf"; run good
+check "setup fails in a fresh run: exit 5 as before, the issue stays ready" '[ "$RC" -eq 5 ] && [ "$(labels_of 1)" = "factory:ready-to-implement" ] && [ ! -e "$FAKE_GH_DIR/comments/1.md" ]'
+setup; run ask; jq 'map(.body |= sub("Add `mul"; "Add `div"))' "$FAKE_GH_DIR/issues.json" > "$W/i" && mv "$W/i" "$FAKE_GH_DIR/issues.json"; ready_again 1; run ask
+check "an invalid issue with saved work: the refusal is next to the state" '[ "$RC" -eq 6 ] && [ "$(labels_of 1)" = "factory:needs-info" ] && [ "$(sed -n 1p "$ST/parked/1/refused")" = "$(basename "$(last_run_dir)")" ] && grep -q "hash mismatch" "$ST/parked/1/refused"'
 setup; run ask-twice; say_on 1 "Half up."; ready_again 1; run ask-twice; ready_again 1; run ask-twice
 check "asked again: the answer to the first question is not enough" 'refused_ok 1 no_answer && [ "$(cat "$FAKE_CLAUDE_DIR/implementer.count")" = 2 ]'
 setup; run api-error; ready_again 1; run good
