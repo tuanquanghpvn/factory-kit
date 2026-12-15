@@ -541,7 +541,7 @@ cleanup_local() {
 # handback_question CATEGORY : what to tell the human when no agent asked something.
 handback_question() {
   case "$1" in
-    check:protected_path|check:*too_large)
+    check:protected_path|check:investigation_protected_path|check:proposed_fix_protected|check:*too_large)
       echo "An answer cannot allow this: change the setting or narrow the work. You can still give guidance, or put the label back to continue." ;;
     budget_exceeded|stopped_by_user|runner_crashed|usage_limit|claude_call_failed)
       echo "Nothing to decide: put the label back to continue." ;;
@@ -574,9 +574,11 @@ save_handback() {
            printf '%s %s' "${FIRST_RUN:-$PARKED_RUN}" "${FIRST_AT:-$PARKED_AT}")"
   [ -n "$first" ] || first="$RUN_ID $now"
   mkdir -p "$dir" || return 1
-  printf '%s\n' "$QUESTION" > "$dir/question.md"
+  printf '%s\n' "$QUESTION" > "$dir/question.md" || return 1
   # A run that ended before its agent replied keeps the earlier summary.
-  if [ -n "$HANDBACK_SUMMARY" ] || [ ! -f "$dir/summary.md" ]; then printf '%s\n' "$HANDBACK_SUMMARY" > "$dir/summary.md"; fi
+  if [ -n "$HANDBACK_SUMMARY" ] || [ ! -f "$dir/summary.md" ]; then
+    printf '%s\n' "$HANDBACK_SUMMARY" > "$dir/summary.md" || return 1
+  fi
   save_env "$out" "PARKED_PHASE=$phase" "PARKED_RUN=$RUN_ID" "PARKED_AT=$now" \
     "FIRST_RUN=${first%% *}" "FIRST_AT=${first#* }" "PARKED_SHA=$head" "PARKED_TREE=$tree" \
     "PARKED_REASON=$category" "$@"
@@ -605,7 +607,7 @@ save_parked() {
 # park_claimed REASON(markdown) [CATEGORY] : hands the issue back and saves where it
 # stopped, with QUESTION (a text by category when no agent asked) and HANDBACK_SUMMARY.
 park_claimed() {
-  local category="${2:-unknown}" saved="" report
+  local category="${2:-unknown}" saved="" asked="$QUESTION" report
   log "handing #$ISSUE back to a human"
   outcome parked "$category" "$1"
   # The label first: the queue reads it, and whatever ends this run early must not
@@ -619,7 +621,11 @@ park_claimed() {
   [ -z "$saved" ] || rj --arg q "$QUESTION" '.question = $q'
   {
     printf '%s\n**Factory handed this issue back to you.**\n\n%s\n\n' "$PARK_MARK" "$1"
-    [ -z "$saved" ] || printf '**What it needs from you:**\n\n%s\n%s\n%s\n\n' "$QUESTION_REGION_BEGIN" "$QUESTION" "$QUESTION_REGION_END"
+    if [ -n "$saved" ]; then
+      printf '**What it needs from you:**\n\n%s\n%s\n%s\n\n' "$QUESTION_REGION_BEGIN" "$QUESTION" "$QUESTION_REGION_END"
+    elif [ "$PHASE" != review ] && [ -n "$asked" ]; then   # the state could not be saved: no region, nothing to resume
+      printf '**What it asked:**\n\n%s\n\n' "$asked"
+    fi
     if [ "$REMOTE_CLAIM" = true ]; then
       printf -- '- Branch `%s` (pushed to origin) and worktree `%s` were kept for inspection.\n' "$BRANCH" "$WT"
     else
@@ -957,15 +963,13 @@ FACTORY_INVESTIGATE: status=blocked reason=<one line>"
 QUESTION_NOTE=""
 # shellcheck disable=SC2016  # literal backticks
 [ "$PHASE" = review ] || QUESTION_NOTE='**If you stop because you need the human**, put everything you need from them in one block,
-above the final line:
+above the final line, as plain lines like these (no code fence around it):
 
-```text
 FACTORY_QUESTION: begin
 <what you need to know or have decided, and why>
 - <option> (recommended): <what it means>
 - <other option>: <what it means>
 FACTORY_QUESTION: end
-```
 
 - This does not change when to stop: the bar stays where the rules put it.
 - The human answers on the issue, and the work continues from what you committed. Ask
@@ -1022,9 +1026,10 @@ claude_call() {
   else
     log "  claude produced no result event; see $stream and $out.err"
   fi
-  # The author's own account, for a hand-back and the PR. Its question is kept apart.
+  # The author's own account, for a hand-back and the PR. Its question is kept apart,
+  # except in a review round, whose hand-back has no place of its own for it.
   if [ "$role" != verifier ] && [ "$CALL_OK" -eq 1 ]; then
-    HANDBACK_SUMMARY="$(printf '%s\n' "$RESULT" | without_question | sanitize_agent_text)"
+    HANDBACK_SUMMARY="$(printf '%s\n' "$RESULT" | if [ "$PHASE" = review ]; then cat; else without_question; fi | sanitize_agent_text)"
   fi
   # Account for the call in run.json: cost, turns, denied tools, per call.
   local cost=0 turns=0 denied='[]'

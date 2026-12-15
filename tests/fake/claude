@@ -174,6 +174,7 @@ if [ "$role" != verifier ] && grep -q -e "asked for changes" -e "answer each as 
   done
   [ "$SC" = review-miss ] && touch "$D/review-miss.done"
   reply="${reply}FACTORY_IMPLEMENT: status=done"
+  [ "$SC" != ask-review ] || reply="$ASK"
   reply_json "$reply"
   exit 0
 fi
@@ -193,6 +194,7 @@ FACTORY_IMPLEMENT: status=blocked reason=rounding mode undecided" ;;
       ask:1|ask-twice:1|ask-twice:2) half_impl ;;
       ask-dirty:1) half_impl; echo "// draft" > src/draft.js ;;
       ask-dirty:*) if [ -f src/draft.js ]; then touch "$D/draft-seen"; rm -f src/draft.js; fi; good_impl ;;
+      ask-broken:1) half_impl; echo broken > "$(git rev-parse --git-dir)/index" ;;   # git cannot read the worktree any more
       protected:*) good_impl; mkdir -p .github/workflows; echo "on: push" > .github/workflows/x.yml; commit "ci" ;;
       big:*) good_impl; seq 1 600 | sed 's/^/\/\/ line /' >> src/math.js; commit "big" ;;
       test-heavy:*) good_impl; seq 1 300 | sed 's/^/\/\/ code /' >> src/math.js

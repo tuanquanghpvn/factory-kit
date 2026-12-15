@@ -733,6 +733,7 @@ check "handed back with a saved state" '[ "$RC" -eq 6 ] && [ "$(labels_of 1)" = 
 check "the question is in the state, run.json and the comment, once, scrubbed, between markers" 'grep -q "half up (recommended)" "$PK/question.md" && jq -e ".question | test(\"half up\")" "$ST/runs/$R1/run.json" >/dev/null && C="$FAKE_GH_DIR/comments/1.md" && grep -Fxq "<!-- factory-question:begin -->" "$C" && [ "$(grep -c "Round half up" "$C")" = 1 ] && ! grep -q "ops@example.com" "$C" "$PK/question.md" && ! grep -q "FACTORY_QUESTION" "$C"'
 check "the comment says how to go on, and release only to start over" 'C="$FAKE_GH_DIR/comments/1.md"; grep -q "continues from where it stopped" "$C" && grep -q "To start over instead: .factory release 1 --to ready" "$C" && ! grep -q "Retry after fixing the cause" "$C"'
 check "the prompts ask for the block" 'grep -q "FACTORY_QUESTION: begin" "$FAKE_CLAUDE_DIR/implementer-1.prompt"'
+check "the block is not shown in a code fence" '! grep -B1 "^FACTORY_QUESTION: begin" "$FAKE_CLAUDE_DIR/implementer-1.prompt" | grep -q "\`\`\`"'
 REL_OUT="$(echo n | factory-release 1 2>&1)"
 check "release says what is lost, then removes the state" 'grep -q "saved work" <<<"$REL_OUT" && [ -f "$PK/state.env" ] && factory-release 1 --yes >/dev/null 2>&1 && [ ! -e "$PK" ]'
 setup; run blocked
@@ -745,12 +746,24 @@ gh issue edit 2 --remove-label factory:needs-info --add-label factory:ready-to-i
 check "handed back again: the first hand-back and the last summary are kept, the question is new" '(. "$ST/bugs/2/investigation.env"; [ "$FIRST_RUN" = "$R1" ] && [ "$PARKED_RUN" != "$R1" ] && [ "$PARKED_REASON" = claude_call_failed ]) && grep -q "Nothing to decide" "$ST/bugs/2/question.md" && grep -q "does not say what empty strings" "$ST/bugs/2/summary.md"'
 setup; run ask-dirty
 check "uncommitted changes are part of the saved state" '(. "$KIT_SRC/lib/common.sh"; . "$ST/parked/1/state.env"; C="$(printf "" | sha256_stdin)"; [ "$PARKED_TREE" != "$C" ] && [ "$(worktree_print "$WTD/feat-1")" = "$PARKED_TREE" ] && echo more >> "$WTD/feat-1/src/draft.js" && [ "$(worktree_print "$WTD/feat-1")" != "$PARKED_TREE" ] && rm "$WTD/feat-1/src/draft.js" && [ "$(worktree_print "$WTD/feat-1")" = "$C" ])'
+check "a worktree git cannot read has no fingerprint: a failure, never the clean one" '(. "$KIT_SRC/lib/common.sh"; w="$WTD/feat-1"; no_print() { local o; if o="$(worktree_print "$w" 2>/dev/null)"; then return 1; fi; [ -z "$o" ]; }
+  worktree_print "$w" >/dev/null || exit 1
+  echo x >> "$w/src/math.js"; chmod 000 "$w/src/math.js"; no_print || exit 1; chmod 644 "$w/src/math.js"
+  echo x > "$w/new.txt"; chmod 000 "$w/new.txt"; no_print || exit 1; rm -f "$w/new.txt"
+  mkdir "$w/newdir"; echo x > "$w/newdir/f"; chmod 000 "$w/newdir"; no_print || exit 1; chmod 755 "$w/newdir"
+  echo broken > "$(git -C "$w" rev-parse --git-dir)/index"; no_print)'
 "${B}factory-history" share "$W/share" >/dev/null 2>&1; "${B}factory-history" share "$W/share2" --with-text >/dev/null 2>&1
 check "history share leaves the question out, unless --with-text" 'jq -e "has(\"question\") | not" "$W/share/repos/me__demo/runs.jsonl" >/dev/null && jq -e ".question | test(\"half up\")" "$W/share2/repos/me__demo/runs.jsonl" >/dev/null'
 setup; make_bug; run bug-good 2
 check "a posted root cause leaves no question behind" '[ ! -e "$ST/bugs/2/question.md" ] && [ ! -e "$ST/bugs/2/summary.md" ]'
 approve 2; run api-error 2
 check "a fix saves its state, measured from the investigated commit" '[ "$RC" -eq 6 ] && (. "$ST/bugs/2/state.env"; . "$ST/parked/2/state.env"; [ "$PARKED_PHASE" = fix ] && [ "$SAVED_IMPL_BASE" = "$INVESTIGATED_SHA" ] && [ "$PARKED_SESSION" = s ])'
+setup; run ask-broken
+check "a worktree that cannot be read saves nothing; the comment still shows what was asked" '[ "$RC" -eq 6 ] && [ ! -e "$ST/parked/1" ] && C="$FAKE_GH_DIR/comments/1.md" && grep -q "Retry after fixing the cause" "$C" && grep -q "half up (recommended)" "$C" && ! grep -q "factory-question" "$C"'
+setup; mkdir -p "$ST/parked/1/question.md"; run ask
+check "a question that cannot be written: no state either" '[ "$RC" -eq 6 ] && [ ! -e "$ST/parked/1/state.env" ] && grep -q "Retry after fixing the cause" "$FAKE_GH_DIR/comments/1.md"'
+setup; make_bug; run bug-protected-plan 2
+check "a proposed fix in protected paths: an answer cannot allow it either" '[ "$(jq -r .reason_category "$(last_run_dir)/run.json")" = "check:proposed_fix_protected" ] && grep -q "An answer cannot allow this" "$ST/bugs/2/question.md"'
 setup; mkdir -p "$ST/parked/1"; echo old > "$ST/parked/1/question.md"; run verifier-dirty
 check "a worktree that cannot be trusted saves nothing and drops what was saved" '[ "$RC" -eq 6 ] && [ ! -e "$ST/parked/1" ] && grep -q "Retry after fixing the cause" "$FAKE_GH_DIR/comments/1.md" && ! grep -q "factory-question" "$FAKE_GH_DIR/comments/1.md"'
 setup; mkdir -p "$ST/parked/1"; echo old > "$ST/parked/1/question.md"; run good
@@ -1149,6 +1162,9 @@ check "unanswered item fed back, then answered" '[ "$RC" -eq 0 ] && jq -e ".roun
 gh issue edit 1 --remove-label factory:awaiting-review --add-label factory:needs-info >/dev/null
 "${B}factory-release" 1 --yes >/dev/null 2>&1
 check "release with an open PR keeps the branch and the PR" '[ "$(labels_of 1)" = "factory:awaiting-review" ] && remote_has factory/feat-1'
+
+setup; run good; sleep 1; add_review me comment "Rename add."; request_changes; run ask-review
+check "a question asked in a review round stays in the hand-back, which saves no state" '[ "$RC" -eq 6 ] && [ ! -e "$ST/parked/1" ] && C="$FAKE_GH_DIR/comments/1.md" && [ "$(grep -c "Round half up" "$C")" = 1 ] && ! grep -q "factory-question" "$C" && grep -q "Retry after fixing the cause" "$C"'
 
 echo "== review: a batch takes review changes before new work"
 setup

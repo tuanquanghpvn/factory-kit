@@ -34,16 +34,27 @@ drop_parked() { rm -rf "$(factory_state_dir)/parked/${1:?}"; }
 # worktree_print DIR : one hash of everything uncommitted in DIR: the diff against HEAD, and
 # path and content of each untracked file that is not ignored. A clean tree gives the hash
 # of empty input. The options keep it apart from the user's git config and object count.
+# It decides whether work may be resumed: whatever cannot be read returns 1 and prints
+# nothing, with each status checked here (set -e is off under `||` and `if`).
 worktree_print() {
-  local f
-  {
-    git -C "$1" diff --binary --full-index --no-color --no-ext-diff --no-textconv HEAD
-    while IFS= read -r -d '' f; do
-      if [ -L "$1/$f" ]; then printf '%s -> %s\n' "$f" "$(readlink "$1/$f")"
-      elif [ -f "$1/$f" ]; then printf '%s %s\n' "$f" "$(sha256_stdin < "$1/$f")"
-      else printf '%s\n' "$f"; fi
-    done < <(git -C "$1" ls-files -z --others --exclude-standard)
-  } | sha256_stdin
+  local tmp f h="" rc=0
+  tmp="$(mktemp -d "${TMPDIR:-/tmp}/factory-print.XXXXXX")" || return 1
+  git -C "$1" diff --binary --full-index --no-color --no-ext-diff --no-textconv HEAD > "$tmp/print" || rc=1
+  LC_ALL=C git -C "$1" ls-files -z --others --exclude-standard > "$tmp/new" 2> "$tmp/err" || rc=1
+  # For a folder it cannot open, git only warns, and leaves its files out.
+  if grep -q 'could not open directory' "$tmp/err"; then rc=1; fi
+  cat "$tmp/err" >&2
+  while [ "$rc" -eq 0 ] && IFS= read -r -d '' f; do
+    if [ -L "$1/$f" ]; then h="$(readlink "$1/$f")" || rc=1
+    elif [ -f "$1/$f" ]; then h="$(sha256_stdin < "$1/$f")" || rc=1
+    else h="-"; fi
+    [ -n "$h" ] || rc=1
+    printf '%s %s\n' "$f" "$h" >> "$tmp/print" || rc=1
+  done < "$tmp/new"
+  if [ "$rc" -eq 0 ]; then h="$(sha256_stdin < "$tmp/print")" || rc=1; [ -n "$h" ] || rc=1; fi
+  rm -rf "$tmp"
+  [ "$rc" -eq 0 ] || return 1
+  printf '%s\n' "$h"
 }
 
 # question_block < reply : the last complete question block, without its markers.
