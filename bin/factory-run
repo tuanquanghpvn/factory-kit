@@ -379,6 +379,7 @@ BUG_DIR="$ST/bugs/$ISSUE"
 LOCK="$ST/bugs/$ISSUE.lock"
 ROOTCAUSE_STATUS=""; LOCKED_TESTS=""; REPRO_LINE=""; REVIEW_NOTE=""
 RESUME=0; INVESTIGATE_BASE=""; PREVIOUS_NOTE=""   # RESUME=1: continue a handed-back investigation
+HANDED_BACK_AT=""   # GitHub's time of the first hand-back: only an answer after it can allow a test to change
 RESUME_BUILD=0; ANSWERS="[]"; ANSWERS_FROM=""; PARKED_TREE=""; TREE_NOTE=""   # RESUME_BUILD=1: continue a handed-back build
 TRUNK="$BASE"; STACKED_ON=""; STACKED_PR=""   # a stacked PR builds on another one's branch
 TASK_ID="${TASK_ID:-}"; DEPENDS_ON="${DEPENDS_ON:-}"; CONTRACT_PATH="${CONTRACT_PATH:-}"
@@ -447,6 +448,8 @@ load_parked() {
   SPEC_IN_PR="$SAVED_SPEC_IN_PR"
   ANSWERS_FROM="$(answers_from "$RUN_DIR/issue.json" "$FIRST_RUN" "${1:-$FIRST_AT}")"
   ANSWERS="$(issue_answers "$RUN_DIR/issue.json" "" "$ANSWERS_FROM")"
+  # Not ANSWERS_FROM: that can be the time of the root cause, or from a clock that is behind.
+  HANDED_BACK_AT="${SAVED_HANDED_BACK_AT:-$(handback_at "$RUN_DIR/issue.json" "$PARKED_RUN")}"
 }
 
 if [ "$REVIEW_MODE" -eq 1 ]; then
@@ -480,8 +483,12 @@ if [ "$REVIEW_MODE" -eq 1 ]; then
   STACKED_ON="$(printf '%s' "$PR_MARK" | sed -n 's/.* stacked_on=\([^ ]*\) .*/\1/p')"
   # What the human answered while the PR was built: the same range is read again.
   MARK_ANSWERS="$(printf '%s' "$PR_MARK" | sed -n 's/.* answers=\([^ ]*\) .*/\1/p')"
-  if [ -n "$MARK_ANSWERS" ]; then
+  if valid_answers_range "$MARK_ANSWERS"; then
     ANSWERS="$(issue_answers "$RUN_DIR/issue.json" "" "${MARK_ANSWERS%%..*}" "${MARK_ANSWERS##*..}")"
+    HANDED_BACK_AT="$(printf '%s' "$PR_MARK" | sed -n 's/.* handed_back=\([^ ]*\) .*/\1/p')"
+    is_utc_time "$HANDED_BACK_AT" || HANDED_BACK_AT=""
+  elif [ -n "$MARK_ANSWERS" ]; then
+    log "ignored in the PR's factory marker: answers=$MARK_ANSWERS is not a range of two times, so this round gets no earlier answers"
   fi
   SINCE="$(gh_last_labeled "$ISSUE" "$LABEL_REVIEW")"; SINCE="${SINCE#*$'\t'}"
   [ -n "$SINCE" ] || SINCE="$(jq -r '.[0].createdAt' "$RUN_DIR/pr.json")"
@@ -695,7 +702,7 @@ save_parked() {
   save_handback "$ST/parked/$ISSUE/state.env" "$PHASE" "$1" "PARKED_SESSION=$(parked_session)" \
     "SAVED_BASE=$BASE" "SAVED_BASE_SHA=$BASE_SHA" "SAVED_IMPL_BASE=$IMPL_BASE" "SAVED_TRUNK=$TRUNK" \
     "SAVED_STACKED_ON=$STACKED_ON" "SAVED_STACKED_PR=$STACKED_PR" "SAVED_HASH=$WANT_HASH" "SAVED_SPEC_IN_PR=$SPEC_IN_PR" \
-    "SAVED_ROOTCAUSE_STATUS=$ROOTCAUSE_STATUS"
+    "SAVED_ROOTCAUSE_STATUS=$ROOTCAUSE_STATUS" "SAVED_HANDED_BACK_AT=$HANDED_BACK_AT"
 }
 
 # park_claimed REASON(markdown) [CATEGORY] : hands the issue back and saves where it
@@ -1050,8 +1057,8 @@ write_investigation_guidance() {
 }
 
 # merge_answer_tests : the existing tests that an answer allows to change join the issue's own
-# list, whose reasons stay. Of two answers about one test the last counts. A locked
-# regression test is never among them.
+# list, whose reasons stay. Only answers after the first hand-back count, and of two about one
+# test the last. A locked regression test is never among them.
 merge_answer_tests() {
   local p r
   while IFS=$'\t' read -r p r; do
@@ -1067,7 +1074,7 @@ merge_answer_tests() {
     TEST_CHANGES="$TEST_CHANGES$p"$'\t'"$r"; TEST_CHANGE_PATHS="$TEST_CHANGE_PATHS$p"
     TEST_CHANGES_FROM="the approved issue or an answer of the human on it"
     rj --arg p "$p" --arg r "$r" '.tests_may_change = ((.tests_may_change // []) + [{path: $p, reason: $r}])'
-  done < <(answers_test_changes <<<"$ANSWERS" \
+  done < <(answers_test_changes "$HANDED_BACK_AT" <<<"$ANSWERS" \
     | awk -F'\t' '{ if (!($1 in last)) path[++n] = $1; last[$1] = $0 } END { for (i = 1; i <= n; i++) print last[path[i]] }')
 }
 # approved_test_change PATH : PATH is among the tests that may change.
@@ -1873,7 +1880,9 @@ if [ "$RESUME_BUILD" -eq 1 ]; then
 fi
 PV=("$@")
 if [ "$ANSWER_COUNT" -gt 0 ]; then
-  if [ "$KIND" = bug ]; then WIN_OVER="the bug report and the root cause report"; else WIN_OVER="the spec and the plan"; fi
+  if [ "$KIND" = bug ]; then WIN_OVER="the bug report and the root cause report"
+  elif [ -n "$CONTRACT_NOTE" ]; then WIN_OVER="the spec, the plan and the task contract with its acceptance criteria"
+  else WIN_OVER="the spec and the plan"; fi
   REVIEW_NOTE="${REVIEW_NOTE:+$REVIEW_NOTE
 
 }**The human answered questions while this was built.** What the factory asked on the issue, and what the human wrote there, is in \`$ANSWERS_PATH\`. The answers are binding, and win over $WIN_OVER where they answer something: work that follows an answer is not a deviation, and work that goes against one is \`[important]\`. An answer cannot allow changes to protected paths, locked tests or existing tests not named below: not following it there is right. The questions are only context."
@@ -2009,19 +2018,20 @@ TEST_CHANGES_SECTION=""
 if [ -n "$APPROVED_TEST_CHANGES" ]; then
   TEST_CHANGES_SECTION="## Existing tests changed (approved in #$ISSUE)
 
-The issue allowed these existing tests to change. Every other existing test is unchanged
-(checked by the runner).
+Allowed by $TEST_CHANGES_FROM. Every other existing test is unchanged (checked by the runner).
 
-| File | Change | Reason given in the issue |
+| File | Change | Reason given in $TEST_CHANGES_FROM |
 |---|---|---|
 $(printf '%s' "$APPROVED_TEST_CHANGES" | awk -F'\t' 'NF { gsub(/\|/, "\\|", $3); printf "| `%s` | %s | %s |\n", $2, $1, $3 }')"
 fi
 if [ "$ANSWER_COUNT" -gt 0 ]; then
+  # The texts themselves go in at the end: nothing is filled in or squeezed inside them.
+  answers_pr "$ISSUE" <<<"$ANSWERS" > "$RUN_DIR/pr-answers.md"
   TEST_CHANGES_SECTION="## Answered during the run
 
 Questions the factory asked on #$ISSUE, and what the human wrote there.
 
-$(answers_pr <<<"$ANSWERS")${TEST_CHANGES_SECTION:+
+<!-- factory-answers -->${TEST_CHANGES_SECTION:+
 
 $TEST_CHANGES_SECTION}"
 fi
@@ -2046,7 +2056,7 @@ if [ -n "$TASK_ID" ]; then
     "$TASK_ID" "$CONTRACT_PATH" "$(cat "$RUN_DIR/contract.yaml")")"
 fi
 [ -z "$PR_SUMMARY_TITLE" ] || log "  PR title from the verifier's summary: $PR_SUMMARY_TITLE"
-# TEST_CHANGES last: nothing is filled in inside the human's words.
+# TEST_CHANGES last: nothing is filled in inside a reason, which can be the human's words.
 if [ "$KIND" = bug ]; then
   PR_TITLE="$(conventional_title fix "${PR_SUMMARY_TITLE:-$TITLE}")"
   ORIGIN_LINE=""; [ -z "$ORIGIN" ] || ORIGIN_LINE=$'\n'"Fixes #$ORIGIN"
@@ -2066,11 +2076,15 @@ else
     "STACK_NOTE=$STACK_NOTE" "TRUNK=$TRUNK" "STACKED_ON=$STACKED_ON" \
     "TEST_CHANGES=$TEST_CHANGES_SECTION"
 fi
-cat -s "$RUN_DIR/pr-body.md" | scrub_secrets > "$RUN_DIR/pr-body.scrubbed.md"
+cat -s "$RUN_DIR/pr-body.md" \
+  | TEXTS="$RUN_DIR/pr-answers.md" perl -0777 -pe '
+      if (open my $f, "<", $ENV{TEXTS}) { my $t = <$f>; $t =~ s/\n\z//; s/^<!-- factory-answers -->$/$t/m }' \
+  | scrub_secrets > "$RUN_DIR/pr-body.scrubbed.md"
 if [ "$ANSWER_COUNT" -gt 0 ]; then
   # For review rounds: the saved state is gone by then. Set here, so that a repository's own
   # template gets it too.
-  RANGE="$ANSWERS_FROM..$ANSWERS_TO" perl -0777 -pi -e 's/(.*<!-- factory-pr:v1 [^>]*?)(?= locked_tests=)/$1 answers=$ENV{RANGE}/s' "$RUN_DIR/pr-body.scrubbed.md"
+  ASKED="${HANDED_BACK_AT:+ handed_back=$HANDED_BACK_AT}" RANGE="$ANSWERS_FROM..$ANSWERS_TO" \
+    perl -0777 -pi -e 's/(.*<!-- factory-pr:v1)( [^>]*?)(?= locked_tests=)/$1$ENV{ASKED}$2 answers=$ENV{RANGE}/s' "$RUN_DIR/pr-body.scrubbed.md"
 fi
 PR_URL="$(gh pr create --draft --base "$PR_BASE" --head "$BRANCH" --title "$PR_TITLE" --body-file "$RUN_DIR/pr-body.scrubbed.md")"
 gh pr edit "$PR_URL" --add-label "$LABEL_VERIFIED" >/dev/null 2>&1 || log "  (could not add $LABEL_VERIFIED to the PR)"

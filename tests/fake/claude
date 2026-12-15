@@ -255,12 +255,13 @@ FACTORY_IMPLEMENT: status=done"
     case "$SC:$n" in
       bug-fix-edits-locked:1) good_fix; echo "// loosened" >> test/add-strings.test.js; commit "loosen test" ;;
       bug-fix-edits-locked:*) git checkout -q HEAD~2 -- test/add-strings.test.js 2>/dev/null || true; commit "restore test"; good_fix ;;
-      bug-fix-ask:1) echo "// strings arrive here from forms" >> src/math.js; commit "fix: note where strings come from"
+      bug-fix-ask:1|bug-fix-ask-test:1) echo "// strings arrive here from forms" >> src/math.js; commit "fix: note where strings come from"
         reply="Found the place, stopped before the fix.
 FACTORY_QUESTION: begin
 Should empty strings count as 0?
 FACTORY_QUESTION: end
 FACTORY_IMPLEMENT: status=blocked reason=empty strings undecided" ;;
+      bug-fix-ask-test:*) good_fix; echo "// tweaked" >> test/add.test.js; commit "tweak existing test" ;;
       *) good_fix ;;
     esac ;;
   reviewer|reader)   # factory-code-review: trusted (may run code) or read-only

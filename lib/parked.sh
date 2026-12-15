@@ -79,12 +79,20 @@ def region: (.body // "") | split("\n") | map(rtrimstr("\r")) | . as $l
   | if $s == null then null else $l[$s + 1:] | .[:(index([$e]) // length)] | join("\n") end;
 '
 
+# handback_at ISSUE_JSON RUN : GitHub's time of the comment with which RUN handed back; empty
+# without one.
+handback_at() {
+  jq -r --arg run "$2" --arg ok "$ALLOWED_AUTHORS" --arg me "${ME:-}" \
+     --arg b "$QUESTION_REGION_BEGIN" --arg e "$QUESTION_REGION_END" "$JQ_ANSWERS"'
+    [.comments // [] | .[] | select($run != "" and from_factory and (.body | contains($run))) | .createdAt] | min // ""' "$1"
+}
+
 # answers_from ISSUE_JSON RUN AT : the time from which comments answer RUN, which was handed
 # back at AT: the earlier of AT (this Mac's clock) and GitHub's time of RUN's hand-back.
 answers_from() {
-  jq -r --arg run "$2" --arg at "$3" --arg ok "$ALLOWED_AUTHORS" --arg me "${ME:-}" \
-     --arg b "$QUESTION_REGION_BEGIN" --arg e "$QUESTION_REGION_END" "$JQ_ANSWERS"'
-    [$at, (.comments // [] | .[] | select($run != "" and from_factory and (.body | contains($run))) | .createdAt)] | min' "$1"
+  local at
+  at="$(handback_at "$1" "$2")" || return 1
+  if [ -n "$at" ] && [ "$at" \< "$3" ]; then printf '%s\n' "$at"; else printf '%s\n' "$3"; fi
 }
 
 # issue_answers ISSUE_JSON RUN AT [TO] : what the factory asked since RUN was handed back at
@@ -120,23 +128,54 @@ answers_md() {
     + (if any(.kind == "answer") then "" else "\n\nNo answer was written on the issue: continue the work." end)'
 }
 
-# answers_pr < array of issue_answers : the same for the pull request, each answer after the
-# question it follows. All of it is quoted: nothing in it can pass for a part of the
-# description, or break it.
+# answers_pr ISSUE < array of issue_answers : the same for the pull request, each answer after
+# the question it follows. Each text is in a code fence longer than any in it: nothing in it
+# can pass for a part of the description, break it or close an issue. At most about 20000
+# characters, since GitHub limits a description; the last line then says where the rest is.
 answers_pr() {
-  jq -r '
-    def quoted: sub("\\s+$"; "") | split("\n") | map(if . == "" then ">" else "> " + . end) | join("\n");
-    reduce .[] as $c ({q: null, out: []};
+  jq -r --arg n "$1" '
+    def fenced($head; $text):
+      ("`" * ([2, ($text | scan("`+") | length)] | max + 1)) as $f | "\($head)\n\n\($f)text\n\($text)\n\($f)";
+    (reduce .[] as $c ({q: null, out: []};
         if $c.kind == "question" then .q = $c.body
-        else .out += [(if .q then "**Q:**\n\n\(.q | quoted)\n\n" else "" end) + "**A** (@\($c.by)):\n\n\($c.body | quoted)"] | .q = null end)
-    | .out | join("\n\n")'
+        else .out += (if .q == null then [] else [["**Q:**", .q]] end) + [["**A** (@\($c.by)):", ($c.body | rtrimstr("\n"))]] | .q = null end)
+     | .out) as $texts
+    | reduce $texts[] as $t ({left: 20000, out: [], cut: false};
+        if .cut then . else
+          .left as $left | fenced($t[0]; $t[1]) as $all
+          | if ($all | length) <= $left then .out += [$all] | .left -= ($all | length)
+            else .cut = true
+              | .out += [select($left > 100) | fenced($t[0]; $t[1][:($left - 100)]) | select(length <= $left)] end end)
+    | .out + (if .cut then ["_Too long to repeat here in full: the rest is on #\($n)._"] else [] end) | join("\n\n")'
 }
 
-# answers_test_changes < array of issue_answers : "path<TAB>reason" for each line of an answer
-# that allows an existing test to change, in the form the issue's own list uses.
+# is_utc_time TEXT : a full time as GitHub writes it, YYYY-MM-DDTHH:MM:SSZ.
+is_utc_time() { [[ "$1" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]]; }
+
+# valid_answers_range TEXT : FROM..TO, two full times, FROM not after TO. An open end would
+# make every comment of an allowed author an answer.
+valid_answers_range() {
+  local from="${1%%..*}" to="${1#*..}"
+  [ "$1" = "$from..$to" ] && is_utc_time "$from" && is_utc_time "$to" && [ ! "$from" \> "$to" ]
+}
+
+# answers_test_changes HANDED_BACK_AT < array of issue_answers : "path<TAB>reason" for each line
+# of an answer that allows an existing test to change, in the form the issue's own list uses.
+# Only answers after the question of the hand-back at that time count, and none without it:
+# the array can start earlier, with what steered a fix. Lines in a code fence do not count.
 answers_test_changes() {
   local p r
   while IFS=$'\t' read -r p r; do
     if valid_test_change_path "$p"; then printf '%s\t%s\n' "$p" "$r"; fi
-  done < <(jq -r '.[] | select(.kind == "answer") | .body' | test_changes_parse 2>/dev/null || true)
+  done < <(jq -r --arg at "$1" '
+    def unfenced: reduce (split("\n")[] | rtrimstr("\r")) as $l ({fence: "", out: []};
+        (($l | capture("^ {0,3}(?<mark>`{3,}|~{3,})(?<rest>.*)$")) // null) as $m
+        | if .fence != "" then
+            .fence as $f | if $m != null and ($m.mark | startswith($f)) and ($m.rest | test("^\\s*$")) then .fence = "" else . end
+          elif $m != null and (($m.mark | startswith("~")) or ($m.rest | contains("`") | not)) then .fence = $m.mark
+          else .out += [$l] end)
+      | .out[];
+    (map(.kind == "question" and $at != "" and .at >= $at) | index(true)) as $asked
+    | if $asked == null then empty else .[$asked + 1:][] | select(.kind == "answer") | .body | unfenced end' \
+    | test_changes_parse 2>/dev/null || true)
 }

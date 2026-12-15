@@ -1846,7 +1846,11 @@ check "it is told that the answers win over spec and plan, and nothing of the ha
 check "the PR shows them, and its marker keeps the range" 'grep -q "^## Answered during the run" <<<"$PRB" && grep -q "Round half up\." <<<"$PRB" && grep -Eq "stacked_on= answers=[0-9TZ:-]+\.\.[0-9TZ:-]+ locked_tests= -->" <<<"$PRB"'
 sleep 1; say_on 1 "Unrelated later note."; add_review me comment "Rename the variable."; sleep 1; request_changes; run ask
 check "a review round reads the same answers again, for agent and verifier" '[ "$RC" -eq 0 ] && A="$(last_run_dir)/answers.md" && grep -q "Round half up\." "$A" && ! grep -q "Unrelated later" "$A" && grep -q "answers.md" "$FAKE_CLAUDE_DIR/implementer-3.prompt" && grep -q "answers.md" "$FAKE_CLAUDE_DIR/verifier-2.prompt"'
-check "the new description still has them and the range, for the next round" 'E="$FAKE_GH_DIR/prs/body-edit-100.md"; grep -q "Updated after review" "$E" && grep -q "^> Round half up\.$" "$E" && grep -q " answers=20" "$E"'
+check "the new description still has them and the range, for the next round" 'E="$FAKE_GH_DIR/prs/body-edit-100.md"; grep -q "Updated after review" "$E" && grep -q "^Round half up\.$" "$E" && grep -q " answers=20" "$E"'
+jq 'map(.body |= sub(" answers=[^ ]*"; " answers=.."))' "$FAKE_GH_DIR/prs.json" > "$W/p" && mv "$W/p" "$FAKE_GH_DIR/prs.json"
+sleep 1; add_review me comment "Once more."; sleep 1; request_changes; run ask
+check "a range in the marker that is not two times: logged, and no answers are read" '[ "$RC" -eq 0 ] && grep -q "ignored.*answers=\.\." <<<"$OUT" && [ ! -e "$(last_run_dir)/answers.md" ] && ! grep -q "answers on the issue\|answers\.md" "$FAKE_CLAUDE_DIR/implementer-4.prompt" "$FAKE_CLAUDE_DIR/verifier-3.prompt"'
+check "a range needs two full times, the first not after the second" '(. "$KIT_SRC/lib/common.sh"; A=2026-01-01T00:00:00Z; B=2026-01-01T00:00:01Z; valid_answers_range "$A..$B" && valid_answers_range "$A..$A" && for r in "" .. "$A" "$A.." "..$B" "$B..$A" "$A..$B..$B" "2026-01-01..$B" "x$A..$B" "$A..$B "; do ! valid_answers_range "$r" || exit 1; done)'
 setup; run api-error; ready_again 1; run good; PRB="$(jq -r '.[0].body' "$FAKE_GH_DIR/prs.json")"
 check "continued without an answer: the PR and the verifier are as for any run" '[ "$RC" -eq 0 ] && ! grep -q "Answered during the run" <<<"$PRB" && grep -q "stacked_on= locked_tests= -->" <<<"$PRB" && ! grep -q "The human answered questions" "$FAKE_CLAUDE_DIR/verifier-1.prompt"'
 setup; run ask-test
@@ -1855,12 +1859,15 @@ say_on 1 '- `test/add.test.js`: a first thought'; say_on 1 $'Keep {{TRUNK}}:\n\n
 say_on 1 '- `test/add.test.js`: add now rounds'; ready_again 1; run ask-test
 check "an existing test named in an answer may change, and shows in the PR" '[ "$RC" -eq 0 ] && [ "$(cat "$FAKE_CLAUDE_DIR/implementer.count")" = 2 ] && jq -r ".[0].body" "$FAKE_GH_DIR/prs.json" | grep -Fq "| \`test/add.test.js\` | modified | add now rounds |" && grep -q "Existing tests the human allowed to change" "$FAKE_CLAUDE_DIR/verifier-1.prompt"'
 check "named twice: one entry, with the last reason" 'jq -e ".tests_may_change == [{path: \"test/add.test.js\", reason: \"add now rounds\"}]" "$(last_run_dir)/run.json" >/dev/null'
-check "the human's words are in the PR as written: no blank line lost, nothing filled in" 'jq -r ".[0].body" "$FAKE_GH_DIR/prs.json" | grep -A3 -Fx "> Keep {{TRUNK}}:" | paste -sd "|" - | grep -Fxq "> Keep {{TRUNK}}:|>|>|> # as written"'
+check "the human's words are in the PR as written: no blank line lost, nothing filled in" 'jq -r ".[0].body" "$FAKE_GH_DIR/prs.json" | grep -A3 -Fx "Keep {{TRUNK}}:" | paste -sd "|" - | grep -Fxq "Keep {{TRUNK}}:|||# as written"'
+check "the table says that an answer can be what allowed the test" 'jq -r ".[0].body" "$FAKE_GH_DIR/prs.json" | grep -Fxq "| File | Change | Reason given in the approved issue or an answer of the human on it |"'
+rm -rf "$W/share" "$W/share2"; "${B}factory-history" share "$W/share" >/dev/null 2>&1; "${B}factory-history" share "$W/share2" --with-text >/dev/null 2>&1
+check "history share keeps the paths of such tests, not the reasons, unless --with-text" 'jq -s -e ".[-1] | .tests_may_change == [{path: \"test/add.test.js\"}] and .tests_changed == [{change: \"modified\", path: \"test/add.test.js\"}]" "$W/share/repos/me__demo/runs.jsonl" >/dev/null && jq -s -e ".[-1] | .tests_may_change[0].reason == \"add now rounds\" and .tests_changed[0].reason == \"add now rounds\"" "$W/share2/repos/me__demo/runs.jsonl" >/dev/null'
 sleep 1; add_review me comment "Rename the variable."; sleep 1; request_changes; run ask-test
 check "the test stays allowed in a review round" '[ "$RC" -eq 0 ] && jq -e "(.rounds | length) == 1 and .tests_may_change[0].reason == \"add now rounds\"" "$(last_run_dir)/run.json" >/dev/null && grep -q "add now rounds" "$FAKE_CLAUDE_DIR/implementer-3.prompt"'
-for how in quoted stranger none; do
+for how in quoted fenced stranger none; do
   setup; run ask-test; say_on 1 "Go on."
-  case "$how" in quoted) say_on 1 '> - `test/add.test.js`: x' ;; stranger) say_on 1 '- `test/add.test.js`: x' stranger ;; esac
+  case "$how" in quoted) say_on 1 '> - `test/add.test.js`: x' ;; fenced) say_on 1 $'~~~\n- `test/add.test.js`: x\n~~~' ;; stranger) say_on 1 '- `test/add.test.js`: x' stranger ;; esac
   ready_again 1; run ask-test
   check "not allowed by an answer ($how): the change is fed back" 'jq -e ".rounds[0].categories | index(\"existing_test_changed\")" "$(last_run_dir)/run.json" >/dev/null'
 done
@@ -1875,6 +1882,38 @@ check "a locked regression test stays locked" 'grep -q "ignored.*test/add-string
 check "the PR keeps who approved the root cause, and since when answers count" '[ "$RC" -eq 0 ] && PRB="$(jq -r ".[0].body" "$FAKE_GH_DIR/prs.json")" && grep -q "^## Root cause (approved by @me)" <<<"$PRB" && grep -Eq " answers=[0-9TZ:-]+\.\.[0-9TZ:-]+ locked_tests=test/add-strings.test.js -->" <<<"$PRB"'
 sleep 1; add_review me comment "Explain the conversion."; sleep 1; gh issue edit 2 --remove-label factory:awaiting-review --add-label factory:changes-requested; run bug-good 2
 check "a review round of a fix names the answers too" '[ "$RC" -eq 0 ] && grep -q "loosen it" "$(last_run_dir)/answers.md" && grep -q "answers\.md" "$(last_run_dir)/fixer-1.prompt.md" && grep -q "win over the bug report" "$(last_run_dir)/verify-1.prompt.md"'
+setup; make_bug; run bug-good 2; say_on 2 '- `test/add.test.js`: before the hand-back'; approve 2; run bug-fix-ask-test 2
+say_on 2 "Yes, zero."; ready_again 2; run bug-fix-ask-test 2
+check "a test named before the first hand-back is guidance, but may not change" '[ "$RC" -eq 6 ] && jq -e "(.rounds[0].categories | index(\"existing_test_changed\")) and .tests_may_change == null" "$(last_run_dir)/run.json" >/dev/null && grep -q "before the hand-back" "$(last_run_dir)/guidance.md"'
+say_on 2 '- `test/add.test.js`: after the hand-back'; ready_again 2; run bug-fix-ask-test 2
+check "named after it, the same test may change" '[ "$RC" -eq 0 ] && jq -e ".tests_may_change == [{path: \"test/add.test.js\", reason: \"after the hand-back\"}]" "$(last_run_dir)/run.json" >/dev/null'
+fix_review() { sleep 1; add_review me comment "Explain the conversion."; sleep 1; gh issue edit 2 --remove-label factory:awaiting-review --add-label factory:changes-requested; run "$1" 2; }
+fix_review bug-good
+check "and still in a review round" '[ "$RC" -eq 0 ] && jq -e ".tests_may_change == [{path: \"test/add.test.js\", reason: \"after the hand-back\"}]" "$(last_run_dir)/run.json" >/dev/null'
+jq 'map(.body |= sub(" handed_back=20[^ ]* impl_base="; " handed_back=2 impl_base="))' "$FAKE_GH_DIR/prs.json" > "$W/p" && mv "$W/p" "$FAKE_GH_DIR/prs.json"; fix_review bug-good
+check "a marker without a full time of the hand-back allows no test" 'jq -r ".[0].body" "$FAKE_GH_DIR/prs.json" | grep -q " handed_back=2 impl_base=" && jq -e "(.rounds[0].categories | index(\"existing_test_changed\")) and .tests_may_change == null" "$(last_run_dir)/run.json" >/dev/null'
+setup; make_bug; run bug-good 2; say_on 2 '- `test/add.test.js`: before the hand-back'; approve 2; run bug-fix-ask 2; say_on 2 "Yes, zero."; ready_again 2; run bug-fix-ask 2; fix_review bug-good
+check "a review round does not allow the one named before the hand-back either" '[ "$RC" -eq 0 ] && jq -e ".tests_may_change == null" "$(last_run_dir)/run.json" >/dev/null && grep -q "before the hand-back" "$(last_run_dir)/answers.md"'
+cat > "$W/t.json" <<'JSON'
+[{"kind":"question","at":"2026-01-01T00:00:01Z","by":"me","body":"An investigation asked, this clock was behind"},
+ {"kind":"answer","at":"2026-01-01T00:00:02Z","by":"me","body":"- `test/a.test.js`: early"},
+ {"kind":"answer","at":"2026-01-01T00:00:03Z","by":"me","body":"- `test/b.test.js`: same second, before"},
+ {"kind":"question","at":"2026-01-01T00:00:03Z","by":"me","body":"- `test/c.test.js`: the agent asks"},
+ {"kind":"answer","at":"2026-01-01T00:00:03Z","by":"me","body":"- `test/d.test.js`: yes\r\n````md\r\n```\r\n- `test/e.test.js`: fenced\r\n````\r\n- `test/f.test.js`: after the fence\r\n```\n- `test/g.test.js`: never closed"},
+ {"kind":"answer","at":"2026-01-01T00:00:04Z","by":"me","body":"- `test/h.test.js`: another comment\n```x``` is no fence\n- `test/i.test.js`: last"}]
+JSON
+check "only answers after that hand-back's own question count, outside code fences; without its time none" '(. "$KIT_SRC/lib/common.sh"; TEST_FILE_REGEX="\.test\.js$"; [ "$(answers_test_changes 2026-01-01T00:00:03Z < "$W/t.json" | cut -f1 | tr -d "\n")" = test/d.test.jstest/f.test.jstest/h.test.jstest/i.test.js ] && [ -z "$(answers_test_changes "" < "$W/t.json")" ] && [ -z "$(answers_test_changes 2026-01-01T00:00:05Z < "$W/t.json")" ])'
+jq -n '[{kind: "question", at: "x", by: "me", body: "Use ````?"}, {kind: "answer", at: "x", by: "me", body: "fixes #12\n```\n# no heading\n```\n"}]' > "$W/a.json"
+check "the PR section has each text in a fence longer than any in it" '(. "$KIT_SRC/lib/common.sh"; [ "$(answers_pr 7 < "$W/a.json")" = "$(printf "%s\n" "**Q:**" "" "\`\`\`\`\`text" "Use \`\`\`\`?" "\`\`\`\`\`" "" "**A** (@me):" "" "\`\`\`\`text" "fixes #12" "\`\`\`" "# no heading" "\`\`\`" "\`\`\`\`")" ])'
+cut_ok() { # CHARACTER : a text of 60000 of them between two short ones
+  (. "$KIT_SRC/lib/common.sh"; C="$W/cut.md"
+   jq -n --arg c "$1" '[{body: "short"}, {body: ($c * 60000)}, {body: "never"}] | map(. + {kind: "answer", at: "x", by: "me"})' | answers_pr 7 > "$C"
+   [ "$(wc -c < "$C")" -lt 20200 ] && [ "$(tail -n 1 "$C")" = "_Too long to repeat here in full: the rest is on #7._" ] \
+     && grep -qx short "$C" && ! grep -qx never "$C" && [ $(( $(grep -c '^```' "$C") % 2 )) -eq 0 ])
+}
+check "a long section is cut, its last fence closed, and says where the rest is" 'cut_ok x && [ "$(wc -c < "$W/cut.md")" -gt 19000 ] && cut_ok "\`"'
+stack_setup; run ask "$T1"; say_on "$T1" "Half up."; ready_again "$T1"; run ask "$T1"
+check "a task contract: the verifier is told that the answers win over its acceptance criteria too" '[ "$RC" -eq 0 ] && grep -q "win over the spec, the plan and the task contract with its acceptance criteria" "$FAKE_CLAUDE_DIR/verifier-1.prompt"'
 setup; echo 'BUG_FIX_REVIEW=auto' >> "$ST/config.conf"; make_bug; run bug-fix-ask 2; sleep 1; say_on 2 "Yes, zero."; ready_again 2; run bug-fix-ask 2
 V="$FAKE_CLAUDE_DIR/verifier-1.prompt"
 check "auto: investigated and fixed in one run, stopped, answered: it continues" '[ "$RC" -eq 0 ] && [ "$(cat "$FAKE_CLAUDE_DIR/investigator.count")" = 1 ] && [ "$(cat "$FAKE_CLAUDE_DIR/fixer.count")" = 2 ] && grep -q "Yes, zero" "$(last_run_dir)/guidance.md"'
