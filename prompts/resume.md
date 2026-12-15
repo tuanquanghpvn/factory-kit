@@ -26,6 +26,10 @@ Committed so far (`git log {{IMPL_BASE}}..HEAD`), newest first:
 
 {{TREE_NOTE}}
 
+Why it was handed back, with the last findings of the runner's checks or the verifier when
+there were any: `{{HANDBACK_PATH}}`. Nobody has fixed those findings since; deal with
+them, unless an answer of the human says otherwise.
+
 Keep what is right and continue from there; do not start over. Test files these commits
 added are part of this change, not existing tests: you may still change them.
 
@@ -50,8 +54,11 @@ wrote since.
    `superpowers:using-git-worktrees`. Do not run
    `superpowers:finishing-a-development-branch`: the runner pushes and opens the PR.
 3. Test-driven, with `superpowers:test-driven-development`: write the failing test, watch
-   it fail for the expected reason, write the minimal code, watch it pass, commit. The
-   runner checks afterwards that the new tests fail without your change.
+   it fail for the expected reason, write the minimal code, watch it pass, commit. Load
+   the skill before the first change. With `subagent-driven-development`, tell every
+   implementer subagent to follow it too (RED, then GREEN, then refactor). The runner
+   checks afterwards that the new tests fail without your change; tests written after the
+   code usually don't, and cost a round.
 4. Commit as you go, with messages a reviewer can follow. Finish with a clean working tree.
 5. Before you report done, use `superpowers:verification-before-completion`: run
    `bash {{GATES}} {{GATE_LEVEL}}` and the commands that prove `done_when`, read their

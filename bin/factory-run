@@ -152,7 +152,7 @@ LOCKED_BY_ME=0
 STOPPED=0
 ACTIVE=""
 # What a hand-back says and saves (park_claimed); on_exit may need them at any moment.
-QUESTION=""; HANDBACK_SUMMARY=""; SESSION=""; SESSION_ID=""; IMPL_BASE=""
+QUESTION=""; HANDBACK_REASON=""; HANDBACK_SUMMARY=""; SESSION=""; SESSION_ID=""; IMPL_BASE=""
 on_exit() {
   local rc=$?
   # A second stop signal must not cut the hand-back short (the gh calls below inherit this).
@@ -497,7 +497,7 @@ else
   else
     if [ -f "$BUG_DIR/investigation.env" ]; then
       log "the branch $BRANCH of the handed-back investigation is gone: investigating from the start"
-      [ "$DRY" -eq 1 ] || rm -f "$BUG_DIR/investigation.env" "$BUG_DIR/question.md" "$BUG_DIR/summary.md"
+      [ "$DRY" -eq 1 ] || rm -f "$BUG_DIR/investigation.env" "$BUG_DIR/question.md" "$BUG_DIR/reason.md" "$BUG_DIR/summary.md"
     fi
     PHASE=investigate
   fi
@@ -577,7 +577,7 @@ parked_session() {
 }
 
 # save_handback FILE PHASE CATEGORY KEY=VALUE... : what both kinds of saved state share,
-# plus the given keys, with QUESTION and HANDBACK_SUMMARY next to it. The first hand-back's
+# plus the given keys, with QUESTION, HANDBACK_REASON and HANDBACK_SUMMARY next to it. The first hand-back's
 # run and time are kept: answers count from there.
 save_handback() {
   local out="$1" phase="$2" category="$3" dir head tree now first; shift 3
@@ -591,9 +591,13 @@ save_handback() {
   [ -n "$first" ] || first="$RUN_ID $now"
   mkdir -p "$dir" || return 1
   printf '%s\n' "$QUESTION" > "$dir/question.md" || return 1
-  # A run that ended before its agent replied keeps the earlier summary.
+  # A run that ended before its agent replied keeps the earlier summary, and the earlier
+  # reason: no agent has dealt with the findings in it yet.
   if [ -n "$HANDBACK_SUMMARY" ] || [ ! -f "$dir/summary.md" ]; then
     printf '%s\n' "$HANDBACK_SUMMARY" > "$dir/summary.md" || return 1
+  fi
+  if [ -n "$HANDBACK_SUMMARY" ] || [ ! -f "$dir/reason.md" ]; then
+    printf '%s\n' "$HANDBACK_REASON" | sanitize_agent_text > "$dir/reason.md" || return 1
   fi
   save_env "$out" "PARKED_PHASE=$phase" "PARKED_RUN=$RUN_ID" "PARKED_AT=$now" \
     "FIRST_RUN=${first%% *}" "FIRST_AT=${first#* }" "PARKED_SHA=$head" "PARKED_TREE=$tree" \
@@ -631,6 +635,7 @@ park_claimed() {
   gh_set_label "$ISSUE" "$LABEL_PROGRESS" "$LABEL_NEEDS_INFO" || true
   STAGE=parked
   [ -n "$QUESTION" ] || QUESTION="$(handback_question "$category")"
+  HANDBACK_REASON="$1"
   if [ "$KIND" = bug ] && [ "$PHASE" = investigate ]; then
     if save_investigation "$category"; then saved=investigation; fi
   elif save_parked "$category"; then saved=work; fi
@@ -1044,7 +1049,8 @@ render_prompt() {
   render "$(kit_file "$tpl")" "$@" > "$out"
 }
 
-# claude_call ROLE PROMPT_FILE OUT_JSON [RESUME_SESSION] -> sets RESULT, SESSION_ID, CALL_OK
+# claude_call ROLE PROMPT_FILE OUT_JSON [RESUME_SESSION] -> sets RESULT, SESSION_ID, CALL_OK,
+# and for a working agent that replied SESSION, before the budget check may hand back.
 claude_call() {
   local role="$1" prompt="$2" out="$3" resume="${4:-}" model="$IMPLEMENT_MODEL" settings="implementer" extra kv
   if [ "$role" = verifier ]; then model="$VERIFY_MODEL"; settings="verifier"; fi
@@ -1082,6 +1088,7 @@ claude_call() {
   # except in a review round, whose hand-back has no place of its own for it.
   if [ "$role" != verifier ] && [ "$CALL_OK" -eq 1 ]; then
     HANDBACK_SUMMARY="$(printf '%s\n' "$RESULT" | if [ "$PHASE" = review ]; then cat; else without_question; fi | sanitize_agent_text)"
+    [ -z "$SESSION_ID" ] || SESSION="$SESSION_ID"
   fi
   # Account for the call in run.json: cost, turns, denied tools, per call.
   local cost=0 turns=0 denied='[]'
@@ -1124,7 +1131,7 @@ stop_for_usage_limit() {
   STAGE=requeued
   if [ "$RESUME_BUILD" -eq 1 ]; then
     # It was continued with the human's answers: the work stays, for the run after the reset.
-    QUESTION="$(handback_question usage_limit)"
+    QUESTION="$(handback_question usage_limit)"; HANDBACK_REASON="Claude Code reached its usage limit; the last turn was not judged."
     save_parked usage_limit || log "could not save where the work stopped: the earlier state stays"
   else
     git worktree remove --force "$WT" >/dev/null 2>&1 || true
@@ -1160,7 +1167,6 @@ $(jq -r '.result // empty' "$3" 2>/dev/null | head -c 500; tail -n 5 "$3.err" 2>
 Check \`claude\` works in a terminal (sign-in, usage limits), then run it again as described below." claude_call_failed
     exit 6
   fi
-  [ -n "$SESSION_ID" ] && SESSION="$SESSION_ID"
   return 0
 }
 
@@ -1644,7 +1650,7 @@ $FEEDBACK" rounds_exhausted
     printf 'LOCKED_TESTS=%q\n' "$LOCKED_TESTS"
     printf 'REPRO_LINE=%q\n' "$REPRO_LINE"
   } > "$BUG_DIR/state.env"
-  rm -f "$BUG_DIR/investigation.env" "$BUG_DIR/question.md" "$BUG_DIR/summary.md"
+  rm -f "$BUG_DIR/investigation.env" "$BUG_DIR/question.md" "$BUG_DIR/reason.md" "$BUG_DIR/summary.md"
   [ "$REMOTE_CLAIM" = true ] && git -C "$WT" push -q origin "HEAD:refs/heads/$BRANCH"
 
   if [ "$BUG_FIX_REVIEW" = auto ]; then NEXT="BUG_FIX_REVIEW=auto: the fix starts now, without waiting for a human."
@@ -1712,14 +1718,21 @@ if [ "$RESUME_BUILD" -eq 1 ]; then
   FIRST_TPL=prompts/resume.md
   answers_md <<<"$ANSWERS" > "$CTX/guidance.md"
   cp "$CTX/guidance.md" "$RUN_DIR/guidance.md"
+  # For this agent only: the verifier is not told of it, it holds the author's account.
+  HANDBACK_PATH="$CONTEXT_DIR/handback.md"
+  cp "$ST/parked/$ISSUE/reason.md" "$CTX/handback.md"
+  cp "$CTX/handback.md" "$RUN_DIR/handback.md"
   INPUTS="$INPUTS; the human's answers on the issue \`$GUIDANCE_PATH\`, binding for what they answer"
   ANSWER_COUNT="$(jq 'map(select(.kind == "answer")) | length' <<<"$ANSWERS")"
   log "answers on the issue since the first hand-back: $ANSWER_COUNT"
   rj --arg run "$PARKED_RUN" --arg r "$PARKED_REASON" --argjson n "$ANSWER_COUNT" '.resumed = {run: $run, reason: $r, answers: $n}'
+  COMMITS="$(git -C "$WT" log --oneline -n 30 "$IMPL_BASE..HEAD")"
+  OLDER=$(( $(git -C "$WT" rev-list --count "$IMPL_BASE..HEAD") - 30 ))
+  [ "$OLDER" -le 0 ] || COMMITS="$COMMITS"$'\n'"... and $OLDER older commit(s) not shown"
   # COMMITS last: nothing is filled in inside a commit message.
-  set -- "$@" "INPUTS=$INPUTS" "GUIDANCE_PATH=$GUIDANCE_PATH" "METHOD=$METHOD" "TREE_NOTE=$TREE_NOTE" \
+  set -- "$@" "INPUTS=$INPUTS" "GUIDANCE_PATH=$GUIDANCE_PATH" "HANDBACK_PATH=$HANDBACK_PATH" "METHOD=$METHOD" "TREE_NOTE=$TREE_NOTE" \
     "PARKED_AT=$PARKED_AT" "STOPPED_WHY=reason: \`$PARKED_REASON\`" "FINAL_LINES=$FINAL_IMPLEMENT" \
-    "COMMITS=$(git -C "$WT" log --oneline -n 30 "$IMPL_BASE..HEAD")"
+    "COMMITS=$COMMITS"
 fi
 PV=("$@")
 

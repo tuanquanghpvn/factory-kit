@@ -704,7 +704,7 @@ check "a worktree moved past the parked commit is refused" '[ "$RC" -eq 6 ] && g
 git -C "$WTD/fix-2" reset -q --hard "$P1"
 printf '// probe\n' > "$WTD/fix-2/test/y.factory-probe.test.js"
 run bug-resume 2
-check "resumed at the parked commit: no new branch, the earlier test counts" '[ "$RC" -eq 0 ] && [ "$(labels_of 2)" = "factory:fix-review" ] && grep -q "resuming the parked investigation" <<<"$OUT" && [ "$(git rev-parse factory/fix-2)" = "$P1" ] && grep -q "REPRODUCE: status=FAILS_ON_UNFIXED_CODE tests=1" "$FAKE_GH_DIR/comments/2.md" && grep -q "test/add-strings.test.js" $ST/bugs/2/state.env && [ ! -e $ST/bugs/2/investigation.env ]'
+check "resumed at the parked commit: no new branch, the earlier test counts" '[ "$RC" -eq 0 ] && [ "$(labels_of 2)" = "factory:fix-review" ] && grep -q "resuming the parked investigation" <<<"$OUT" && [ "$(git rev-parse factory/fix-2)" = "$P1" ] && grep -q "REPRODUCE: status=FAILS_ON_UNFIXED_CODE tests=1" "$FAKE_GH_DIR/comments/2.md" && grep -q "test/add-strings.test.js" $ST/bugs/2/state.env && [ ! -e $ST/bugs/2/investigation.env ] && [ ! -e $ST/bugs/2/reason.md ] && [ ! -e $ST/bugs/2/question.md ]'
 check "the resumed prompt names the previous investigation, its commits and your answer" 'P="$FAKE_CLAUDE_DIR/investigator-2.prompt"; grep -q "previous investigation" "$P" && grep -q "test: reproduce add() concatenating numeric strings" "$P" && grep -q "previous-rootcause.md" "$P" && grep -q "Empty strings give zero" "$(last_run_dir)/guidance.md" && awk "/^## The previous investigation/{f=1} f" "$(last_run_dir)/guidance.md" | grep -q "expected result for empty strings undecided"'
 check "the earlier report is kept apart; the probe was removed" '[ -f "$WTD/fix-2/.factory-context/previous-rootcause.md" ] && [ ! -e "$WTD/fix-2/test/y.factory-probe.test.js" ]'
 
@@ -741,7 +741,7 @@ check "without a block the reason is the question" 'grep -qx "rounding mode unde
 setup; run protected
 check "a limit an answer cannot lift: the text says so" 'grep -q "An answer cannot allow this" "$FAKE_GH_DIR/comments/1.md" && [ -f "$ST/parked/1/state.env" ]'
 setup; make_bug; run bug-blocked 2
-check "an investigation saves its question too" '(. "$ST/bugs/2/investigation.env"; [ "$PARKED_PHASE" = investigate ] && [ -n "$PARKED_TREE" ] && [ -n "$FIRST_AT" ]) && grep -q "empty strings" "$ST/bugs/2/question.md"'
+check "an investigation saves its question too" '(. "$ST/bugs/2/investigation.env"; [ "$PARKED_PHASE" = investigate ] && [ -n "$PARKED_TREE" ] && [ -n "$FIRST_AT" ]) && grep -q "empty strings" "$ST/bugs/2/question.md" && grep -q "The investigation stopped" "$ST/bugs/2/reason.md"'
 gh issue edit 2 --remove-label factory:needs-info --add-label factory:ready-to-implement; R1="$(basename "$(last_run_dir)")"; run api-error 2
 check "handed back again: the first hand-back and the last summary are kept, the question is new" '(. "$ST/bugs/2/investigation.env"; [ "$FIRST_RUN" = "$R1" ] && [ "$PARKED_RUN" != "$R1" ] && [ "$PARKED_REASON" = claude_call_failed ]) && grep -q "Nothing to decide" "$ST/bugs/2/question.md" && grep -q "does not say what empty strings" "$ST/bugs/2/summary.md"'
 setup; run ask-dirty
@@ -818,6 +818,22 @@ setup; run ask; say_on 1 "Half up."; git worktree remove --force "$WTD/feat-1"; 
 check "the branch is gone: refused on the issue, the state stays" '[ "$RC" -eq 6 ] && [ "$(labels_of 1)" = "factory:needs-info" ] && [ "$(jq -r .reason_category "$(last_run_dir)/run.json")" = branch_gone ] && grep -q "factory release 1" "$(last_run_dir)/refused.md" && grep -q "factory-resume-refused:v1" "$FAKE_GH_DIR/comments/1.md" && [ -f "$ST/parked/1/state.env" ]'
 setup; echo "SPEC_IN_PR=false" >> "$ST/config.conf"; run ask; echo "SPEC_IN_PR=true" >> "$ST/config.conf"; say_on 1 "Half up."; ready_again 1; run ask
 check "where spec and plan live is kept from the first run" '[ "$RC" -eq 0 ] && grep -q "\.factory-context/spec.md" "$FAKE_CLAUDE_DIR/implementer-2.prompt" && grep -q "live in issue #1" "$FAKE_GH_DIR/prs/body.md"'
+setup; echo "MAX_ROUNDS=1" >> "$ST/config.conf"; run reject-once
+check "out of rounds: the state keeps why, with the last findings" '[ "$(. "$ST/parked/1/state.env"; echo "$PARKED_REASON")" = rounds_exhausted ] && grep -q "mul ignores the overflow case" "$ST/parked/1/reason.md"'
+ready_again 1; run api-error
+check "a run that ends before its agent replied keeps those findings" '[ "$(. "$ST/parked/1/state.env"; echo "$PARKED_REASON")" = claude_call_failed ] && grep -q "mul ignores the overflow case" "$ST/parked/1/reason.md"'
+ready_again 1; run reject-once; P="$(grep -l "This continues work" "$FAKE_CLAUDE_DIR"/implementer-*.prompt | tail -n 1)"
+check "ready alone: the prompt names the hand-back, which has the last findings" '[ "$RC" -eq 0 ] && grep -q "\.factory-context/handback\.md" "$P" && grep -q "mul ignores the overflow case" "$(last_run_dir)/handback.md"'
+check "neither the verifier nor the guidance gets them" '! grep -q "handback.md" "$FAKE_CLAUDE_DIR"/verifier-*.prompt && ! grep -q "overflow case" "$(last_run_dir)/guidance.md"'
+check "the prompt has the TDD rule for subagents too" 'grep -q "the skill before the first change" "$P" && grep -q "implementer subagent to follow it too" "$P"'
+setup; run leaky-ask; check "the saved reason is scrubbed" 'grep -q "stopped before rounding" "$ST/parked/1/reason.md" && ! grep -q "AKIAABCDEFGHIJKLMNOP" "$ST/parked/1/reason.md"'
+setup; run ask-many; say_on 1 "Half up."; ready_again 1; run ask-many
+check "a long commit list says how many older ones it leaves out" '[ "$RC" -eq 0 ] && grep -q "step 31$" "$FAKE_CLAUDE_DIR/implementer-2.prompt" && ! grep -q "rounding open" "$FAKE_CLAUDE_DIR/implementer-2.prompt" && grep -q "2 older commit(s) not shown" "$FAKE_CLAUDE_DIR/implementer-2.prompt"'
+setup; run ask; say_on 1 "Half up."; ready_again 1
+sed -i.bak "s/^PARKED_SESSION=.*/PARKED_SESSION=sess-dead/" "$ST/parked/1/state.env"; echo "MAX_COST_PER_RUN=0.10" >> "$ST/config.conf"; FAKE_NO_RESUME=1 run ask
+check "over budget in the fresh session: that one is saved, not the dead one" '[ "$RC" -eq 6 ] && grep -q -- "--resume sess-dead" "$FAKE_CLAUDE_DIR/implementer-2.args" && (. "$ST/parked/1/state.env"; [ "$PARKED_REASON" = budget_exceeded ] && [ "$PARKED_SESSION" = sess-fake ])'
+setup; run ask-dirty; rm -rf "$WTD/feat-1"; say_on 1 "Half up."; ready_again 1; run ask-dirty
+check "a worktree folder deleted by hand, still listed by git, is made again" '[ "$RC" -eq 0 ] && grep -q "uncommitted changes are lost" <<<"$OUT"'
 cat > "$W/q.json" <<'JSON'
 {"comments":[
  {"author":{"login":"me"},"createdAt":"2026-01-01T00:00:00Z","body":"Too early."},

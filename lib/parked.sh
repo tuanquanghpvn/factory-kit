@@ -5,7 +5,7 @@
 #
 #   <data>/parked/N/state.env            a feature, or a bug's fix
 #   <data>/bugs/N/investigation.env      a bug's investigation
-# with question.md and summary.md next to either. Bash 3.2 compatible, like common.sh.
+# with question.md, reason.md and summary.md next to either. Bash 3.2 compatible, like common.sh.
 
 # Around the question in the hand-back comment.
 QUESTION_REGION_BEGIN='<!-- factory-question:begin -->'
