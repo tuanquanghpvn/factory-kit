@@ -119,3 +119,24 @@ answers_md() {
            else "## @\(.by) answered, \(.at)\n\n\(.body)" end) | join("\n\n"))
     + (if any(.kind == "answer") then "" else "\n\nNo answer was written on the issue: continue the work." end)'
 }
+
+# answers_pr < array of issue_answers : the same for the pull request, each answer after the
+# question it follows. All of it is quoted: nothing in it can pass for a part of the
+# description, or break it.
+answers_pr() {
+  jq -r '
+    def quoted: sub("\\s+$"; "") | split("\n") | map(if . == "" then ">" else "> " + . end) | join("\n");
+    reduce .[] as $c ({q: null, out: []};
+        if $c.kind == "question" then .q = $c.body
+        else .out += [(if .q then "**Q:**\n\n\(.q | quoted)\n\n" else "" end) + "**A** (@\($c.by)):\n\n\($c.body | quoted)"] | .q = null end)
+    | .out | join("\n\n")'
+}
+
+# answers_test_changes < array of issue_answers : "path<TAB>reason" for each line of an answer
+# that allows an existing test to change, in the form the issue's own list uses.
+answers_test_changes() {
+  local p r
+  while IFS=$'\t' read -r p r; do
+    if valid_test_change_path "$p"; then printf '%s\t%s\n' "$p" "$r"; fi
+  done < <(jq -r '.[] | select(.kind == "answer") | .body' | test_changes_parse 2>/dev/null || true)
+}

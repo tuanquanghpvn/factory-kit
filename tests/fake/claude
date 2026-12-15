@@ -197,6 +197,9 @@ case "$role" in
 FACTORY_IMPLEMENT: status=blocked reason=rounding mode undecided" ;;
       ask:1|ask-twice:1|ask-twice:2) half_impl ;;
       leaky-ask:1) half_impl; reply="$ASK, key AKIAABCDEFGHIJKLMNOP" ;;   # on the status line
+      # An existing test must change: the question has the line that allows it.
+      ask-test:1) half_impl; reply="${ASK/- half up (recommended)/- \`test/add.test.js\`: add now rounds}" ;;
+      ask-test:*) good_impl; echo "// tweaked" >> test/add.test.js; commit "tweak existing test" ;;
       ask-many:1) half_impl; for i in $(seq 1 31); do git commit -q --allow-empty -m "step $i"; done ;;
       ask-dirty:1) half_impl; echo "// draft" > src/draft.js ;;
       ask-dirty:*) if [ -f src/draft.js ]; then touch "$D/draft-seen"; rm -f src/draft.js; fi; good_impl ;;

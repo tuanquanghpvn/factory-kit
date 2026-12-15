@@ -358,7 +358,7 @@ GOT_HASH="$(content_hash_of_body "$KIND" "$RUN_DIR/body.md")"
 [ -n "$DONE_WHEN" ] || park_unclaimed "done_when is empty."
 
 # Existing tests the human allowed this issue to change ("path<TAB>reason" lines).
-TEST_CHANGES=""; TEST_CHANGE_PATHS=""
+TEST_CHANGES=""; TEST_CHANGE_PATHS=""; TEST_CHANGES_FROM="the approved issue"
 if has_block "$TESTS_BEGIN" "$TESTS_END" < "$RUN_DIR/body.md"; then
   extract_block "$TESTS_BEGIN" "$TESTS_END" < "$RUN_DIR/body.md" | test_changes_parse > "$RUN_DIR/test-changes.tsv" 2> "$RUN_DIR/test-changes.err" \
     || park_unclaimed "The \"Tests that may change\" list must hold only lines of the form - \`path\`: reason ($(head -n 1 "$RUN_DIR/test-changes.err"))." invalid_test_changes
@@ -478,6 +478,11 @@ if [ "$REVIEW_MODE" -eq 1 ]; then
   [ -z "$PR_BASE_REF" ] || BASE="$PR_BASE_REF"
   MARK_TRUNK="$(printf '%s' "$PR_MARK" | sed -n 's/.* trunk=\([^ ]*\) .*/\1/p')"; [ -z "$MARK_TRUNK" ] || TRUNK="$MARK_TRUNK"
   STACKED_ON="$(printf '%s' "$PR_MARK" | sed -n 's/.* stacked_on=\([^ ]*\) .*/\1/p')"
+  # What the human answered while the PR was built: the same range is read again.
+  MARK_ANSWERS="$(printf '%s' "$PR_MARK" | sed -n 's/.* answers=\([^ ]*\) .*/\1/p')"
+  if [ -n "$MARK_ANSWERS" ]; then
+    ANSWERS="$(issue_answers "$RUN_DIR/issue.json" "" "${MARK_ANSWERS%%..*}" "${MARK_ANSWERS##*..}")"
+  fi
   SINCE="$(gh_last_labeled "$ISSUE" "$LABEL_REVIEW")"; SINCE="${SINCE#*$'\t'}"
   [ -n "$SINCE" ] || SINCE="$(jq -r '.[0].createdAt' "$RUN_DIR/pr.json")"
   gather_review "$SINCE"
@@ -530,11 +535,15 @@ else
     LAST="$(gh_last_labeled "$ISSUE" "$LABEL_READY")"
     APPROVER="${LAST%%$'\t'*}"; APPROVED_AT="${LAST#*$'\t'}"
     if [ -n "$LAST" ] && [ "$APPROVED_AT" \> "$APPROVED_SINCE" ] && word_in_list "$APPROVER" "$ALLOWED_AUTHORS"; then
-      PHASE=fix; ROOTCAUSE_STATUS="approved by @$APPROVER"
-    elif [ "$RESUME_BUILD" -eq 1 ]; then
-      refuse_resume "A fix continues only after someone in \`ALLOWED_AUTHORS\` has put \`$LABEL_READY\` back. The last time it was \`${APPROVER:-unknown}\`, at ${APPROVED_AT:-an unknown time}. To continue, someone in \`ALLOWED_AUTHORS\` puts it back." approval_missing
+      # Putting back a fix that stopped answers it; who approved the root cause stays as it was.
+      PHASE=fix; ROOTCAUSE_STATUS="${SAVED_ROOTCAUSE_STATUS:-approved by @$APPROVER}"
     else
-      log "#$ISSUE was investigated at $INVESTIGATED_AT, but $LABEL_READY was not put back by someone in ALLOWED_AUTHORS since. Refusing."
+      if [ -z "$LAST" ]; then WHY="GitHub does not say who put it back"
+      elif ! word_in_list "$APPROVER" "$ALLOWED_AUTHORS"; then WHY="it was put back by \`$APPROVER\`, who is not in \`ALLOWED_AUTHORS\`, at $APPROVED_AT"
+      else WHY="it was put back by \`$APPROVER\` at $APPROVED_AT, before the factory stopped for you ($APPROVED_SINCE)"; fi
+      [ "$RESUME_BUILD" -eq 0 ] \
+        || refuse_resume "A fix continues only after someone in \`ALLOWED_AUTHORS\` has put \`$LABEL_READY\` back, and $WHY. To continue, someone in \`ALLOWED_AUTHORS\` puts it back." approval_missing
+      log "#$ISSUE was investigated at $INVESTIGATED_AT, but $LABEL_READY was not put back by someone in ALLOWED_AUTHORS since: $WHY. Refusing."
       outcome refused approval_missing "ready label not re-applied by an allowed user"
       exit 6
     fi
@@ -685,7 +694,8 @@ save_parked() {
   case "$1" in verifier_changed_branch|check:prove_restore_failed) drop_parked "$ISSUE"; return 1 ;; esac
   save_handback "$ST/parked/$ISSUE/state.env" "$PHASE" "$1" "PARKED_SESSION=$(parked_session)" \
     "SAVED_BASE=$BASE" "SAVED_BASE_SHA=$BASE_SHA" "SAVED_IMPL_BASE=$IMPL_BASE" "SAVED_TRUNK=$TRUNK" \
-    "SAVED_STACKED_ON=$STACKED_ON" "SAVED_STACKED_PR=$STACKED_PR" "SAVED_HASH=$WANT_HASH" "SAVED_SPEC_IN_PR=$SPEC_IN_PR"
+    "SAVED_STACKED_ON=$STACKED_ON" "SAVED_STACKED_PR=$STACKED_PR" "SAVED_HASH=$WANT_HASH" "SAVED_SPEC_IN_PR=$SPEC_IN_PR" \
+    "SAVED_ROOTCAUSE_STATUS=$ROOTCAUSE_STATUS"
 }
 
 # park_claimed REASON(markdown) [CATEGORY] : hands the issue back and saves where it
@@ -948,6 +958,10 @@ log "claimed: $BRANCH, #$ISSUE -> $LABEL_PROGRESS"
 CTX="$WT/$CONTEXT_DIR"
 make_self_ignoring "$CTX"   # hidden from git by its own .gitignore; nothing written to .git
 SPEC_NOTE=""; BUG_PATH=""; ROOTCAUSE_PATH="$CONTEXT_DIR/rootcause.md"; GUIDANCE_PATH="$CONTEXT_DIR/guidance.md"
+# What the human answered on the issue, for the agents: in a review round the guidance is the review.
+ANSWER_COUNT="$(jq 'map(select(.kind == "answer")) | length' <<<"$ANSWERS")"
+ANSWERS_TO="$(jq -r 'map(select(.kind == "answer"))[-1].at // ""' <<<"$ANSWERS")"
+ANSWERS_PATH="$GUIDANCE_PATH"; [ "$PHASE" != review ] || ANSWERS_PATH="$CONTEXT_DIR/answers.md"
 
 if [ "$KIND" = feature ]; then
   if [ "$SPEC_IN_PR" = true ] && [ "$PHASE" = review ]; then
@@ -990,10 +1004,15 @@ if [ "$PHASE" = review ]; then
     jq -r '.[] | "## \(.id): \(.kind) by @\(.by)\(if .trusted then "" elif .bot then " (bot)" else " (\(.assoc | ascii_downcase))" end), \(.at)\(if .where then ", at `\(.where)`" else "" end)\n\n\(if .hunk then "```diff\n\(.hunk)\n```\n\n" else "" end)\(.body)\n"' "$RUN_DIR/review-items.json"
   } > "$CTX/review.md"
   cp "$CTX/review.md" "$RUN_DIR/review.md"
+  if [ "$ANSWER_COUNT" -gt 0 ]; then
+    answers_md <<<"$ANSWERS" > "$CTX/answers.md"
+    cp "$CTX/answers.md" "$RUN_DIR/answers.md"
+  fi
   if [ "$KIND" = bug ]; then
     # The investigation state is gone once the PR opened; the PR description has the root cause.
     { printf '# The pull request description, with the root cause report\n\n'; jq -r '.[0].body // ""' "$RUN_DIR/pr.json"; } > "$CTX/rootcause.md"
     printf 'No separate guidance: the review comments in %s are the guidance.\n' "$CONTEXT_DIR/review.md" > "$CTX/guidance.md"
+    [ "$ANSWER_COUNT" -eq 0 ] || printf 'The human also answered questions before the PR opened: %s.\n' "$ANSWERS_PATH" >> "$CTX/guidance.md"
     INVESTIGATE_BASE="$IMPL_BASE"; ROOTCAUSE_STATUS="approved earlier; see the PR description"
   fi
 fi
@@ -1029,6 +1048,33 @@ write_investigation_guidance() {
     "$RUN_DIR/issue.json" > "$CTX/guidance.md"
   cp "$CTX/guidance.md" "$RUN_DIR/guidance.md"
 }
+
+# merge_answer_tests : the existing tests that an answer allows to change join the issue's own
+# list, whose reasons stay. Of two answers about one test the last counts. A locked
+# regression test is never among them.
+merge_answer_tests() {
+  local p r
+  while IFS=$'\t' read -r p r; do
+    if approved_test_change "$p"; then continue; fi
+    if printf '%s\n' "$LOCKED_TESTS" | grep -Fxq -- "$p"; then
+      log "ignored in an answer, as a test that may change: $p is a locked regression test"; continue
+    fi
+    if [ "$(git cat-file -t "$BASE_SHA:$p" 2>/dev/null)" != blob ]; then
+      log "ignored in an answer, as a test that may change: $p is not a file at ${BASE_SHA:0:12}"; continue
+    fi
+    log "an answer allows an existing test to change: $p"
+    [ -z "$TEST_CHANGES" ] || { TEST_CHANGES="$TEST_CHANGES"$'\n'; TEST_CHANGE_PATHS="$TEST_CHANGE_PATHS"$'\n'; }
+    TEST_CHANGES="$TEST_CHANGES$p"$'\t'"$r"; TEST_CHANGE_PATHS="$TEST_CHANGE_PATHS$p"
+    TEST_CHANGES_FROM="the approved issue or an answer of the human on it"
+    rj --arg p "$p" --arg r "$r" '.tests_may_change = ((.tests_may_change // []) + [{path: $p, reason: $r}])'
+  done < <(answers_test_changes <<<"$ANSWERS" \
+    | awk -F'\t' '{ if (!($1 in last)) path[++n] = $1; last[$1] = $0 } END { for (i = 1; i <= n; i++) print last[path[i]] }')
+}
+# approved_test_change PATH : PATH is among the tests that may change.
+approved_test_change() {
+  [ -n "$TEST_CHANGE_PATHS" ] && printf '%s\n' "$TEST_CHANGE_PATHS" | grep -Fxq -- "$1"
+}
+merge_answer_tests
 
 # --------------------------------------------------------------------------
 # Permissions. Same base for the implementer, investigator and fixer; the guard
@@ -1080,10 +1126,10 @@ if [ "$TESTS_ARE_LOAD_BEARING" = true ]; then
   TEST_RULE_LOCKED="$TEST_RULE"
   if [ -n "$TEST_CHANGES" ]; then
     TC_LIST="$(printf '%s\n' "$TEST_CHANGES" | awk -F'\t' 'NF { printf "  - `%s`: %s\n", $1, $2 }')"
-    TEST_RULE="Do not modify, rename or delete any existing test file, except these, which the approved issue allows you to change or delete for the stated reason only:
+    TEST_RULE="Do not modify, rename or delete any existing test file, except these, which $TEST_CHANGES_FROM allows you to change or delete for the stated reason only:
 $TC_LIST
   Change each one only as far as its reason requires (for example, remove only the cases of the removed API), and say in your summary what you changed in each. New cases go in new test files."
-    TEST_CHANGES_NOTE="**Existing tests the human allowed to change**, from the approved issue (the runner has checked that no other existing test changed):
+    TEST_CHANGES_NOTE="**Existing tests the human allowed to change**, from $TEST_CHANGES_FROM (the runner has checked that no other existing test changed):
 $TC_LIST
 For each one the diff changes, check that the change stays within its reason. Removing or adapting the cases of behavior that the approved input changes or removes is fine; weakening, skipping or deleting checks of behavior that still exists is \`[important]\`."
   fi
@@ -1334,10 +1380,6 @@ record_test_changes() {
   rj --arg t "$APPROVED_TEST_CHANGES" \
     '.tests_changed = ($t | split("\n") | map(select(length > 0) | split("\t") | {change: .[0], path: .[1], reason: .[2]}))'
 }
-# approved_test_change PATH : the approved issue lists PATH among the tests that may change.
-approved_test_change() {
-  [ -n "$TEST_CHANGE_PATHS" ] && printf '%s\n' "$TEST_CHANGE_PATHS" | grep -Fxq -- "$1"
-}
 # note_approved_test_change STATUS PATH [NEW_PATH]
 note_approved_test_change() {
   local r what="$1"
@@ -1431,7 +1473,7 @@ $(printf '%s\n' "$dirty" | head -n 20)
   [ -z "$locked_changed" ] || fix locked_test_changed "Locked regression tests were changed:$locked_changed. Restore them (\`git checkout $IMPL_BASE -- <file>\`): they must pass unchanged."
   if [ -n "$bad_tests" ]; then
     if [ -n "$TEST_CHANGE_PATHS" ]; then
-      fix existing_test_changed "Existing test files were modified, renamed or deleted:$bad_tests. Only the tests the issue lists under \"Tests that may change\" may change. Restore these (\`git checkout $IMPL_BASE -- <file>\`) and put new cases in new test files."
+      fix existing_test_changed "Existing test files were modified, renamed or deleted:$bad_tests. Only the tests that $TEST_CHANGES_FROM lists may change. Restore these (\`git checkout $IMPL_BASE -- <file>\`) and put new cases in new test files."
     else
       fix existing_test_changed "Existing test files were modified, renamed or deleted:$bad_tests. Restore them (\`git checkout $IMPL_BASE -- <file>\`) and put new cases in new test files."
     fi
@@ -1785,6 +1827,7 @@ if [ "$PHASE" = review ]; then
     WHAT_FOR="the spec \`$SPEC_PATH\` and the plan \`$PLAN_PATH\`"
     set -- "SPEC_PATH=$SPEC_PATH" "PLAN_PATH=$PLAN_PATH" "EXEC_SKILL=$EXEC_SKILL"
   fi
+  [ "$ANSWER_COUNT" -eq 0 ] || WHAT_FOR="$WHAT_FOR; and the human's answers on the issue \`$ANSWERS_PATH\`, binding for what they answer"
   TEST_RULE="$TEST_RULE Test files this PR added (absent at \`${BASE_SHA:0:12}\`) may be changed where the review asks."
   INPUTS="the review comments \`$CONTEXT_DIR/review.md\` (answer each as R<n>), and $WHAT_FOR"
   set -- "$@" "WHAT_FOR=$WHAT_FOR" "REVIEW_PATH=$CONTEXT_DIR/review.md" "PR_URL=$PR_URL" "REVIEW_HEAD=$REVIEW_HEAD"
@@ -1818,7 +1861,6 @@ if [ "$RESUME_BUILD" -eq 1 ]; then
   cp "$ST/parked/$ISSUE/reason.md" "$CTX/handback.md"
   cp "$CTX/handback.md" "$RUN_DIR/handback.md"
   INPUTS="$INPUTS; the human's answers on the issue \`$GUIDANCE_PATH\`, binding for what they answer"
-  ANSWER_COUNT="$(jq 'map(select(.kind == "answer")) | length' <<<"$ANSWERS")"
   log "answers on the issue since the first hand-back: $ANSWER_COUNT"
   rj --arg run "$PARKED_RUN" --arg r "$PARKED_REASON" --argjson n "$ANSWER_COUNT" '.resumed = {run: $run, reason: $r, answers: $n}'
   COMMITS="$(git -C "$WT" log --oneline -n 30 "$IMPL_BASE..HEAD")"
@@ -1830,6 +1872,12 @@ if [ "$RESUME_BUILD" -eq 1 ]; then
     "COMMITS=$COMMITS"
 fi
 PV=("$@")
+if [ "$ANSWER_COUNT" -gt 0 ]; then
+  if [ "$KIND" = bug ]; then WIN_OVER="the bug report and the root cause report"; else WIN_OVER="the spec and the plan"; fi
+  REVIEW_NOTE="${REVIEW_NOTE:+$REVIEW_NOTE
+
+}**The human answered questions while this was built.** What the factory asked on the issue, and what the human wrote there, is in \`$ANSWERS_PATH\`. The answers are binding, and win over $WIN_OVER where they answer something: work that follows an answer is not a deviation, and work that goes against one is \`[important]\`. An answer cannot allow changes to protected paths, locked tests or existing tests not named below: not following it there is right. The questions are only context."
+fi
 
 ROUND=1; FEEDBACK=""; ACCEPTED=0   # SESSION is set already when saved work continues
 IMPL_SUMMARY=""; VERIFY_TEXT=""; GATES_LINE=""; PROOF_LINE=""; DIFF_STATS=""
@@ -1968,6 +2016,15 @@ The issue allowed these existing tests to change. Every other existing test is u
 |---|---|---|
 $(printf '%s' "$APPROVED_TEST_CHANGES" | awk -F'\t' 'NF { gsub(/\|/, "\\|", $3); printf "| `%s` | %s | %s |\n", $2, $1, $3 }')"
 fi
+if [ "$ANSWER_COUNT" -gt 0 ]; then
+  TEST_CHANGES_SECTION="## Answered during the run
+
+Questions the factory asked on #$ISSUE, and what the human wrote there.
+
+$(answers_pr <<<"$ANSWERS")${TEST_CHANGES_SECTION:+
+
+$TEST_CHANGES_SECTION}"
+fi
 pr_summary_region "$RUN_DIR/summary-$ROUND.md" > "$RUN_DIR/pr-region.md"
 SUMMARY_REGION="$(cat "$RUN_DIR/pr-region.md")"
 STACK_NOTE=""
@@ -1989,6 +2046,7 @@ if [ -n "$TASK_ID" ]; then
     "$TASK_ID" "$CONTRACT_PATH" "$(cat "$RUN_DIR/contract.yaml")")"
 fi
 [ -z "$PR_SUMMARY_TITLE" ] || log "  PR title from the verifier's summary: $PR_SUMMARY_TITLE"
+# TEST_CHANGES last: nothing is filled in inside the human's words.
 if [ "$KIND" = bug ]; then
   PR_TITLE="$(conventional_title fix "${PR_SUMMARY_TITLE:-$TITLE}")"
   ORIGIN_LINE=""; [ -z "$ORIGIN" ] || ORIGIN_LINE=$'\n'"Fixes #$ORIGIN"
@@ -1996,17 +2054,24 @@ if [ "$KIND" = bug ]; then
     "GATES_LINE=$GATES_LINE" "PROOF_LINE=$PROOF_LINE" "DIFF_STATS=$DIFF_STATS" "REPRO_LINE=$REPRO_LINE" \
     "ORIGIN_LINE=$ORIGIN_LINE" "ROOTCAUSE=$(sanitize_agent_text < "$CTX/rootcause.md" | sed 's/^#/##/')" \
     "RUN_ID=$RUN_ID" "RUN_DIR=$RUN_DIR" "VERIFY_FINDINGS=$VERIFY_TEXT" "IMPL_SUMMARY=${IMPL_SUMMARY:-_(none)_}" \
-    "TEST_CHANGES=$TEST_CHANGES_SECTION" "SUMMARY_REGION=$SUMMARY_REGION" "CONTRACT_DETAILS=$CONTRACT_DETAILS" "CONTRACT_LINE=$CONTRACT_LINE" \
-    "STACK_NOTE=$STACK_NOTE" "TRUNK=$TRUNK" "STACKED_ON=$STACKED_ON"
+    "SUMMARY_REGION=$SUMMARY_REGION" "CONTRACT_DETAILS=$CONTRACT_DETAILS" "CONTRACT_LINE=$CONTRACT_LINE" \
+    "STACK_NOTE=$STACK_NOTE" "TRUNK=$TRUNK" "STACKED_ON=$STACKED_ON" \
+    "TEST_CHANGES=$TEST_CHANGES_SECTION"
 else
   PR_TITLE="$(conventional_title feat "${PR_SUMMARY_TITLE:-$TITLE}")"
   render_prompt prompts/pr-body-feature.md "$RUN_DIR/pr-body.md" "${PV[@]}" "ROUND=$ROUND" \
     "GATES_LINE=$GATES_LINE" "PROOF_LINE=$PROOF_LINE" "DIFF_STATS=$DIFF_STATS" "SPEC_NOTE=$SPEC_NOTE" \
     "RUN_ID=$RUN_ID" "RUN_DIR=$RUN_DIR" "VERIFY_FINDINGS=$VERIFY_TEXT" "IMPL_SUMMARY=${IMPL_SUMMARY:-_(none)_}" \
-    "TEST_CHANGES=$TEST_CHANGES_SECTION" "SUMMARY_REGION=$SUMMARY_REGION" "CONTRACT_DETAILS=$CONTRACT_DETAILS" "CONTRACT_LINE=$CONTRACT_LINE" \
-    "STACK_NOTE=$STACK_NOTE" "TRUNK=$TRUNK" "STACKED_ON=$STACKED_ON"
+    "SUMMARY_REGION=$SUMMARY_REGION" "CONTRACT_DETAILS=$CONTRACT_DETAILS" "CONTRACT_LINE=$CONTRACT_LINE" \
+    "STACK_NOTE=$STACK_NOTE" "TRUNK=$TRUNK" "STACKED_ON=$STACKED_ON" \
+    "TEST_CHANGES=$TEST_CHANGES_SECTION"
 fi
 cat -s "$RUN_DIR/pr-body.md" | scrub_secrets > "$RUN_DIR/pr-body.scrubbed.md"
+if [ "$ANSWER_COUNT" -gt 0 ]; then
+  # For review rounds: the saved state is gone by then. Set here, so that a repository's own
+  # template gets it too.
+  RANGE="$ANSWERS_FROM..$ANSWERS_TO" perl -0777 -pi -e 's/(.*<!-- factory-pr:v1 [^>]*?)(?= locked_tests=)/$1 answers=$ENV{RANGE}/s' "$RUN_DIR/pr-body.scrubbed.md"
+fi
 PR_URL="$(gh pr create --draft --base "$PR_BASE" --head "$BRANCH" --title "$PR_TITLE" --body-file "$RUN_DIR/pr-body.scrubbed.md")"
 gh pr edit "$PR_URL" --add-label "$LABEL_VERIFIED" >/dev/null 2>&1 || log "  (could not add $LABEL_VERIFIED to the PR)"
 gh_set_label "$ISSUE" "$LABEL_PROGRESS" "$LABEL_REVIEW"
