@@ -1,6 +1,6 @@
 # Answer a handed-back issue and continue where it stopped
 
-Date: 2026-12-15. Status: draft, waiting for approval. Target release: 4.1.0.
+Date: 2026-12-15. Status: approved 2026-12-15. Target release: 4.1.0.
 
 ## Intent
 
