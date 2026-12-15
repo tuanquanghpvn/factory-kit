@@ -15,7 +15,7 @@
 #                issue waits in factory:fix-review until you put
 #                factory:ready-to-implement back (that is the approval).
 #   fix          fix at the root cause with the regression test locked -> checks ->
-#                fresh verifier -> draft PR "fix: ..."
+#                fresh verifier -> draft PR "fix: ...". Handed back, it continues like a feature.
 # Review (an open draft PR whose issue you labeled factory:changes-requested):
 #   address your review comments on the same branch with
 #   superpowers:receiving-code-review -> checks -> fresh verifier -> push to the PR
@@ -436,6 +436,19 @@ gather_review() {
     | sort_by(.at) | to_entries | map(.value + {id: "R\(.key + 1)"})' > "$RUN_DIR/review-items.json"
 }
 
+# load_parked [AT] : the saved state of a handed-back feature or fix, to continue it on the
+# base it was built on, whatever its dependencies and the configuration say now. Answers
+# count from AT, or from its first hand-back.
+load_parked() {
+  # shellcheck source=/dev/null
+  . "$ST/parked/$ISSUE/state.env"   # PARKED_* FIRST_* SAVED_*, see save_parked
+  RESUME_BUILD=1
+  BASE="$SAVED_BASE"; TRUNK="$SAVED_TRUNK"; STACKED_ON="$SAVED_STACKED_ON"; STACKED_PR="$SAVED_STACKED_PR"
+  SPEC_IN_PR="$SAVED_SPEC_IN_PR"
+  ANSWERS_FROM="$(answers_from "$RUN_DIR/issue.json" "$FIRST_RUN" "${1:-$FIRST_AT}")"
+  ANSWERS="$(issue_answers "$RUN_DIR/issue.json" "" "$ANSWERS_FROM")"
+}
+
 if [ "$REVIEW_MODE" -eq 1 ]; then
   PHASE=review
   if [ "$KIND" = feature ]; then BRANCH="${FEATURE_BRANCH_PREFIX}${ISSUE}"; WT="$FACTORY_WORKTREES/feat-$ISSUE"
@@ -485,15 +498,7 @@ elif [ "$KIND" = feature ]; then
   PHASE=feature
   BRANCH="${FEATURE_BRANCH_PREFIX}${ISSUE}"; WT="$FACTORY_WORKTREES/feat-$ISSUE"
   if [ -f "$ST/parked/$ISSUE/state.env" ]; then
-    # Handed back earlier: it continues on the base it was built on, whatever its
-    # dependencies and the configuration say now.
-    # shellcheck source=/dev/null
-    . "$ST/parked/$ISSUE/state.env"   # PARKED_* FIRST_* SAVED_*, see save_parked
-    RESUME_BUILD=1
-    BASE="$SAVED_BASE"; TRUNK="$SAVED_TRUNK"; STACKED_ON="$SAVED_STACKED_ON"; STACKED_PR="$SAVED_STACKED_PR"
-    SPEC_IN_PR="$SAVED_SPEC_IN_PR"
-    ANSWERS_FROM="$(answers_from "$RUN_DIR/issue.json" "$FIRST_RUN" "$FIRST_AT")"
-    ANSWERS="$(issue_answers "$RUN_DIR/issue.json" "" "$ANSWERS_FROM")"
+    load_parked
   # The tasks it depends on: merged (build on the trunk), an open PR (build on top of
   # it: a stacked PR), or not ready (wait; nothing is claimed).
   elif [ -n "$DEPENDS_ON" ]; then
@@ -514,11 +519,20 @@ else
   if [ -f "$BUG_DIR/state.env" ]; then
     # shellcheck source=/dev/null
     . "$BUG_DIR/state.env"   # INVESTIGATED_SHA INVESTIGATED_AT INVESTIGATE_BASE SAVED_BASE_SHA LOCKED_TESTS REPRO_LINE
+    APPROVED_SINCE="$INVESTIGATED_AT"
+    if [ -f "$ST/parked/$ISSUE/state.env" ]; then
+      # The fix was handed back. What steered it before that stays in, so answers count from
+      # the root cause; with this Mac's clock ahead, from GitHub's time of the hand-back.
+      load_parked "$INVESTIGATED_AT"
+      APPROVED_SINCE="$ANSWERS_FROM"
+    fi
     # The approval is you putting the ready label back after the investigation.
     LAST="$(gh_last_labeled "$ISSUE" "$LABEL_READY")"
     APPROVER="${LAST%%$'\t'*}"; APPROVED_AT="${LAST#*$'\t'}"
-    if [ -n "$LAST" ] && [ "$APPROVED_AT" \> "$INVESTIGATED_AT" ] && word_in_list "$APPROVER" "$ALLOWED_AUTHORS"; then
+    if [ -n "$LAST" ] && [ "$APPROVED_AT" \> "$APPROVED_SINCE" ] && word_in_list "$APPROVER" "$ALLOWED_AUTHORS"; then
       PHASE=fix; ROOTCAUSE_STATUS="approved by @$APPROVER"
+    elif [ "$RESUME_BUILD" -eq 1 ]; then
+      refuse_resume "A fix continues only after someone in \`ALLOWED_AUTHORS\` has put \`$LABEL_READY\` back. The last time it was \`${APPROVER:-unknown}\`, at ${APPROVED_AT:-an unknown time}. To continue, someone in \`ALLOWED_AUTHORS\` puts it back." approval_missing
     else
       log "#$ISSUE was investigated at $INVESTIGATED_AT, but $LABEL_READY was not put back by someone in ALLOWED_AUTHORS since. Refusing."
       outcome refused approval_missing "ready label not re-applied by an allowed user"
@@ -850,7 +864,7 @@ if [ "$PHASE" = review ]; then
   BASE_SHA="${MARK_BASE_SHA:-$IMPL_BASE}"
   git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null || BASE_SHA="$IMPL_BASE"
   log "revising PR $PR_URL from ${REVIEW_HEAD:0:12} (change starts at ${IMPL_BASE:0:12})"
-elif [ "$PHASE" = fix ]; then
+elif [ "$PHASE" = fix ] && [ "$RESUME_BUILD" -eq 0 ]; then
   take_lock
   BASE_SHA="$SAVED_BASE_SHA"
   git show-ref --verify --quiet "refs/heads/$BRANCH" \
@@ -1777,12 +1791,18 @@ if [ "$PHASE" = review ]; then
   REVIEW_NOTE="**This change addresses the human's review of the draft PR.** Their comments are in \`$CONTEXT_DIR/review.md\`, and the author's one-line response to each in \`$CONTEXT_DIR/review-responses.md\` (the only part of the author's account you get, so you can judge what was declined). Also check: every item marked fixed is actually fixed, correctly, with a test where behavior changed; every item declined has a sound technical reason, and a weak reason for not doing what the human asked is \`[important]\`; nothing changed beyond what the comments ask. Review the whole PR (\`git diff $IMPL_BASE..HEAD\`), not only this round (\`git diff $REVIEW_HEAD..HEAD\`)."
 elif [ "$PHASE" = fix ]; then
   cp "$BUG_DIR/rootcause.md" "$CTX/rootcause.md"
-  write_guidance "$INVESTIGATED_AT"
   LOCKED_LIST="$(printf '%s' "$LOCKED_TESTS" | sed 's/.*/`&`/' | paste -sd ',' - | sed 's/,/, /g')"
   ROLE=fixer; FIRST_TPL=prompts/bug-fix.md; VERIFY_TPL=prompts/verify-bug.md
-  INPUTS="the bug report \`$BUG_PATH\`, the root cause report \`$ROOTCAUSE_PATH\`, the guidance \`$GUIDANCE_PATH\`; the locked regression tests $LOCKED_LIST must pass unchanged"
+  INPUTS="the bug report \`$BUG_PATH\`, the root cause report \`$ROOTCAUSE_PATH\`"
+  if [ "$RESUME_BUILD" -eq 0 ]; then   # else the answers below are the guidance
+    write_guidance "$INVESTIGATED_AT"
+    INPUTS="$INPUTS, the guidance \`$GUIDANCE_PATH\`"
+  fi
+  INPUTS="$INPUTS; the locked regression tests $LOCKED_LIST must pass unchanged"
   set -- "BUG_PATH=$BUG_PATH" "ROOTCAUSE_PATH=$ROOTCAUSE_PATH" "GUIDANCE_PATH=$GUIDANCE_PATH" \
     "ROOTCAUSE_STATUS=$ROOTCAUSE_STATUS" "LOCKED_TESTS=$LOCKED_LIST" "INVESTIGATE_BASE=$INVESTIGATE_BASE"
+  METHOD="Continue the fix with \`superpowers:systematic-debugging\`, Phase 4, steps 2 to 5: a single fix at the root cause, no bundled refactoring, with the locked regression tests as your failing tests. If a fix does not work, return to the evidence before trying another. After three more failed fixes, stop (\`blocked\`, with a reason that starts with \`architecture:\`): the skill treats that as an architecture question for the human. Remove any temporary logging before you finish."
+  [ "$RESUME_BUILD" -eq 0 ] || set -- "$@" "TEST_RULE=Do not modify the locked regression tests $LOCKED_LIST. $TEST_RULE"   # as prompts/bug-fix.md says
 else
   ROLE=implementer; FIRST_TPL=prompts/feature-implement.md; VERIFY_TPL=prompts/verify-feature.md
   INPUTS="the spec \`$SPEC_PATH\` and the plan \`$PLAN_PATH\`"
@@ -1951,7 +1971,16 @@ fi
 pr_summary_region "$RUN_DIR/summary-$ROUND.md" > "$RUN_DIR/pr-region.md"
 SUMMARY_REGION="$(cat "$RUN_DIR/pr-region.md")"
 STACK_NOTE=""
+PR_BASE="$BASE"
 if [ -n "$STACKED_ON" ]; then
+  # Its branch can be gone when the work waited for an answer: that pull request merged.
+  rc=0; git ls-remote --exit-code --heads origin "refs/heads/$STACKED_ON" >/dev/null 2>&1 || rc=$?
+  [ "$rc" -ne 2 ] || PR_BASE="$TRUNK"   # 2: no such branch; anything else is git's own trouble
+fi
+if [ "$PR_BASE" != "$BASE" ]; then
+  log "\`$STACKED_ON\` is gone from origin: the pull request targets $TRUNK, and factory restack moves it there"
+  STACK_NOTE="**Stacked on ${STACKED_PR:-\`$STACKED_ON\`}**: its branch \`$STACKED_ON\` is gone from origin, so this one targets \`$TRUNK\`. It can show changes of that pull request too, until \`factory restack\` (the watch runs it) moves it."
+elif [ -n "$STACKED_ON" ]; then
   STACK_NOTE="**Stacked on ${STACKED_PR:-\`$STACKED_ON\`}**: merge that pull request first. This one targets its branch \`$STACKED_ON\` and shows only its own changes; once it merges, \`factory restack\` (the watch runs it) moves this one onto \`$TRUNK\`."
 fi
 CONTRACT_DETAILS=""
@@ -1978,7 +2007,7 @@ else
     "STACK_NOTE=$STACK_NOTE" "TRUNK=$TRUNK" "STACKED_ON=$STACKED_ON"
 fi
 cat -s "$RUN_DIR/pr-body.md" | scrub_secrets > "$RUN_DIR/pr-body.scrubbed.md"
-PR_URL="$(gh pr create --draft --base "$BASE" --head "$BRANCH" --title "$PR_TITLE" --body-file "$RUN_DIR/pr-body.scrubbed.md")"
+PR_URL="$(gh pr create --draft --base "$PR_BASE" --head "$BRANCH" --title "$PR_TITLE" --body-file "$RUN_DIR/pr-body.scrubbed.md")"
 gh pr edit "$PR_URL" --add-label "$LABEL_VERIFIED" >/dev/null 2>&1 || log "  (could not add $LABEL_VERIFIED to the PR)"
 gh_set_label "$ISSUE" "$LABEL_PROGRESS" "$LABEL_REVIEW"
 STAGE="done"

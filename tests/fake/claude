@@ -200,6 +200,8 @@ FACTORY_IMPLEMENT: status=blocked reason=rounding mode undecided" ;;
       ask-many:1) half_impl; for i in $(seq 1 31); do git commit -q --allow-empty -m "step $i"; done ;;
       ask-dirty:1) half_impl; echo "// draft" > src/draft.js ;;
       ask-dirty:*) if [ -f src/draft.js ]; then touch "$D/draft-seen"; rm -f src/draft.js; fi; good_impl ;;
+      # Stops after pow is committed; nothing is left to do then (a marker: task 1 used call 1).
+      pow-ask:*) if [ ! -e "$D/pow-asked" ]; then pow_impl; touch "$D/pow-asked"; reply="$ASK"; fi ;;
       ask-broken:1) half_impl; echo broken > "$(git rev-parse --git-dir)/index" ;;   # git cannot read the worktree any more
       protected:*) good_impl; mkdir -p .github/workflows; echo "on: push" > .github/workflows/x.yml; commit "ci" ;;
       big:*) good_impl; seq 1 600 | sed 's/^/\/\/ line /' >> src/math.js; commit "big" ;;
@@ -250,6 +252,12 @@ FACTORY_IMPLEMENT: status=done"
     case "$SC:$n" in
       bug-fix-edits-locked:1) good_fix; echo "// loosened" >> test/add-strings.test.js; commit "loosen test" ;;
       bug-fix-edits-locked:*) git checkout -q HEAD~2 -- test/add-strings.test.js 2>/dev/null || true; commit "restore test"; good_fix ;;
+      bug-fix-ask:1) echo "// strings arrive here from forms" >> src/math.js; commit "fix: note where strings come from"
+        reply="Found the place, stopped before the fix.
+FACTORY_QUESTION: begin
+Should empty strings count as 0?
+FACTORY_QUESTION: end
+FACTORY_IMPLEMENT: status=blocked reason=empty strings undecided" ;;
       *) good_fix ;;
     esac ;;
   reviewer|reader)   # factory-code-review: trusted (may run code) or read-only

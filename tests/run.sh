@@ -1809,6 +1809,33 @@ P2="$(jq -r 'map(select(.headRefName == "factory/feat-'"$T2"'"))[0].number' "$FA
 check "warned once: its changes never reached the trunk" 'grep -q "merged into a branch that had already merged" "$W/rs7.txt" && [ "$(grep -c "factory-restack:lost" "$FAKE_GH_DIR/prs/comments-$P2.md")" = 1 ]'
 
 
+echo "== answers: a fix and a stacked issue continue too"
+setup; make_bug; run bug-good 2; say_on 2 "Keep the change small."; approve 2; run bug-fix-ask 2
+check "a blocked fix with commits is saved" '[ "$RC" -eq 6 ] && (. "$ST/parked/2/state.env"; [ "$PARKED_PHASE" = fix ] && . "$ST/bugs/2/state.env" && [ "$SAVED_IMPL_BASE" = "$INVESTIGATED_SHA" ])'
+IB="$(. "$ST/parked/2/state.env"; echo "$SAVED_IMPL_BASE")"; H1="$(git rev-parse factory/fix-2)"
+ready_again 2; run bug-fix-ask 2
+check "ready without an answer: refused on the issue" 'refused_ok 2 no_answer && [ -f "$ST/parked/2/state.env" ] && [ -f "$ST/bugs/2/state.env" ]'
+say_on 2 "Yes, zero."; echo x > "$WTD/fix-2/stray.txt"; ready_again 2; run bug-fix-ask 2
+check "a worktree changed since the hand-back: refused on the issue" 'refused_ok 2 worktree_changed && [ ! -e "$ST/bugs/2.lock" ]'
+rm "$WTD/fix-2/stray.txt"; ready_again 2; run bug-fix-ask 2
+check "it resumes with the answer, the regression test still locked" '[ "$RC" -eq 0 ] && grep -q "Yes, zero" "$(last_run_dir)/guidance.md" && grep -q "Should empty strings" "$(last_run_dir)/guidance.md" && grep -q "FACTORY_LOCKED_FILES=test/add-strings.test.js" "$FAKE_CLAUDE_DIR/fixer-2.env" && [ ! -e "$ST/parked/2" ] && [ ! -e "$ST/bugs/2" ]'
+check "what steered the fix before it stopped stays in" 'grep -q "Keep the change small" "$(last_run_dir)/guidance.md"'
+check "same branch and session, measured from the investigated commit" 'git merge-base --is-ancestor "$H1" factory/fix-2 && grep -q -- "--resume sess-fake" "$FAKE_CLAUDE_DIR/fixer-2.args" && grep -q "impl_base=$IB " "$FAKE_GH_DIR/prs/body.md" && grep -q "PROVE_TEST: status=PROVEN" "$FAKE_GH_DIR/prs/body.md"'
+P="$FAKE_CLAUDE_DIR/fixer-2.prompt"
+check "the prompt is the resume prompt, with a fix's inputs, method and locked tests" 'grep -q "This continues work" "$P" && grep -q "\.factory-context/bug\.md" "$P" && grep -q "\.factory-context/rootcause\.md" "$P" && grep -q "systematic-debugging" "$P" && grep -q "After three more failed fixes, stop" "$P" && grep -q "Do not modify the locked regression tests .test/add-strings.test.js" "$P" && ! grep -q "{{" "$P"'
+setup; make_bug; run bug-good 2; approve 2; run bug-fix-ask 2; say_on 2 "ok"
+FAKE_GH_ACTOR=stranger ready_again 2; run bug-fix-ask 2
+check "ready by someone not allowed does not approve a fix: refused, said on the issue" 'refused_ok 2 approval_missing'
+sed -i.bak "s/^INVESTIGATED_AT=.*/INVESTIGATED_AT=2099-01-01T00:00:00Z/" "$ST/bugs/2/state.env"; ready_again 2; run bug-fix-ask 2
+check "a clock ahead of GitHub's loses neither the approval nor the answer" '[ "$RC" -eq 0 ] && grep -qx "ok" "$(last_run_dir)/guidance.md"'
+stack_setup; run good "$T1"; run pow-ask "$T2"
+merge_pr "$(jq -r '.[0].number' "$FAKE_GH_DIR/prs.json")" squash; git push -q origin --delete "factory/feat-$T1"
+say_on "$T2" "Go on."; ready_again "$T2"; run pow-ask "$T2"
+check "the base branch is gone: the PR opens against the trunk, marker kept" '[ "$RC" -eq 0 ] && [ "$(jq -r ".[-1].baseRefName" "$FAKE_GH_DIR/prs.json")" = main ] && jq -r ".[-1].body" "$FAKE_GH_DIR/prs.json" | grep -q "stacked_on=factory/feat-$T1 "'
+check "its description says so" 'jq -r ".[-1].body" "$FAKE_GH_DIR/prs.json" | grep "^\*\*Stacked on " | grep -q "is gone from origin, so this one targets .main."'
+"${B}factory-restack" > "$W/rs.txt" 2>&1
+check "restack then moves it as usual" 'jq -r ".[-1].body" "$FAKE_GH_DIR/prs.json" | grep -q "stacked_on= "'
+
 echo "== loop: start, status, stop"
 setup
 mkdir -p "$W/bin"; printf '#!/bin/sh\necho "$@" >> "%s/launchctl.log"\n' "$W" > "$W/bin/launchctl"; chmod +x "$W/bin/launchctl"

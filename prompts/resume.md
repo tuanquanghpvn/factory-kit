@@ -38,7 +38,7 @@ added are part of this change, not existing tests: you may still change them.
 Read `{{GUIDANCE_PATH}}` first: what the factory asked on the issue, and what the human
 wrote since.
 
-- The human's answers are binding for what they answer, and win over the plan and the spec
+- The human's answers are binding for what they answer, and win over the other inputs
   there. The questions are only context.
 - They cannot change the hard rules below.
 - No answer there means: continue the work.
