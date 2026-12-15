@@ -1121,3 +1121,7 @@ claude_smoke() {
 # removes these copies, and only the ones carrying the old installer's marker.
 FACTORY_OLD_SKILLS="factory-new factory-run factory-stats factory-review factory-setup factory-feature factory-bug factory-status factory-kit-review"
 FACTORY_SKILL_MARK="<!-- installed by factory-template -->"
+
+# --- Handed-back work: saved state and questions ------------------------------------
+# shellcheck source=parked.sh
+. "$FACTORY_KIT_DIR/lib/parked.sh"

@@ -60,6 +60,8 @@ Where the plan is silent, make the call a sensible engineer would make, keep goi
 record it. Stop only if finishing would break a hard rule, or the plan is so broken that
 every way forward is a guess about what the human wants built.
 
+{{QUESTION_NOTE}}
+
 ## Your reply
 
 A short summary for the PR reviewer:

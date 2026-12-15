@@ -726,6 +726,43 @@ check "the confirmation names the parked investigation and the commits lost" 'gr
 factory-release 2 --yes >/dev/null 2>&1
 check "release removes the parked state" '[ ! -e $ST/bugs/2 ] && ! git show-ref --quiet refs/heads/factory/fix-2'
 
+echo "== answers: hand-back saves the question and where the work stopped"
+setup; run ask
+PK="$ST/parked/1"; R1="$(basename "$(last_run_dir)")"
+check "handed back with a saved state" '[ "$RC" -eq 6 ] && [ "$(labels_of 1)" = "factory:needs-info" ] && (. "$PK/state.env"; [ "$PARKED_PHASE" = feature ] && [ "$PARKED_RUN" = "$R1" ] && [ "$FIRST_RUN" = "$R1" ] && [ "$FIRST_AT" = "$PARKED_AT" ] && [ "$PARKED_REASON" = agent_blocked ] && [ "$PARKED_SESSION" = sess-fake ] && [ "$PARKED_SHA" = "$(git rev-parse factory/feat-1)" ] && [ "$SAVED_TRUNK" = main ] && git merge-base --is-ancestor "$SAVED_IMPL_BASE" "$PARKED_SHA" && [ "$SAVED_IMPL_BASE" != "$PARKED_SHA" ])'
+check "the question is in the state, run.json and the comment, once, scrubbed, between markers" 'grep -q "half up (recommended)" "$PK/question.md" && jq -e ".question | test(\"half up\")" "$ST/runs/$R1/run.json" >/dev/null && C="$FAKE_GH_DIR/comments/1.md" && grep -Fxq "<!-- factory-question:begin -->" "$C" && [ "$(grep -c "Round half up" "$C")" = 1 ] && ! grep -q "ops@example.com" "$C" "$PK/question.md" && ! grep -q "FACTORY_QUESTION" "$C"'
+check "the comment says how to go on, and release only to start over" 'C="$FAKE_GH_DIR/comments/1.md"; grep -q "continues from where it stopped" "$C" && grep -q "To start over instead: .factory release 1 --to ready" "$C" && ! grep -q "Retry after fixing the cause" "$C"'
+check "the prompts ask for the block" 'grep -q "FACTORY_QUESTION: begin" "$FAKE_CLAUDE_DIR/implementer-1.prompt"'
+REL_OUT="$(echo n | factory-release 1 2>&1)"
+check "release says what is lost, then removes the state" 'grep -q "saved work" <<<"$REL_OUT" && [ -f "$PK/state.env" ] && factory-release 1 --yes >/dev/null 2>&1 && [ ! -e "$PK" ]'
+setup; run blocked
+check "without a block the reason is the question" 'grep -qx "rounding mode undecided" "$ST/parked/1/question.md"'
+setup; run protected
+check "a limit an answer cannot lift: the text says so" 'grep -q "An answer cannot allow this" "$FAKE_GH_DIR/comments/1.md" && [ -f "$ST/parked/1/state.env" ]'
+setup; make_bug; run bug-blocked 2
+check "an investigation saves its question too" '(. "$ST/bugs/2/investigation.env"; [ "$PARKED_PHASE" = investigate ] && [ -n "$PARKED_TREE" ] && [ -n "$FIRST_AT" ]) && grep -q "empty strings" "$ST/bugs/2/question.md"'
+gh issue edit 2 --remove-label factory:needs-info --add-label factory:ready-to-implement; R1="$(basename "$(last_run_dir)")"; run api-error 2
+check "handed back again: the first hand-back and the last summary are kept, the question is new" '(. "$ST/bugs/2/investigation.env"; [ "$FIRST_RUN" = "$R1" ] && [ "$PARKED_RUN" != "$R1" ] && [ "$PARKED_REASON" = claude_call_failed ]) && grep -q "Nothing to decide" "$ST/bugs/2/question.md" && grep -q "does not say what empty strings" "$ST/bugs/2/summary.md"'
+setup; run ask-dirty
+check "uncommitted changes are part of the saved state" '(. "$KIT_SRC/lib/common.sh"; . "$ST/parked/1/state.env"; C="$(printf "" | sha256_stdin)"; [ "$PARKED_TREE" != "$C" ] && [ "$(worktree_print "$WTD/feat-1")" = "$PARKED_TREE" ] && echo more >> "$WTD/feat-1/src/draft.js" && [ "$(worktree_print "$WTD/feat-1")" != "$PARKED_TREE" ] && rm "$WTD/feat-1/src/draft.js" && [ "$(worktree_print "$WTD/feat-1")" = "$C" ])'
+"${B}factory-history" share "$W/share" >/dev/null 2>&1; "${B}factory-history" share "$W/share2" --with-text >/dev/null 2>&1
+check "history share leaves the question out, unless --with-text" 'jq -e "has(\"question\") | not" "$W/share/repos/me__demo/runs.jsonl" >/dev/null && jq -e ".question | test(\"half up\")" "$W/share2/repos/me__demo/runs.jsonl" >/dev/null'
+setup; make_bug; run bug-good 2
+check "a posted root cause leaves no question behind" '[ ! -e "$ST/bugs/2/question.md" ] && [ ! -e "$ST/bugs/2/summary.md" ]'
+approve 2; run api-error 2
+check "a fix saves its state, measured from the investigated commit" '[ "$RC" -eq 6 ] && (. "$ST/bugs/2/state.env"; . "$ST/parked/2/state.env"; [ "$PARKED_PHASE" = fix ] && [ "$SAVED_IMPL_BASE" = "$INVESTIGATED_SHA" ] && [ "$PARKED_SESSION" = s ])'
+setup; mkdir -p "$ST/parked/1"; echo old > "$ST/parked/1/question.md"; run verifier-dirty
+check "a worktree that cannot be trusted saves nothing and drops what was saved" '[ "$RC" -eq 6 ] && [ ! -e "$ST/parked/1" ] && grep -q "Retry after fixing the cause" "$FAKE_GH_DIR/comments/1.md" && ! grep -q "factory-question" "$FAKE_GH_DIR/comments/1.md"'
+setup; mkdir -p "$ST/parked/1"; echo old > "$ST/parked/1/question.md"; run good
+check "an opened PR removes the saved state" '[ "$RC" -eq 0 ] && [ ! -e "$ST/parked/1" ]'
+setup; export FAKE_SCENARIO=hang
+perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV or die' -- "${B}factory-run" 1 > "$W/stop-run.log" 2>&1 &
+STOP_PID=$!
+for _ in $(seq 1 60); do grep -q sess-fake "$ST"/runs/*/implementer-1.stream.jsonl 2>/dev/null && break; sleep 0.5; done
+kill -TERM -- "-$STOP_PID" 2>/dev/null; wait "$STOP_PID" 2>/dev/null
+check "stopped inside its first call: the session comes from the stream" '(. "$ST/parked/1/state.env"; [ "$PARKED_REASON" = stopped_by_user ] && [ "$PARKED_SESSION" = sess-fake ])'
+check "the last complete question block wins, and is taken out of the reply" '(. "$KIT_SRC/lib/common.sh"; R="$(printf "a\nFACTORY_QUESTION: begin\none\nFACTORY_QUESTION: end\nb\nFACTORY_QUESTION: begin\ntwo\nFACTORY_QUESTION: end\n")"; [ "$(question_block <<<"$R")" = two ] && [ "$(without_question <<<"$R" | paste -sd, -)" = a,b ])'
+
 echo "== stopped during the hand-back: the label is still set"
 setup; make_bug
 export FAKE_SCENARIO=bug-good

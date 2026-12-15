@@ -70,6 +70,8 @@ The runner checks these after you finish. A violation costs a round.
   `environmental`, with the evidence.
 - Anything else that leaves every path a guess: `blocked`.
 
+{{QUESTION_NOTE}}
+
 ## Your reply
 
 A short summary of what you found. Then, as the very last line, exactly one of:

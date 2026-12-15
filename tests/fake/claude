@@ -46,6 +46,10 @@ emit() { # emit RESULT_EVENT_JSON
     printf '%s\n' "$1"
   fi
 }
+# Stopped inside its first call: the session has started, no result yet.
+if [ "$SC" = hang ]; then
+  jq -n -c '{type: "system", subtype: "init", session_id: "sess-fake"}'; sleep 30; exit 1
+fi
 DENIED='[]'; [ -n "${FAKE_DENY:-}" ] && DENIED="$(jq -n -c --arg t "$FAKE_DENY" '[{tool_name: $t, tool_use_id: "t9", tool_input: {}}]')"
 reply_json() { emit "$(jq -n --arg r "$1" --argjson d "$DENIED" '{type: "result", subtype: "success", is_error: false, result: $r,
   session_id: "sess-fake", num_turns: 3, total_cost_usd: 0.25, permission_denials: $d}')"; }
@@ -143,6 +147,19 @@ good_fix() {
 reply="Changed src/math.js and added test/mul.test.js.
 FACTORY_IMPLEMENT: status=done"
 
+# A run that stops half way with a question: mul is committed, its test is not written yet.
+ASK="Added mul, stopped before rounding.
+FACTORY_QUESTION: begin
+Round half up or half down? ops@example.com asked too.
+- half up (recommended)
+- half down
+FACTORY_QUESTION: end
+FACTORY_IMPLEMENT: status=blocked reason=rounding mode undecided"
+half_impl() {
+  printf 'function add(a, b) { return a + b; }\nfunction mul(a, b) { return a * b; }\nmodule.exports = { add, mul };\n' > src/math.js
+  commit "feat: add mul, rounding open"; reply="$ASK"
+}
+
 # A review round (prompts/address-review.md): answer every item of the review file.
 #   review-miss: round 1 leaves the last item unanswered.
 if [ "$role" != verifier ] && grep -q -e "asked for changes" -e "answer each as R" "$D/$role-$n.prompt"; then
@@ -173,6 +190,9 @@ case "$role" in
         commit "weak" ;;
       blocked:*) reply="The spec does not say which rounding mode to use.
 FACTORY_IMPLEMENT: status=blocked reason=rounding mode undecided" ;;
+      ask:1|ask-twice:1|ask-twice:2) half_impl ;;
+      ask-dirty:1) half_impl; echo "// draft" > src/draft.js ;;
+      ask-dirty:*) if [ -f src/draft.js ]; then touch "$D/draft-seen"; rm -f src/draft.js; fi; good_impl ;;
       protected:*) good_impl; mkdir -p .github/workflows; echo "on: push" > .github/workflows/x.yml; commit "ci" ;;
       big:*) good_impl; seq 1 600 | sed 's/^/\/\/ line /' >> src/math.js; commit "big" ;;
       test-heavy:*) good_impl; seq 1 300 | sed 's/^/\/\/ code /' >> src/math.js
@@ -272,7 +292,8 @@ FACTORY_VERIFY: verdict=accepted"
     if [ "$SC" = reject-once ] && [ "$n" -eq 1 ]; then
       reply="1. [blocker] src/math.js:2 mul ignores the overflow case named in the spec.
 FACTORY_VERIFY: verdict=rejected"
-    fi ;;
+    fi
+    [ "$SC" != verifier-dirty ] || echo stray > stray.txt ;;
 esac
 
 reply_json "$reply"

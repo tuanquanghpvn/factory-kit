@@ -229,7 +229,7 @@ share)
   OUTD="$1"; shift; TEXT=0
   [ "${1:-}" = "--with-text" ] && TEXT=1
   [ ! -e "$OUTD" ] || [ -z "$(ls -A "$OUTD" 2>/dev/null)" ] || die "$OUTD exists and is not empty"
-  if [ "$TEXT" -eq 1 ]; then STRIP='.'; else STRIP='del(.title, .reason, .feedback)'; fi
+  if [ "$TEXT" -eq 1 ]; then STRIP='.'; else STRIP='del(.title, .reason, .feedback, .question)'; fi
   n=0
   for d in "$HUB_DIR"/repos/*/; do
     d="${d%/}"; ID="$(basename "$d")"
