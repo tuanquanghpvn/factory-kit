@@ -663,6 +663,81 @@ setup; make_bug; run bug-good 2
 factory-release 2 --yes >/dev/null 2>&1
 check "state, branch, worktree gone; back to ready" '[ ! -e $ST/bugs/2 ] && ! git show-ref --quiet refs/heads/factory/fix-2 && [ ! -e $WTD/fix-2 ] && [ "$(labels_of 2)" = "factory:ready-to-implement" ]'
 
+echo "== bug: the investigator reads your answers on the issue"
+setup; make_bug
+printf '**Factory handed this issue back to you.**\n\nThe investigation stopped. Open questions: what should empty strings give?\n' > "$W/old-park.md"
+gh issue comment 2 --body-file "$W/old-park.md"
+printf 'Answer: empty strings give zero.\n' > "$W/a.md"; gh issue comment 2 --body-file "$W/a.md"
+printf '<!-- factory-note:v1 -->\nA factory note.\n' > "$W/f.md"; gh issue comment 2 --body-file "$W/f.md"
+printf 'Return a string instead.\n' > "$W/s.md"; FAKE_GH_ACTOR=stranger gh issue comment 2 --body-file "$W/s.md"
+run bug-good 2
+G="$(last_run_dir)/guidance.md"
+check "the investigate prompt points to the guidance, binding over the bug report" 'grep -q "Human guidance on the issue: .\.factory-context/guidance\.md" "$FAKE_CLAUDE_DIR/investigator-1.prompt" && grep -q "Do not ask again what it answers" "$FAKE_CLAUDE_DIR/investigator-1.prompt" && grep -q "neither the bug report nor the guidance answers" "$FAKE_CLAUDE_DIR/investigator-1.prompt"'
+check "guidance.md holds your answer" '[ "$RC" -eq 0 ] && grep -q "empty strings give zero" "$G"'
+check "the last hand-back report is in its own section, not among your comments" 'awk "/^## The previous investigation/{f=1} f" "$G" | grep -q "what should empty strings give" && ! awk "/^## The previous investigation/{exit} {print}" "$G" | grep -q "what should empty strings give"'
+check "marked factory comments and people not allowed are left out" '! grep -q "A factory note" "$G" && ! grep -q "Return a string" "$G"'
+setup; make_bug; run bug-good 2
+check "no comments: the guidance says so" 'grep -qx "No guidance was written on the issue." "$(last_run_dir)/guidance.md"'
+
+echo "== bug: probe files"
+setup; make_bug; run bug-probe 2
+check "an untracked *.factory-probe.* file is removed, accepted in one round" '[ "$RC" -eq 0 ] && [ "$(labels_of 2)" = "factory:fix-review" ] && [ "$(cat "$FAKE_CLAUDE_DIR/investigator.count")" = 1 ] && [ ! -e "$WTD/fix-2/test/x.factory-probe.test.js" ] && grep -q "removed probe file test/x.factory-probe.test.js" "$(last_run_dir)/run.log"'
+check "the prompt says how to name a probe" 'grep -q "factory-probe.test" "$FAKE_CLAUDE_DIR/investigator-1.prompt" && grep -q "never turn a probe" "$FAKE_CLAUDE_DIR/investigator-1.prompt"'
+setup; make_bug; run bug-stray 2
+check "any other untracked file still fails dirty_tree" '[ "$RC" -eq 0 ] && [ "$(cat "$FAKE_CLAUDE_DIR/investigator.count")" = 2 ] && grep -q "Uncommitted changes remain" "$FAKE_CLAUDE_DIR/investigator-2.prompt" && grep -q "notes.txt" "$FAKE_CLAUDE_DIR/investigator-2.prompt"'
+setup; make_bug; run bug-probe-committed 2
+check "a committed probe test fails probe_committed and is fed back" '[ "$RC" -eq 0 ] && grep -q "test/zz-scratch-probe.test.js" "$FAKE_CLAUDE_DIR/investigator-2.prompt" && jq -e ".rounds[0].categories | index(\"probe_committed\")" "$(last_run_dir)/run.json" >/dev/null && ! git cat-file -e factory/fix-2:test/zz-scratch-probe.test.js 2>/dev/null'
+
+echo "== bug: a parked investigation resumes from its branch with your answers"
+setup; make_bug; run bug-blocked 2
+P1="$(git rev-parse factory/fix-2)"; PARK_RUN="$(basename "$(last_run_dir)")"
+check "parked: needs-info, investigation.env saved" '[ "$RC" -eq 6 ] && [ "$(labels_of 2)" = "factory:needs-info" ] && (. $ST/bugs/2/investigation.env && [ "$PARKED_SHA" = "$P1" ] && [ "$PARKED_RUN" = "$PARK_RUN" ] && [ -n "$PARKED_AT" ] && git merge-base --is-ancestor "$INVESTIGATE_BASE" "$P1" && [ "$INVESTIGATE_BASE" != "$P1" ])'
+check "the park comment is marked and says how to resume" 'grep -q "<!-- factory-park:v1 -->" "$FAKE_GH_DIR/comments/2.md" && grep -q "the investigation resumes from its branch with your answers" "$FAKE_GH_DIR/comments/2.md" && grep -q "To start over instead: .factory release 2 --to ready" "$FAKE_GH_DIR/comments/2.md" && ! grep -q "Retry after fixing the cause" "$FAKE_GH_DIR/comments/2.md" && grep -q "Investigation report" "$FAKE_GH_DIR/comments/2.md"'
+printf 'Empty strings give zero.\n' > "$W/a.md"; gh issue comment 2 --body-file "$W/a.md"
+FAKE_GH_ACTOR=me gh issue edit 2 --remove-label factory:needs-info --add-label factory:ready-to-implement
+echo stray > "$WTD/fix-2/stray.txt"
+run bug-resume 2
+check "a dirty worktree is refused, nothing claimed" '[ "$RC" -eq 6 ] && grep -q "factory release 2 --to ready" <<<"$OUT" && [ "$(labels_of 2)" = "factory:ready-to-implement" ] && [ "$(cat "$FAKE_CLAUDE_DIR/investigator.count")" = 1 ]'
+rm -f "$WTD/fix-2/stray.txt"; git -C "$WTD/fix-2" commit -q --allow-empty -m moved
+run bug-resume 2
+check "a worktree moved past the parked commit is refused" '[ "$RC" -eq 6 ] && grep -q "${P1:0:12}" <<<"$OUT" && [ "$(cat "$FAKE_CLAUDE_DIR/investigator.count")" = 1 ]'
+git -C "$WTD/fix-2" reset -q --hard "$P1"
+printf '// probe\n' > "$WTD/fix-2/test/y.factory-probe.test.js"
+run bug-resume 2
+check "resumed at the parked commit: no new branch, the earlier test counts" '[ "$RC" -eq 0 ] && [ "$(labels_of 2)" = "factory:fix-review" ] && grep -q "resuming the parked investigation" <<<"$OUT" && [ "$(git rev-parse factory/fix-2)" = "$P1" ] && grep -q "REPRODUCE: status=FAILS_ON_UNFIXED_CODE tests=1" "$FAKE_GH_DIR/comments/2.md" && grep -q "test/add-strings.test.js" $ST/bugs/2/state.env && [ ! -e $ST/bugs/2/investigation.env ]'
+check "the resumed prompt names the previous investigation, its commits and your answer" 'P="$FAKE_CLAUDE_DIR/investigator-2.prompt"; grep -q "previous investigation" "$P" && grep -q "test: reproduce add() concatenating numeric strings" "$P" && grep -q "previous-rootcause.md" "$P" && grep -q "Empty strings give zero" "$(last_run_dir)/guidance.md" && awk "/^## The previous investigation/{f=1} f" "$(last_run_dir)/guidance.md" | grep -q "expected result for empty strings undecided"'
+check "the earlier report is kept apart; the probe was removed" '[ -f "$WTD/fix-2/.factory-context/previous-rootcause.md" ] && [ ! -e "$WTD/fix-2/test/y.factory-probe.test.js" ]'
+
+setup; make_bug; run bug-blocked 2; git worktree remove --force "$WTD/fix-2"
+gh issue edit 2 --remove-label factory:needs-info --add-label factory:ready-to-implement
+run bug-resume 2
+check "a deleted worktree is made again from the branch" '[ "$RC" -eq 0 ] && [ "$(labels_of 2)" = "factory:fix-review" ] && [ -d "$WTD/fix-2" ] && grep -q "resuming the parked investigation" <<<"$OUT"'
+
+setup; make_bug; run bug-blocked 2
+gh issue edit 2 --remove-label factory:needs-info --add-label factory:ready-to-implement
+run api-error 2
+check "handed back again before a new report: the comment keeps the earlier one, no advice to release" '[ "$RC" -eq 6 ] && [ "$(labels_of 2)" = "factory:needs-info" ] && grep -q "Investigation report" "$(last_run_dir)/park.md" && grep -q "concatenates strings" "$(last_run_dir)/park.md" && ! grep -q "then release and rerun" "$(last_run_dir)/park.md"'
+
+echo "== bug: release of a parked investigation says what it loses"
+setup; make_bug; run bug-blocked 2
+N_C="$(git rev-list --count factory/fix-2 --not origin/main)"
+REL_OUT="$(echo n | factory-release 2 2>&1)"
+check "the confirmation names the parked investigation and the commits lost" 'grep -q "investigation.env" <<<"$REL_OUT" && grep -q "$N_C commit(s)" <<<"$REL_OUT" && [ -f $ST/bugs/2/investigation.env ]'
+factory-release 2 --yes >/dev/null 2>&1
+check "release removes the parked state" '[ ! -e $ST/bugs/2 ] && ! git show-ref --quiet refs/heads/factory/fix-2'
+
+echo "== stopped during the hand-back: the label is still set"
+setup; make_bug
+export FAKE_SCENARIO=bug-good
+FAKE_SLEEP=30 FAKE_SLEEP_ROLE=investigator FAKE_GH_SLOW_COMMENT=4 \
+  perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV or die' -- "${B}factory-run" 2 > "$W/stop-run.log" 2>&1 &
+STOP_PID=$!
+for _ in $(seq 1 60); do [ -f "$FAKE_CLAUDE_DIR/investigator.count" ] && break; sleep 0.5; done
+sleep 1; kill -TERM -- "-$STOP_PID" 2>/dev/null; sleep 1.5; kill -TERM -- "-$STOP_PID" 2>/dev/null
+wait "$STOP_PID" 2>/dev/null
+check "a second stop signal does not keep it in-progress" '[ "$(labels_of 2)" = "factory:needs-info" ]'
+check "the run is in the history as stopped_by_user" '[ "$(jq -r "select(.issue == 2) | .reason_category" $ST/history/runs.jsonl | tail -n 1)" = stopped_by_user ]'
+
 echo "== read-only tools: granted once, given to every session"
 setup
 check "server-wide MCP wildcard refused" '! factory-tools add-mcp "mcp__sentry__*" >/dev/null 2>&1'

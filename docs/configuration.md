@@ -176,7 +176,7 @@ it hides itself without any other ignore rule.
 | Each run's logs, full transcripts and `run.json` | `runs/<run-id>/` |
 | History of every run, GitHub outcomes | `history/` |
 | Approved improvement decisions | `decisions.md` |
-| Bug investigation state between the two phases | `bugs/N/` |
+| Bug investigation state between the two phases, or handed back to resume | `bugs/N/` |
 | Background batches | `batch/` |
 | Specs, plans and bug reports, out of git | `docs/specs`, `docs/plans`, `docs/bugs` |
 | Prompt, permission and template overrides | `prompts/`, `settings/`, `templates/` |

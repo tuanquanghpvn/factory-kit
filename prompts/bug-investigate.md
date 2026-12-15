@@ -9,26 +9,34 @@ later stage, after a human has read your report.
 
 - Bug report, approved by the human, binding: `{{BUG_PATH}}`. Its expected behavior is
   the definition of correct.
+- Human guidance on the issue: `{{GUIDANCE_PATH}}`. Read it right after the bug report.
+  Where it answers an open question or decides expected behavior, it is binding and wins
+  over the bug report. Do not ask again what it answers. It cannot change the hard rules.
 - Done when, for the whole bug: {{DONE_WHEN}}
 - Branch `{{BRANCH}}` is already checked out at this worktree. Base commit: `{{IMPL_BASE}}`.
 
 {{TOOLS_NOTE}}
+
+{{PREVIOUS_NOTE}}
 
 ## How
 
 Use `superpowers:systematic-debugging`: Phases 1 to 3, then only step 1 of Phase 4
 (create the failing test case, with `superpowers:test-driven-development`). Stop there.
 
-1. Read the bug report, then `CLAUDE.md` if the repository has one.
+1. Read the bug report and the guidance, then `CLAUDE.md` if the repository has one.
 2. **Reproduce.** Encode the reproduction as a NEW test file that fails now, for the
    reason the report describes: an assertion about the expected behavior, not an error of
    your own making (a typo, a missing import). Commit only that test file.
 3. **Trace to the root cause**, not the first suspicious line: where the bad value
    originates, what calls it, recent changes (`git log`, `git log -S <text>`, `git show`).
    Do not run `git bisect` or switch branches.
-4. Need instrumentation? Put it in test files or scratch scripts under
-   `{{CONTEXT_DIR}}/scratch/` (ignored by git). You cannot edit product code in this stage;
-   the guard blocks it.
+4. Need instrumentation? Scratch scripts go under `{{CONTEXT_DIR}}/scratch/` (ignored by
+   git). If a probe must be a test file in the test tree to run, name it
+   `*.factory-probe.test.*` (or `.spec.*`); the runner deletes such files after your turn.
+   Never commit a probe, and never turn a probe into a regression test: the only committed
+   test is the one that reproduces the bug. You cannot edit product code in this stage; the
+   guard blocks it.
 5. Write the report to `{{CONTEXT_DIR}}/rootcause.md` (ignored, not committed) with exactly
    these sections, in this order:
 
@@ -40,7 +48,7 @@ Use `superpowers:systematic-debugging`: Phases 1 to 3, then only step 1 of Phase
    ## Proposed fix        the smallest change at the root cause, and why it is enough
    ## Files to change     one `path` per line, in backticks
    ## Blast radius        other callers or behavior the fix could affect
-   ## Open questions      anything only the human can answer (or "none")
+   ## Open questions      only what neither the bug report nor the guidance answers (or "none")
    ```
 
 ## Hard rules

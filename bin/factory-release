@@ -73,15 +73,26 @@ EOF
   exit 0
 fi
 
+# lost BRANCH : its commits that are not on the base branch.
+BASE="$(default_base_branch)"
+lost() {
+  local n; n="$(git rev-list --count "$1" --not "refs/remotes/origin/$BASE" 2>/dev/null)" || return 0
+  printf ': %s commit(s) not on %s will be lost' "$n" "$BASE"
+}
 echo "This will remove, where present:"
 while IFS='|' read -r b w; do
   [ -e "$w" ] && echo "  worktree  $w"
-  git show-ref --verify --quiet "refs/heads/$b" && echo "  branch    $b (local)"
+  git show-ref --verify --quiet "refs/heads/$b" && echo "  branch    $b (local)$(lost "refs/heads/$b")"
   git ls-remote --exit-code --heads origin "$b" >/dev/null 2>&1 && echo "  branch    origin/$b"
 done <<EOF
 $PAIRS
 EOF
-[ -d "$ST/bugs/$ISSUE" ] && echo "  bug state $ST/bugs/$ISSUE (regression test commit and root cause report)"
+if [ -f "$ST/bugs/$ISSUE/investigation.env" ]; then
+  echo "  bug state $ST/bugs/$ISSUE, with a handed-back investigation (investigation.env)."
+  echo "            To continue it with your answers instead: put $LABEL_READY back, then $(fcmd factory-run) $ISSUE"
+elif [ -d "$ST/bugs/$ISSUE" ]; then
+  echo "  bug state $ST/bugs/$ISSUE (regression test commit and root cause report)"
+fi
 echo "and set #$ISSUE to $NEW."
 if [ "$YES" -ne 1 ]; then
   printf 'Continue? [y/N] '; read -r answer

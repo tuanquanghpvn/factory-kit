@@ -3,11 +3,13 @@
 # Implements only the calls the local factory makes.
 #   FAKE_GH_ACTOR       login recorded for label events and comments (default: me)
 #   FAKE_GH_VISIBILITY  PRIVATE (default) or PUBLIC
+#   FAKE_GH_SLOW_COMMENT seconds each issue comment takes
 set -euo pipefail
 S="${FAKE_GH_DIR:?}"
 # Parallel runs call gh at the same time: one call at a time, like a real server.
 until mkdir "$S/.lock" 2>/dev/null; do sleep 0.05; done
 trap 'rmdir "$S/.lock" 2>/dev/null' EXIT
+trap 'exit 143' TERM INT
 echo "gh $*" >> "$S/calls.log"
 I="$S/issues.json"
 ACTOR="${FAKE_GH_ACTOR:-me}"
@@ -88,6 +90,7 @@ case "$1 ${2:-}" in
       shift 2
     done ;;
   "issue comment")
+    [ -z "${FAKE_GH_SLOW_COMMENT:-}" ] || sleep "$FAKE_GH_SLOW_COMMENT"   # a slow network
     mkdir -p "$S/comments"
     f="$(opt body-file "$@")"
     cat "$f" >> "$S/comments/$3.md"; echo "---" >> "$S/comments/$3.md"

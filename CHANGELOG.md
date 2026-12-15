@@ -6,7 +6,33 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 
 ## Unreleased
 
+Next version: 4.1.0.
+
+### Added
+
+- **A bug investigation that was handed back resumes.** Answer on the issue, put
+  `factory:ready-to-implement` back and run it: it continues from its branch with the
+  committed test, its report and your answers. Before, the only way on was
+  `factory release`, which deleted them. A worktree that has local changes or moved is
+  refused. The hand-back comment says so, and always includes the report when there is one.
+- **The investigator reads your comments on the issue.** They are binding and win over the
+  bug report; the factory's last hand-back (report and open questions) comes with them.
+- **Probe files.** The investigator names a probe in the test tree `*.factory-probe.test.*`
+  and the runner deletes it after the round. A committed test with `probe` or `scratch` in
+  its name is refused (`probe_committed`).
+- `factory release` says how many commits are lost, and that a handed-back investigation
+  could resume instead.
+
+### Changed
+
+- Every comment the factory posts on an issue has a `<!-- factory-...` marker, so none is
+  read as human guidance. Unmarked ones from older versions are known by their first line.
+
 ### Fixed
+
+- **A stopped run could leave its issue in `factory:in-progress`.** A second stop signal
+  during the hand-back ended it after the comment and before the label. The label is now
+  set first, and further signals are ignored until the hand-back is done.
 
 - **The loop said "on" but never ran after an update.** The schedule runs
   `~/.factory-hub/bin/factory`, which only `/factory:init` copied; a copy from before 2.0.0

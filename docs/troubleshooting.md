@@ -45,9 +45,10 @@ Common reasons:
 | `check:deleted_too_large` | The files deleted whole are over `MAX_DELETED_LINES`: split the removal into smaller issues, or raise the limit |
 | `rounds_exhausted` | Read the last findings in the comment; the plan may be ambiguous or the task too large |
 | `agent_blocked`, `agent_blocked_architecture` | The agent needs a decision; answer it in the plan or the issue and create a new issue |
-| `investigation_not_reproduced` | Add reproduction steps or data to the report, then put `ready-to-implement` back |
+| `investigation_not_reproduced` | Comment on the issue with reproduction steps or data, then put `ready-to-implement` back: the investigation resumes |
+| `investigation_blocked`, `investigation_environmental` | Answer the open questions in a comment on the issue, then put `ready-to-implement` back: the investigation resumes |
 | `hash_mismatch` | The issue was edited after approval: create it again with `/factory:new` |
-| `stopped_by_user` | You stopped it; release and run again when ready |
+| `stopped_by_user` | You stopped it; release and run again when ready. A stopped bug investigation resumes instead: put `ready-to-implement` back |
 | `budget_exceeded` | The run cost more than `MAX_COST_PER_RUN`. Look at the log for a loop (the same failure round after round); raise the limit or split the issue, then release and run again |
 | `usage_limit` | A bug's run hit Claude's usage limit: after the reset, put `factory:ready-to-implement` back (a feature goes back to the queue by itself) |
 | `branch_moved` | Someone pushed to the PR while the factory revised it. Release (the PR is kept) and put `factory:changes-requested` back |
@@ -64,6 +65,13 @@ the PR, removes only the local worktree, and puts the issue back to
 `factory:awaiting-review`.
 
 Then `/factory:run 42`.
+
+**A bug handed back during its investigation** does not need a release, which would delete
+its regression test and report. Answer on the issue, put `factory:ready-to-implement`
+back and run it: the investigation resumes from its branch, with your comments as binding
+guidance. The worktree must be as the factory left it; with local changes or new commits
+the run is refused (`worktree_changed`) until you clean it up. Release only to start over:
+the confirmation says how many commits are lost.
 
 ## Denied tool calls
 

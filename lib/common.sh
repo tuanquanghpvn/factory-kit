@@ -34,6 +34,14 @@ CONTRACT_END='<!-- factory-contract:end -->'
 TESTS_BEGIN='<!-- factory-tests:begin -->'   # existing tests the human allows to change
 TESTS_END='<!-- factory-tests:end -->'
 ROOTCAUSE_MARK='<!-- factory-rootcause:v1 -->'
+PARK_MARK='<!-- factory-park:v1 -->'   # the runner handed the issue back
+# jq filters on an issue comment. The factory posts as the human's own login, so every
+# comment it writes carries a "<!-- factory-" marker; before 4.1.0 some did not, and are
+# known by their first line.
+JQ_FACTORY_COMMENT='def factory_comment: (.body // "") | contains("<!-- factory-")
+  or test("^\\s*\\*\\*Factory (handed this issue back to you|could not start this issue|paused this issue|found no review comments)");
+def factory_park: (.body // "") | contains("<!-- factory-park:v1 -->") or test("^\\s*\\*\\*Factory handed this issue back to you");
+'
 
 log()  { printf '[factory] %s\n' "$*" >&2; }
 die()  { printf '[factory] error: %s\n' "$*" >&2; exit 1; }

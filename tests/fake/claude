@@ -24,8 +24,8 @@ n=$(( $(cat "$D/$role.count" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$D/$rol
 cat > "$D/$role-$n.prompt"
 printf '%s\n' "$*" > "$D/$role-$n.args"
 env | grep -E '^(AWS_PROFILE|FACTORY_ROLE|FACTORY_LOCKED_FILES|CLAUDECODE|CLAUDE_CODE_ENTRYPOINT)=' > "$D/$role-$n.env" || true
-# FAKE_SLEEP: a slow implementer, to watch a run while it works.
-if [ -n "${FAKE_SLEEP:-}" ] && [ "$role" = implementer ]; then sleep "$FAKE_SLEEP"; fi
+# FAKE_SLEEP: a slow implementer (or FAKE_SLEEP_ROLE), to watch a run while it works.
+if [ -n "${FAKE_SLEEP:-}" ] && [ "$role" = "${FAKE_SLEEP_ROLE:-implementer}" ]; then sleep "$FAKE_SLEEP"; fi
 SC="${FAKE_SCENARIO:?}"
 CTX="${FACTORY_CONTEXT_DIR:-.factory-context}"
 
@@ -198,6 +198,17 @@ FACTORY_INVESTIGATE: status=not_reproduced reason=need a real failing input" ;;
       bug-test-passes:*) rm -f test/add-strings.test.js; good_investigation ;;
       bug-protected-plan:*) regression_test "assert.strictEqual(add('2', '3'), 5);"; write_rootcause .github/workflows/ci.yml; commit "test" ;;
       bug-touches-product:*) git checkout -q "$(base)" -- src/math.js; commit "undo instrumentation" ;;
+      # A probe the runner removes (named *.factory-probe.*), and one left under another name.
+      bug-probe:*) good_investigation; printf '// probe\n' > test/x.factory-probe.test.js ;;
+      bug-stray:1) good_investigation; printf 'scratch\n' > notes.txt ;;
+      bug-stray:*) rm -f notes.txt ;;
+      bug-probe-committed:1) good_investigation; printf '// probe\n' > test/zz-scratch-probe.test.js; commit "probe" ;;
+      bug-probe-committed:*) git rm -q test/zz-scratch-probe.test.js; commit "drop the probe" ;;
+      # Parks with a committed regression test and an open question; then resumes.
+      bug-blocked:*) good_investigation
+        reply="Reproduced, but the bug report does not say what empty strings should give.
+FACTORY_INVESTIGATE: status=blocked reason=expected result for empty strings undecided" ;;
+      bug-resume:*) write_rootcause src/math.js ;;
       *) good_investigation ;;
     esac ;;
   fixer)
