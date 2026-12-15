@@ -24,6 +24,9 @@ n=$(( $(cat "$D/$role.count" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$D/$rol
 cat > "$D/$role-$n.prompt"
 printf '%s\n' "$*" > "$D/$role-$n.args"
 env | grep -E '^(AWS_PROFILE|FACTORY_ROLE|FACTORY_LOCKED_FILES|CLAUDECODE|CLAUDE_CODE_ENTRYPOINT)=' > "$D/$role-$n.env" || true
+# FAKE_NO_RESUME: a saved session that does not open any more.
+case " $* " in *" --resume "*)
+  if [ -n "${FAKE_NO_RESUME:-}" ]; then echo "No conversation found with session ID" >&2; exit 1; fi ;; esac
 # FAKE_SLEEP: a slow implementer (or FAKE_SLEEP_ROLE), to watch a run while it works.
 if [ -n "${FAKE_SLEEP:-}" ] && [ "$role" = "${FAKE_SLEEP_ROLE:-implementer}" ]; then sleep "$FAKE_SLEEP"; fi
 SC="${FAKE_SCENARIO:?}"

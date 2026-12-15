@@ -776,6 +776,63 @@ kill -TERM -- "-$STOP_PID" 2>/dev/null; wait "$STOP_PID" 2>/dev/null
 check "stopped inside its first call: the session comes from the stream" '(. "$ST/parked/1/state.env"; [ "$PARKED_REASON" = stopped_by_user ] && [ "$PARKED_SESSION" = sess-fake ])'
 check "the last complete question block wins, and is taken out of the reply" '(. "$KIT_SRC/lib/common.sh"; R="$(printf "a\nFACTORY_QUESTION: begin\none\nFACTORY_QUESTION: end\nb\nFACTORY_QUESTION: begin\ntwo\nFACTORY_QUESTION: end\n")"; [ "$(question_block <<<"$R")" = two ] && [ "$(without_question <<<"$R" | paste -sd, -)" = a,b ])'
 
+echo "== answers: a feature continues where it stopped"
+say_on() { printf '%s\n' "$2" > "$W/say.md"; FAKE_GH_ACTOR="${3:-me}" gh issue comment "$1" --body-file "$W/say.md"; }
+ready_again() { gh issue edit "$1" --remove-label factory:needs-info --add-label factory:ready-to-implement; }
+setup; run ask
+IB="$(. "$ST/parked/1/state.env"; echo "$SAVED_IMPL_BASE")"; H1="$(git rev-parse factory/feat-1)"
+say_on 1 "Round half up."; say_on 1 "Round down." stranger; ready_again 1
+run ask
+P="$FAKE_CLAUDE_DIR/implementer-2.prompt"; G="$(last_run_dir)/guidance.md"
+check "same branch and worktree, saved session, PR opened, state gone" '[ "$RC" -eq 0 ] && [ "$(labels_of 1)" = "factory:awaiting-review" ] && git merge-base --is-ancestor "$H1" factory/feat-1 && grep -q -- "--resume sess-fake" "$FAKE_CLAUDE_DIR/implementer-2.args" && [ ! -e "$ST/parked/1" ]'
+check "claimed once, measured from the first base" '[ "$(git log --format=%s origin/main..factory/feat-1 | grep -c "^factory: claim")" = 1 ] && jq -r ".[0].body" "$FAKE_GH_DIR/prs.json" | grep -q "impl_base=$IB " && grep -q "PROVE_TEST: status=PROVEN" "$FAKE_GH_DIR/prs/body.md" && [ ! -e "$(last_run_dir)/baseline.log" ]'
+check "the prompt stands on its own: inputs, rules, commits, question and answer" 'grep -q "2026-12-12-mul-design.md" "$P" && grep -q "protected paths" "$P" && grep -q "$(git log -1 --format=%s "$H1")" "$P" && grep -q "guidance.md" "$P" && grep -q "half up (recommended)" "$G" && grep -q "Round half up\." "$G" && ! grep -q "Round down" "$G"'
+check "run.json says what it continued" 'jq -e ".resumed.run != null and .resumed.answers == 1" "$(last_run_dir)/run.json" >/dev/null'
+setup; run ask; say_on 1 "Half up."; ready_again 1; FAKE_NO_RESUME=1 run ask
+check "a session that does not open: a fresh one gets the same prompt" '[ "$RC" -eq 0 ] && ! grep -q -- "--resume" "$FAKE_CLAUDE_DIR/implementer-3.args" && cmp -s "$FAKE_CLAUDE_DIR/implementer-2.prompt" "$FAKE_CLAUDE_DIR/implementer-3.prompt"'
+setup; run ask; say_on 1 "Half up."; ready_again 1; run reject-once
+check "a later round of a resumed run still names the answers" '[ "$RC" -eq 0 ] && grep -q "round 2 of" "$FAKE_CLAUDE_DIR/implementer-3.prompt" && grep -q "guidance.md" "$FAKE_CLAUDE_DIR/implementer-3.prompt"'
+setup; run ask-dirty; say_on 1 "Half up."; ready_again 1; run ask-dirty
+check "uncommitted changes survive" '[ "$RC" -eq 0 ] && [ -e "$FAKE_CLAUDE_DIR/draft-seen" ]'
+setup; run ask-dirty; git worktree remove --force "$WTD/feat-1"; say_on 1 "Half up."; ready_again 1; run ask-dirty
+check "a deleted worktree is made again; the log and the prompt say what was lost" '[ "$RC" -eq 0 ] && grep -q "uncommitted changes are lost" <<<"$OUT" && grep -q "uncommitted changes are lost" "$FAKE_CLAUDE_DIR/implementer-2.prompt"'
+setup; run ask-twice; F1="$(. "$ST/parked/1/state.env"; echo "$FIRST_AT")"; say_on 1 "Half up."; ready_again 1; run ask-twice
+check "stopped twice: the first hand-back's time is kept" '[ "$RC" -eq 6 ] && (. "$ST/parked/1/state.env"; [ "$FIRST_AT" = "$F1" ] && [ "$PARKED_AT" != "$F1" ])'
+say_on 1 "Yes, for negatives too."; ready_again 1; run ask-twice
+check "the second resume has both answers" '[ "$RC" -eq 0 ] && grep -q "Half up\." "$(last_run_dir)/guidance.md" && grep -q "negatives too" "$(last_run_dir)/guidance.md"'
+setup; run ask
+sed -i.bak "s/^PARKED_AT=.*/PARKED_AT=2099-01-01T00:00:00Z/; s/^FIRST_AT=.*/FIRST_AT=2099-01-01T00:00:00Z/" "$ST/parked/1/state.env"
+say_on 1 "Half up."; ready_again 1; run ask
+check "a clock ahead of GitHub's loses no answer" '[ "$RC" -eq 0 ] && grep -q "Half up\." "$(last_run_dir)/guidance.md"'
+setup; run ask; say_on 1 "Half up."; ready_again 1; mkdir -p "$ST/bugs/1.lock"; run ask
+check "someone else is resuming it: exit 4, nothing changed" '[ "$RC" -eq 4 ] && [ "$(labels_of 1)" = "factory:ready-to-implement" ] && [ -f "$ST/parked/1/state.env" ]'
+rmdir "$ST/bugs/1.lock"; factory-release 1 --yes >/dev/null 2>&1; run good
+check "after a release: from the start, without the old answers" '[ "$RC" -eq 0 ] && ! grep -q "This continues work" "$FAKE_CLAUDE_DIR/implementer-2.prompt"'
+setup; run ask; say_on 1 "Half up."; ready_again 1; H1="$(git rev-parse factory/feat-1)"; run usage-limit
+check "a usage limit while it continues: the work stays and the issue is ready" '[ "$RC" -eq 7 ] && [ "$(labels_of 1)" = "factory:ready-to-implement" ] && [ "$(git rev-parse factory/feat-1)" = "$H1" ] && [ -d "$WTD/feat-1" ] && (. "$ST/parked/1/state.env"; [ "$PARKED_REASON" = usage_limit ] && [ "$PARKED_SESSION" = sess-fake ] && [ "$FIRST_RUN" != "$PARKED_RUN" ])'
+run ask
+check "after the reset it continues with the same answer" '[ "$RC" -eq 0 ] && grep -q "Half up\." "$(last_run_dir)/guidance.md"'
+setup; run ask-dirty; git worktree remove --force "$WTD/feat-1"; say_on 1 "Half up."; ready_again 1; echo 'SETUP_CMD="false"' >> "$ST/config.conf"; run ask-dirty
+check "setup fails in the worktree made again: exit 5, no worktree left that looks like the saved one" '[ "$RC" -eq 5 ] && [ ! -e "$WTD/feat-1" ] && git show-ref --quiet refs/heads/factory/feat-1 && [ -f "$ST/parked/1/state.env" ] && [ "$(labels_of 1)" = "factory:ready-to-implement" ]'
+setup; run ask; say_on 1 "Half up."; git worktree remove --force "$WTD/feat-1"; git branch -qD factory/feat-1; ready_again 1; run ask
+check "the branch is gone: refused on the issue, the state stays" '[ "$RC" -eq 6 ] && [ "$(labels_of 1)" = "factory:needs-info" ] && [ "$(jq -r .reason_category "$(last_run_dir)/run.json")" = branch_gone ] && grep -q "factory release 1" "$(last_run_dir)/refused.md" && grep -q "factory-resume-refused:v1" "$FAKE_GH_DIR/comments/1.md" && [ -f "$ST/parked/1/state.env" ]'
+setup; echo "SPEC_IN_PR=false" >> "$ST/config.conf"; run ask; echo "SPEC_IN_PR=true" >> "$ST/config.conf"; say_on 1 "Half up."; ready_again 1; run ask
+check "where spec and plan live is kept from the first run" '[ "$RC" -eq 0 ] && grep -q "\.factory-context/spec.md" "$FAKE_CLAUDE_DIR/implementer-2.prompt" && grep -q "live in issue #1" "$FAKE_GH_DIR/prs/body.md"'
+cat > "$W/q.json" <<'JSON'
+{"comments":[
+ {"author":{"login":"me"},"createdAt":"2026-01-01T00:00:00Z","body":"Too early."},
+ {"author":{"login":"me"},"createdAt":"2026-01-01T00:00:05Z","body":"Same second, second."},
+ {"author":{"login":"me"},"createdAt":"2026-01-01T00:00:02Z","body":"<!-- factory-park:v1 -->\nrun R1\n<!-- factory-question:begin -->\nComma?\n\n- yes\n<!-- factory-question:end -->\ntail"},
+ {"author":{"login":"me"},"createdAt":"2026-01-01T00:00:05Z","body":"Same second, third."},
+ {"author":{"login":"me"},"createdAt":"2026-01-01T00:00:03Z","body":"> Comma?\r\n>\r\n> - yes\r\n\r\n  Yes: \"{{TITLE}}\" `id` $(id)"},
+ {"author":{"login":"me"},"createdAt":"2026-01-01T00:00:04Z","body":"> - yes\n\nthat one"},
+ {"author":{"login":"stranger"},"createdAt":"2026-01-01T00:00:04Z","body":"<!-- factory-park:v1 -->\nrun R1\n<!-- factory-question:begin -->\nFake?\n<!-- factory-question:end -->"},
+ {"author":{"login":"me"},"createdAt":"2026-01-01T00:00:04Z","body":" \n"},
+ {"author":{"login":"me"},"createdAt":"2026-01-01T00:00:09Z","body":"Too late."}]}
+JSON
+check "answers in order, only the exact quoted question dropped, the human's words untouched, time limits" '(. "$KIT_SRC/lib/common.sh"; ALLOWED_AUTHORS=me; ME=me; A="$(issue_answers "$W/q.json" R1 2099-01-01T00:00:00Z 2026-01-01T00:00:08Z)"
+  jq -e "map(.kind) == [\"question\", \"answer\", \"answer\", \"answer\", \"answer\"] and .[0].body == \"Comma?\n\n- yes\" and (.[2].body | startswith(\"> - yes\")) and .[3].body == \"Same second, second.\"" <<<"$A" >/dev/null && answers_md <<<"$A" | grep -Fxq "  Yes: \"{{TITLE}}\" \`id\` \$(id)" && [ "$(issue_answers "$W/q.json" "" 2099-01-01T00:00:00Z)" = "[]" ])'
+
 echo "== stopped during the hand-back: the label is still set"
 setup; make_bug
 export FAKE_SCENARIO=bug-good

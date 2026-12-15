@@ -66,3 +66,56 @@ question_block() {
 without_question() {
   perl -0777 -pe 's/^FACTORY_QUESTION: begin[ \t]*\r?\n.*?^FACTORY_QUESTION: end[ \t]*\r?(\n|\z)//msg' || true
 }
+
+# The jq side of reading a hand-back's questions and answers from an issue: who counts, and
+# the question between the markers of a hand-back comment (null without one).
+# shellcheck disable=SC2016  # a jq program
+JQ_ANSWERS="$JQ_FACTORY_COMMENT"'
+def by: .author.login // "";
+def from_human: by as $a | $ok | split(" ") | index($a) != null;
+def from_factory: factory_park and (from_human or (by != "" and by == $me));
+def region: (.body // "") | split("\n") | map(rtrimstr("\r")) | . as $l
+  | (rindex([$b])) as $s
+  | if $s == null then null else $l[$s + 1:] | .[:(index([$e]) // length)] | join("\n") end;
+'
+
+# answers_from ISSUE_JSON RUN AT : the time from which comments answer RUN, which was handed
+# back at AT: the earlier of AT (this Mac's clock) and GitHub's time of RUN's hand-back.
+answers_from() {
+  jq -r --arg run "$2" --arg at "$3" --arg ok "$ALLOWED_AUTHORS" --arg me "${ME:-}" \
+     --arg b "$QUESTION_REGION_BEGIN" --arg e "$QUESTION_REGION_END" "$JQ_ANSWERS"'
+    [$at, (.comments // [] | .[] | select($run != "" and from_factory and (.body | contains($run))) | .createdAt)] | min' "$1"
+}
+
+# issue_answers ISSUE_JSON RUN AT [TO] : what the factory asked since RUN was handed back at
+# AT and what people in ALLOWED_AUTHORS wrote, up to TO, oldest first: a JSON array of
+# {kind: "question"|"answer", at, by, body}. An answer that opens with the question before
+# it, quoted, loses that quote; nothing else of it changes.
+issue_answers() {
+  local from
+  from="$(answers_from "$1" "$2" "$3")" || return 1
+  jq -c --arg from "$from" --arg to "${4:-}" --arg ok "$ALLOWED_AUTHORS" --arg me "${ME:-}" \
+     --arg b "$QUESTION_REGION_BEGIN" --arg e "$QUESTION_REGION_END" "$JQ_ANSWERS"'
+    def bare: map(sub("\\s+$"; ""));
+    def without_quote($q): split("\n") as $l | ($q | split("\n")) as $ql | $l[:($ql | length)] as $top
+      | if ($top | all(startswith(">"))) and ($top | map(sub("^> ?"; "")) | bare) == ($ql | bare)
+        then $l[($ql | length):] | join("\n") | sub("^([ \\t\\r]*\\n)+"; "") else . end;
+    [.comments // [] | to_entries | sort_by(.value.createdAt, .key) | .[].value
+     | select(.createdAt >= $from and ($to == "" or .createdAt <= $to))
+     | if factory_comment then select(from_factory) | {kind: "question", at: .createdAt, by: by, body: region} | select(.body != null)
+       else select(from_human) | {kind: "answer", at: .createdAt, by: by, body: (.body // "")} end]
+    | reduce .[] as $c ({asked: null, out: []};
+        if $c.kind == "question" then .asked = $c.body | .out += [$c]
+        else .asked as $q | .out += [$c | if $q == null then . else .body |= without_quote($q) end] end)
+    | .out | map(select(.kind == "question" or (.body | test("\\S"))))' "$1"
+}
+
+# answers_md < array of issue_answers : the same as markdown, for an agent. A question is
+# agent text: quoted, so nothing in it can pass for an answer.
+answers_md() {
+  jq -r '
+    "# Questions of the factory and answers of the human, from the issue, oldest first\n\n"
+    + (map(if .kind == "question" then "## The factory asked, \(.at)\n\n" + (.body | split("\n") | map("> " + .) | join("\n"))
+           else "## @\(.by) answered, \(.at)\n\n\(.body)" end) | join("\n\n"))
+    + (if any(.kind == "answer") then "" else "\n\nNo answer was written on the issue: continue the work." end)'
+}
