@@ -25,7 +25,7 @@ for machine settings such as `WORKTREE_ROOT`, in `~/.factory-hub/config.conf`.
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `MAX_REVIEW` | 3 | Decisions waiting for you (PRs + root causes) before nothing new starts |
+| `MAX_REVIEW` | 8 | Decisions waiting for you (PRs + root causes) before nothing new starts |
 | `MAX_CHANGED_LINES` | 400 | Changed lines of code in files that are added or changed (added + removed; tests and files deleted whole not counted); more is handed back with a suggestion to split |
 | `MAX_TEST_LINES` | 800 | Changed lines of tests in files that are added or changed; looser, since tests are easier to review and every feature must add them |
 | `MAX_DELETED_LINES` | 2000 | Lines in files deleted whole, code and tests together. Reviewing a deleted file is checking that nothing still uses it, which the gates do, so removals get their own, larger limit |

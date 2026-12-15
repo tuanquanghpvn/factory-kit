@@ -209,7 +209,7 @@ kit_file() {
 # The hub itself moves only with FACTORY_HUB_DIR: its location is needed before
 # any config file can be found.
 load_config() {
-  BASE_BRANCH=""; MAX_REVIEW=3; MAX_CHANGED_LINES=400; MAX_ROUNDS=3
+  BASE_BRANCH=""; MAX_REVIEW=8; MAX_CHANGED_LINES=400; MAX_ROUNDS=3
   ALLOWED_AUTHORS=""
   PROTECTED_GLOBS=".factory/** .claude/** .github/workflows/**"
   TESTS_ARE_LOAD_BEARING=true

@@ -25,6 +25,8 @@ Next version: 4.1.0.
 
 ### Changed
 
+- **`MAX_REVIEW` is 8 by default** (was 3): up to 8 decisions may wait for you before
+  nothing new starts. A value set in a config file stays as it is.
 - Every comment the factory posts on an issue has a `<!-- factory-...` marker, so none is
   read as human guidance. Unmarked ones from older versions are known by their first line.
 

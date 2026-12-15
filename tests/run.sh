@@ -327,7 +327,7 @@ check "editor refused" '[ "$RC" -eq 6 ] && grep -q "last edited by" <<<"$OUT"'
 
 echo "== review queue full -> refuses to start"
 setup
-for i in 1 2 3; do
+for i in 1 2 3 4 5 6 7 8; do
   jq --argjson n $((i + 10)) '. + [{number: $n, title: "x", body: "", author: {login: "me"}, editor: null, state: "OPEN",
      labels: [{name: "factory:awaiting-review"}], url: "u", createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z"}]' \
      "$FAKE_GH_DIR/issues.json" > "$W/i" && mv "$W/i" "$FAKE_GH_DIR/issues.json"
@@ -368,7 +368,7 @@ setup
 check "repository clean: no .factory, no ignore line" '[ -z "$(git status --porcelain)" ] && [ ! -e .factory ] && [ ! -e .gitignore ] && ! grep -q factory .git/info/exclude 2>/dev/null'
 check "data folders in the hub under repos/<owner__repo>" 'for d in runs bugs history docs/specs docs/plans docs/bugs prompts settings templates; do [ -d "$ST/$d" ] || exit 1; done && [ "$(dirname "$ST")" = "$(cd "$FACTORY_HUB_DIR" && pwd -P)/repos" ]'
 check "worktrees go under WORKTREE_ROOT/<owner__repo>" '[ -d "$WTD" ] && [ "$(basename "$WTD")" = "$(basename "$ST")" ] && [ "$(dirname "$WTD")" = "$(cd "$W/wt" && pwd -P)" ]'
-check "config created, defaults commented out" 'grep -q "^# MAX_REVIEW=3" "$ST/config.conf" && grep -q "^TEST_FILES_CMD" "$ST/config.conf"'
+check "config created, defaults commented out" 'grep -q "^# MAX_REVIEW=8" "$ST/config.conf" && grep -q "^TEST_FILES_CMD" "$ST/config.conf"'
 check "decisions log created" '[ -f "$ST/decisions.md" ]'
 check "this checkout is registered" '[ "$(cat "$ST/checkout")" = "$(pwd -P)" ]'
 check "terminal command copied to the hub" '[ -x "$FACTORY_HUB_DIR/bin/factory" ]'

@@ -178,8 +178,8 @@ main ── PR #2 (task 1, base: main)
 
 A stacked PR says so at the top ("Stacked on #2: merge that pull request first") and
 targets its base's branch, so its diff is its own work only. Merge from the bottom of the
-stack up. `MAX_REVIEW` still holds: three PRs waiting, stacked or not, and nothing new
-starts.
+stack up. `MAX_REVIEW` still holds: once that many PRs wait (8 by default), stacked or not, nothing
+new starts.
 
 `factory restack` (the loop runs it before starting work; run it yourself after a merge)
 keeps each stacked PR right:

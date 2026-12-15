@@ -195,7 +195,7 @@ or so), run it and approve the changes you agree with.
 - **No force push** except `factory restack` moving an open stacked PR onto what it builds
   on, always with a lease on the commit it read.
 - **No unattended pile-up:** when the PRs and root causes waiting for you reach
-  `MAX_REVIEW` (3), the factory stops starting work.
+  `MAX_REVIEW` (8), the factory stops starting work.
 - **Protected paths** (migrations, CI, `.env*`, `.claude/`) are never changed; such work is handed back to you.
 - **Secrets are scrubbed** from everything posted to GitHub, and production access is
   read-only and opt-in.

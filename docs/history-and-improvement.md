@@ -27,7 +27,7 @@ Factory · you/app · last 30 days (since 2026-11-12)
 
 Now
   Running                   #12 Add mul · 8.1 deterministic checks (3m)
-  Waiting for you           ██████░░░░  2 / 3  (draft PRs: #9 #11 · root causes: -)
+  Waiting for you           ██░░░░░░░░  2 / 8  (draft PRs: #9 #11 · root causes: -)
   Ready 4 · review changes 1 · handed back 1
 
 Delivered                                               vs previous 30 days

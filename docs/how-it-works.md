@@ -119,7 +119,7 @@ or `factory:bug`) for filtering.
 Four details matter:
 
 - **Back-pressure.** `awaiting-review` plus `fix-review` is the number of decisions
-  waiting for you. When it reaches `MAX_REVIEW` (default 3), nothing new starts. The real
+  waiting for you. When it reaches `MAX_REVIEW` (default 8), nothing new starts. The real
   limit of a factory is not how many agents can run but how much you can review. Review
   changes you asked for are not held back: they finish work already in flight.
 - **Approving a root cause is putting `ready-to-implement` back.** The runner checks the
