@@ -62,7 +62,8 @@ if [ "$SC" = usage-limit ] && [ "$role" != verifier ]; then
   emit "$(jq -n '{type: "result", subtype: "success", is_error: true, result: "Claude AI usage limit reached|1999999999", session_id: "s", num_turns: 1}')"
   exit 1
 fi
-if [ "$SC" = api-error ]; then
+# reject-fail: the first change is rejected, and the next turn does not run.
+if [ "$SC" = api-error ] || { [ "$SC:$role" = reject-fail:implementer ] && [ "$n" -gt 1 ]; }; then
   emit "$(jq -n '{type: "result", subtype: "success", is_error: true, result: "Authentication error", session_id: "s", num_turns: 1}')"
   exit 1
 fi
@@ -296,7 +297,7 @@ FACTORY_SUMMARY: end
 FACTORY_VERIFY: verdict=accepted"
     [ "$SC" != no-summary ] || reply="1. [minor] src/math.js:2 fine.
 FACTORY_VERIFY: verdict=accepted"
-    if [ "$SC" = reject-once ] && [ "$n" -eq 1 ]; then
+    if { [ "$SC" = reject-once ] || [ "$SC" = reject-fail ]; } && [ "$n" -eq 1 ]; then
       reply="1. [blocker] src/math.js:2 mul ignores the overflow case named in the spec.
 FACTORY_VERIFY: verdict=rejected"
     fi

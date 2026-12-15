@@ -819,13 +819,15 @@ check "the branch is gone: refused on the issue, the state stays" '[ "$RC" -eq 6
 setup; echo "SPEC_IN_PR=false" >> "$ST/config.conf"; run ask; echo "SPEC_IN_PR=true" >> "$ST/config.conf"; say_on 1 "Half up."; ready_again 1; run ask
 check "where spec and plan live is kept from the first run" '[ "$RC" -eq 0 ] && grep -q "\.factory-context/spec.md" "$FAKE_CLAUDE_DIR/implementer-2.prompt" && grep -q "live in issue #1" "$FAKE_GH_DIR/prs/body.md"'
 setup; echo "MAX_ROUNDS=1" >> "$ST/config.conf"; run reject-once
-check "out of rounds: the state keeps why, with the last findings" '[ "$(. "$ST/parked/1/state.env"; echo "$PARKED_REASON")" = rounds_exhausted ] && grep -q "mul ignores the overflow case" "$ST/parked/1/reason.md"'
+check "out of rounds: the state keeps why, with the last findings" '[ "$(. "$ST/parked/1/state.env"; echo "$PARKED_REASON")" = rounds_exhausted ] && [ "$(grep -c "mul ignores the overflow case" "$ST/parked/1/reason.md")" = 1 ]'
 ready_again 1; run api-error
 check "a run that ends before its agent replied keeps those findings" '[ "$(. "$ST/parked/1/state.env"; echo "$PARKED_REASON")" = claude_call_failed ] && grep -q "mul ignores the overflow case" "$ST/parked/1/reason.md"'
 ready_again 1; run reject-once; P="$(grep -l "This continues work" "$FAKE_CLAUDE_DIR"/implementer-*.prompt | tail -n 1)"
 check "ready alone: the prompt names the hand-back, which has the last findings" '[ "$RC" -eq 0 ] && grep -q "\.factory-context/handback\.md" "$P" && grep -q "mul ignores the overflow case" "$(last_run_dir)/handback.md"'
 check "neither the verifier nor the guidance gets them" '! grep -q "handback.md" "$FAKE_CLAUDE_DIR"/verifier-*.prompt && ! grep -q "overflow case" "$(last_run_dir)/guidance.md"'
 check "the prompt has the TDD rule for subagents too" 'grep -q "the skill before the first change" "$P" && grep -q "implementer subagent to follow it too" "$P"'
+setup; run reject-fail; C="$(. "$ST/parked/1/state.env"; echo "$PARKED_REASON")"; ready_again 1; run good; P="$(last_run_dir)/implementer-1.prompt.md"
+check "a round is rejected, then the next call fails: resuming names both" '[ "$C" = claude_call_failed ] && [ "$RC" -eq 0 ] && grep -q "handback\.md" "$P" && grep -q "Authentication error" "$(last_run_dir)/handback.md" && grep -q "mul ignores the overflow case" "$(last_run_dir)/handback.md"'
 setup; run leaky-ask; check "the saved reason is scrubbed" 'grep -q "stopped before rounding" "$ST/parked/1/reason.md" && ! grep -q "AKIAABCDEFGHIJKLMNOP" "$ST/parked/1/reason.md"'
 setup; run ask-many; say_on 1 "Half up."; ready_again 1; run ask-many
 check "a long commit list says how many older ones it leaves out" '[ "$RC" -eq 0 ] && grep -q "step 31$" "$FAKE_CLAUDE_DIR/implementer-2.prompt" && ! grep -q "rounding open" "$FAKE_CLAUDE_DIR/implementer-2.prompt" && grep -q "2 older commit(s) not shown" "$FAKE_CLAUDE_DIR/implementer-2.prompt"'

@@ -152,7 +152,7 @@ LOCKED_BY_ME=0
 STOPPED=0
 ACTIVE=""
 # What a hand-back says and saves (park_claimed); on_exit may need them at any moment.
-QUESTION=""; HANDBACK_REASON=""; HANDBACK_SUMMARY=""; SESSION=""; SESSION_ID=""; IMPL_BASE=""
+QUESTION=""; FEEDBACK=""; HANDBACK_REASON=""; HANDBACK_SUMMARY=""; SESSION=""; SESSION_ID=""; IMPL_BASE=""
 on_exit() {
   local rc=$?
   # A second stop signal must not cut the hand-back short (the gh calls below inherit this).
@@ -580,7 +580,7 @@ parked_session() {
 # plus the given keys, with QUESTION, HANDBACK_REASON and HANDBACK_SUMMARY next to it. The first hand-back's
 # run and time are kept: answers count from there.
 save_handback() {
-  local out="$1" phase="$2" category="$3" dir head tree now first; shift 3
+  local out="$1" phase="$2" category="$3" dir head tree now first reason; shift 3
   head="$(git -C "$WT" rev-parse HEAD 2>/dev/null)" || return 1
   tree="$(worktree_print "$WT")" || return 1
   now="$(now_utc)"; dir="$(dirname "$out")"
@@ -596,8 +596,11 @@ save_handback() {
   if [ -n "$HANDBACK_SUMMARY" ] || [ ! -f "$dir/summary.md" ]; then
     printf '%s\n' "$HANDBACK_SUMMARY" > "$dir/summary.md" || return 1
   fi
-  if [ -n "$HANDBACK_SUMMARY" ] || [ ! -f "$dir/reason.md" ]; then
-    printf '%s\n' "$HANDBACK_REASON" | sanitize_agent_text > "$dir/reason.md" || return 1
+  if [ -n "$HANDBACK_SUMMARY$FEEDBACK" ] || [ ! -f "$dir/reason.md" ]; then
+    reason="$HANDBACK_REASON"
+    # FEEDBACK that is still set was never answered (see claude_call): it goes along.
+    case "$reason" in *"$FEEDBACK"*) ;; *) reason="$reason"$'\n\nFindings of the round before, not dealt with yet:\n\n'"$FEEDBACK" ;; esac
+    printf '%s\n' "$reason" | sanitize_agent_text > "$dir/reason.md" || return 1
   fi
   save_env "$out" "PARKED_PHASE=$phase" "PARKED_RUN=$RUN_ID" "PARKED_AT=$now" \
     "FIRST_RUN=${first%% *}" "FIRST_AT=${first#* }" "PARKED_SHA=$head" "PARKED_TREE=$tree" \
@@ -1051,6 +1054,7 @@ render_prompt() {
 
 # claude_call ROLE PROMPT_FILE OUT_JSON [RESUME_SESSION] -> sets RESULT, SESSION_ID, CALL_OK,
 # and for a working agent that replied SESSION, before the budget check may hand back.
+# Its reply also answers FEEDBACK, which is cleared.
 claude_call() {
   local role="$1" prompt="$2" out="$3" resume="${4:-}" model="$IMPLEMENT_MODEL" settings="implementer" extra kv
   if [ "$role" = verifier ]; then model="$VERIFY_MODEL"; settings="verifier"; fi
@@ -1089,6 +1093,7 @@ claude_call() {
   if [ "$role" != verifier ] && [ "$CALL_OK" -eq 1 ]; then
     HANDBACK_SUMMARY="$(printf '%s\n' "$RESULT" | if [ "$PHASE" = review ]; then cat; else without_question; fi | sanitize_agent_text)"
     [ -z "$SESSION_ID" ] || SESSION="$SESSION_ID"
+    FEEDBACK=""
   fi
   # Account for the call in run.json: cost, turns, denied tools, per call.
   local cost=0 turns=0 denied='[]'
