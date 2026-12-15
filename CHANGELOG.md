@@ -4,9 +4,7 @@ All notable changes, newest first. Versions follow [semver](https://semver.org/)
 version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 `factory--v<version>`.
 
-## Unreleased
-
-Next version: 4.1.0.
+## 4.0.1 - 2026-12-15
 
 ### Added
 
@@ -35,7 +33,6 @@ Next version: 4.1.0.
 - **A stopped run could leave its issue in `factory:in-progress`.** A second stop signal
   during the hand-back ended it after the comment and before the label. The label is now
   set first, and further signals are ignored until the hand-back is done.
-
 - **The loop said "on" but never ran after an update.** The schedule runs
   `~/.factory-hub/bin/factory`, which only `/factory:init` copied; a copy from before 2.0.0
   looks only for `factory@factory-template`, so it ran the old kit and every check failed
