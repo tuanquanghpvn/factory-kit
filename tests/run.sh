@@ -1962,7 +1962,7 @@ say_on 1 "Half up."; ready_again 1
 check "an answered issue runs again in the same batch, before new work" '[ "$(finished)" = "[[1,\"parked\"],[$N2,\"pr_opened\"],[1,\"pr_opened\"],[$N3,\"pr_opened\"]]" ]'
 setup; echo MAX_REVIEW=1 >> "$ST/config.conf"; N2="$(new_feature two)"
 "${B}factory-batch" start --all >/dev/null 2>&1; "${B}factory-batch" wait --timeout 60 >/dev/null 2>&1
-check "an open question counts: no new work at MAX_REVIEW" '[ "$(batch_status | jq -c "[.batch.finished[].issue]")" = "[1]" ] && batch_status | jq -r .batch.halted | grep -q "decisions waiting" && grep -q "Decisions waiting for you: 1 / 1" <<<"$("${B}factory-status" 2>/dev/null)" && [ "$("${B}factory-stats" --json | jq -c .now.questions)" = "[1]" ]'
+check "an open question counts: no new work at MAX_REVIEW" '[ "$(batch_status | jq -c "[.batch.finished[].issue]")" = "[1]" ] && batch_status | jq -r .batch.halted | grep -q "decisions waiting" && grep -q "Decisions waiting for you: 1 / 1  <- FULL: no new work starts" <<<"$("${B}factory-status" 2>/dev/null)" && [ "$("${B}factory-stats" --json | jq -c .now.questions)" = "[1]" ]'
 "${B}factory-stats" > "$W/stats.txt" 2>&1
 check "the dashboard counts it, and proposes no new run" 'grep -q "Waiting for you .* 1 / 1 .*questions: #1" "$W/stats.txt" && ! grep -q "ready to run" "$W/stats.txt"'
 run ask "$N2"; check "the runner counts it too" '[ "$RC" -eq 3 ]'
@@ -1982,12 +1982,70 @@ check "also when its label could not be set, and it is still ready" '[ "$(labels
 setup; N2="$(new_feature two)"; N3="$(new_feature three)"; export FAKE_SCENARIO=good
 FAKE_SLEEP=6 "${B}factory-run" 1 > "$W/by-hand.log" 2>&1 & HAND=$!
 until_running 1
-FAKE_SLEEP=6 "${B}factory-batch" start 1 "$N2" >/dev/null 2>&1; QL="$ST/batch/$(cat "$ST/batch/current")/queue.lock"
-for _ in $(seq 1 60); do [ "$(batch_status | jq -c .batch.queued)" = "[]" ] && break; sleep 0.5; done
-mkdir "$QL"; touch -t 202001010000 "$QL"; "${B}factory-batch" add "$N3" "$N3" >/dev/null 2>&1
-check "a queue lock left by a process that died is taken over; an issue is queued once" '[ ! -e "$QL" ] && [ "$(batch_status | jq -c .batch.queued)" = "[$N3]" ]'
-wait "$HAND"; "${B}factory-batch" wait --timeout 120 >/dev/null 2>&1
-check "an issue that already runs is skipped, the next one starts" '[ "$(finished)" = "[[$N2,\"pr_opened\"],[$N3,\"pr_opened\"]]" ]'
+FAKE_SLEEP=6 "${B}factory-batch" start 1 "$N2" >/dev/null 2>&1; wait "$HAND"; "${B}factory-batch" wait --timeout 120 >/dev/null 2>&1
+check "an issue that already runs is skipped, the next one starts" '[ "$(finished)" = "[[$N2,\"pr_opened\"]]" ]'
+setup; NS=""; for t in two three four five six; do NS="$NS $(new_feature "$t")"; done; N6="${NS##* }"
+FAKE_SLEEP=12 "${B}factory-batch" start 1 >/dev/null 2>&1; until_running 1 7.; QL="$ST/batch/$(cat "$ST/batch/current")/queue.lock"
+# Another command holds the queue for 3 s, and is killed the second time.
+hold_queue() { rm -f "$W/held"; perl -MFcntl=:flock -e 'open(my $l, ">", $ARGV[0]) or die; flock($l, LOCK_EX) or die; open(my $h, ">", $ARGV[1]) or die; close($h); sleep $ARGV[2]; unlink $ARGV[1]' "$QL" "$W/held" "$1" & HOLDER=$!; for _ in $(seq 1 60); do [ -e "$W/held" ] && break; sleep 0.1; done; }
+hold_queue 3; "${B}factory-batch" add "$N6" "$N6" >/dev/null 2>&1
+check "the queue is changed only once the one who holds it is done; an issue is queued once" '[ ! -e "$W/held" ] && [ "$(batch_status | jq -c .batch.queued)" = "[$N6]" ]'
+hold_queue 60; kill -9 "$HOLDER"; wait "$HOLDER" 2>/dev/null
+ADDS=""; for n in $NS; do "${B}factory-batch" add "$n" >/dev/null 2>&1 & ADDS="$ADDS $!"; done
+# shellcheck disable=SC2086
+wait $ADDS
+check "its holder was killed: the queue is free, and changes at the same time lose nothing" '[ "$(batch_status | jq -c ".batch.queued | sort")" = "[$(echo $NS | tr " " ",")]" ]'
+"${B}factory-batch" stop --now >/dev/null 2>&1; "${B}factory-batch" wait --timeout 60 >/dev/null 2>&1
+setup; run good; N2="$(new_feature two)"; N3="$(new_feature three)"; N4="$(new_feature four)"; run blocked "$N2"; say_on "$N2" "Half up."; ready_again "$N2"
+sleep 1; add_review me comment "Rename add."; request_changes; gh issue edit "$N4" --remove-label factory:ready-to-implement --add-label factory:awaiting-review
+echo MAX_REVIEW=1 >> "$ST/config.conf"; export FAKE_SCENARIO=good
+"${B}factory-batch" start "$N3" "$N2" 1 >/dev/null 2>&1; "${B}factory-batch" wait --timeout 120 >/dev/null 2>&1
+check "at the limit, saved work and review changes behind a new issue still run, then the batch stops" '[ "$(finished)" = "[[$N2,\"pr_opened\"],[1,\"pr_updated\"]]" ] && [ "$(batch_status | jq -c .batch.queued)" = "[$N3]" ] && batch_status | jq -r .batch.halted | grep -q "decisions waiting"'
+unset FACTORY_BATCH_POLL
+
+echo "== answers: a lock left by a run that was killed"
+last_state() { jq -r ".repos[0].state" "$FACTORY_HUB_DIR/watch/last-tick.json"; }
+answered() { setup; run ask; say_on 1 "Half up."; ready_again 1; L="$ST/bugs/1.lock"; }
+left_lock() { true & DEAD=$!; wait "$DEAD"; mkdir "$L"; echo "$DEAD" > "$L/pid"; }   # by a process that is gone
+export FACTORY_BATCH_POLL=1
+answered; left_lock; N2="$(new_feature two)"; run ask
+check "a run without a number takes it over and continues, before new work" '[ "$RC" -eq 0 ] && [ "$(labels_of 1)" = "factory:awaiting-review" ] && [ "$(labels_of "$N2")" = "factory:ready-to-implement" ] && grep -q "Half up\." "$(last_run_dir)/guidance.md" && grep -q "process $DEAD, which is gone" <<<"$OUT" && [ ! -e "$L" ]'
+answered; left_lock; echo x > "$WTD/feat-1/stray.txt"; run ask
+check "the killed run left changes in the worktree: refused on the issue" 'refused_ok 1 worktree_changed && [ ! -e "$L" ]'
+answered; left_lock; echo WATCH=true >> "$ST/config.conf"; "${B}factory-watch" tick; "${B}factory-batch" wait --timeout 60 >/dev/null 2>&1
+check "a watch check continues it too" '[ "$(labels_of 1)" = "factory:awaiting-review" ] && [ ! -e "$L" ]'
+setup; make_bug; run bug-blocked 2; ready_again 2; L="$ST/bugs/2.lock"; left_lock; run bug-resume 2
+check "so does an investigation" '[ "$RC" -eq 0 ] && [ "$(labels_of 2)" = "factory:fix-review" ] && [ ! -e "$L" ]'
+answered; left_lock; echo $$ > "$L/pid"; run ask 1
+check "the lock of a live process is respected" '[ "$RC" -eq 4 ] && [ "$(cat "$L/pid")" = $$ ] && [ "$(labels_of 1)" = "factory:ready-to-implement" ]'
+echo WATCH=true >> "$ST/config.conf"; "${B}factory-watch" tick
+check "and starts no batch" '[ "$(last_state)" = idle ]'
+rm "$L/pid"; "${B}factory-watch" tick; S1="$(last_state)"; : > "$L/pid"; "${B}factory-watch" tick
+check "nor does a lock without a process id, as older versions left it" '[ "$S1" = idle ] && [ "$(last_state)" = idle ] && [ ! -e "$ST/batch/current" ]'
+run ask 1; R4="$RC"; N2="$(new_feature two)"; run ask
+check "such a lock is respected, and a run without a number takes the next issue" '[ "$R4" -eq 4 ] && [ "$RC" -eq 0 ] && [ "$(labels_of "$N2")" = "factory:awaiting-review" ] && [ "$(labels_of 1)" = "factory:ready-to-implement" ] && [ -d "$L" ]'
+factory-release 1 --yes >/dev/null 2>&1
+check "release removes it" '[ ! -e "$L" ] && [ "$(labels_of 1)" = "factory:ready-to-implement" ]'
+left_lock; N3="$(make_bug; echo "$BUG_N")"; L="$ST/bugs/$N3.lock"; left_lock; run bug-good "$N3"
+check "without saved work a left lock still needs a release" '[ "$RC" -eq 4 ] && [ -d "$L" ]'
+answered; export FAKE_SCENARIO=ask
+FAKE_SLEEP=60 perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV or die' -- "${B}factory-run" 1 > "$W/killed.log" 2>&1 & KILLED=$!
+for _ in $(seq 1 120); do [ -e "$FAKE_CLAUDE_DIR/implementer-2.args" ] && break; sleep 0.5; done
+kill -9 "$KILLED"; wait "$KILLED" 2>/dev/null; gh issue edit 1 --remove-label factory:in-progress --add-label factory:ready-to-implement; run ask 1
+check "kill -9 while its agent still works: respected" '[ "$RC" -eq 4 ] && [ "$(cat "$L/pid")" = "$KILLED" ] && [ "$(cat "$FAKE_CLAUDE_DIR/implementer.count")" = 2 ]'
+kill -TERM -- "-$KILLED" 2>/dev/null; for _ in $(seq 1 60); do kill -0 -- "-$KILLED" 2>/dev/null || break; sleep 0.5; done; run ask
+check "its agent is gone too: continued" '[ "$RC" -eq 0 ] && [ "$(labels_of 1)" = "factory:awaiting-review" ] && [ ! -e "$L" ]'
+# Many runs find the lock of the same dead process at the same moment; who gets it stays alive for a while.
+mkdir -p "$W/race"; L="$W/race/1.lock"; left_lock; RACE=""
+for i in $(seq 1 12); do
+  bash -c '. "$1/lib/common.sh"; : > "$2/ready-$3"; until [ -e "$2/go" ]; do sleep 0.05; done; with_lock "$2/take" claim_issue_lock "$2/1.lock" 1 2>/dev/null && echo "$$" >> "$2/got"; : > "$2/done-$3"; until [ -e "$2/end" ]; do sleep 0.1; done' _ "$KIT_SRC" "$W/race" "$i" & RACE="$RACE $!"
+done
+all_at() { set -- "$W/race/$1"-*; [ "$#" -eq 12 ]; }
+for _ in $(seq 1 60); do all_at ready && break; sleep 0.5; done; : > "$W/race/go"
+for _ in $(seq 1 60); do all_at "done" && break; sleep 0.5; done; : > "$W/race/end"
+# shellcheck disable=SC2086
+wait $RACE
+check "of many at the same time exactly one takes it over" '[ "$(wc -l < "$W/race/got" | tr -d " ")" = 1 ] && [ "$(cat "$W/race/got")" = "$(cat "$L/pid")" ]'
 unset FACTORY_BATCH_POLL
 
 echo "== loop: start, status, stop"

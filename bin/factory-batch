@@ -66,18 +66,9 @@ current_id() { [ -f "$BATCHES/current" ] && cat "$BATCHES/current" || true; }
 
 # The queue of batch $B: one issue number per line. The worker and other factory-batch
 # commands change it at the same time, so each change goes through queue_edit.
-# queue_edit FUNCTION ARGS... : runs FUNCTION while holding the queue's lock, and returns its
-# status. A lock is held for moments: one that is 10 s old was left by a process that died.
-queue_edit() {
-  local lock="$B/queue.lock" rc=0
-  until mkdir "$lock" 2>/dev/null; do
-    [ -d "$B" ] || return 1
-    if perl -e 'my $t = (stat shift)[9]; exit !(defined $t && time - $t >= 10)' "$lock"; then rm -rf "$lock"; else sleep 0.2; fi
-  done
-  "$@" || rc=$?
-  rmdir "$lock" 2>/dev/null || true
-  return "$rc"
-}
+# queue_edit FUNCTION ARGS... : runs FUNCTION in a subshell while holding the queue's lock,
+# and returns its status.
+queue_edit() { with_lock "$B/queue.lock" "$@"; }
 # For queue_edit only:
 queue_write() { awk 'NF && !seen[$0]++' > "$B/queue.tmp" && mv "$B/queue.tmp" "$B/queue"; }   # < numbers; each once
 queue_add() { { cat "$B/queue"; printf '%s\n' "$@"; } | queue_write; }     # N... : last, unless queued already
@@ -86,6 +77,7 @@ queue_pop() { # prints the first one and takes it out; 1 when the queue is empty
   local n; n="$(head -n 1 "$B/queue")"; [ -n "$n" ] || return 1
   tail -n +2 "$B/queue" | queue_write && echo "$n"
 }
+queue_drop() { awk -v n="$1" '$0 != n' "$B/queue" | queue_write; }          # N : taken out
 
 cmd="${1:-status}"; [ $# -gt 0 ] && shift
 
@@ -313,26 +305,25 @@ __worker)
       echo "$n"; return 0
     done
   }
-  startable() { # < numbers : those not tried in this batch and not running
-    local n
+  changes_and() { { gh_issue_numbers_with_label "$LABEL_CHANGES" || true; "$1" || true; } 2>/dev/null; }   # review changes, then what LIST prints
+  fill_queue() { # HOW LIST : review changes and what LIST prints -> the queue, if not tried in this batch nor running
+    local n list=""
     while IFS= read -r n; do
-      [ -n "$n" ] || continue
-      tried "$n" && continue
-      is_running "$n" && continue
-      echo "$n"
-    done
-  }
-  finishing_first() { # --all: review changes, then saved work that is ready again, go before the rest
-    local list
-    list="$({ gh_issue_numbers_with_label "$LABEL_CHANGES" || true; resumable_ready || true; } 2>/dev/null | startable)" || true
+      if [ -n "$n" ] && ! tried "$n" && ! is_running "$n"; then list="$list $n"; fi
+    done < <(changes_and "$2")
     # shellcheck disable=SC2086
-    [ -z "$list" ] || queue_edit queue_front $list
+    [ -z "$list" ] || queue_edit "$1" $list
   }
-  refill() { # --all: runnable issues not tried in this batch; review changes first
-    local list
-    list="$({ gh_issue_numbers_with_label "$LABEL_CHANGES" || true; runnable_ready_issues || true; } 2>/dev/null | startable)" || true
-    # shellcheck disable=SC2086
-    [ -z "$list" ] || queue_edit queue_add $list
+  finishing_first() { fill_queue queue_front resumable_ready; }   # --all: work in flight goes before the rest
+  refill() { fill_queue queue_add runnable_ready_issues; }        # --all: whatever can run
+  take_finishing() { # prints the first queued issue that finishes work in flight and takes it out; 1 without one
+    local n list
+    [ "$(grep -c . "$B/queue")" -gt 1 ] || return 1   # only the one that is held
+    list="$(changes_and resumable_ready | tr '\n' ' ')"
+    while IFS= read -r n; do
+      if word_in_list "$n" "$list" && ! is_running "$n"; then queue_edit queue_drop "$n" && echo "$n"; return; fi
+    done < "$B/queue"
+    return 1
   }
   launch() {
     local n="$1"
@@ -379,14 +370,17 @@ __worker)
           next="$(pop_queue)" || break
         fi
         # Back-pressure counts the runs in flight too, so parallel runs cannot overshoot.
-        # Review changes and saved work are not held back: they finish work in flight.
+        # Review changes and saved work are not held back, also behind an issue that is:
+        # they finish work in flight.
         waiting=$(( $(decisions_waiting) + $(running_count) ))
         if [ "$waiting" -ge "$MAX_REVIEW" ] && ! finishes_work "$next"; then
           queue_edit queue_front "$next"
-          if [ "$(running_count)" -eq 0 ]; then
-            echo "too many decisions waiting for you (MAX_REVIEW=$MAX_REVIEW)" > "$B/halt"
+          if ! next="$(take_finishing)"; then
+            if [ "$(running_count)" -eq 0 ]; then
+              echo "too many decisions waiting for you (MAX_REVIEW=$MAX_REVIEW)" > "$B/halt"
+            fi
+            break
           fi
-          break
         fi
         launch "$next"
         [ "$PAR" -gt 1 ] && sleep 2   # stagger: claims and worktrees one after another

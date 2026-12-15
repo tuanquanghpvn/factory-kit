@@ -981,6 +981,15 @@ detach() { exec perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV or die "exec: $!"' 
 # Alive and not a zombie (a finished child waits to be reaped and still answers kill -0).
 pid_running() { local st; st="$(ps -o stat= -p "$1" 2>/dev/null | tr -d ' ')"; [ -n "$st" ] && [ "${st#Z}" = "$st" ]; }
 
+# with_lock FILE COMMAND ARGS... : runs COMMAND (a function too) in a subshell while holding
+# FILE's lock, and returns its status. The kernel holds the lock and frees it when the
+# process ends, however it ends: none is ever left behind, so none has to be taken over.
+# For moments only. perl takes the lock on the subshell's descriptor, which outlives it.
+with_lock() {
+  local f="$1"; shift
+  ( perl -MFcntl=:flock -e 'open(my $l, ">&=", 9) or die "lock: $!\n"; flock($l, LOCK_EX) or die "lock: $!\n"' && "$@" ) 9> "$f"
+}
+
 # install_deps WORKTREE LOG : installs the worktree's dependencies (SETUP_CMD, else from
 # the lockfile). Prints the command; returns 1 when it fails.
 install_deps() {
@@ -1043,13 +1052,14 @@ dependency_state() {
 
 # runnable_ready_issues : the issues labeled ready that can run here now. First those whose
 # saved work continues (resumable_ready), then the others whose dependencies allow it, each
-# oldest first. Left out: an issue with its branch on origin and nothing saved here, which
-# another machine has claimed; a run would only exit 4, at every check.
+# oldest first. Left out, since a run would only exit 4, at every check: saved work that is
+# locked, and an issue with its branch on origin and nothing saved here, which another
+# machine has claimed.
 runnable_ready_issues() {
   local n deps ready heads
   ready="$(gh_issue_numbers_with_label "$LABEL_READY" 2>/dev/null || true)"
   [ -n "$ready" ] || return 0
-  with_saved_work <<<"$ready"
+  with_saved_work <<<"$ready" | not_locked
   heads="$(git ls-remote --heads origin 2>/dev/null)" || heads=""   # not readable: nothing is left out
   while IFS= read -r n; do
     if resume_env "$n" >/dev/null; then continue; fi

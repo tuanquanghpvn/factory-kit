@@ -173,7 +173,7 @@ on_exit() {
   fi
   # Stopped before the claim: nothing was written to GitHub, the issue is still ready.
   [ "$STOPPED" -eq 1 ] && outcome stopped stopped_by_user "stopped before the issue was claimed; it is still ready"
-  [ "$LOCKED_BY_ME" -eq 1 ] && rmdir "$LOCK" 2>/dev/null
+  [ "$LOCKED_BY_ME" -eq 1 ] && rm -rf "$LOCK"
   [ -n "$ACTIVE" ] && rm -f "$ACTIVE"
   finalize_run "$rc"
   return 0
@@ -765,10 +765,12 @@ park_claimed() {
   notify "Factory: #$ISSUE needs you" "$TITLE" "$(jq -r '.url // empty' "$RUN_DIR/issue.json" 2>/dev/null)"
 }
 
+# take_lock : one run at a time works on an issue. Only a run that continues saved work takes
+# over the lock of a run that was killed: it then checks that the worktree is as it was saved.
 take_lock() {
   mkdir -p "$ST/bugs"
-  if mkdir "$LOCK" 2>/dev/null; then LOCKED_BY_ME=1
-  else log "another run is working on #$ISSUE ($LOCK exists)"; outcome claimed_elsewhere lock "$LOCK"; exit 4; fi
+  if with_lock "$ST/bugs/.take-lock" claim_issue_lock "$LOCK" $((RESUME | RESUME_BUILD)); then LOCKED_BY_ME=1
+  else log "another run is working on #$ISSUE ($LOCK exists). If none is, $(fcmd factory-release) $ISSUE removes the lock, and says what else it removes"; outcome claimed_elsewhere lock "$LOCK"; exit 4; fi
 }
 
 # refuse_remade WHAT OUTPUT CATEGORY ADVICE : the worktree of saved work could not be made

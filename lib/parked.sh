@@ -47,9 +47,41 @@ saved_with_label() {
   done
 }
 
+# The lock of issue N is the folder bugs/N.lock, with the process id of its run in `pid`. An
+# older version wrote no pid.
+# lock_abandoned LOCK : its run is gone, and so is every process it started (the agent works
+# on in the run's process group when only the run was killed). Not so without a readable
+# pid, or when the pid now belongs to another process: what is not known is in use.
+lock_abandoned() {
+  local pid; pid="$(cat "$1/pid" 2>/dev/null)" || return 1
+  case "$pid" in ''|0*|*[!0-9]*) return 1 ;; esac
+  ! pid_running "$pid" && ! kill -0 "$pid" 2>/dev/null && ! kill -0 -- "-$pid" 2>/dev/null
+}
+
+# claim_issue_lock LOCK TAKE_OVER : takes the lock for this process; with TAKE_OVER=1 also an
+# abandoned one. Only through with_lock: of several runs that find the same abandoned lock
+# one gets it, and the others then see a live process in it.
+claim_issue_lock() {
+  if ! mkdir "$1" 2>/dev/null; then
+    [ "$2" -eq 1 ] && lock_abandoned "$1" || return 1
+    log "taking over $1 from process $(cat "$1/pid"), which is gone"
+  fi
+  # One that does not say whose it is would never be taken over.
+  { echo "$$" > "$1/pid.tmp" && mv -f "$1/pid.tmp" "$1/pid"; } || { rm -rf "$1"; return 1; }
+}
+
+# not_locked < numbers : those of them that a run with saved work can take now.
+not_locked() {
+  local n l
+  while IFS= read -r n; do
+    l="$(factory_state_dir)/bugs/$n.lock"
+    if [ ! -e "$l" ] || lock_abandoned "$l"; then printf '%s\n' "$n"; fi
+  done
+}
+
 # resumable_ready : the issues whose saved work continues with the next run.
 # open_questions : those that wait for the human first.
-resumable_ready() { saved_with_label "$LABEL_READY"; }
+resumable_ready() { saved_with_label "$LABEL_READY" | not_locked; }
 open_questions() { saved_with_label "$LABEL_NEEDS_INFO"; }
 
 # decisions_waiting : how many decisions wait for the human, the number MAX_REVIEW limits:
