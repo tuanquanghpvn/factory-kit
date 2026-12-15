@@ -697,14 +697,16 @@ printf 'Empty strings give zero.\n' > "$W/a.md"; gh issue comment 2 --body-file 
 FAKE_GH_ACTOR=me gh issue edit 2 --remove-label factory:needs-info --add-label factory:ready-to-implement
 echo stray > "$WTD/fix-2/stray.txt"
 run bug-resume 2
-check "a dirty worktree is refused, nothing claimed" '[ "$RC" -eq 6 ] && grep -q "factory release 2 --to ready" <<<"$OUT" && [ "$(labels_of 2)" = "factory:ready-to-implement" ] && [ "$(cat "$FAKE_CLAUDE_DIR/investigator.count")" = 1 ]'
+check "a dirty worktree is refused on the issue, nothing claimed" '[ "$RC" -eq 6 ] && grep -q "factory release 2 --to ready" <<<"$OUT" && [ "$(labels_of 2)" = "factory:needs-info" ] && grep -q "factory-resume-refused:v1" "$FAKE_GH_DIR/comments/2.md" && [ "$(sed -n 1p "$ST/bugs/2/refused")" = "$(basename "$(last_run_dir)")" ] && [ "$(cat "$FAKE_CLAUDE_DIR/investigator.count")" = 1 ]'
 rm -f "$WTD/fix-2/stray.txt"; git -C "$WTD/fix-2" commit -q --allow-empty -m moved
+gh issue edit 2 --remove-label factory:needs-info --add-label factory:ready-to-implement
 run bug-resume 2
-check "a worktree moved past the parked commit is refused" '[ "$RC" -eq 6 ] && grep -q "${P1:0:12}" <<<"$OUT" && [ "$(cat "$FAKE_CLAUDE_DIR/investigator.count")" = 1 ]'
+check "a worktree moved past the parked commit is refused" '[ "$RC" -eq 6 ] && [ "$(labels_of 2)" = "factory:needs-info" ] && grep -q "${P1:0:12}" <<<"$OUT" && [ "$(cat "$FAKE_CLAUDE_DIR/investigator.count")" = 1 ]'
 git -C "$WTD/fix-2" reset -q --hard "$P1"
+gh issue edit 2 --remove-label factory:needs-info --add-label factory:ready-to-implement
 printf '// probe\n' > "$WTD/fix-2/test/y.factory-probe.test.js"
 run bug-resume 2
-check "resumed at the parked commit: no new branch, the earlier test counts" '[ "$RC" -eq 0 ] && [ "$(labels_of 2)" = "factory:fix-review" ] && grep -q "resuming the parked investigation" <<<"$OUT" && [ "$(git rev-parse factory/fix-2)" = "$P1" ] && grep -q "REPRODUCE: status=FAILS_ON_UNFIXED_CODE tests=1" "$FAKE_GH_DIR/comments/2.md" && grep -q "test/add-strings.test.js" $ST/bugs/2/state.env && [ ! -e $ST/bugs/2/investigation.env ] && [ ! -e $ST/bugs/2/reason.md ] && [ ! -e $ST/bugs/2/question.md ]'
+check "resumed at the parked commit: no new branch, the earlier test counts" '[ "$RC" -eq 0 ] && [ "$(labels_of 2)" = "factory:fix-review" ] && grep -q "resuming the parked investigation" <<<"$OUT" && [ "$(git rev-parse factory/fix-2)" = "$P1" ] && grep -q "REPRODUCE: status=FAILS_ON_UNFIXED_CODE tests=1" "$FAKE_GH_DIR/comments/2.md" && grep -q "test/add-strings.test.js" $ST/bugs/2/state.env && [ ! -e $ST/bugs/2/investigation.env ] && [ ! -e $ST/bugs/2/reason.md ] && [ ! -e $ST/bugs/2/question.md ] && [ ! -e $ST/bugs/2/refused ]'
 check "the resumed prompt names the previous investigation, its commits and your answer" 'P="$FAKE_CLAUDE_DIR/investigator-2.prompt"; grep -q "previous investigation" "$P" && grep -q "test: reproduce add() concatenating numeric strings" "$P" && grep -q "previous-rootcause.md" "$P" && grep -q "Empty strings give zero" "$(last_run_dir)/guidance.md" && awk "/^## The previous investigation/{f=1} f" "$(last_run_dir)/guidance.md" | grep -q "expected result for empty strings undecided"'
 check "the earlier report is kept apart; the probe was removed" '[ -f "$WTD/fix-2/.factory-context/previous-rootcause.md" ] && [ ! -e "$WTD/fix-2/test/y.factory-probe.test.js" ]'
 
@@ -712,6 +714,20 @@ setup; make_bug; run bug-blocked 2; git worktree remove --force "$WTD/fix-2"
 gh issue edit 2 --remove-label factory:needs-info --add-label factory:ready-to-implement
 run bug-resume 2
 check "a deleted worktree is made again from the branch" '[ "$RC" -eq 0 ] && [ "$(labels_of 2)" = "factory:fix-review" ] && [ -d "$WTD/fix-2" ] && grep -q "resuming the parked investigation" <<<"$OUT"'
+
+setup; make_bug; run bug-blocked-stray 2
+sed -i.bak "/^PARKED_TREE=/d" "$ST/bugs/2/investigation.env"; gh issue edit 2 --remove-label factory:needs-info --add-label factory:ready-to-implement
+run bug-blocked-stray 2
+check "saved by an older version, without a fingerprint: only a clean worktree resumes" '[ "$RC" -eq 6 ] && [ "$(jq -r .reason_category "$(last_run_dir)/run.json")" = worktree_changed ] && grep -q "notes.txt" <<<"$OUT"'
+mv "$ST/bugs/2/investigation.env.bak" "$ST/bugs/2/investigation.env"; gh issue edit 2 --remove-label factory:needs-info --add-label factory:ready-to-implement
+run bug-blocked-stray 2
+check "a file the investigator itself left does not block the resume; the prompt says it is there" '[ "$RC" -eq 0 ] && [ "$(labels_of 2)" = "factory:fix-review" ] && [ "$(cat "$FAKE_CLAUDE_DIR/investigator.count")" = 2 ] && grep -q "still has the uncommitted changes" "$FAKE_CLAUDE_DIR/investigator-2.prompt"'
+setup; make_bug; run bug-blocked-stray 2; rm -rf "$WTD/fix-2"
+gh issue edit 2 --remove-label factory:needs-info --add-label factory:ready-to-implement
+cp "$ST/config.conf" "$W/config.bak"; echo 'SETUP_CMD="false"' >> "$ST/config.conf"; run bug-blocked-stray 2
+check "setup fails in the worktree made again: it does not stay, or it would pass for the saved one" '[ "$RC" -eq 5 ] && [ ! -e "$WTD/fix-2" ] && [ "$(labels_of 2)" = "factory:ready-to-implement" ]'
+cp "$W/config.bak" "$ST/config.conf"; run bug-blocked-stray 2
+check "then it resumes from the commits; the file is lost, and the log says so" '[ "$RC" -eq 0 ] && grep -q "uncommitted changes are lost" <<<"$OUT"'
 
 setup; make_bug; run bug-blocked 2
 gh issue edit 2 --remove-label factory:needs-info --add-label factory:ready-to-implement
@@ -850,6 +866,45 @@ cat > "$W/q.json" <<'JSON'
 JSON
 check "answers in order, only the exact quoted question dropped, the human's words untouched, time limits" '(. "$KIT_SRC/lib/common.sh"; ALLOWED_AUTHORS=me; ME=me; A="$(issue_answers "$W/q.json" R1 2099-01-01T00:00:00Z 2026-01-01T00:00:08Z)"
   jq -e "map(.kind) == [\"question\", \"answer\", \"answer\", \"answer\", \"answer\"] and .[0].body == \"Comma?\n\n- yes\" and (.[2].body | startswith(\"> - yes\")) and .[3].body == \"Same second, second.\"" <<<"$A" >/dev/null && answers_md <<<"$A" | grep -Fxq "  Yes: \"{{TITLE}}\" \`id\` \$(id)" && [ "$(issue_answers "$W/q.json" "" 2099-01-01T00:00:00Z)" = "[]" ])'
+
+echo "== answers: a resume that cannot go on is refused, and says so"
+refused_ok() { [ "$RC" -eq 6 ] && [ "$(labels_of "$1")" = "factory:needs-info" ] && [ "$(jq -r .reason_category "$(last_run_dir)/run.json")" = "$2" ] && jq -e .back_to_human "$(last_run_dir)/run.json" >/dev/null && grep -q "factory-resume-refused:v1" "$FAKE_GH_DIR/comments/$1.md"; }
+setup; run ask
+check "a hand-back is back to the human" 'jq -e ".back_to_human == true" "$(last_run_dir)/run.json" >/dev/null'
+ready_again 1; run ask --dry-run
+check "a dry run says it and changes nothing" '[ "$RC" -eq 6 ] && [ "$(jq -r .reason_category "$(last_run_dir)/run.json")" = no_answer ] && jq -e ".back_to_human == null" "$(last_run_dir)/run.json" >/dev/null && [ "$(labels_of 1)" = "factory:ready-to-implement" ] && ! grep -q "factory-resume-refused" "$FAKE_GH_DIR/comments/1.md" && [ ! -e "$ST/parked/1/refused" ]'
+run ask
+check "agent_blocked, ready but no answer: refused, the state stays" 'refused_ok 1 no_answer && [ -f "$ST/parked/1/state.env" ] && [ "$(cat "$FAKE_CLAUDE_DIR/implementer.count")" = 1 ]'
+check "the refusal is next to the state, with its run and reason; no lock is left" 'F="$ST/parked/1/refused"; [ "$(sed -n 1p "$F")" = "$(basename "$(last_run_dir)")" ] && sed 1d "$F" | grep -q "Answer" && [ "$(jq -r .outcome "$(last_run_dir)/run.json")" = refused ] && [ ! -e "$ST/bugs/1.lock" ]'
+say_on 1 "Half up." stranger; ready_again 1; run ask
+check "an answer by someone not allowed is no answer" 'refused_ok 1 no_answer'
+say_on 1 "Half up."; echo x > "$WTD/feat-1/stray.txt"; ready_again 1; run ask
+check "a worktree changed since: refused, naming it" 'refused_ok 1 worktree_changed && grep -q "stray.txt" <<<"$OUT" && [ ! -e "$ST/bugs/1.lock" ]'
+rm "$WTD/feat-1/stray.txt"; ready_again 1; run ask
+check "cleaned up: the earlier answer still counts" '[ "$RC" -eq 0 ]'
+setup; run protected; git -C "$WTD/feat-1" rm -rq .github; git -C "$WTD/feat-1" commit -qm "drop ci"; ready_again 1; run good
+check "new commits by someone else are refused too" 'refused_ok 1 worktree_changed'
+git worktree remove --force "$WTD/feat-1"; ready_again 1; run good
+check "also when the worktree is gone: none is made" 'refused_ok 1 worktree_changed && [ ! -e "$WTD/feat-1" ]'
+setup; run ask; say_on 1 "Half up."; echo broken > "$(git -C "$WTD/feat-1" rev-parse --git-dir)/index"; ready_again 1; run ask
+check "a worktree git cannot read is refused, never passed" 'refused_ok 1 worktree_changed && [ "$(cat "$FAKE_CLAUDE_DIR/implementer.count")" = 1 ]'
+setup; run ask-twice; say_on 1 "Half up."; ready_again 1; run ask-twice; ready_again 1; run ask-twice
+check "asked again: the answer to the first question is not enough" 'refused_ok 1 no_answer && [ "$(cat "$FAKE_CLAUDE_DIR/implementer.count")" = 2 ]'
+setup; run api-error; ready_again 1; run good
+check "any other reason: ready alone means continue" '[ "$RC" -eq 0 ]'
+setup; run ask; say_on 1 "Half up."; git worktree remove --force "$WTD/feat-1"; git branch -qD factory/feat-1; ready_again 1; run ask
+check "the branch is gone: refused, points to release" 'refused_ok 1 branch_gone && grep -q "factory release 1" "$FAKE_GH_DIR/comments/1.md"'
+setup; run ask; say_on 1 "Half up."; ready_again 1
+sed -i.bak "s/^SAVED_HASH=.*/SAVED_HASH=other/" "$ST/parked/1/state.env"; run ask
+check "the approved work changed: refused" 'refused_ok 1 content_changed'
+setup; mkdir -p "$ST/parked/1"; echo old > "$ST/parked/1/refused"; run ask
+check "a new save removes an old refusal" '[ -f "$ST/parked/1/state.env" ] && [ ! -e "$ST/parked/1/refused" ]'
+# GitHub does not take the label: the issue is not back with the human.
+mkdir "$W/bin"; printf '#!/usr/bin/env bash\ncase "$1 $2 $*" in "issue edit "*needs-info*) exit 1 ;; esac\nexec "%s/fake/gh" "$@"\n' "$HERE" > "$W/bin/gh"; chmod +x "$W/bin/gh"
+ready_again 1; P0="$PATH"; PATH="$W/bin:$PATH"; run ask; PATH="$P0"
+check "the label could not be set: refused, not back to the human" '[ "$RC" -eq 6 ] && [ "$(labels_of 1)" = "factory:ready-to-implement" ] && jq -e ".reason_category == \"no_answer\" and .back_to_human == null" "$(last_run_dir)/run.json" >/dev/null && [ -f "$ST/parked/1/refused" ]'
+setup; jq '.[0].body |= sub("kind: feature"; "kind: other")' "$FAKE_GH_DIR/issues.json" > "$W/i.json"; cp "$W/i.json" "$FAKE_GH_DIR/issues.json"; run good
+check "an issue that could not start is back to the human too" '[ "$RC" -eq 6 ] && [ "$(labels_of 1)" = "factory:needs-info" ] && jq -e ".back_to_human == true" "$(last_run_dir)/run.json" >/dev/null'
 
 echo "== stopped during the hand-back: the label is still set"
 setup; make_bug

@@ -265,6 +265,12 @@ if [ -n "$EDITOR_LOGIN" ] && ! word_in_list "$EDITOR_LOGIN" "$ALLOWED_AUTHORS"; 
   log "#$ISSUE was last edited by '$EDITOR_LOGIN', who is not in ALLOWED_AUTHORS. Refusing."; outcome refused untrusted_editor "$EDITOR_LOGIN"; exit 6
 fi
 
+# back_to_human LABEL : the issue goes from LABEL to needs-info. run.json says so only when
+# GitHub took the label.
+back_to_human() {
+  if gh_set_label "$ISSUE" "$1" "$LABEL_NEEDS_INFO"; then rj '.back_to_human = true' || true; fi
+}
+
 park_unclaimed() { # reason [category]
   log "parking #$ISSUE: $1"
   outcome invalid_issue "${2:-invalid_issue}" "$1"
@@ -272,7 +278,27 @@ park_unclaimed() { # reason [category]
   printf '<!-- factory-invalid:v1 -->\n**Factory could not start this issue.**\n\n%s\n\nFix the issue (or recreate it with `%s` or `%s`), then put the `%s` label back.\n\n<sub>run %s</sub>\n' \
     "$1" "$(fcmd factory-feature)" "$(fcmd factory-bug)" "$LABEL_READY" "$RUN_ID" > "$RUN_DIR/park.md"
   gh issue comment "$ISSUE" --body-file "$RUN_DIR/park.md" >/dev/null || true
-  gh_set_label "$ISSUE" "$LABEL_READY" "$LABEL_NEEDS_INFO" || true
+  back_to_human "$LABEL_READY"
+  exit 6
+}
+
+# refuse_resume REASON(markdown) CATEGORY : the saved work cannot continue. Nothing is
+# claimed and the state stays, with the refusal next to it (`refused`: the run id, then the
+# reason). The issue says why, and is no longer ready, or the loop would try it again at
+# every check.
+refuse_resume() {
+  local f
+  log "#$ISSUE cannot continue: $1"
+  outcome refused "$2" "$1"
+  [ "$DRY" -eq 1 ] && exit 6
+  if f="$(resume_env "$ISSUE")"; then
+    f="$(dirname "$f")/refused"
+    { printf '%s\n%s\n' "$RUN_ID" "$1" > "$f.tmp" && mv -f "$f.tmp" "$f"; } || log "could not write $f"
+  fi
+  printf '<!-- factory-resume-refused:v1 -->\n**Factory could not continue this issue.**\n\n%s\n\n<sub>run %s</sub>\n' \
+    "$1" "$RUN_ID" > "$RUN_DIR/refused.md"
+  gh issue comment "$ISSUE" --body-file "$RUN_DIR/refused.md" >/dev/null || true
+  back_to_human "$LABEL_READY"
   exit 6
 }
 
@@ -345,7 +371,7 @@ BUG_DIR="$ST/bugs/$ISSUE"
 LOCK="$ST/bugs/$ISSUE.lock"
 ROOTCAUSE_STATUS=""; LOCKED_TESTS=""; REPRO_LINE=""; REVIEW_NOTE=""
 RESUME=0; INVESTIGATE_BASE=""; PREVIOUS_NOTE=""   # RESUME=1: continue a handed-back investigation
-RESUME_BUILD=0; ANSWERS="[]"; ANSWERS_FROM=""; TREE_NOTE=""   # RESUME_BUILD=1: continue a handed-back build
+RESUME_BUILD=0; ANSWERS="[]"; ANSWERS_FROM=""; PARKED_TREE=""; TREE_NOTE=""   # RESUME_BUILD=1: continue a handed-back build
 TRUNK="$BASE"; STACKED_ON=""; STACKED_PR=""   # a stacked PR builds on another one's branch
 TASK_ID="${TASK_ID:-}"; DEPENDS_ON="${DEPENDS_ON:-}"; CONTRACT_PATH="${CONTRACT_PATH:-}"
 CONTRACT_NOTE=""; CONTRACT_LINE=""
@@ -497,7 +523,7 @@ else
   else
     if [ -f "$BUG_DIR/investigation.env" ]; then
       log "the branch $BRANCH of the handed-back investigation is gone: investigating from the start"
-      [ "$DRY" -eq 1 ] || rm -f "$BUG_DIR/investigation.env" "$BUG_DIR/question.md" "$BUG_DIR/reason.md" "$BUG_DIR/summary.md"
+      [ "$DRY" -eq 1 ] || rm -f "$BUG_DIR/investigation.env" "$BUG_DIR/question.md" "$BUG_DIR/reason.md" "$BUG_DIR/summary.md" "$BUG_DIR/refused"
     fi
     PHASE=investigate
   fi
@@ -514,6 +540,18 @@ log "gate: $GATE_LEVEL | execution: $EXECUTION | base: $BASE | branch: $BRANCH"
 [ "$PHASE" = fix ] && log "root cause $ROOTCAUSE_STATUS | locked regression tests: $(printf '%s' "$LOCKED_TESTS" | tr '\n' ' ')"
 [ "$PHASE" = review ] && rj --arg url "$PR_URL" --argjson n "$REVIEW_COUNT" '.pr_url = $url | .review = {items: $n}'
 true
+
+# Saved work continues only for the approved content it was built from, and a question needs
+# its answer. Its worktree is compared once the lock is taken (open_parked_worktree).
+if [ "$RESUME_BUILD" -eq 1 ]; then
+  [ "$SAVED_HASH" = "$WANT_HASH" ] \
+    || refuse_resume "The approved content is not the one this work was built from. To build the new one, start over: \`$(fcmd factory-release) $ISSUE --to ready\`." content_changed
+  case "$PARKED_REASON" in agent_blocked*)
+    # It would only ask again. An answer from before its last question does not count.
+    issue_answers "$RUN_DIR/issue.json" "$PARKED_RUN" "$PARKED_AT" | jq -e 'any(.kind == "answer")' >/dev/null \
+      || refuse_resume "The agent stopped with a question, and nobody in \`ALLOWED_AUTHORS\` has answered it since. Answer in a comment on this issue, then put \`$LABEL_READY\` back. To start over: \`$(fcmd factory-release) $ISSUE --to ready\`." no_answer ;;
+  esac
+fi
 
 # --------------------------------------------------------------------------
 # Read-only tools: never on a public repository unless you said so, and only
@@ -604,7 +642,8 @@ save_handback() {
   fi
   save_env "$out" "PARKED_PHASE=$phase" "PARKED_RUN=$RUN_ID" "PARKED_AT=$now" \
     "FIRST_RUN=${first%% *}" "FIRST_AT=${first#* }" "PARKED_SHA=$head" "PARKED_TREE=$tree" \
-    "PARKED_REASON=$category" "$@"
+    "PARKED_REASON=$category" "$@" || return 1
+  rm -f "$dir/refused"
 }
 
 # save_investigation CATEGORY : where a handed-back investigation continues (see RESUME).
@@ -635,7 +674,7 @@ park_claimed() {
   outcome parked "$category" "$1"
   # The label first: the queue reads it, and whatever ends this run early must not
   # leave the issue in progress.
-  gh_set_label "$ISSUE" "$LABEL_PROGRESS" "$LABEL_NEEDS_INFO" || true
+  back_to_human "$LABEL_PROGRESS"
   STAGE=parked
   [ -n "$QUESTION" ] || QUESTION="$(handback_question "$category")"
   HANDBACK_REASON="$1"
@@ -684,19 +723,6 @@ take_lock() {
   else log "another run is working on #$ISSUE ($LOCK exists)"; outcome claimed_elsewhere lock "$LOCK"; exit 4; fi
 }
 
-# refuse_resume REASON(markdown) CATEGORY : the saved work cannot continue. Nothing is
-# claimed and the state stays; the issue says why, and is no longer ready, or the loop
-# would try it again at every check.
-refuse_resume() {
-  log "#$ISSUE cannot continue: $1"
-  outcome refused "$2" "$1"
-  printf '<!-- factory-resume-refused:v1 -->\n**Factory could not continue this issue.**\n\n%s\n\n<sub>run %s</sub>\n' \
-    "$1" "$RUN_ID" > "$RUN_DIR/refused.md"
-  gh issue comment "$ISSUE" --body-file "$RUN_DIR/refused.md" >/dev/null || true
-  gh_set_label "$ISSUE" "$LABEL_READY" "$LABEL_NEEDS_INFO" || true
-  exit 6
-}
-
 run_setup() {
   local cmd
   if ! cmd="$(install_deps "$WT" "$RUN_DIR/setup.log")"; then
@@ -721,6 +747,45 @@ no_leftovers() {
   log "setup or gates changed the worktree (above). Commit the lockfile to $BASE, add build output to .gitignore, or set SETUP_CMD."
   outcome setup_failed leftovers "$(printf '%s' "$left" | head -n 3 | tr '\n' ' ')"
   exit 5
+}
+
+# open_parked_worktree : WT with the commit and the uncommitted changes of the hand-back, or
+# a refusal. A deleted one is made again from the branch: its uncommitted changes are lost,
+# so only the commit is compared. Sets TREE_NOTE, for the agent.
+open_parked_worktree() {
+  local clean want head tree what="The worktree \`$WT\`" why="" f
+  clean="$(sha256_stdin < /dev/null)"
+  want="${PARKED_TREE:-$clean}"   # an older version saved none, and resumed only a clean worktree
+  if [ -d "$WT" ]; then
+    head="$(git -C "$WT" rev-parse HEAD 2>/dev/null || true)"
+    tree="$(worktree_print "$WT" || true)"
+  else
+    what="The branch \`$BRANCH\`"
+    head="$(git rev-parse "refs/heads/$BRANCH")"; tree="$want"
+  fi
+  if [ -z "$head" ] || [ -z "$tree" ]; then why="git cannot read it"
+  elif [ "$head" != "$PARKED_SHA" ]; then why="it is at commit \`${head:0:12}\`, the work stopped at \`${PARKED_SHA:0:12}\`"
+  elif [ "$tree" != "$want" ]; then why="its uncommitted changes are not the ones the work stopped with"; fi
+  if [ -n "$why" ]; then
+    [ ! -d "$WT" ] || git -C "$WT" status --short | sed -n 1,20p || true
+    refuse_resume "$what is not as the hand-back left it: $why. Undo what changed since, then put \`$LABEL_READY\` back. To start over: \`$(fcmd factory-release) $ISSUE --to ready\`." worktree_changed
+  fi
+  if f="$(resume_env "$ISSUE")"; then rm -f "$(dirname "$f")/refused"; fi   # it goes on now
+  if [ ! -d "$WT" ]; then
+    git worktree remove --force "$WT" >/dev/null 2>&1 || true   # deleted by hand: git still lists it
+    git worktree add -q "$WT" "$BRANCH"
+    STAGE=remade
+    run_setup; no_leftovers
+    TREE_NOTE="The worktree was deleted and has been made again from the branch; nothing was uncommitted."
+    if [ "$want" != "$clean" ]; then
+      TREE_NOTE="The worktree was deleted and has been made again from the branch: its uncommitted changes are lost."
+      log "$WT was deleted: made again from $BRANCH, its uncommitted changes are lost"
+    fi
+  elif [ "$tree" != "$clean" ]; then
+    TREE_NOTE="The worktree still has the uncommitted changes it stopped with (\`git status\`, \`git diff\`). Commit what belongs to the change and discard the rest."
+  else
+    TREE_NOTE="The worktree has no uncommitted changes."
+  fi
 }
 
 # --------------------------------------------------------------------------
@@ -775,17 +840,8 @@ elif [ "$PHASE" = fix ]; then
 elif [ "$RESUME" -eq 1 ]; then
   take_lock
   BASE_SHA="${SAVED_BASE_SHA:-$INVESTIGATE_BASE}"
-  if [ ! -d "$WT" ]; then
-    git worktree add -q "$WT" "$BRANCH"
-    run_setup; no_leftovers
-  fi
-  remove_probes
-  if [ "$(git -C "$WT" rev-parse HEAD)" != "$PARKED_SHA" ] || [ -n "$(git -C "$WT" status --porcelain)" ]; then
-    git -C "$WT" status --short | sed -n 1,20p
-    log "$WT is not at the commit the investigation was handed back with (${PARKED_SHA:0:12}), or has local changes. Clean it up, or start over with \`$(fcmd factory-release) $ISSUE --to ready\`."
-    outcome refused worktree_changed "$WT"
-    exit 6
-  fi
+  [ ! -d "$WT" ] || remove_probes
+  open_parked_worktree
   log "resuming the parked investigation in $WT at ${PARKED_SHA:0:12} ($(git rev-list --count "$INVESTIGATE_BASE..$PARKED_SHA") commit(s) so far)"
 elif [ "$RESUME_BUILD" -eq 1 ]; then
   git show-ref --verify --quiet "refs/heads/$BRANCH" \
@@ -793,21 +849,7 @@ elif [ "$RESUME_BUILD" -eq 1 ]; then
   take_lock
   # Known before the claim: a run that stops at any point from there saves them again.
   BASE_SHA="$SAVED_BASE_SHA"; IMPL_BASE="$SAVED_IMPL_BASE"; SESSION="$PARKED_SESSION"
-  if [ ! -d "$WT" ]; then
-    git worktree remove --force "$WT" >/dev/null 2>&1 || true   # deleted by hand: git still lists it
-    git worktree add -q "$WT" "$BRANCH"
-    STAGE=remade
-    run_setup; no_leftovers
-    TREE_NOTE="The worktree was deleted and has been made again from the branch; nothing was uncommitted."
-    if [ "$PARKED_TREE" != "$(sha256_stdin < /dev/null)" ]; then
-      TREE_NOTE="The worktree was deleted and has been made again from the branch: its uncommitted changes are lost."
-      log "$WT was deleted: made again from $BRANCH, its uncommitted changes are lost"
-    fi
-  elif [ -n "$(git -C "$WT" status --porcelain)" ]; then
-    TREE_NOTE="The worktree still has the uncommitted changes it stopped with (\`git status\`, \`git diff\`). Commit what belongs to the change and discard the rest."
-  else
-    TREE_NOTE="The worktree has no uncommitted changes."
-  fi
+  open_parked_worktree
   log "continuing in $WT at $(git -C "$WT" rev-parse --short=12 HEAD) ($(git rev-list --count "$IMPL_BASE..$BRANCH") commit(s) so far)"
 else
   git fetch -q origin "$BASE"
@@ -1593,7 +1635,7 @@ $(git -C "$WT" log --oneline "$INVESTIGATE_BASE..HEAD" | head -n 30)
 Its report and open questions are the last section of \`$GUIDANCE_PATH\`$([ ! -f "$CTX/previous-rootcause.md" ] || printf ' (the full report: `%s/previous-rootcause.md`)' "$CONTEXT_DIR"); the human may have answered them above it. Continue from
 this work, do not start over: keep the committed regression test when it still matches the
 bug report and the guidance, and change or replace it (it is not an existing test) when they
-say otherwise. Write a new \`$CONTEXT_DIR/rootcause.md\`."
+say otherwise. Write a new \`$CONTEXT_DIR/rootcause.md\`. $TREE_NOTE"
   fi
   ROUND=1; FEEDBACK=""; SESSION=""; OK=0
   while [ "$ROUND" -le "$MAX_ROUNDS" ]; do

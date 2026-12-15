@@ -237,6 +237,11 @@ FACTORY_INVESTIGATE: status=not_reproduced reason=need a real failing input" ;;
         reply="Reproduced, but the bug report does not say what empty strings should give.
 FACTORY_INVESTIGATE: status=blocked reason=expected result for empty strings undecided" ;;
       bug-resume:*) write_rootcause src/math.js ;;
+      # The same, with an untracked file left behind at the hand-back.
+      bug-blocked-stray:1) good_investigation; echo scratch > notes.txt
+        reply="Reproduced, but the bug report does not say what empty strings should give.
+FACTORY_INVESTIGATE: status=blocked reason=expected result for empty strings undecided" ;;
+      bug-blocked-stray:*) rm -f notes.txt; write_rootcause src/math.js ;;
       *) good_investigation ;;
     esac ;;
   fixer)
