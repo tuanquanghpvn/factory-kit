@@ -84,6 +84,104 @@ not_locked() {
 resumable_ready() { saved_with_label "$LABEL_READY" | not_locked; }
 open_questions() { saved_with_label "$LABEL_NEEDS_INFO"; }
 
+# question_run N : the run whose question waits on issue N: the one that last refused to
+# continue it, else the one that handed it back. 1 without saved state, and while another run
+# works on N: a run sets the label before it saves, so this is still the question before.
+question_run() {
+  local f rid active
+  f="$(resume_env "$1")" || return 1
+  # shellcheck source=/dev/null
+  if [ -s "$(dirname "$f")/refused" ]; then rid="$(sed -n 1p "$(dirname "$f")/refused")"
+  else rid="$(. "$f"; printf '%s' "$PARKED_RUN")" || return 1; fi
+  active="$(factory_state_dir)/active/$1.json"
+  if jq -e --arg r "$rid" '.dry_run != true and .run_id != $r' "$active" >/dev/null 2>&1 \
+     && pid_running "$(jq -r .pid "$active")"; then return 1; fi
+  printf '%s\n' "$rid"
+}
+
+# unseen_questions SEEN : the issues whose question_run is not in the list SEEN. Local files only.
+unseen_questions() {
+  local st f n rid; st="$(factory_state_dir)"
+  for f in "$st"/parked/*/state.env "$st"/bugs/*/investigation.env; do
+    [ -f "$f" ] || continue
+    n="$(basename "$(dirname "$f")")"
+    rid="$(question_run "$n")" || continue
+    word_in_list "$rid" "$1" || printf '%s\n' "$n"
+  done
+}
+
+# questions_json SEEN : what waits for the human's answer, oldest issue first, as a JSON
+# array; without the runs in the list SEEN. 1 when GitHub could not be asked, which happens
+# only when a saved run is not in SEEN.
+questions_json() {
+  local unseen list n rid q out="[]"
+  unseen="$(unseen_questions "$1" | tr '\n' ' ')"
+  [ -n "$unseen" ] || { echo "[]"; return 0; }
+  list="$(open_questions 2>/dev/null)" || return 1
+  for n in $list; do
+    # Looked up again: its run can have saved a newer question since.
+    rid="$(question_run "$n")" || continue
+    ! word_in_list "$rid" "$1" || continue
+    q="$(question_json "$n" "$rid")" || return 1
+    out="$(jq -c --argjson q "$q" '. + [$q]' <<<"$out")"
+  done
+  printf '%s\n' "$out"
+}
+
+# question_json N RUN : one entry of questions_json. Titles, questions and reasons come from
+# GitHub and from agents: they lose their control characters, which a terminal would obey.
+question_json() {
+  local env dir issue
+  env="$(resume_env "$1")" || return 1; dir="$(dirname "$env")"
+  issue="$(gh issue view "$1" --json title,url 2>/dev/null)" || return 1
+  saved_text() { cat "$dir/$1" 2>/dev/null || true; }
+  (
+    # shellcheck source=/dev/null
+    . "$env"   # PARKED_* SAVED_* INVESTIGATE_BASE
+    phase="${PARKED_PHASE:-investigate}"   # an older version saved only investigations, without it
+    if [ "$phase" = feature ]; then kind=feature; branch="$FEATURE_BRANCH_PREFIX$1"; wt="feat-$1"
+    else kind=bug; branch="$BUG_BRANCH_PREFIX$1"; wt="fix-$1"; fi
+    jq -n -c --argjson n "$1" --argjson issue "$issue" --arg kind "$kind" --arg phase "$phase" --arg run "$2" \
+      --arg category "${PARKED_REASON:-}" --arg question "$(saved_text question.md)" \
+      --arg refused "$(saved_text refused | sed 1d)" --arg summary "$(saved_text summary.md)" \
+      --arg commits "$(git -C "$FACTORY_REPO" log --oneline --no-decorate "${SAVED_IMPL_BASE:-${INVESTIGATE_BASE:-}}..$PARKED_SHA" 2>/dev/null || true)" \
+      --arg branch "$branch" --arg wt "$(worktree_for "$branch" "$FACTORY_WORKTREES/$wt")" '
+      def clean: explode | map(select(. == 9 or . == 10 or (. >= 32 and (. < 127 or . > 159)))) | implode;
+      {issue: $n, title: $issue.title, url: $issue.url, kind: $kind, phase: $phase, run_id: $run,
+       reason_category: $category, question: $question, refused: (if $refused == "" then null else $refused end),
+       summary: $summary, commits: ($commits | split("\n") | map(select(. != ""))), branch: $branch, worktree: $wt}
+      | map_values(if type == "string" then clean elif type == "array" then map(clean) else . end)'
+  )
+}
+
+# The lines under an issue that waits for an answer. Text of agents is quoted, so that no line
+# of it can pass for one of ours.
+# shellcheck disable=SC2016  # a jq program
+JQ_QUESTION='
+def question_lines($command):
+  def quoted: split("\n") | map("      > " + .) | .[];
+  (.refused | strings | "      it did not continue:", quoted),
+  "      it asks:", (.question | quoted),
+  "      answer: \($command) \(.issue) \"your answer\"";
+'
+# questions_text < array of questions_json : the same as text.
+questions_text() {
+  jq -r --arg c "$(fcmd factory-batch) answer" "$JQ_QUESTION"'
+    .[] | "#\(.issue)  \(.title | gsub("\\s+"; " "))  (\(.reason_category), run \(.run_id))", "      \(.url)", question_lines($c), ""'
+}
+
+# look_for_questions SEEN : sets QUESTIONS to questions_json; 0 when it has one. For commands
+# that look again and again: that GitHub cannot be asked is said once.
+QUESTIONS="[]"; QUESTIONS_UNREAD=0
+look_for_questions() {
+  if ! QUESTIONS="$(questions_json "$1")"; then
+    QUESTIONS="[]"
+    [ "$QUESTIONS_UNREAD" -eq 1 ] || log "could not read the open questions on GitHub"
+    QUESTIONS_UNREAD=1
+  fi
+  [ "$QUESTIONS" != "[]" ]
+}
+
 # decisions_waiting : how many decisions wait for the human, the number MAX_REVIEW limits:
 # draft PRs, root causes and open questions.
 decisions_waiting() {

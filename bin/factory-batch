@@ -23,7 +23,12 @@
 #                                     to change (repeatable, also without a text)
 # N is an issue number, or the number of the factory's PR for it.
 #   factory-batch status [--json]     running (issue, step, time), queued, finished
-#   factory-batch wait [--timeout S]  block until the batch ends, then print its status
+#   factory-batch questions [--json] [--seen RUN_ID]...
+#                                     what waits for your answer: the question, where the work
+#                                     stopped, how to answer; without the runs you name
+#   factory-batch wait [--timeout S] [--question] [--seen RUN_ID]...
+#                                     block until the batch ends, then print its status;
+#                                     --question: or until an issue waits for your answer
 #   factory-batch log N [--lines L]   the end of issue N's log (current or last batch)
 #   factory-batch stop [--now]        finish what is running, start nothing new;
 #                                     --now: stop running issues too and hand them back
@@ -388,16 +393,45 @@ status)
      else empty end)' <<<"$OUT" ;;
 
 # ---------------------------------------------------------------------------
+questions)
+  AS_JSON=0; SEEN=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --json) AS_JSON=1; shift ;;
+      --seen) [ -n "${2:-}" ] || die "--seen needs a run id"; SEEN="$SEEN $2"; shift 2 ;;
+      *) die "unknown argument: $1" ;;
+    esac
+  done
+  require_cmd gh
+  Q="$(questions_json "$SEEN")" || die "could not read the open questions on GitHub"
+  if [ "$AS_JSON" -eq 1 ]; then jq . <<<"$Q"
+  elif [ "$Q" = "[]" ]; then echo "No question waits for you$([ -z "$SEEN" ] || echo ", other than those you have seen")."
+  else questions_text <<<"$Q"; fi ;;
+
+# ---------------------------------------------------------------------------
 wait)
-  TIMEOUT=0; [ "${1:-}" = "--timeout" ] && TIMEOUT="${2:-0}"
+  TIMEOUT=0; QUESTION=0; SEEN=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --timeout) TIMEOUT="${2:-}"; case "$TIMEOUT" in ''|*[!0-9]*) die "--timeout needs seconds" ;; esac; shift 2 ;;
+      --question) QUESTION=1; shift ;;
+      --seen) [ -n "${2:-}" ] || die "--seen needs a run id"; SEEN="$SEEN $2"; shift 2 ;;
+      *) die "unknown argument: $1" ;;
+    esac
+  done
   ID="$(current_id)"; [ -n "$ID" ] || die "no batch has run here yet"
   start_s="$(date +%s)"
   while worker_alive; do
+    if [ "$QUESTION" -eq 1 ] && look_for_questions "$SEEN"; then break; fi
     if [ "$TIMEOUT" -gt 0 ] && [ $(( $(date +%s) - start_s )) -ge "$TIMEOUT" ]; then
       echo "(still running after ${TIMEOUT}s)"; break
     fi
     sleep "$POLL"
   done
+  if [ "$QUESTION" -eq 1 ]; then
+    # The batch can have ended since the last look, with a question.
+    if [ "$QUESTIONS" != "[]" ] || look_for_questions "$SEEN"; then questions_text <<<"$QUESTIONS"; fi
+  fi
   "$KIT/bin/factory-batch" status ;;
 
 # ---------------------------------------------------------------------------
@@ -551,6 +585,6 @@ __worker)
     sleep "$POLL"
   done ;;
 
--h|--help|help) sed -n '2,35p' "$0" | sed 's/^# \{0,1\}//' ;;
+-h|--help|help) sed -n '2,40p' "$0" | sed 's/^# \{0,1\}//' ;;
 *) die "unknown command: $cmd (see --help)" ;;
 esac

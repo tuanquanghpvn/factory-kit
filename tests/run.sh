@@ -2177,6 +2177,58 @@ check "another batch was faster: start says that its own did not run, and the an
 check "which runs it" '[ "$(batch_status | jq -c "[.batch.finished[].issue]")" = "[$N2,1]" ] && [ "$(labels_of 1)" = "factory:awaiting-review" ]'
 unset FACTORY_BATCH_POLL
 
+echo "== answers: hearing about questions"
+setup; export FACTORY_BATCH_POLL=1 FAKE_SCENARIO=ask; N2="$(new_feature two)"
+mkdir "$W/bin"; printf '#!/bin/sh\n{ printf "ARGS:"; for a in "$@"; do printf " [%%s]" "$a"; done; printf "\\nBODY:"; cat; printf "\\n"; } >> "%s/webhook.log"\n' "$W" > "$W/bin/curl"; chmod +x "$W/bin/curl"
+P0="$PATH"; export PATH="$W/bin:$PATH"; echo 'NOTIFY_WEBHOOK=https://ntfy.sh/factory-test-topic' >> "$ST/config.conf"
+FAKE_SLEEP=4 "${B}factory-batch" start 1 "$N2" >/dev/null 2>&1
+OUT="$("${B}factory-batch" wait --question --timeout 60 2>&1)"; S="$(batch_status | jq -r .batch.state)"
+Q="$("${B}factory-batch" questions --json)"; R1="$(jq -r '.[0].run_id' <<<"$Q")"
+check "wait --question returns while the batch still runs, with the question" '[ "$S" = running ] && grep -q "half up (recommended)" <<<"$OUT" && grep -q "$R1" <<<"$OUT" && grep -q "^Batch .*: running" <<<"$OUT"'
+check "questions --json: what a session needs to ask" 'jq -e ".[0] | .issue == 1 and .reason_category == \"agent_blocked\" and (.question | test(\"half down\")) and (.summary | test(\"stopped before rounding\")) and (.commits | length) == 1 and .refused == null" <<<"$Q" >/dev/null'
+check "...and where the work is" 'jq -e --arg wt "$WTD/feat-1" ".[0] | .title == \"Add mul\" and (.url | endswith(\"/issues/1\")) and .kind == \"feature\" and .phase == \"feature\" and .branch == \"factory/feat-1\" and .worktree == \$wt" <<<"$Q" >/dev/null'
+OUT="$("${B}factory-batch" wait --question --seen "$R1" --timeout 60 2>&1)"
+check "not twice for one run: it waits for the end" '[ "$(batch_status | jq -r .batch.state)" = done ] && ! grep -q "half up" <<<"$OUT" && grep -q "^Batch .*: done" <<<"$OUT"'
+export PATH="$P0"; : > "$FAKE_GH_DIR/calls.log"
+check "with every question seen, GitHub is not asked" '[ "$("${B}factory-batch" questions --json --seen other --seen "$R1")" = "[]" ] && [ ! -s "$FAKE_GH_DIR/calls.log" ]'
+ready_again 1
+check "an issue that is ready again asks nothing any more" '[ "$("${B}factory-batch" questions --json)" = "[]" ] && "${B}factory-batch" questions | grep -q "^No question"'
+run ask 1
+check "a refused resume is heard, with the reason, although the run was seen" '"${B}factory-batch" questions --json --seen "$R1" | jq -e ".[0].refused | test(\"answer\")" >/dev/null'
+OUT="$("${B}factory-batch" questions)"
+check "as text: issue, reason, run, why it did not continue, how to answer" 'grep -q "^#1  Add mul  (agent_blocked, run $(basename "$(last_run_dir)"))" <<<"$OUT" && grep -q "> .*nobody in" <<<"$OUT" && grep -q "factory batch answer 1 \"" <<<"$OUT"'
+gh issue edit "$N2" --remove-label factory:awaiting-review --add-label factory:needs-info   # without saved work
+ST_TXT="$("${B}factory-status" 2>/dev/null)"
+check "factory-status shows the question and how to answer" 'grep -q "half up (recommended)" <<<"$ST_TXT" && grep -q "factory batch answer 1" <<<"$ST_TXT"'
+check "an issue without saved work looks as before; the count is of issues" 'grep -q "^Handed back to you (2)" <<<"$ST_TXT" && grep -A1 "^  #$N2  two  (updated " <<<"$ST_TXT" | tail -n 1 | grep -Eq "^(  #1 |$)"'
+check "the notification does not carry the question" 'grep -q "Title: Factory: #1 needs you" "$W/webhook.log" && ! grep -rq "half up" "$W/webhook.log" 2>/dev/null'
+echo WATCH=true >> "$ST/config.conf"
+OUT="$("${B}factory-loop" wait --timeout 20 2>&1)"; check "factory-loop wait returns on a question" 'grep -q "half up" <<<"$OUT"'
+R2="$("${B}factory-batch" questions --json | jq -r '.[0].run_id')"; (sleep 2; echo WATCH=false >> "$ST/config.conf") &
+OUT="$("${B}factory-loop" wait --seen "$R2" --timeout 30 2>&1)"; check "...and when the loop is off here" 'grep -q "loop: off" <<<"$OUT"'
+echo WATCH=true >> "$ST/config.conf"; OUT="$("${B}factory-loop" wait --seen "$R2" --timeout 2 2>&1)"
+check "...and at its timeout, while the loop is on" '[ "$R2" != "$R1" ] && grep -q "still on after 2s" <<<"$OUT"'
+# The run sets the label and saves its state in two steps: neither half is the question yet.
+gh issue edit 1 --remove-label factory:needs-info --add-label factory:in-progress
+"${B}factory-loop" wait --timeout 30 > "$W/lw.txt" 2>&1 & LW=$!; sleep 3; S="$(cat "$W/lw.txt")"
+gh issue edit 1 --remove-label factory:in-progress --add-label factory:needs-info; wait "$LW"
+check "saved before the label is set: heard at a later look" '[ -z "$S" ] && grep -q "half up" "$W/lw.txt"'
+sleep 60 & P=$!; jq -n --argjson p "$P" '{pid: $p, run_id: "later-run"}' > "$ST/active/1.json"
+check "labeled before the state is saved: the question before is not told again" '[ "$("${B}factory-batch" questions --json)" = "[]" ]'
+jq -n --argjson p "$P" --arg r "$R2" '{pid: $p, run_id: $r}' > "$ST/active/1.json"
+check "saved: heard at once, also while its run still ends" '"${B}factory-batch" questions --json | jq -e "length == 1" >/dev/null'
+{ kill "$P"; wait "$P"; } 2>/dev/null; rm "$ST/active/1.json"
+mkdir -p "$W/bin"; printf '#!/bin/sh\necho "no network" >&2; exit 1\n' > "$W/bin/gh"; chmod +x "$W/bin/gh"
+check "GitHub cannot be asked: said, never taken for no question" '! PATH="$W/bin:$PATH" "${B}factory-batch" questions --json > "$W/q.txt" 2>&1 && grep -q "could not read" "$W/q.txt" && [ "$(PATH="$W/bin:$PATH" "${B}factory-loop" wait --timeout 3 2>&1 | grep -c "could not read")" = 1 ]'
+printf 'Red \033[31m or \007 blue?\r\n$(touch %s/pwned) {{TITLE}}\n#7  Not an issue\n' "$W" > "$ST/parked/1/question.md"
+"${B}factory-batch" questions > "$W/q.txt"; "${B}factory-status" > "$W/st.txt" 2>/dev/null; "${B}factory-batch" questions --json > "$W/q.json"
+clean_text() { grep -Fq "> \$(touch $W/pwned) {{TITLE}}" "$1" && ! LC_ALL=C grep -q "[$(printf "\001-\010\013-\037")]" "$1" && ! grep -q "^ *#7" "$1"; }
+check "the question is text: nothing in it runs, no control characters, no line passes for another issue" 'clean_text "$W/q.txt" && clean_text "$W/st.txt" && [ ! -e "$W/pwned" ] && jq -r ".[0].question" "$W/q.json" | grep -Fxq "Red [31m or  blue?"'
+check "wrong arguments are refused" '! "${B}factory-batch" wait --question --timeout soon >/dev/null 2>&1 && ! "${B}factory-batch" questions --seen >/dev/null 2>&1 && ! "${B}factory-loop" wait --sen x >/dev/null 2>&1'
+setup; make_bug; run bug-blocked 2
+check "an investigation asks too" '"${B}factory-batch" questions --json | jq -e ".[0] | .issue == 2 and .kind == \"bug\" and .phase == \"investigate\" and .branch == \"factory/fix-2\" and (.question | length) > 0 and .run_id != \"\"" >/dev/null'
+unset FACTORY_BATCH_POLL
+
 echo "== loop: start, status, stop"
 setup
 mkdir -p "$W/bin"; printf '#!/bin/sh\necho "$@" >> "%s/launchctl.log"\n' "$W" > "$W/bin/launchctl"; chmod +x "$W/bin/launchctl"
