@@ -4,6 +4,54 @@ All notable changes, newest first. Versions follow [semver](https://semver.org/)
 version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 `factory--v<version>`.
 
+## Unreleased
+
+### Added
+
+- **Answer a handed-back issue, and the same work continues.** A feature or a fix that stops
+  for you keeps its branch, worktree and Claude session, and says on the issue what it needs.
+  Answer there and put `factory:ready-to-implement` back, or answer from a session or a
+  terminal. Before, `factory release` was the only way on for a feature, and for a fix that
+  had commits, and it deleted the work. Bug investigations resumed since 4.0.1; new for them
+  are the question in the hand-back, the two other ways to answer, and leftovers of the
+  investigator no longer blocking it ([answering](docs/running.md#when-an-issue-needs-you-answering)).
+- **The open session asks you.** `/factory:run` and `/factory:loop start` hear when an issue
+  stops with a question, show it, and send your words; they never answer for you.
+- **`factory batch answer N "text"`** (or `--file`) posts your words on the issue as they are
+  and runs it next; a text with what looks like a key or token is refused.
+  **`factory batch questions`** shows what waits for you, and so does `factory status`.
+  **`factory batch wait --question`** and **`factory loop wait`** return when an issue needs
+  you.
+- **An answer can allow an existing test to change**, named with its reason on a line of its
+  own after the hand-back (`--test-change "PATH: REASON"`). It cannot lift protected paths,
+  size limits or a bug's locked regression test.
+- **Your answers bind the verifier too**, and the PR shows them under "Answered during the
+  run". Later review rounds read them again.
+- `run.json` records the `question`, what a run `resumed` and whether the issue went
+  `back_to_human`; `factory stats` counts the open questions.
+
+### Changed
+
+- **`MAX_REVIEW` is 8 by default** (was 3): up to 8 decisions may wait for you before
+  nothing new starts. A value set in a config file stays as it is.
+- **Open questions count toward `MAX_REVIEW`**, with draft PRs and root causes. Answered
+  issues are not held by it, like review changes, and run before new work.
+- **A feature stopped by a Claude usage limit keeps its work** and continues after the reset.
+  Before, its branch and worktree were deleted. Another machine no longer picks it up;
+  `factory release N` frees it.
+- **A resume that is refused says why on the issue** and leaves it in `factory:needs-info`,
+  not ready, so the loop does not try it at every check.
+- A batch runs an issue again that was handed back and is ready again; it used to wait for
+  the next batch.
+- The loop starts no batch for a ready issue that another machine has claimed.
+- `factory history share` without `--with-text` leaves out questions and the reasons of
+  changed tests.
+
+### Fixed
+
+- The lock of a run that was killed no longer keeps saved work from continuing: the next run
+  takes it over once that process is gone.
+
 ## 4.0.1 - 2026-12-15
 
 ### Added
@@ -23,8 +71,6 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 
 ### Changed
 
-- **`MAX_REVIEW` is 8 by default** (was 3): up to 8 decisions may wait for you before
-  nothing new starts. A value set in a config file stays as it is.
 - Every comment the factory posts on an issue has a `<!-- factory-...` marker, so none is
   read as human guidance. Unmarked ones from older versions are known by their first line.
 

@@ -2,7 +2,7 @@
 name: status
 description: Shows the factory's state right now, read-only - what needs the human (PRs to review, root causes to approve, issues handed back), what runs on this machine and at which step, the loop (on or off, paused, its last check), stacked PRs and issues waiting for a dependency, and where one issue is and why. Changes nothing. Use when the human types /factory:status, or asks what is going on, what is running, what needs them, how an issue is going or why it was handed back.
 argument-hint: "[issue number]"
-allowed-tools: Bash(factory-restack --dry-run*) Bash(factory-status) Bash(factory-status *) Bash(factory-batch status *) Bash(factory-batch log *) Bash(factory-loop status *) Bash(factory-history list *) Bash(factory-history show *) Read
+allowed-tools: Bash(factory-restack --dry-run*) Bash(factory-status) Bash(factory-status *) Bash(factory-batch status *) Bash(factory-batch log *) Bash(factory-batch questions *) Bash(factory-loop status *) Bash(factory-history list *) Bash(factory-history show *) Read
 ---
 
 # Factory: status
@@ -29,10 +29,14 @@ Answer in this order, leaving out what is empty:
 
 1. **What needs the human**, from `factory-status`: draft PRs to review; bug root causes
    to approve (`factory:fix-review`: comment to steer, put `factory:ready-to-implement`
-   back to approve); issues handed back (`factory:needs-info`) with the reason from the
-   latest factory comment (a bug investigation resumes once the human answers on the
-   issue and puts `factory:ready-to-implement` back; no release). If the decisions waiting have reached `MAX_REVIEW`, say
-   plainly that nothing new starts until the human decides.
+   back to approve); issues handed back (`factory:needs-info`). Those whose work
+   is saved here show what they ask (`factory-batch questions --json` has the whole
+   question, what is built so far, and `refused`: why it did not continue). Show the
+   question and say that `/factory:run` takes the answer, or a comment on the issue with
+   `factory:ready-to-implement` put back after it; the work then continues, no release.
+   For the others, the reason from the latest factory comment. If the decisions waiting
+   (draft PRs, root causes, open questions) have reached `MAX_REVIEW`, say plainly that
+   nothing new starts until the human decides.
 2. **What runs on this machine:** each running issue with its number, title, current step
    and time on it, then the queue. The steps: 3 worktree, 4 claim, 5 and 6 bug
    investigation and its checks, 7 implementer or fixer, 8 deterministic checks, 9 fresh

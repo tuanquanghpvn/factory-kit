@@ -13,6 +13,7 @@ pull request is [`/factory:code-review`](#code-review-factorycode-review).
 - [From a Claude session: `/factory:run`](#from-a-claude-session-factoryrun)
 - [From a terminal: `factory loop`, `factory batch` and `factory run`](#from-a-terminal-factory-loop-factory-batch-and-factory-run)
 - [How a batch behaves](#how-a-batch-behaves)
+- [When an issue needs you: answering](#when-an-issue-needs-you-answering)
 - [The loop: working by itself](#the-loop-working-by-itself)
 - [Dependent tasks and stacked pull requests](#dependent-tasks-and-stacked-pull-requests)
 - [Code review: `/factory:code-review`](#code-review-factorycode-review)
@@ -35,23 +36,31 @@ sequenceDiagram
     C->>R: --dry-run each issue (hash, author, label)
     C->>B: factory-batch start 12 14
     B-->>C: batch id, returns at once
-    C->>B: factory-batch wait (background command)
+    C->>B: factory-batch wait --question (background command)
     loop each issue, or K in parallel
         B->>R: factory-run N
         R->>G: claim, branch, draft PR or root cause
         R-->>B: result (run.json)
     end
+    opt an issue needs you
+        B-->>C: its question (wait returns, the batch works on)
+        C-->>U: asks you
+        U->>C: your answer
+        C->>B: factory-batch answer N: comment, label, next in the queue
+    end
     B-->>C: batch done (wait returns)
     C-->>U: PRs to review, root causes to approve, issues handed back
 ```
 
-The session checks the issues, starts the batch and, when the batch ends while the session
-is open, summarizes the results. If you close the session, the batch keeps running; ask
-`/factory:status` in any later session.
+The session checks the issues, starts the batch, [asks you](#when-an-issue-needs-you-answering)
+when an issue needs you, and summarizes the results when the batch ends. If you close the
+session, the batch keeps running and questions stay on their issues; ask `/factory:status`
+in any later session, or `/factory:run` to answer.
 
 | You say | Claude runs |
 |---|---|
-| `/factory:run` | `factory-status` and `factory-batch status`, then proposes what to run and waits for you |
+| `/factory:run` | `factory-status`, `factory-batch status` and `factory-batch questions`: shows open questions first, then proposes what to run and waits for you |
+| "12: semicolon" | `factory-batch answer 12` with your words: the issue continues where it stopped |
 | "Run 12 and 14" | `factory-run --dry-run` on each, then `factory-batch start 12 14` |
 | "Run everything ready" | Points to `/factory:loop start`; for one pass only, `factory-batch start --all` |
 | "Two at a time" | `factory-batch start 12 14 --parallel 2` |
@@ -69,11 +78,14 @@ after the dot is the round (`8.2` = checks, round 2).
 factory loop start                    # work by itself in this repository (what is ready runs now)
 factory loop stop [--now] [--all]     # stop here (running issues finish, or --now); --all: everywhere
 factory loop status                   # on or off, paused, the last check
+factory loop wait                     # block until an issue needs you, or the loop is off here
 
 factory batch start --all             # one pass: every ready issue, one at a time, then it stops
 factory batch start 12 14 --parallel 2
 factory batch status                  # running: issue, step, time; queue; results
-factory batch wait                    # block until the batch ends
+factory batch wait [--question]       # block until the batch ends (or an issue needs you)
+factory batch questions               # what waits for your answer
+factory batch answer 12 "semicolon"   # answer issue 12: its work continues, next in line
 factory batch log 12
 factory batch review 57               # you reviewed PR 57 (or issue 57): address the comments
 factory stop [--now]                  # = factory loop stop --all [--now]
@@ -96,12 +108,18 @@ checkout.
   worktree. Claude usage then goes K times faster, and test suites that share ports or a
   database may collide.
 - **`--all`** takes every ready issue, and also picks up issues that become ready while it
-  runs (a root cause you approve, for example). Issues whose PR you asked changes on
-  (`factory:changes-requested`) go first, and the review limit does not hold them back. Each issue is tried once per batch, except
-  a bug whose root cause was just posted, so a refused issue is not retried forever.
-- **It stops starting issues** when the decisions waiting for you reach `MAX_REVIEW`,
-  counting the runs in flight, so parallel runs can't overshoot. It stops altogether when
-  the base branch is red or setup fails, since every issue would fail the same way.
+  runs (a root cause you approve, an answered question).
+- **Work in flight goes first.** The order is: issues whose PR you asked changes on
+  (`factory:changes-requested`), then saved work that is ready again (an answered issue, a
+  feature stopped by a usage limit), then new issues, each oldest first. An issue answered
+  with `factory batch answer` goes to the front of the queue. `MAX_REVIEW` does not hold
+  work in flight back, also when it stands behind a new issue that is held.
+- **Each issue is tried once per batch**, except one that came back to you and is ready
+  again: an approved root cause, an answered question, a PR to revise.
+- **It stops starting new issues** when the decisions waiting for you (draft PRs, root
+  causes, open questions) reach `MAX_REVIEW`, counting the runs in flight, so parallel runs
+  can't overshoot. It stops altogether when the base branch is red or setup fails, since
+  every issue would fail the same way.
 - **It checks Claude Code once** when it starts: if Claude Code doesn't start, nothing is
   started or claimed and the reason is shown.
 - **Tasks that depend on others wait.** An issue whose task contract depends on a task
@@ -109,6 +127,66 @@ checkout.
   [stacked](#dependent-tasks-and-stacked-pull-requests) on it). `factory run N` on such an
   issue exits 8 and claims nothing.
 - **One batch at a time per repository.** State lives in `batch/` in the repository's data folder. A batch keeps the plugin version it started with, even if the plugin updates while it runs.
+
+## When an issue needs you: answering
+
+When an agent needs a decision, or the runner stops a run (out of rounds, over a limit,
+stopped by you), the issue goes to `factory:needs-info` with a comment: why it stopped and
+what it needs from you. Where the work stopped is saved on this machine. You answer, and
+**the same work continues**: same branch and worktree, what is committed, and for a feature
+or a fix the same Claude session when it still opens. An investigation continues in a fresh
+session with its report and your answers.
+
+There are three places to answer. They all end in the same comment on the issue, so the
+issue keeps the record:
+
+| Where | How |
+|---|---|
+| An open Claude session | `/factory:run` and `/factory:loop start` listen in the background: the session shows the question when it is asked, explains it if you want, and sends your words. It never answers for you. A later session: `/factory:run` shows open questions first |
+| A terminal, on the machine that ran it | `factory batch questions` shows what waits; `factory batch answer 12 "semicolon"`. A longer text: `--file answer.md`, or `--file -` for standard input |
+| GitHub, from anywhere | Comment on the issue, **then** put `factory:ready-to-implement` back. With the loop on it continues by itself, else with `/factory:run 12` |
+
+What `factory batch answer` does: it posts the question, quoted, and your words exactly as
+they are, puts `factory:ready-to-implement` back, and runs the issue next, in the running
+batch or in a new one. When the running batch starts nothing more, it says so and the issue
+stays ready. It refuses, and posts nothing, when the issue is closed or not waiting, has no
+saved work on this machine, the text is empty or holds a factory marker or what looks like
+a key or token, or your `gh` account is not in `ALLOWED_AUTHORS`.
+
+**What counts as an answer:** comments by people in `ALLOWED_AUTHORS`, from the first
+hand-back on (for a bug's fix, from the root cause on). They are binding for the agent and for the verifier where they answer
+something, over the spec, the plan, the task contract or the bug report. Stopped a second
+time, the work still has your earlier answers. The draft PR lists them under "Answered
+during the run".
+
+**Without an answer.** After a question of an agent (`agent_blocked`), a feature or a fix
+does not continue until there is one: the label alone brings a comment that says so. After
+any other stop, putting the label back means "continue".
+
+**An existing test that must change** can be allowed in the answer, in the form the issue
+itself uses, on a line of its own:
+
+```text
+- `test/export.test.ts`: the separator is now a semicolon
+```
+
+`factory batch answer 12 --test-change "test/export.test.ts: the separator is now a
+semicolon"` writes that line and checks it. It counts only in a comment after the issue's
+first hand-back, and not inside a code fence or a quote; the log of the run says when one
+in an allowed person's comment is ignored because it is too early or in a fence. A bug's
+locked regression test, protected paths and size limits cannot be allowed by an answer:
+change the setting, narrow the work, or write a new issue.
+
+**When it cannot continue** (the worktree changed, the approved text was edited, the branch
+is gone), the run says why on the issue, changes nothing else, and the issue waits for you
+again ([the reasons](troubleshooting.md#run-it-again)). Only the machine that ran the issue
+can continue it: worktree and Claude session are there.
+
+To hear about questions in a script or another session: `factory batch wait --question`
+returns when one waits or the batch ends, `factory loop wait` when one waits or the loop is
+off here. Both take `--seen RUN_ID` (repeatable) for questions you know already, and
+`--timeout S`. They see a new question within seconds; one whose label arrived late on
+GitHub, within about a minute.
 
 ## The loop: working by itself
 
@@ -127,7 +205,7 @@ flowchart LR
     P -->|no| R["each repository that loops"]
     R --> CR["PRs labeled factory:review-requested<br/>by ALLOWED_AUTHORS: code review"]
     R --> RS["stacked PRs whose base moved or merged:<br/>factory restack"]
-    RS --> Q{"changes requested or ready issues<br/>not waiting for a dependency?<br/>decisions waiting < MAX_REVIEW?<br/>free slot (WATCH_MAX_ACTIVE)?"}
+    RS --> Q{"review changes or answered issues,<br/>or new ready issues not waiting for a dependency<br/>and decisions waiting < MAX_REVIEW?<br/>free slot (WATCH_MAX_ACTIVE)?"}
     Q -->|yes| B["factory batch start --all"]
     Q -->|no| W["wait for the next check"]
 ```
@@ -151,10 +229,16 @@ flowchart LR
 - **What it does, in order:** code reviews requested with the
   `factory:review-requested` label (applied by someone in `ALLOWED_AUTHORS`); when no batch
   runs, [`factory restack`](#dependent-tasks-and-stacked-pull-requests) for stacked PRs
-  whose base moved or merged; then a batch with `--all`: review changes first, then ready
-  issues whose dependencies allow it. Everything a batch does applies, back-pressure
-  included.
-- **What holds it back:** `MAX_REVIEW` (it waits for you to review), `WATCH_MAX_ACTIVE`
+  whose base moved or merged; then a batch with `--all`: review changes first, then saved
+  work that is ready again, then new ready issues whose dependencies allow it. Everything a
+  batch does applies, back-pressure included. A ready issue that another machine has
+  claimed (its branch is on origin, and nothing is saved here) is left alone.
+- **Questions:** the session that ran `/factory:loop start` keeps listening and
+  [asks you](#when-an-issue-needs-you-answering) when an issue stops. Closing it changes
+  nothing for the loop: questions wait on their issues, and an answer on GitHub is picked
+  up at the next check.
+- **What holds it back:** `MAX_REVIEW` (it waits for you to review and answer; review
+  changes and answered issues still run), `WATCH_MAX_ACTIVE`
   batches and reviews already running on this machine (1 by default, all repositories
   together), `MAX_COST_PER_DAY`, a Claude usage limit, and `factory loop pause`.
 - **Where to look:** `/factory:status` shows the loop, or `factory loop status`
@@ -250,11 +334,19 @@ body). It counts toward the daily budget.
   would cost on the API, not a bill: still the right measure of how much of the plan the
   factory takes.
 
-**A Claude usage limit** is not a problem with the issue. When Claude Code reports one, a
-feature (or a review change) goes back to the queue as it was, with a comment saying when
-the limit resets; a bug keeps its work and is handed back (an investigation resumes when
-you put `factory:ready-to-implement` back after the reset). The run exits with 7, the batch stops starting issues, and the loop pauses until
-the reset time Claude Code reported (an hour when it gives none).
+**A Claude usage limit** is not a problem with the issue, and nothing is asked. When Claude
+Code reports one:
+
+- A **feature** goes back to the queue with its work kept (branch, worktree, Claude
+  session), and continues where it stopped after the reset. The work is on this machine, so
+  another one leaves the issue alone; `factory release N` frees it and starts over.
+- A **review change** goes back to the queue as it was.
+- A **bug** keeps its work and is handed back: put `factory:ready-to-implement` back after
+  the reset, or answer "continue".
+
+A comment says when the limit resets. The run exits with 7, the batch stops starting
+issues, and the loop pauses until the reset time Claude Code reported (an hour when it
+gives none).
 
 ## Notifications
 
@@ -284,8 +376,12 @@ only, scrubbed of secrets.
 `factory batch stop [--now]` stops only this repository's current batch, and leaves the
 loop on.
 Pressing Ctrl-C on a foreground `factory-run`, or closing its terminal, hands the issue
-back the same way. To run a handed-back issue again: `factory release N`, then start it. A bug handed back
-during its investigation resumes without a release: put `factory:ready-to-implement` back.
+back the same way.
+
+**To run a handed-back issue again**, continue it: [answer](#when-an-issue-needs-you-answering),
+or put `factory:ready-to-implement` back, and start it. An issue that you stopped needs no
+answer, only the label. `factory release N` deletes the work and starts over; it is the way
+on only when nothing was saved, which the hand-back comment says.
 
 ## Starting from inside a Claude session
 

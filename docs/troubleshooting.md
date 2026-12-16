@@ -21,10 +21,12 @@
 
 ## An issue was handed back
 
-The issue is labeled `factory:needs-info` and has a comment from the factory saying why.
-The worktree is kept at `~/factory-worktrees/<owner__repo>/feat-N` or `fix-N`.
+The issue is labeled `factory:needs-info` and has a comment from the factory saying why, and
+what it needs from you. In most cases you [answer](running.md#when-an-issue-needs-you-answering)
+and the same work continues. The worktree is kept at `~/factory-worktrees/<owner__repo>/feat-N` or `fix-N`.
 
 ```bash
+factory batch questions              # what waits for your answer, and how to give it
 factory history list                 # run id, outcome and reason of each run
 factory batch log N                  # the end of the issue's log
 factory history show <run-id>        # run.json and the run's files
@@ -35,43 +37,63 @@ transcript of each Claude call, the gates and prove-test logs, the regression te
 between rounds, and for bugs the guidance taken from your comments. The reason categories
 are listed in [history-and-improvement.md](history-and-improvement.md#what-each-run-records).
 
-Common reasons:
+Common reasons. "Continue" means: `/factory:run` or `factory batch answer N "..."`, or a
+comment on the issue (where one is needed) and then `factory:ready-to-implement` put back.
 
 | Reason | What to do |
 |---|---|
-| `check:protected_path` | The work needs a protected file: do that part yourself, or narrow the plan |
-| `check:diff_too_large` | Too much code for one run: split the plan into smaller issues (`/factory:new` proposes a split when its estimate is high), or raise `MAX_CHANGED_LINES` |
-| `check:test_diff_too_large` | The tests alone are over `MAX_TEST_LINES`: split the issue, or raise the limit if such tests are normal in this repository |
-| `check:deleted_too_large` | The files deleted whole are over `MAX_DELETED_LINES`: split the removal into smaller issues, or raise the limit |
-| `rounds_exhausted` | Read the last findings in the comment; the plan may be ambiguous or the task too large |
-| `agent_blocked`, `agent_blocked_architecture` | The agent needs a decision; answer it in the plan or the issue and create a new issue |
-| `investigation_not_reproduced` | Comment on the issue with reproduction steps or data, then put `ready-to-implement` back: the investigation resumes |
-| `investigation_blocked`, `investigation_environmental` | Answer the open questions in a comment on the issue, then put `ready-to-implement` back: the investigation resumes |
+| `agent_blocked`, `agent_blocked_architecture` | The agent needs a decision: answer its question, and it continues. When the answer changes most of the work, write a new issue instead |
+| `rounds_exhausted` | Read the last findings in the comment; the plan may be ambiguous or the task too large. Continue with guidance, or without: it gets up to `MAX_ROUNDS` new rounds |
+| `investigation_not_reproduced` | Answer with reproduction steps or data: the investigation resumes |
+| `investigation_blocked`, `investigation_environmental` | Answer the open questions: the investigation resumes |
+| `check:protected_path` | The work needs a protected file, which an answer cannot allow: continue with guidance to leave it out, and do that part yourself, or narrow the plan in a new issue |
+| `check:diff_too_large` | Too much code for one run: raise `MAX_CHANGED_LINES` and continue, or split the plan into smaller issues (`/factory:new` proposes a split when its estimate is high) |
+| `check:test_diff_too_large` | The tests alone are over `MAX_TEST_LINES`: raise the limit if such tests are normal in this repository and continue, or split the issue |
+| `check:deleted_too_large` | The files deleted whole are over `MAX_DELETED_LINES`: raise the limit and continue, or split the removal into smaller issues |
 | `hash_mismatch` | The issue was edited after approval: create it again with `/factory:new` |
-| `stopped_by_user` | You stopped it; release and run again when ready. A stopped bug investigation resumes instead: put `ready-to-implement` back |
-| `budget_exceeded` | The run cost more than `MAX_COST_PER_RUN`. Look at the log for a loop (the same failure round after round); raise the limit or split the issue, then release and run again |
-| `usage_limit` | A bug's run hit Claude's usage limit: after the reset, put `factory:ready-to-implement` back (a feature goes back to the queue by itself) |
+| `stopped_by_user`, `runner_crashed`, `claude_call_failed` | Nothing to decide: put the label back and it continues (after a failed call, first look at [why](#claude-code-did-not-start)) |
+| `budget_exceeded` | The run cost more than `MAX_COST_PER_RUN`. Look at the log for a loop (the same failure round after round), then continue, with guidance if it was one: the next run has its own budget. Or raise the limit, or split the issue |
+| `usage_limit` | A bug's run hit Claude's usage limit: continue after the reset (a feature goes back to the queue by itself, and continues) |
+| `verifier_changed_branch`, `check:prove_restore_failed` | The worktree cannot be trusted, so nothing was saved: release and run again |
 | `branch_moved` | Someone pushed to the PR while the factory revised it. Release (the PR is kept) and put `factory:changes-requested` back |
 
 ## Run it again
 
+**Continue it.** What the hand-back saved is used by the next run:
+[answer](running.md#when-an-issue-needs-you-answering), or put
+`factory:ready-to-implement` back when nothing has to be decided. A run that cannot go on
+comments why, keeps what was saved, and leaves the issue in `factory:needs-info`:
+
+| Reason | What it means, and what to do |
+|---|---|
+| `no_answer` | The agent had asked something, the label is back, and nobody in `ALLOWED_AUTHORS` has answered since its last question. Answer |
+| `worktree_changed` | The worktree is not as the hand-back left it: files changed, or other commits. Undo that (the comment says what), then put the label back. Also when a deleted worktree cannot be made again from its branch |
+| `setup_failed` | The worktree was deleted, and installing its dependencies again failed. Fix the cause, then put the label back |
+| `approval_missing` | A bug's fix: the label was put back by someone who is not in `ALLOWED_AUTHORS`. One of them puts it back |
+| `branch_gone` | The local branch with the work was deleted. Only starting over is left (an investigation does that by itself) |
+| `content_changed` | The issue has another approved content than the one this work was built from. Start over to build it |
+
+A worktree that was deleted is made again from the branch; what was not committed is lost
+then, and the agent is told. The work is saved on the machine that ran the issue, so
+another machine cannot continue it.
+
+**Start over.** This deletes the work and the saved state, and the next run starts without
+your earlier answers; the confirmation says how many commits are lost:
+
 ```bash
-factory release 42             # remove worktree, branch and bug state; back to ready
+factory release 42             # remove worktree, branch and saved state; back to ready
 factory release 42 --to info   # or leave it in needs-info
 ```
+
+It is the only way on for an issue whose hand-back saved nothing: the comment then says
+"Retry after fixing the cause". That is so for a review round, a run stopped before
+anything was built, and features and fixes handed back by version 4.0.1 or older.
 
 If the issue has an open PR (a review run was handed back), release keeps the branch and
 the PR, removes only the local worktree, and puts the issue back to
 `factory:awaiting-review`.
 
 Then `/factory:run 42`.
-
-**A bug handed back during its investigation** does not need a release, which would delete
-its regression test and report. Answer on the issue, put `factory:ready-to-implement`
-back and run it: the investigation resumes from its branch, with your comments as binding
-guidance. The worktree must be as the factory left it; with local changes or new commits
-the run is refused (`worktree_changed`) until you clean it up. Release only to start over:
-the confirmation says how many commits are lost.
 
 ## Denied tool calls
 
@@ -98,12 +120,13 @@ To skip this check, set `CLAUDE_PREFLIGHT=false`.
 
 | Message | Meaning |
 |---|---|
-| Decisions waiting reached the limit (exit 3) | Review PRs or approve root causes first, or raise `MAX_REVIEW` |
+| Decisions waiting reached the limit (exit 3) | Review PRs, approve root causes or answer questions first, or raise `MAX_REVIEW`. Review changes and answered issues still run |
 | Not in `ALLOWED_AUTHORS` | The issue was written or edited by someone else. Add them to `ALLOWED_AUTHORS` if you trust them |
 | Gates not green on the base branch (exit 5) | Fix the main branch first; `factory gates full` shows what fails |
+| `cannot continue` (exit 6) | Saved work that cannot go on: [the reasons](#run-it-again) |
 | Setup left files behind (exit 5) | Commit the lockfile, ignore build output |
 | Preflight failed (exit 5) | A read-only tool's login expired, for example `aws sso login` |
-| Already claimed (exit 4) | Another run or machine holds the issue; `factory release N` if that is stale |
+| Already claimed (exit 4) | Another run or machine holds the issue. A lock left by a run that was killed is taken over by the next run that continues saved work, once that process and everything it started are gone. For an issue without saved work, or a lock that does not say whose it is (from an older version), `factory release N` removes it, with the work |
 | Waits for the tasks it depends on (exit 8) | Its task contract depends on a task without a pull request yet, closed, or merged into another factory branch. Nothing was claimed; it runs once that PR opens ([stacked PRs](running.md#dependent-tasks-and-stacked-pull-requests)) |
 | The task contract is not valid | `factory plan validate` on the plan names the problem; fix it, then create the issue again |
 | Not set up for the factory | Run `/factory:init` in the repository ([below](#not-set-up-or-registered-at-another-checkout)) |
@@ -193,8 +216,8 @@ version it uses on its first line.
 
 `factory loop status` says why, in its last check:
 
-- **`waiting for you: N decisions`**: PRs and root causes waiting reached `MAX_REVIEW`.
-  Review them; that is the point.
+- **`waiting for you: N decisions`**: PRs, root causes and questions waiting reached
+  `MAX_REVIEW`. Review and answer them; that is the point.
 - **`waiting for a free slot`**: `WATCH_MAX_ACTIVE` batches or reviews already run on this
   machine, possibly in another repository.
 - **`PAUSED`**: by you (`factory loop pause`, `factory loop stop --all` or `factory stop`),
@@ -203,7 +226,8 @@ version it uses on its first line.
 - **`budget`**: the last 24 hours cost more than `MAX_COST_PER_DAY`.
 - **`not watched`**: the loop is off in that repository: `/factory:loop start` there.
 - **`idle` with ready issues**: they wait for a task they depend on (no pull request for it
-  yet). `factory run N` says which one.
+  yet), or another run or machine holds them (their branch is on origin and nothing is
+  saved here, or they are locked). `factory run N` says which one.
 - **`blocked by macOS`**, or `not inside a git repository` in `watch.log` though the
   checkout is fine from a terminal: the checkout (or `WORKTREE_ROOT`) is in `~/Documents`,
   `~/Desktop`, `~/Downloads`, iCloud Drive, a cloud storage folder or another disk. macOS

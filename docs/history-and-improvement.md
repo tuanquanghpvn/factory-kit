@@ -27,7 +27,7 @@ Factory · you/app · last 30 days (since 2026-11-12)
 
 Now
   Running                   #12 Add mul · 8.1 deterministic checks (3m)
-  Waiting for you           ██░░░░░░░░  2 / 8  (draft PRs: #9 #11 · root causes: -)
+  Waiting for you           ██░░░░░░░░  3 / 8  (draft PRs: #9 #11 · root causes: - · questions: #14)
   Ready 4 · review changes 1 · handed back 1
 
 Delivered                                               vs previous 30 days
@@ -99,7 +99,7 @@ constraints.
 
 | File | Contents | Used for |
 |---|---|---|
-| `run.json` | Kit version (commit, `-dirty` if you edited the kit), the superpowers version and copy it used, the overrides in use, key settings, issue, kind, phases, **outcome and reason category**, every round (check failures by category, gates, prove-test, repro, diff, verifier verdict), every Claude call (role, session, model, cost, turns, denied tools), PR, head commit, timing | Statistics, comparing kit versions |
+| `run.json` | Kit version (commit, `-dirty` if you edited the kit), the superpowers version and copy it used, the overrides in use, key settings, issue, kind, phases, **outcome and reason category**, every round (check failures by category, gates, prove-test, repro, diff, verifier verdict), every Claude call (role, session, model, cost, turns, denied tools), PR, head commit, timing. For a hand-back whose work was saved, the `question`; for a run that continues such work, `resumed`: the run it continues, why that one stopped, and how many answers there were. `back_to_human` is true when the run put the issue in `factory:needs-info` | Statistics, comparing kit versions |
 | `*.stream.jsonl.gz` | The full transcript of each Claude session (`--output-format stream-json`): everything the agent said, every tool call and result | Seeing where an agent went wrong |
 | `checks-N.md`, `gates-N.log`, `prove-N.log`, `verify-*` | Output of the deterministic checks and the verifier | Debugging one round |
 | `run.log` | The whole terminal log | Reading the run as it happened |
@@ -111,11 +111,12 @@ constraints.
 | `pr_opened` | Draft PR opened | |
 | `pr_updated` | Your review addressed; the PR was updated and each comment answered | |
 | `root_cause_posted` | Bug: root cause posted, waiting for approval | |
-| `parked` | Claimed, then handed back to you | `check:protected_path`, `check:diff_too_large`, `check:test_diff_too_large`, `check:deleted_too_large`, `rounds_exhausted`, `agent_blocked`, `agent_blocked_architecture`, `investigation_not_reproduced`, `investigation_blocked`, `claude_call_failed`, `verifier_no_verdict`, `stopped_by_user`, `branch_moved`, `runner_crashed` |
+| `parked` | Claimed, then handed back to you | `check:protected_path`, `check:diff_too_large`, `check:test_diff_too_large`, `check:deleted_too_large`, `rounds_exhausted`, `agent_blocked`, `agent_blocked_architecture`, `investigation_not_reproduced`, `investigation_blocked`, `claude_call_failed`, `verifier_no_verdict`, `budget_exceeded`, `stopped_by_user`, `branch_moved`, `runner_crashed`, `usage_limit` (a bug) |
+| `requeued` | A feature or a review change at a Claude usage limit: back in the queue, a feature with its work saved | `usage_limit` |
 | `stopped` | You stopped it before the claim; the issue is still ready | `stopped_by_user` |
 | `invalid_issue` | Invalid issue, handed back before any work | `missing_handoff`, `hash_mismatch`, `invalid_contract` |
 | `waiting` | Waits for a task it depends on; nothing claimed, still ready | `dependency` |
-| `refused` | Not run, nothing written | `untrusted_author`, `untrusted_editor`, `approval_missing`, `untrusted_requester`, `no_open_pr`, `no_review_comments`, `worktree_changed`, `public_repo_tools` |
+| `refused` | Not run, nothing claimed | `untrusted_author`, `untrusted_editor`, `approval_missing`, `untrusted_requester`, `no_open_pr`, `no_review_comments`, `worktree_changed`, `public_repo_tools`. For [saved work that cannot continue](troubleshooting.md#run-it-again), the run says why on the issue: `no_answer`, `worktree_changed`, `setup_failed`, `approval_missing`, `branch_gone`, `content_changed` |
 | `preflight_failed` | A check before the claim failed, nothing written | `claude_unavailable`, `preflight` (read-only tools) |
 | `claimed_elsewhere`, `queue_full`, `baseline_red`, `setup_failed` | Stopped before any work | |
 
@@ -256,4 +257,4 @@ whether they worked.
 
 To compare notes with another machine or person, `factory history share DIR` writes a copy
 of every repository's history: numbers and categories only by default (no issue titles,
-review text or overrides), everything scrubbed of secrets with `--with-text`.
+questions, reasons, review text or overrides), everything scrubbed of secrets with `--with-text`.

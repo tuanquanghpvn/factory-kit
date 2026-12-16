@@ -25,16 +25,16 @@ for machine settings such as `WORKTREE_ROOT`, in `~/.factory-hub/config.conf`.
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `MAX_REVIEW` | 8 | Decisions waiting for you (PRs + root causes) before nothing new starts |
+| `MAX_REVIEW` | 8 | Decisions waiting for you (draft PRs, root causes, and open questions of issues handed back on this machine) before nothing new starts. Review changes and answered issues still run |
 | `MAX_CHANGED_LINES` | 400 | Changed lines of code in files that are added or changed (added + removed; tests and files deleted whole not counted); more is handed back with a suggestion to split |
 | `MAX_TEST_LINES` | 800 | Changed lines of tests in files that are added or changed; looser, since tests are easier to review and every feature must add them |
 | `MAX_DELETED_LINES` | 2000 | Lines in files deleted whole, code and tests together. Reviewing a deleted file is checking that nothing still uses it, which the gates do, so removals get their own, larger limit |
 | `GENERATED_GLOBS` | `**/__snapshots__/** **/*.snap` | Generated files not counted in either limit (lockfiles and binary files never are) |
 | `MAX_ROUNDS` | 3 | Rounds per phase |
 | `BUG_FIX_REVIEW` | `human` | `human`: stop for root cause approval. `auto`: fix right away |
-| `ALLOWED_AUTHORS` | your `gh` account | Who may write and edit issues, approve root causes and steer fixes |
+| `ALLOWED_AUTHORS` | your `gh` account | Who may write and edit issues, approve root causes, steer fixes and [answer](running.md#when-an-issue-needs-you-answering) |
 | `PROTECTED_GLOBS` | `.factory/** .claude/** .github/workflows/** **/migrations/** **/*.sql .env*` | Paths never changed unattended |
-| `TESTS_ARE_LOAD_BEARING` | `true` | A run may add tests, never modify, rename or delete an existing one, except those its issue lists under [Tests that may change](how-it-works.md#existing-tests-that-may-change). `false` lets the agents change existing tests where the approved input changes the behavior they pin |
+| `TESTS_ARE_LOAD_BEARING` | `true` | A run may add tests, never modify, rename or delete an existing one, except those its issue lists under [Tests that may change](how-it-works.md#existing-tests-that-may-change) or your answer allows. `false` lets the agents change existing tests where the approved input changes the behavior they pin |
 | `LANGUAGE` | detected | `node`, `go`, `rust` or `python`: picks the defaults of the next four rows ([languages](#languages)) |
 | `TEST_FILE_REGEX` | the language's | Which files are tests (Node: `test/`, `*.test.ts`...; Go: `*_test.go`; Rust: `tests/*.rs`; Python: `test_*.py`, `*_test.py`, `tests/`) |
 | `TEST_FILES_CMD` | the language's | Command that runs a few given test files (Node: `npm test --`) |
@@ -128,7 +128,7 @@ flowchart LR
         subgraph RD["repos/&lt;owner__repo&gt;/"]
             CFG["config.conf, tools.json, checkout"]
             OVR["prompts/, settings/, templates/ overrides"]
-            DATA["runs/ logs + transcripts<br/>history/, bugs/, batch/, reviews/"]
+            DATA["runs/ logs + transcripts<br/>history/, bugs/, parked/, batch/, reviews/"]
             DOCS["docs/specs, plans, bugs"]
         end
     end
@@ -177,6 +177,7 @@ it hides itself without any other ignore rule.
 | History of every run, GitHub outcomes | `history/` |
 | Approved improvement decisions | `decisions.md` |
 | Bug investigation state between the two phases, or handed back to resume | `bugs/N/` |
+| A feature or a fix that was handed back, or paused by a usage limit: where it stopped, its question, why, and the agent's summary. Gone when its PR opens or with `factory release` | `parked/N/` |
 | Background batches | `batch/` |
 | Specs, plans and bug reports, out of git | `docs/specs`, `docs/plans`, `docs/bugs` |
 | Prompt, permission and template overrides | `prompts/`, `settings/`, `templates/` |

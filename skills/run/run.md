@@ -28,18 +28,22 @@ Copy into the task list:
 - [ ] 2. Agree with the human on what to run, and how
 - [ ] 3. Dry-run each named issue
 - [ ] 4. Start the batch
-- [ ] 5. Wait for it in the background
+- [ ] 5. Wait for it in the background; ask the human what comes up
 - [ ] 6. Summarize the results
 ```
 
 ## 1. Look before proposing
 
-Run `factory-status` and `factory-batch status --json`.
+Run `factory-status`, `factory-batch status --json` and `factory-batch questions --json`.
 
+- **Questions wait for the human** (handed-back issues, whoever started their run): show
+  them first and ask, as [questions.md](questions.md) says. Answered work continues before
+  new work, and an open question counts toward the limit.
 - A batch is already running: report it. To add issues to it:
   `factory-batch add N ...`.
-- The decisions waiting for the human (draft PRs and root causes) have reached the limit:
-  say so first. A batch would start nothing until the human reviews or approves.
+- The decisions waiting for the human (draft PRs, root causes and open questions) have
+  reached the limit: say so first. A batch would start nothing new until the human
+  reviews, approves or answers; review changes and answered issues still run.
 
 ## 2. Agree on what to run
 
@@ -73,11 +77,16 @@ follow that batch: status, logs, stop and statistics only read files.
 
 ## 5. Watch
 
-Run `factory-batch wait` as a **background** command (run_in_background), so
-this session is told when the batch ends. Then tell the human in two or three lines what
+Run `factory-batch wait --question` as a **background** command (run_in_background), with
+`--seen RUN_ID` for each question already shown, so this session is told when an issue
+needs an answer or the batch ends. Then tell the human in two or three lines what
 started, one at a time or in parallel, and that they can keep working: `/factory:status`
 shows progress and logs, and `factory stop` in a terminal stops it. If the session closes,
-the batch keeps running.
+the batch keeps running, and questions stay on their issues.
+
+When it returns with a question, follow [questions.md](questions.md): ask, send the
+answer, wait again. The batch works on meanwhile. Its last lines are the batch's status:
+once that says `done`, go on with step 6.
 
 ## 6. When the batch ends
 
@@ -88,9 +97,11 @@ Summarize, in this order:
 2. Bug root causes waiting for approval. The human approves by putting
    `factory:ready-to-implement` back on the issue, and can comment first to steer the fix.
 3. Issues handed back, each with its reason (`outcome` and `reason_category`; the issue
-   comment has the details). A bug handed back during its investigation resumes when the
-   human answers on the issue and puts `factory:ready-to-implement` back; releasing it
-   would delete that work.
+   comment has the details). Those in `factory-batch questions` continue where they
+   stopped once the human answers: here ([questions.md](questions.md)), or in a comment on
+   the issue with `factory:ready-to-implement` put back after it. `factory release` would
+   delete that work. The others have no saved work: the comment says what to fix, then
+   `factory release N` and run them again.
 4. Why the batch stopped early, if it did (`halted`: too many decisions waiting, or a red
    base branch).
 

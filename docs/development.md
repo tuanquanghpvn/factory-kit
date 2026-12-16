@@ -20,8 +20,10 @@ factory-kit/
   bin/factory-test-files     run a few test files where the runner takes packages (go, cargo)
   bin/factory-bug            bug report -> bug issue, hash-pinned
   bin/factory-run            the runner: feature, bug investigation, bug fix, review changes
-  bin/factory-batch          background runs (one at a time or parallel), status, wait, stop
-  bin/factory-loop           the loop: start (schedule on + a first check now), stop, status, pause
+  bin/factory-batch          background runs (one at a time or parallel), status, wait, stop;
+                             questions of handed-back issues, and your answers to them
+  bin/factory-loop           the loop: start (schedule on + a first check now), stop, status,
+                             wait (for a question), pause
   bin/factory-watch          the loop's schedule (LaunchAgent or cron) and its tick
   bin/factory-stop           stop every batch and review on this machine, pause the loop
   bin/factory-code-review    review any PR: trusted (gates) or read-only, post as a Comment review
@@ -38,12 +40,13 @@ factory-kit/
   settings/*.json            base permissions: implementer (working roles), verifier (and a
                              trusted code review), reader (a read-only code review: no shell)
   prompts/                   feature-implement, bug-investigate, bug-fix, address-review,
-                             revise, verify-feature, verify-bug, pr-body-feature, pr-body-bug,
+                             resume (first turn of a handed-back feature or fix), revise,
+                             verify-feature, verify-bug, pr-body-feature, pr-body-bug,
                              code-review
   templates/                 issue-feature, issue-bug, bug-report: the layout of factory issues;
                              plans-readme, agents-section: what `factory init --shared` writes
   skills/new/                SKILL.md + feature.md, bug.md          -> /factory:new
-  skills/run/                SKILL.md + run.md                      -> /factory:run
+  skills/run/                SKILL.md + run.md, questions.md        -> /factory:run
   skills/status/             SKILL.md                               -> /factory:status
   skills/code-review/        SKILL.md                               -> /factory:code-review
   skills/improve/            SKILL.md + repo.md, kit.md             -> /factory:improve
@@ -51,6 +54,8 @@ factory-kit/
   skills/loop/               SKILL.md                               -> /factory:loop
   lib/common.sh              shared functions: paths, config (shared settings, language
                              presets), GitHub, rendering
+  lib/parked.sh              what a hand-back saves, questions and answers read from an
+                             issue, what waits and what can continue (sourced by common.sh)
   lib/contracts.mjs          task contracts: a safe YAML subset, validation (node, no deps)
   lib/migrate.sh             moving an install from before the plugin
   install.sh                 only prints the plugin install steps
@@ -99,7 +104,7 @@ tag matches. Which version runs is recorded per run instead
 
 ## The skills
 
-The five commands are Claude Code skills in the standard layout: a folder with a short
+The seven commands are Claude Code skills in the standard layout: a folder with a short
 `SKILL.md` (frontmatter, what and when, a routing table) and supporting files in the same
 folder, linked one level deep and read only when needed. The plugin namespaces them, so
 the folder `new` is `/factory:new`.
@@ -107,14 +112,17 @@ the folder `new` is `/factory:new`.
 - `new` is the single entry for new work: it reads the description and routes to
   `feature.md` (brainstorming and writing-plans first) or `bug.md` (Phase 1 evidence).
   Claude may suggest it on its own.
-- `run` routes to `run.md` (run, review changes, progress, stop). It sets
+- `run` routes to `run.md` (run, review changes) or `questions.md` (ask the human what a
+  handed-back issue needs, and send their words). It sets
   `disable-model-invocation: true`: only the human starts it, since it spends usage and
   claims issues.
-- `stats` is read-only (dashboard, what needs you, history). Claude may suggest it.
-- `review` routes to `review.md` (this repository) or `kit-review.md` (the kit).
-- `setup` sets the repository and the machine up, and grants read-only tools (`tools.md`).
-  Review and setup also set `disable-model-invocation: true`: they change the factory's
-  own setup.
+- `loop` starts and stops the loop, and listens for questions while the session is open.
+- `status` is read-only (what needs you, with the open questions, and what runs). Claude may
+  suggest it.
+- `code-review` reviews one pull request.
+- `improve` routes to `repo.md` (this repository) or `kit.md` (the kit).
+- `init` sets the repository and the machine up, and grants read-only tools (`tools.md`).
+  All but `new` and `status` set `disable-model-invocation: true`.
 
 Skills call the scripts by name (`factory-batch start`): the plugin puts `bin/` on the
 Bash tool's `PATH` in Claude Code sessions. They start with `factory-status --check` and
@@ -155,6 +163,9 @@ superpowers at the same time, pass its clone too: `claude --plugin-dir ~/src/sup
 bash tests/run.sh
 ```
 
+It takes about half an hour: 32 minutes on an 8-core Mac with little else to do, 22 of them
+CPU time. CI stops it after 90 minutes.
+
 The suite uses fake `gh` and `claude` (`tests/fake/`) with real git, node, gates and
 worktrees, against a throwaway repository with a local bare origin whose path ends in
 `me/demo.git`, so its data is `me__demo` like a GitHub repository's. Each test world has
@@ -184,6 +195,14 @@ chosen by `FAKE_SCENARIO`. It covers:
 - **Bugs:** both phases, approval by someone not allowed, guidance from comments, `auto`
   mode, not reproduced, product code changed during investigation, a test that does not
   reproduce, a fix in a protected path, edits to the locked test.
+- **Answering and continuing** (the sections `answers: ...`): the question and the saved
+  state of a hand-back; a feature, a fix and a stacked issue continuing in the same worktree
+  and Claude session; what counts as an answer (who, when, quoted, fenced); each refusal
+  and its comment; the verifier, the PR and later review rounds; an existing test allowed
+  by an answer; the usage limit; the order of the queue and `MAX_REVIEW`; a lock left by a
+  killed run; `factory batch answer` (refusals that change nothing, words byte for byte,
+  races with a batch that stops or starts); `questions`, `wait --question`, `factory loop
+  wait`, `factory status`.
 - **Read-only tools and security:** tools for every session, failed preflight, public
   repositories, secret scrubbing, the plugin off in every agent session.
 - **History:** `run.json` and reason categories, compressed transcripts, `runs.jsonl`,
@@ -213,7 +232,7 @@ chosen by `FAKE_SCENARIO`. It covers:
   `status`; `off` removes the schedule; `factory stop` pauses it. `factory loop start`
   lifts a pause and runs the first check at once; `stop`, `stop --all`.
 - **Budgets and usage limits:** `MAX_COST_PER_RUN` hands a run back after the call that
-  crosses it; a usage limit requeues a feature (branch and worktree removed), hands a bug
+  crosses it; a usage limit requeues a feature (its work kept), hands a bug
   back, halts the batch and pauses the loop until the reset; webhook notifications.
 - **Code review:** trusted PRs in a worktree after the gates, against the approved spec;
   read-only for other authors, forks and `CODE_REVIEW_RUN_CODE=never` (no repository, no

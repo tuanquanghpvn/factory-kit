@@ -89,13 +89,14 @@ stateDiagram-v2
 
     [*] --> READY: /factory:new
     READY --> PROGRESS: a run claims it
-    READY --> INFO: broken handoff or hash mismatch
+    READY --> INFO: broken handoff, hash mismatch, or saved work that cannot continue
     PROGRESS --> FIXREVIEW: bug, root cause posted
     FIXREVIEW --> READY: you approve by putting ready back
     PROGRESS --> REVIEW: draft PR opened
     PROGRESS --> INFO: serious problem, blocked, out of rounds
-    INFO --> READY: factory-release --to ready
-    INFO --> READY: bug investigation, you answer and put ready back
+    INFO --> READY: you answer (factory-batch answer, or a comment and ready), the work continues
+    INFO --> READY: factory-release --to ready, starts over
+    PROGRESS --> READY: feature, Claude usage limit, continues after the reset
     REVIEW --> CHANGES: you comment on the PR and ask for changes
     CHANGES --> PROGRESS: a run claims it, before new work
     REVIEW --> CLOSED: you merge the PR
@@ -107,21 +108,26 @@ or `factory:bug`) for filtering.
 
 | Label | Means | Set by |
 |---|---|---|
-| `factory:ready-to-implement` | Allowed to run its next phase | `/factory:new`, or you |
+| `factory:ready-to-implement` | Allowed to run: its next phase, or on from where it stopped | `/factory:new`, you, `factory batch answer`, or the runner at a usage limit |
 | `factory:in-progress` | A run holds this issue | the runner |
 | `factory:fix-review` | Bug: root cause posted, waiting for your approval | the runner, after the investigation |
 | `factory:awaiting-review` | Draft PR open, your turn | the runner, on success |
 | `factory:changes-requested` | You reviewed the PR; the factory addresses your comments | you (or `/factory:run`, when you ask) |
-| `factory:needs-info` | Handed back to you, with a comment saying why | the runner, when it stops |
+| `factory:needs-info` | Handed back to you, with a comment saying why and what it needs from you. [Answer](running.md#when-an-issue-needs-you-answering), and the same work continues | the runner, when it stops or cannot continue |
 | `factory:verified` (on the PR) | Passed the deterministic checks and the verifier | the runner |
 | `factory:review-requested` (on any PR) | Review this PR ([code review](running.md#code-review-factorycode-review)); removed once the review is posted | you, or anyone in `ALLOWED_AUTHORS` |
 
-Four details matter:
+Five details matter:
 
-- **Back-pressure.** `awaiting-review` plus `fix-review` is the number of decisions
-  waiting for you. When it reaches `MAX_REVIEW` (default 8), nothing new starts. The real
-  limit of a factory is not how many agents can run but how much you can review. Review
-  changes you asked for are not held back: they finish work already in flight.
+- **Back-pressure.** `awaiting-review`, `fix-review` and the open questions (`needs-info`
+  with saved work on this machine) are the decisions waiting for you. When they reach
+  `MAX_REVIEW` (default 8), nothing new starts. The real limit of a factory is not how many
+  agents can run but how much you can review. Review changes you asked for and issues you
+  answered are not held back: they finish work already in flight.
+- **An answer continues the work, a release starts over.** A hand-back saves where the work
+  stopped: the branch, the worktree as it was, the Claude session, the question. The next
+  run checks that all of it is as it was left, and goes on from there
+  ([how to answer](running.md#when-an-issue-needs-you-answering)).
 - **Approving a root cause is putting `ready-to-implement` back.** The runner checks the
   label history: whoever applied it must be in `ALLOWED_AUTHORS`, and must have applied it
   **after** the investigation finished.
@@ -251,9 +257,9 @@ worktree are kept for phase 2.
 
 If the bug can't be reproduced, or the agent concludes it is environmental or external,
 the issue goes to `needs-info` with the investigation report. That still helps: it says
-what was tried and what data is missing. Answer on the issue and put
-`factory:ready-to-implement` back: the next run **resumes** the investigation from its
-branch, with the commits, the report and your answers. `factory release N` starts over.
+what was tried and what data is missing. [Answer](running.md#when-an-issue-needs-you-answering),
+and the next run **resumes** the investigation from its branch, with the commits, the
+report and your answers. `factory release N` starts over.
 
 ### The stop: you approve the root cause
 
@@ -287,7 +293,7 @@ uses a bug checklist:
 | Iron Law: no fix before the root cause | Two separate phases; the investigation can't write product code |
 | Phase 1: reproduce reliably, don't guess | The test must fail on unfixed code, otherwise `needs-info` |
 | Phase 4.1: a failing test before the fix | The phase 1 regression test, locked in phase 2, then `prove-test.sh` |
-| "When you don't know, ask for help" | `status=blocked`: the issue comes back to you with the report |
+| "When you don't know, ask for help" | `status=blocked`: the issue comes back to you with a question, and continues with your answer |
 | Three failed fixes: an architecture problem, ask | `status=blocked reason=architecture: ...` |
 | Check recent changes | `git log`, `git show`, `git log -S` are allowed; `git bisect` is not, since it moves HEAD |
 
@@ -323,7 +329,8 @@ flowchart TD
     VER -->|accepted| PR(["Draft PR"])
     FIX["Record the findings<br/>as feedback"] --> MORE{"Rounds left?"}
     MORE -->|yes| START
-    MORE -->|no| PARK(["Hand back: needs-info<br/>+ comment, worktree kept"])
+    MORE -->|no| PARK(["Hand back: needs-info<br/>+ question, work saved"])
+    PARK -.->|"you answer"| START
 ```
 
 Problems fall into two kinds:
@@ -334,6 +341,16 @@ Problems fall into two kinds:
 - **Serious** (PARK): a protected path, code or tests over their size limits, `MISCONFIGURED` gates (a setup
   problem, not the agent's), a failed Claude call. The runner stops at once.
 
+Either way out ends in a hand-back with a question: the agent's own when it stopped for a
+decision (everything it needs at once, with options), else a line by the runner, such as
+"give guidance on how to go on, or put the label back to continue". With
+[your answer](running.md#when-an-issue-needs-you-answering) a new run continues in the same
+worktree, with up to `MAX_ROUNDS` new rounds. Its first prompt names what was committed,
+why the work stopped with the last findings, and your answers. The whole change is
+measured from where it started, so size limits, locked tests and the test proof apply as
+if it had never stopped. When nothing can be trusted to continue from (the verifier
+changed the branch, the worktree cannot be read), nothing is saved and the comment says so.
+
 | Check | Why |
 |---|---|
 | Clean worktree with commits | Everything judged must be in a commit |
@@ -343,7 +360,7 @@ Problems fall into two kinds:
 | Features add a test | `done_when` must be proven by a test |
 | `gates.sh` | Types, lint, tests, build; its `FACTORY_GATES:` line is the verdict nobody argues with |
 | `prove-test.sh` | Reverts every non-test file and runs the new tests: they **must fail** |
-| Verifier | Reads the diff cold, without the author's story; rejects when unsure, but never for work the spec does not ask for (code the change leaves unused is a `[minor]` follow-up unless the spec removes it; the implementer leaves it in place and lists it in its summary). Findings are `[critical]`, `[important]` or `[minor]`, as in `superpowers:requesting-code-review`: any critical or important finding rejects. When superpowers is installed, it also reviews against that skill's `code-reviewer.md` checklist, and for features it runs the plan's own verification steps |
+| Verifier | Reads the diff cold, without the author's story, from the approved input and your answers on the issue, if any (binding where they answer something); rejects when unsure, but never for work the spec does not ask for (code the change leaves unused is a `[minor]` follow-up unless the spec removes it; the implementer leaves it in place and lists it in its summary). Findings are `[critical]`, `[important]` or `[minor]`, as in `superpowers:requesting-code-review`: any critical or important finding rejects. When superpowers is installed, it also reviews against that skill's `code-reviewer.md` checklist, and for features it runs the plan's own verification steps |
 
 The implementer, fixer, investigator and verifier are **separate `claude` processes**, not
 subagents of one session.
@@ -408,6 +425,7 @@ folded.
 | **What to check** | the verifier | What a human should look at before merging: open decisions, risky code with `file:line`, `[minor]` findings, follow-ups, the plan's "Review Focus" items |
 | **How it was checked** | the runner | The gates line, the test proof, the verifier's verdict and round, `done_when`, the diff size; for a bug, the reproduction |
 | Root cause (bugs) | the investigator, approved by you | As posted on the issue |
+| **Answered during the run** | the runner | Only when you answered something while it was built: each question and your words |
 | Folded: evidence, the verifier's report, the implementer's notes | the runner, the verifier, the author | The raw `FACTORY_*` lines and run id, every finding, and the author's own account |
 
 The summary comes from the verifier because it did not write the change and never saw the
@@ -462,8 +480,10 @@ the issue lists the files, and you approve the list with the spec or bug report:
   with modified, deleted or renamed, and the reason. `run.json` keeps the list
   (`tests_may_change`) and the changes (`tests_changed`).
 
-Without such a list, the work changes the tests first by hand (a small commit on the base
-branch), then the factory does the rest.
+Without such a list, an agent that finds that an existing test has to change stops and
+asks, with the line ready to copy. Your [answer](running.md#when-an-issue-needs-you-answering)
+can allow that file for the implementer and the fixer, with the same checks. Or change the
+tests first by hand (a small commit on the base branch), and the factory does the rest.
 
 ## Review loop: you request changes on the PR
 

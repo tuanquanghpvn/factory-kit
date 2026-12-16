@@ -12,7 +12,8 @@ where the limits are.
    fails.
 2. **Deterministic checks after every round**, run by the runner, not the agent: protected
    paths, diff size, no edits to existing or locked tests (beyond the files the approved
-   issue lists, [hash-pinned](how-it-works.md#existing-tests-that-may-change)), gates, and
+   issue lists, [hash-pinned](how-it-works.md#existing-tests-that-may-change), or an
+   [answer](#who-can-make-the-factory-work) of yours allows), gates, and
    `prove-test.sh`. A
    fresh verifier session reviews the diff without the author's story.
    ([How it works](how-it-works.md#the-work-check-verify-loop))
@@ -79,6 +80,21 @@ affected: nothing is ever pushed to it.
 - **Approvals are checked.** A root cause counts as approved only if someone in
   `ALLOWED_AUTHORS` put `factory:ready-to-implement` back after the investigation. Only
   their comments reach the fixer.
+- **Only `ALLOWED_AUTHORS` can answer.** When the factory hands an issue back with a
+  question, only their comments on it count as answers, for the agent and for the verifier.
+  An answer is binding on what it answers, also over the approved spec, so it has the same
+  weight as writing the issue. What it **cannot** change: protected paths, size limits, a
+  bug's locked regression tests, the allowlist and the hook, or who is allowed. The one
+  permission it can give is to change an existing test file named on a line of its own,
+  after the first hand-back and outside a code fence, for the implementer and the fixer
+  only. A fix continues only after one of them has put `factory:ready-to-implement` back.
+- **An answer sent through a session is yours.** `factory batch answer` posts with your `gh`
+  account, and refuses when that account is not in `ALLOWED_AUTHORS`. The skills may send
+  only words you gave or confirmed; that is an instruction to the session, not a technical
+  barrier. The comment is on the issue, where you can read it.
+- **Saved work continues only as it was left.** Before a run continues a hand-back it
+  compares the approved content, the branch, the commit and the uncommitted changes with
+  what was saved, and refuses when one differs.
 - **Review requests are checked the same way.** `factory:changes-requested` counts only
   when someone in `ALLOWED_AUTHORS` applied it. By default every reviewer's PR comments
   then reach the agent (`REVIEW_COMMENTS_FROM=everyone`), so on a private repository
@@ -122,10 +138,14 @@ user, with your `PATH`; `factory loop stop` stops it, `factory loop stop --all` 
   and the feature's spec and plan ([what reaches GitHub](configuration.md#what-reaches-github)).
 - Everything the runner posts is scrubbed of AWS keys, GitHub, Slack and API tokens, JWTs,
   bearer tokens, private keys, `password=...` values and emails. The filter works by
-  patterns: a safety net, not a guarantee. For truly sensitive data, rely on narrow
+  patterns: a safety net, not a guarantee. Your own answers are never altered:
+  `factory batch answer` refuses a text with what looks like a private key, an AWS key, a
+  GitHub, Slack or `sk-` token or a JWT. Other secrets (`password=...`) it would post as
+  written. For truly sensitive data, rely on narrow
   credentials and a private repository.
 - With read-only tools configured, the runner refuses to start on a public repository
   unless `ALLOW_TOOLS_ON_PUBLIC_REPO=true`.
+- Notifications carry titles and links only, never a question.
 - Logs, transcripts and the hub stay on your machine. `factory history share` writes a
   copy only when you ask, numbers and categories only unless you add `--with-text`.
 

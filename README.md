@@ -14,6 +14,9 @@ draft PR.
 - **Bugs:** you say what correct behavior is. The factory reproduces the bug, finds the
   root cause and **stops for your approval**. Only then does it fix, check, verify and open
   a draft PR.
+- **When it needs you, it asks.** An issue it cannot finish comes back with a question. You
+  answer in the open Claude session, in a terminal or on GitHub, and
+  [the same work continues](docs/running.md#when-an-issue-needs-you-answering).
 - **Merging is always yours.** The factory never merges.
 
 No server, no cloud, no orchestrator: the queue is GitHub Issues and labels, the workspace
@@ -44,7 +47,8 @@ flowchart LR
     ISS -->|bug| INV --> RC
     RC -->|"you approve"| WORK
     WORK --> CHK -->|pass| PR
-    CHK -->|"serious problem<br/>or out of rounds"| BACK["needs-info<br/>with the reason"]
+    CHK -->|"needs a decision, serious problem<br/>or out of rounds"| BACK["needs-info<br/>with a question"]
+    BACK -->|"you answer"| WORK
     PR -->|"you review and merge"| SHIP["Ship"]
 ```
 
@@ -98,7 +102,7 @@ Seven commands, one job each. Every action is a verb; looking at the present is 
 | Command | Your job | What it does |
 |---|---|---|
 | **`/factory:new <sentence>`** | Create work (where you plan) | Runs brainstorming and planning for a feature and writes its task contracts, gathers evidence for a bug, and ends with a GitHub issue after your approval |
-| **`/factory:run <N...>`** | Run these issues, once (the machine that builds) | Runs the issues you name into draft PRs in the background, including the review comments you left on its PRs |
+| **`/factory:run <N...>`** | Run these issues, once (the machine that builds) | Runs the issues you name into draft PRs in the background, including the review comments you left on its PRs. Asks you what a handed-back issue needs, and continues it with your answer |
 | **`/factory:loop start \| stop`** | Let it work by itself, or stop it | Checks GitHub every few minutes and runs what is ready (in dependency order, as stacked PRs), your review changes and requested code reviews; budgets and phone notifications; stops when too much waits for you |
 | **`/factory:status [N]`** | Look, now | What needs you, what runs and at which step, the loop, stacked PRs, waiting issues; one issue: where and why |
 | **`/factory:code-review <PR>`** | Review a pull request | A fresh reviewer reads any PR, against its approved spec if it has one, and shows or posts its findings as comments. Never approves |
@@ -113,16 +117,18 @@ Seven commands, one job each. Every action is a verb; looking at the present is 
 /factory:code-review 57           review PR 57                 /factory:improve 7 days    the numbers, what to change
 ```
 
-You can also talk normally: "address the comments on 57", "how is it going?", "why was
-12 handed back?". From a terminal, the same scripts run as `factory <command>`: `factory
-loop start|stop|status`, `factory batch status`, `factory code-review 57`, `factory plan
+You can also talk normally: "address the comments on 57", "12: semicolon", "how is it
+going?", "why was 12 handed back?". From a terminal, the same scripts run as `factory
+<command>`: `factory loop start|stop|status`, `factory batch status`, `factory batch
+answer 12 "semicolon"`, `factory code-review 57`, `factory plan
 validate` (task contracts), `factory restack` (stacked PRs after a merge), `factory stats`
 (the numbers).
 
 **Labels do the small things**, from GitHub, even on a phone: `factory:ready-to-implement`
-queues an issue (and approves a bug's root cause), `factory:changes-requested` asks the
-factory to address your comments on its PR, `factory:review-requested` asks for a code
-review of any PR. With the loop on, the machine that builds picks them up by itself.
+queues an issue (approves a bug's root cause, continues an issue you answered),
+`factory:changes-requested` asks the factory to address your comments on its PR,
+`factory:review-requested` asks for a code review of any PR. With the loop on, the machine
+that builds picks them up by itself.
 
 ## Basic workflow
 
@@ -194,8 +200,8 @@ or so), run it and approve the changes you agree with.
   SHA-256 hash, and the runner runs the contract's verification commands itself.
 - **No force push** except `factory restack` moving an open stacked PR onto what it builds
   on, always with a lease on the commit it read.
-- **No unattended pile-up:** when the PRs and root causes waiting for you reach
-  `MAX_REVIEW` (8), the factory stops starting work.
+- **No unattended pile-up:** when the PRs, root causes and questions waiting for you reach
+  `MAX_REVIEW` (8), the factory stops starting new work.
 - **Protected paths** (migrations, CI, `.env*`, `.claude/`) are never changed; such work is handed back to you.
 - **Secrets are scrubbed** from everything posted to GitHub, and production access is
   read-only and opt-in.
@@ -214,7 +220,7 @@ Details and limits: [docs/security.md](docs/security.md).
 | [Getting started](docs/getting-started.md) | Install the plugin, set a repository up, make gates green, first run, update, several machines |
 | [Migrating](docs/migrating.md) | From `factory@factory-template` to `factory@factory-kit` (2.0.0); from `<repo>/.factory` to the plugin, and rolling back |
 | [How it works](docs/how-it-works.md) | Issue labels, the feature flow, the two-phase bug flow, the checks and the verifier |
-| [Running the factory](docs/running.md) | `/factory:run`, `/factory:loop`, stacked PRs, `/factory:code-review`, progress, stopping, budgets |
+| [Running the factory](docs/running.md) | `/factory:run`, `/factory:loop`, answering questions, stacked PRs, `/factory:code-review`, progress, stopping, budgets |
 | [Configuration](docs/configuration.md) | Every setting, where data lives, per-repository overrides, team setup |
 | [Read-only tools](docs/read-only-tools.md) | `/factory:init`: letting agents read Sentry, logs and metrics while debugging |
 | [History and improvement](docs/history-and-improvement.md) | The numbers and run logs, `/factory:improve`, and improving the kit across repositories |
