@@ -531,7 +531,7 @@ for d in "$SK"/*/; do
   check "$n: every linked file exists" '[ -z "$missing" ]'
   unlinked=""; for g in "$d"*.md; do b="$(basename "$g")"; [ "$b" = SKILL.md ] && continue; grep -q "]($b)" "$f" || unlinked="$unlinked $b"; done
   check "$n: every supporting file is linked from SKILL.md (one level deep)" '[ -z "$unlinked" ]'
-  nested=""; for g in "$d"*.md; do b="$(basename "$g")"; [ "$b" = SKILL.md ] && continue; head -n 1 "$g" | grep -q "^---$" && nested="$nested $b"; [ "$(wc -l < "$g")" -le 100 ] || grep -q "^## Contents" "$g" || nested="$nested $b(no contents)"; done
+  nested=""; for g in "$d"*.md; do b="$(basename "$g")"; [ "$b" = SKILL.md ] && continue; [ "$(head -n 1 "$g")" = "---" ] && nested="$nested $b"; [ "$(wc -l < "$g")" -le 100 ] || grep -q "^## Contents" "$g" || nested="$nested $b(no contents)"; done
   check "$n: supporting files are plain markdown; long ones start with contents" '[ -z "$nested" ]'
 done
 check "run, loop, code-review, improve and init are only started by the human; new and status may be suggested" 'for n in run loop code-review improve init; do grep -qx "disable-model-invocation: true" "$SK/$n/SKILL.md" || exit 1; done && ! grep -q "disable-model-invocation" "$SK/new/SKILL.md" "$SK/status/SKILL.md"'
@@ -1378,6 +1378,10 @@ check "investigator may not edit product code" 'expect_gi 2 investigator "{\"too
 check "investigator may not edit the bug report" 'expect_gi 2 investigator "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"$PWD/.factory-context/bug.md\"}}"'
 check "fixer may edit product code" 'expect_gi 0 fixer "{\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"$PWD/src/math.js\"}}" "test/add-strings.test.js"'
 check "fixer may not edit a locked regression test" 'expect_gi 2 fixer "{\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"$PWD/test/add-strings.test.js\"}}" "test/add-strings.test.js"'
+
+# More than a pipe holds (64 KB), with the edited file first: grep is done before all is written.
+LONG_LIST="test/add-strings.test.js"$'\n'"$(seq -f 'test/generated/a-long-folder-name/case-%05g.test.js' 1 2000)"
+check "...also when the list of locked tests is very long" 'expect_gi 2 fixer "{\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"$PWD/test/add-strings.test.js\"}}" "$LONG_LIST"'
 
 echo "== guard hook"
 setup
@@ -2299,16 +2303,20 @@ unset FACTORY_BATCH_POLL
 
 echo "== answers: from the investigation to the fix"
 # investigated ANSWER : bug 2 was handed back in its investigation, answered, and has its root cause.
-investigated() { setup; make_bug; run bug-blocked 2; INV_RUN="$(basename "$(last_run_dir)")"; say_on 2 "$1"; ready_again 2; run bug-resume 2; }
+# INV_AT: the earlier of the hand-back's time on this machine and GitHub's time of its comment,
+# as the runner takes it; a second may pass between the two.
+investigated() { setup; make_bug; run bug-blocked 2; INV_RUN="$(basename "$(last_run_dir)")"
+  INV_AT="$(. "$ST/bugs/2/investigation.env"; { echo "$FIRST_AT"; jq -r '.[] | select(.number == 2) | .comments[0].createdAt' "$FAKE_GH_DIR/issues.json"; } | sort | sed -n 1p)"
+  say_on 2 "$1"; ready_again 2; run bug-resume 2; }
 investigated $'Empty strings give zero.\n- `test/add.test.js`: from the investigation'; say_on 2 "Keep it small."
-check "the root cause keeps when the investigation was first handed back" '[ "$(labels_of 2)" = "factory:fix-review" ] && (. "$ST/bugs/2/state.env"; [ "$ASKED_RUN" = "$INV_RUN" ] && [ "$ASKED_AT" = "$(jq -r ".[] | select(.number == 2) | .comments[0].createdAt" "$FAKE_GH_DIR/issues.json")" ])'
+check "the root cause keeps when the investigation was first handed back" '[ "$(labels_of 2)" = "factory:fix-review" ] && (. "$ST/bugs/2/state.env"; [ "$ASKED_RUN" = "$INV_RUN" ] && [ "$ASKED_AT" = "$INV_AT" ])'
 gh issue edit 2 --remove-label factory:fix-review --add-label factory:ready-to-implement
 jq 'map(if .number == 2 then .events[-1].created_at = .comments[1].createdAt else . end)' "$FAKE_GH_DIR/issues.json" > "$W/i" && mv "$W/i" "$FAKE_GH_DIR/issues.json"; run bug-good 2
 check "an approval from before the root cause is still refused" '[ "$RC" -eq 6 ] && [ "$(jq -r .reason_category "$(last_run_dir)/run.json")" = approval_missing ] && [ ! -e "$FAKE_CLAUDE_DIR/fixer.count" ]'
 gh issue edit 2 --remove-label factory:ready-to-implement; approve 2; run bug-good 2; G="$(last_run_dir)/guidance.md"
 check "the fixer gets the question, the answer and the guidance after the root cause" '[ "$RC" -eq 0 ] && grep -q "Empty strings give zero\." "$G" && grep -q "empty strings" <(grep "^>" "$G") && grep -q "Keep it small" "$G"'
 check "the verifier is told that the answers are binding" 'grep -q "The human answered questions while this was built" "$FAKE_CLAUDE_DIR/verifier-1.prompt"'
-check "the pull request shows them, and its marker has their range but no hand-back of the fix" 'pr_body | grep -q "^## Answered during the run" && pr_body | grep -q "^Empty strings give zero\." && pr_body | grep -Eq "factory-pr:v1 impl_base=.* answers=$(jq -r ".[] | select(.number == 2) | .comments[0].createdAt" "$FAKE_GH_DIR/issues.json")\.\.20[0-9TZ:-]+ locked_tests="'
+check "the pull request shows them, and its marker has their range but no hand-back of the fix" 'pr_body | grep -q "^## Answered during the run" && pr_body | grep -q "^Empty strings give zero\." && pr_body | grep -Eq "factory-pr:v1 impl_base=.* answers=$INV_AT\.\.20[0-9TZ:-]+ locked_tests="'
 check "a test named in such an answer may not change, and the log says so" 'jq -e ".tests_may_change == null" "$(last_run_dir)/run.json" >/dev/null && grep -q "ignored.*test/add.test.js was named before" <<<"$OUT"'
 fix_review bug-good
 check "a review round reads them again" '[ "$RC" -eq 0 ] && grep -q "Empty strings give zero\." "$(last_run_dir)/answers.md" && jq -e ".tests_may_change == null" "$(last_run_dir)/run.json" >/dev/null'

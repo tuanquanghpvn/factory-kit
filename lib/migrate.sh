@@ -78,7 +78,7 @@ migrate_old_install() {
     [ -d "$w" ] || continue
     w="${w%/}"; name="$(basename "$w")"; target="$FACTORY_WORKTREES/$name"
     real="$(cd "$w" && pwd -P)"
-    if git worktree list --porcelain | sed -n 's/^worktree //p' | grep -qxF "$real"; then
+    if grep -qxF "$real" < <(git worktree list --porcelain | sed -n 's/^worktree //p'); then
       if git worktree move "$real" "$target" 2>/dev/null; then
         echo "moved worktree $name -> $target"
         for item in "$FACTORY_STATE_DIR"/runs/*/run.json; do
