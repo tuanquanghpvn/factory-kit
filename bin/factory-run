@@ -600,10 +600,31 @@ if [ "$RESUME_BUILD" -eq 1 ]; then
   esac
 fi
 
+# open_pr : the open pull request of $BRANCH in this repository, as JSON, or nothing. A fork
+# can have a branch of the same name.
+open_pr() {
+  gh pr list --head "$BRANCH" --state open --json number,url,body,headRefOid,isCrossRepository \
+    | jq -c 'map(select(.isCrossRepository | not))[0] // empty'
+}
+
+# The run before may have ended just after it opened the pull request. When that holds the
+# commit the work stopped at, nothing is left for an agent: this run only finishes
+# (FINISH_PR=1). Not when the agent had a question: then the answer still has to go in.
+FINISH_PR=0
+if [ "$RESUME_BUILD" -eq 1 ]; then
+  OPEN_PR="$(open_pr)" || { log "could not read whether $BRANCH has an open pull request, so nothing was started. Run it again."; exit 1; }
+  case "$PARKED_REASON" in agent_blocked*) OPEN_PR="" ;; esac
+  if [ -n "$OPEN_PR" ] && [ "${PARKED_TREE:-$(sha256_stdin < /dev/null)}" = "$(sha256_stdin < /dev/null)" ] \
+     && jq -e --arg sha "$PARKED_SHA" '.headRefOid == $sha and (.body // "" | contains("<!-- factory-pr:v1 "))' <<<"$OPEN_PR" >/dev/null; then
+    FINISH_PR=1; PR_URL="$(jq -r .url <<<"$OPEN_PR")"
+    log "its pull request is open already and holds this work: $PR_URL. Only what was left is done, without an agent"
+  fi
+fi
+
 # --------------------------------------------------------------------------
 # Read-only tools: never on a public repository unless you said so, and only
 # with working credentials (an expired SSO login stops here, before any claim).
-if tools_configured; then
+if [ "$FINISH_PR" -eq 0 ] && tools_configured; then
   VIS="$(gh_repo_visibility)"
   if [ "$VIS" = PUBLIC ] && [ "$ALLOW_TOOLS_ON_PUBLIC_REPO" != true ]; then
     log "this repository is PUBLIC and read-only production tools are configured: what the runner posts (scrubbed, but pattern-based) would be public. Set ALLOW_TOOLS_ON_PUBLIC_REPO=true to accept that, or clear the tools."
@@ -622,7 +643,7 @@ if [ "$DRY" -eq 1 ]; then log "dry run: issue is valid; next phase would be '$PH
 # Claude Code must start here before anything is claimed: otherwise the first agent
 # fails after the claim and the issue needs a manual release. factory-batch checks
 # once per batch and tells its runs (FACTORY_CLAUDE_CHECKED=1).
-if [ "$CLAUDE_PREFLIGHT" = true ] && [ "${FACTORY_CLAUDE_CHECKED:-}" != 1 ]; then
+if [ "$FINISH_PR" -eq 0 ] && [ "$CLAUDE_PREFLIGHT" = true ] && [ "${FACTORY_CLAUDE_CHECKED:-}" != 1 ]; then
   if WHY="$(claude_smoke "$RUN_DIR/claude-check.json")"; then
     log "claude check ok"
   else
@@ -916,6 +937,11 @@ elif [ "$RESUME" -eq 1 ]; then
   [ ! -d "$WT" ] || remove_probes
   open_parked_worktree
   log "resuming the parked investigation in $WT at ${PARKED_SHA:0:12} ($(git rev-list --count "$INVESTIGATE_BASE..$PARKED_SHA") commit(s) so far)"
+elif [ "$FINISH_PR" -eq 1 ]; then
+  take_lock
+  BASE_SHA="$SAVED_BASE_SHA"; IMPL_BASE="$SAVED_IMPL_BASE"; SESSION="$PARKED_SESSION"
+  # It goes away at the end: not with something in it that is not in the pull request.
+  [ ! -d "$WT" ] || open_parked_worktree
 elif [ "$RESUME_BUILD" -eq 1 ]; then
   git show-ref --verify --quiet "refs/heads/$BRANCH" \
     || refuse_resume "The local branch \`$BRANCH\` with the work so far is gone, so there is nothing to continue. To start over: \`$(fcmd factory-release) $ISSUE --to ready\`." branch_gone
@@ -972,6 +998,38 @@ gh_set_label "$ISSUE" "$FROM_LABEL" "$LABEL_PROGRESS"
 gh issue view "$ISSUE" --json labels > "$RUN_DIR/labels.json"
 gh_issue_has_label "$RUN_DIR/labels.json" "$LABEL_PROGRESS" || { log "could not confirm $LABEL_PROGRESS"; exit 1; }
 log "claimed: $BRANCH, #$ISSUE -> $LABEL_PROGRESS"
+
+# finish_pr HEAD ROUNDS DIFF : everything after the pull request is open ($PR_URL). A run that
+# ends before STAGE=done is continued by one that does only this (FINISH_PR).
+finish_pr() {
+  gh pr edit "$PR_URL" --add-label "$LABEL_VERIFIED" >/dev/null 2>&1 || log "  (could not add $LABEL_VERIFIED to the PR)"
+  gh_set_label "$ISSUE" "$LABEL_PROGRESS" "$LABEL_REVIEW"
+  STAGE="done"
+  drop_parked "$ISSUE"
+  rj --arg url "$PR_URL" --arg sha "$1" --argjson rounds "$2" --arg d "$3" \
+    '.pr_url = $url | .head_sha = $sha | .rounds_to_accept = $rounds | .diff = $d'
+  outcome pr_opened none "$PR_URL"
+
+  [ "$REMOVE_WORKTREE_ON_SUCCESS" = true ] && git worktree remove --force "$WT" >/dev/null 2>&1 || true
+  [ "$KIND" != bug ] || rm -rf "$BUG_DIR"
+
+  log "draft PR: $PR_URL"
+  log "issue #$ISSUE -> $LABEL_REVIEW. Your move: review, then merge, request changes, or close."
+  notify "Factory: draft PR ready" "#$ISSUE $TITLE" "$PR_URL"
+  printf '%s\n' "$PR_URL"
+}
+
+if [ "$FINISH_PR" -eq 1 ]; then
+  step "10. draft pull request"
+  if issue_answers "$RUN_DIR/issue.json" "$PARKED_RUN" "$PARKED_AT" | jq -e 'any(.kind == "answer")' >/dev/null; then
+    log "what you wrote on the issue since is not in the pull request: say it there, and put $LABEL_CHANGES on the issue"
+  fi
+  # How the work got there is in the run that opened it.
+  LAST_ROUND="$(jq -c '.rounds[-1] // {}' "$ST/runs/$PARKED_RUN/run.json" 2>/dev/null || true)"
+  [ -n "$LAST_ROUND" ] || LAST_ROUND='{}'
+  finish_pr "$PARKED_SHA" "$(jq '.round // null' <<<"$LAST_ROUND")" "$(jq -r '.diff // ""' <<<"$LAST_ROUND")"
+  exit 0
+fi
 
 # --------------------------------------------------------------------------
 # Inputs the agents read. Approved content is written into an ignored folder
@@ -1262,16 +1320,30 @@ claude_call() {
      --argjson cost "$cost" --argjson turns "$turns" --argjson den "$denied" --arg model "${model:-default}" \
      '.claude.calls += [{role: $role, session: $sid, ok: ($ok == 1), model: $model, cost_usd: $cost, turns: $turns, denied: $den, transcript: $file}]
       | .claude.cost_usd += $cost | .claude.turns += $turns | .claude.denied = ((.claude.denied + $den) | unique)'
-  check_run_budget
+  if [ "$role" != verifier ]; then check_run_budget "$role"; fi   # a verifier's verdict is read first
 }
 
-# check_run_budget : hands the issue back once this run's Claude calls cost more than
-# MAX_COST_PER_RUN (checked after each call; a call is never cut off half way).
+# check_run_budget [ROLE] : hands the issue back once this run's Claude calls cost more than
+# MAX_COST_PER_RUN (checked after each call; a call is never cut off half way). What the
+# working agent ROLE asked in that call is what the human has to answer.
 check_run_budget() {
-  local spent; spent="$(jq -r '.claude.cost_usd // 0' "$RJ")"
+  local spent over line; spent="$(jq -r '.claude.cost_usd // 0' "$RJ")"
   over_budget "$MAX_COST_PER_RUN" "$spent" || return 0
   log "  budget: \$$spent spent, MAX_COST_PER_RUN=\$$MAX_COST_PER_RUN"
-  park_claimed "This run's Claude calls cost \$$spent, over \`MAX_COST_PER_RUN\` (\$$MAX_COST_PER_RUN). The work so far is kept. Check the logs for a loop, then raise the limit or split the issue." budget_exceeded
+  over="This run's Claude calls cost \$$spent, over \`MAX_COST_PER_RUN\` (\$$MAX_COST_PER_RUN). The work so far is kept."
+  if [ -n "${1:-}" ] && [ "$CALL_OK" -eq 1 ]; then
+    if [ "$1" = investigator ]; then
+      line="$(last_line_matching 'FACTORY_INVESTIGATE:' "$RESULT")"
+      if investigation_stopped "$line"; then stop_investigation "$line" "$over"; fi
+      if asks_something; then stop_investigation "FACTORY_INVESTIGATE: status=blocked reason=it has a question" "$over"; fi
+    else
+      line="$(last_line_matching 'FACTORY_IMPLEMENT:' "$RESULT")"
+      case "$line" in *status=blocked*) stop_build "$line" "$over" ;; esac
+      # A review round has no place for a question (see QUESTION_NOTE).
+      if [ "$PHASE" != review ] && asks_something; then stop_build "FACTORY_IMPLEMENT: status=blocked reason=it has a question" "$over"; fi
+    fi
+  fi
+  park_claimed "$over Check the logs for a loop, then raise the limit or split the issue." budget_exceeded
   exit 6
 }
 
@@ -1350,6 +1422,40 @@ record_verdict() { rj --arg v "$1" '.rounds[-1].verdict = $v'; }
 agent_question() {
   QUESTION="$(printf '%s\n' "$RESULT" | question_block | sanitize_agent_text)"
   case "$QUESTION" in *[![:space:]]*) ;; *) QUESTION="$(printf '%s\n' "${1#*reason=}" | sanitize_agent_text)" ;; esac
+}
+
+# asks_something : the reply holds a question block with a text in it.
+asks_something() { printf '%s\n' "$RESULT" | question_block | grep -q '[^[:space:]]'; }
+
+# investigation_stopped LINE : the investigator's status line says that it needs the human.
+investigation_stopped() { case "$1" in *status=not_reproduced*|*status=environmental*|*status=blocked*) return 0 ;; esac; return 1; }
+
+# stop_investigation LINE [NOTE], stop_build LINE [NOTE] : the agent stopped with that status
+# line: hands the issue back with what it asks, and ends the run.
+stop_investigation() {
+  INV_STATUS="$(printf '%s' "$1" | sed -n 's/.*status=\([a-z_]*\).*/\1/p')"
+  CHECK_RESULT=""; CHECK_CATS=""; record_round investigate "$ROUND" "$INV_STATUS"
+  agent_question "$1"
+  park_claimed "The investigation stopped: \`${1#FACTORY_INVESTIGATE: }\`
+
+${2:+$2
+
+}$HANDBACK_SUMMARY" "investigation_$INV_STATUS"
+  exit 6
+}
+stop_build() {
+  local category=agent_blocked
+  CHECK_RESULT=""; CHECK_CATS=""; record_round "$PHASE" "$ROUND" blocked
+  case "${1#*reason=}" in architecture*) category=agent_blocked_architecture ;; esac
+  agent_question "$1"
+  park_claimed "The $ROLE stopped: \`${1#*reason=}\`
+
+${2:+$2
+
+}Its summary:
+
+$HANDBACK_SUMMARY" "$category"
+  exit 6
 }
 
 last_line_matching() { printf '%s\n' "$2" | grep -E "^$1" | tail -n 1 || true; }
@@ -1670,6 +1776,7 @@ verify() {
     VERDICT="$(last_line_matching 'FACTORY_VERIFY:' "$RESULT")"
     [ -n "$VERDICT" ] && break
     log "  no verdict from the verifier (attempt $attempt)"
+    check_run_budget
   done
   if [ "$(git -C "$WT" rev-parse HEAD)" != "$head_before" ] || [ -n "$(git -C "$WT" status --porcelain)" ]; then
     park_claimed "The verifier changed the branch or left files behind. That should be impossible; inspect the worktree." verifier_changed_branch
@@ -1767,15 +1874,7 @@ say otherwise. Write a new \`$CONTEXT_DIR/rootcause.md\`. $TREE_NOTE"
     INV_LINE="$(last_line_matching 'FACTORY_INVESTIGATE:' "$RESULT")"
     log "  ${INV_LINE:-no FACTORY_INVESTIGATE line}"
     INV_STATUS="$(printf '%s' "$INV_LINE" | sed -n 's/.*status=\([a-z_]*\).*/\1/p')"
-    case "$INV_LINE" in
-      *status=not_reproduced*|*status=environmental*|*status=blocked*)
-        CHECK_RESULT=""; CHECK_CATS=""; record_round investigate "$ROUND" "$INV_STATUS"
-        agent_question "$INV_LINE"
-        park_claimed "The investigation stopped: \`${INV_LINE#FACTORY_INVESTIGATE: }\`
-
-$HANDBACK_SUMMARY" "investigation_$INV_STATUS"
-        exit 6 ;;
-    esac
+    if investigation_stopped "$INV_LINE"; then stop_investigation "$INV_LINE"; fi
     step "6.$ROUND investigation checks"
     investigate_checks "$ROUND"
     record_round investigate "$ROUND" "${INV_STATUS:-none}"
@@ -1925,18 +2024,7 @@ while [ "$ROUND" -le "$MAX_ROUNDS" ]; do
   IMPL_LINE="$(last_line_matching 'FACTORY_IMPLEMENT:' "$RESULT")"
   log "  ${IMPL_LINE:-no FACTORY_IMPLEMENT line}"
   IMPL_STATUS="$(printf '%s' "$IMPL_LINE" | sed -n 's/.*status=\([a-z_]*\).*/\1/p')"
-  case "$IMPL_LINE" in
-    *status=blocked*)
-      CHECK_RESULT=""; CHECK_CATS=""; record_round "$PHASE" "$ROUND" blocked
-      case "${IMPL_LINE#*reason=}" in architecture*) BLOCK_CAT=agent_blocked_architecture ;; *) BLOCK_CAT=agent_blocked ;; esac
-      agent_question "$IMPL_LINE"
-      park_claimed "The $ROLE stopped: \`${IMPL_LINE#*reason=}\`
-
-Its summary:
-
-$HANDBACK_SUMMARY" "$BLOCK_CAT"
-      exit 6 ;;
-  esac
+  case "$IMPL_LINE" in *status=blocked*) stop_build "$IMPL_LINE" ;; esac
   IMPL_SUMMARY="$HANDBACK_SUMMARY"
 
   step "8.$ROUND deterministic checks"
@@ -1970,11 +2058,15 @@ $CHECK_REPORT" "check:$FATAL_CAT"
   step "9.$ROUND fresh verifier"
   verify "$ROUND" "$VERIFY_TPL" "${PV[@]}" "GATES_LINE=$GATES_LINE" "PROOF_LINE=$PROOF_LINE" \
     "DIFF_STATS=$DIFF_STATS" "REPRO_LINE=$REPRO_LINE" "REVIEW_NOTE=$REVIEW_NOTE"
-  case "$VERDICT" in *verdict=accepted*) record_verdict accepted; ACCEPTED=1; break ;; esac
-  record_verdict rejected
-  FEEDBACK="An independent verifier rejected the change. Its findings:
+  case "$VERDICT" in
+    *verdict=accepted*) record_verdict accepted; ACCEPTED=1 ;;
+    *) record_verdict rejected
+       FEEDBACK="An independent verifier rejected the change. Its findings:
 
-$VERIFY_TEXT"
+$VERIFY_TEXT" ;;
+  esac
+  check_run_budget   # a hand-back saves FEEDBACK for the next run
+  [ "$ACCEPTED" -eq 0 ] || break
   ROUND=$((ROUND + 1))
 done
 
@@ -2035,7 +2127,11 @@ if [ "$PHASE" = review ]; then
 fi
 
 step "10. draft pull request"
-git -C "$WT" push -q origin "HEAD:refs/heads/$BRANCH"
+# A run before this one may have opened it: GitHub takes one open pull request for a branch,
+# so that one is updated. Its description goes first and the push last: with this commit on
+# it, the next run would take it for finished (FINISH_PR).
+PR_URL="$(open_pr | jq -r .url)"
+[ -n "$PR_URL" ] || git -C "$WT" push -q origin "HEAD:refs/heads/$BRANCH"
 record_test_changes
 TEST_CHANGES_SECTION=""
 if [ -n "$APPROVED_TEST_CHANGES" ]; then
@@ -2109,19 +2205,11 @@ if [ "$ANSWER_COUNT" -gt 0 ]; then
   ASKED="${HANDED_BACK_AT:+ handed_back=$HANDED_BACK_AT}" RANGE="$ANSWERS_FROM..$ANSWERS_TO" \
     perl -0777 -pi -e 's/(.*<!-- factory-pr:v1)( [^>]*?)(?= locked_tests=)/$1$ENV{ASKED}$2 answers=$ENV{RANGE}/s' "$RUN_DIR/pr-body.scrubbed.md"
 fi
-PR_URL="$(gh pr create --draft --base "$PR_BASE" --head "$BRANCH" --title "$PR_TITLE" --body-file "$RUN_DIR/pr-body.scrubbed.md")"
-gh pr edit "$PR_URL" --add-label "$LABEL_VERIFIED" >/dev/null 2>&1 || log "  (could not add $LABEL_VERIFIED to the PR)"
-gh_set_label "$ISSUE" "$LABEL_PROGRESS" "$LABEL_REVIEW"
-STAGE="done"
-drop_parked "$ISSUE"
-rj --arg url "$PR_URL" --arg sha "$(git -C "$WT" rev-parse HEAD)" --argjson rounds "$ROUND" \
-   --arg d "$DIFF_STATS" '.pr_url = $url | .head_sha = $sha | .rounds_to_accept = $rounds | .diff = $d'
-outcome pr_opened none "$PR_URL"
-
-[ "$REMOVE_WORKTREE_ON_SUCCESS" = true ] && git worktree remove --force "$WT" >/dev/null 2>&1 || true
-[ "$KIND" = bug ] && rm -rf "$BUG_DIR"
-
-log "draft PR: $PR_URL"
-log "issue #$ISSUE -> $LABEL_REVIEW. Your move: review, then merge, request changes, or close."
-notify "Factory: draft PR ready" "#$ISSUE $TITLE" "$PR_URL"
-printf '%s\n' "$PR_URL"
+if [ -n "$PR_URL" ]; then
+  log "$PR_URL is open already: updating it"
+  gh pr edit "$PR_URL" --base "$PR_BASE" --title "$PR_TITLE" --body-file "$RUN_DIR/pr-body.scrubbed.md" >/dev/null
+  git -C "$WT" push -q origin "HEAD:refs/heads/$BRANCH"
+else
+  PR_URL="$(gh pr create --draft --base "$PR_BASE" --head "$BRANCH" --title "$PR_TITLE" --body-file "$RUN_DIR/pr-body.scrubbed.md")"
+fi
+finish_pr "$(git -C "$WT" rev-parse HEAD)" "$ROUND" "$DIFF_STATS"

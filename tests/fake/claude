@@ -201,6 +201,7 @@ FACTORY_IMPLEMENT: status=blocked reason=rounding mode undecided" ;;
       ask:1|ask-twice:1|ask-twice:2) half_impl ;;
       limit-mid:1) half_impl; usage_limit sess-fake ;;   # half way: mul is committed, its test is not written
       limit-broken:1) half_impl; echo broken > "$(git rev-parse --git-dir)/index"; usage_limit sess-fake ;;
+      ask-done:1) half_impl; reply="${ASK%FACTORY_IMPLEMENT*}FACTORY_IMPLEMENT: status=done" ;;   # asks, and does not say that it stopped
       leaky-ask:1) half_impl; reply="$ASK, key AKIAABCDEFGHIJKLMNOP" ;;   # on the status line
       # An existing test must change: the question has the line that allows it.
       ask-test:1) half_impl; reply="${ASK/- half up (recommended)/- \`test/add.test.js\`: add now rounds}" ;;

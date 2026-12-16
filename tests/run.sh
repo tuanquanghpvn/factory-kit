@@ -2011,6 +2011,66 @@ echo MAX_REVIEW=1 >> "$ST/config.conf"; export FAKE_SCENARIO=good
 check "at the limit, saved work and review changes behind a new issue still run, then the batch stops" '[ "$(finished)" = "[[$N2,\"pr_opened\"],[1,\"pr_updated\"]]" ] && [ "$(batch_status | jq -c .batch.queued)" = "[$N3]" ] && batch_status | jq -r .batch.halted | grep -q "decisions waiting"'
 unset FACTORY_BATCH_POLL
 
+echo "== answers: the pull request was opened already"
+# gh_first CASES : a gh in front of the fake one for the next runs, with these case branches on "$1 $2 $*".
+gh_first() { mkdir -p "$W/bin"; printf '#!/usr/bin/env bash\ncase "$1 $2 $*" in\n%s\nesac\nexec "%s/fake/gh" "$@"\n' "$1" "$HERE" > "$W/bin/gh"; chmod +x "$W/bin/gh"; }
+with_gh() { local p="$PATH"; PATH="$W/bin:$PATH"; "$@"; PATH="$p"; }
+n_prs() { jq length "$FAKE_GH_DIR/prs.json"; }
+pr_body() { jq -r ".[-1].body" "$FAKE_GH_DIR/prs.json"; }
+calls() { cat "$FAKE_CLAUDE_DIR"/*.count | paste -sd " " -; }
+parked_reason() { sed -n "s/^PARKED_REASON=//p" "$ST/parked/$1/state.env"; }
+# The label of the finished issue fails: once, and after that it works.
+label_fails() { setup; gh_first "\"issue edit \"*\"--add-label factory:awaiting-review\"*) [ -e '$W/failed' ] || { : > '$W/failed'; exit 1; } ;;"; }
+finished_only() { [ "$RC" -eq 0 ] && [ "$(labels_of "$1")" = "factory:awaiting-review" ] && [ "$(n_prs)" = 1 ] && [ "$(calls)" = "$C0" ] && [ ! -e "$(last_run_dir)/claude-check.json" ] && [ ! -e "$ST/parked/$1" ]; }
+label_fails; with_gh run good; C0="$(calls)"
+check "the label fails after the pull request opened: handed back, with its state" '[ "$RC" -ne 0 ] && [ "$(labels_of 1)" = "factory:needs-info" ] && [ "$(n_prs)" = 1 ] && [ "$(parked_reason 1)" = runner_crashed ]'
+ready_again 1; gh_first '"pr list "*) exit 1 ;;'; with_gh run good
+check "whether one is open cannot be read: nothing claimed, no Claude call" '[ "$RC" -ne 0 ] && [ "$(labels_of 1)" = "factory:ready-to-implement" ] && [ "$(calls)" = "$C0" ] && [ -e "$ST/parked/1/state.env" ]'
+echo x > "$WTD/feat-1/stray.txt"; run good
+check "changes in the worktree are not thrown away: refused" 'refused_ok 1 worktree_changed && [ "$(calls)" = "$C0" ] && [ -e "$WTD/feat-1/stray.txt" ]'
+rm "$WTD/feat-1/stray.txt"; ready_again 1; run good
+check "continued: only what was left is done, without a Claude call" 'finished_only 1'
+check "the run records the pull request" 'jq -e ".outcome == \"pr_opened\" and .pr_url == \"https://github.com/me/demo/pull/100\" and .rounds_to_accept == 1 and (.head_sha | length) == 40" "$(last_run_dir)/run.json" >/dev/null && [ ! -d "$WTD/feat-1" ] && [ "$(tail -n 1 <<<"$OUT")" = "https://github.com/me/demo/pull/100" ]'
+setup; gh_first '"issue edit "*"--add-label factory:awaiting-review"*) kill -TERM "$PPID"; exit 0 ;;'; with_gh run good; C0="$(calls)"
+check "stopped there: handed back too" '[ "$RC" -eq 143 ] && [ "$(labels_of 1)" = "factory:needs-info" ] && [ "$(parked_reason 1)" = stopped_by_user ]'
+rm -rf "$WTD/feat-1"; ready_again 1; run good
+check "continued, also when the worktree was deleted" 'finished_only 1'
+label_fails; make_bug; run bug-good 2; approve 2; with_gh run bug-good 2; C0="$(calls)"; ready_again 2; run bug-good 2
+check "a fix too" 'finished_only 2 && [ ! -e "$ST/bugs/2" ]'
+label_fails; with_gh run good
+sed -i.bak "s/^PARKED_REASON=.*/PARKED_REASON=agent_blocked/" "$ST/parked/1/state.env"; say_on 1 "Half up."; ready_again 1; run good
+check "work that goes on after that updates the open pull request" '[ "$RC" -eq 0 ] && [ "$(labels_of 1)" = "factory:awaiting-review" ] && [ "$(n_prs)" = 1 ] && jq -r ".[0].body" "$FAKE_GH_DIR/prs.json" | grep -q "^Half up\." && grep -q -- "--title feat: " "$FAKE_GH_DIR/prs/edits.log"'
+label_fails; with_gh run good; H1="$(git rev-parse origin/factory/feat-1)"
+sed -i.bak "s/^PARKED_REASON=.*/PARKED_REASON=agent_blocked/" "$ST/parked/1/state.env"; git -C "$WTD/feat-1" commit -q --allow-empty -m "more"
+sed -i.bak "s/^PARKED_SHA=.*/PARKED_SHA=$(git rev-parse factory/feat-1)/" "$ST/parked/1/state.env"; say_on 1 "Half up."; ready_again 1
+gh_first '"pr edit "*--body-file*) exit 1 ;;'; with_gh run good; git fetch -q origin
+check "its description cannot be updated: nothing is pushed, so the next run does not take it for finished" '[ "$RC" -ne 0 ] && [ "$(labels_of 1)" = "factory:needs-info" ] && [ "$(git rev-parse origin/factory/feat-1)" = "$H1" ] && [ "$(parked_reason 1)" = runner_crashed ]'
+ready_again 1; run good
+check "which then updates both" '[ "$RC" -eq 0 ] && [ "$(n_prs)" = 1 ] && pr_body | grep -q "^Half up\." && git fetch -q origin && [ "$(git rev-parse origin/factory/feat-1)" = "$(git rev-parse factory/feat-1)" ]'
+label_fails; with_gh run good; "${B}factory-release" 1 --yes > "$W/rel.txt" 2>&1; RC=$?
+check "release with an open pull request and saved state: the pull request stays, the state goes" '[ "$RC" -eq 0 ] && [ "$(labels_of 1)" = "factory:awaiting-review" ] && [ "$(jq -r ".[0].state" "$FAKE_GH_DIR/prs.json")" = OPEN ] && remote_has factory/feat-1 && [ ! -e "$ST/parked/1" ] && [ ! -d "$WTD/feat-1" ]'
+setup; echo '[{"number": 100, "url": "https://github.com/me/demo/pull/100", "title": "x", "headRefName": "factory/feat-1", "state": "OPEN", "isCrossRepository": true, "body": "<!-- factory-pr:v1 -->", "reviews": [], "comments": [], "review_comments": [], "commits": []}]' > "$FAKE_GH_DIR/prs.json"; run good
+check "a fork's pull request from a branch of that name is not ours" '[ "$RC" -eq 0 ] && [ "$(n_prs)" = 2 ] && [ "$(jq -r ".[0].body" "$FAKE_GH_DIR/prs.json")" = "<!-- factory-pr:v1 -->" ]'
+
+echo "== answers: the call that asks also reaches the budget"
+over_at() { setup; echo "MAX_COST_PER_RUN=$1" >> "$ST/config.conf"; }
+over_at 0.10; run ask
+check "the question is kept: saved, on the issue, with the budget" '[ "$RC" -eq 6 ] && [ "$(jq -r .reason_category "$(last_run_dir)/run.json")" = agent_blocked ] && [ "$(parked_reason 1)" = agent_blocked ] && grep -q "half up (recommended)" "$ST/parked/1/question.md" && C="$FAKE_GH_DIR/comments/1.md" && grep -q "half up (recommended)" "$C" && grep -q "MAX_COST_PER_RUN" "$C" && ! grep -q "Nothing to decide" "$C"'
+ready_again 1; run ask
+check "and needs an answer" 'refused_ok 1 no_answer'
+over_at 0.10; run blocked
+check "blocked without a block: its reason is the question" '[ "$(parked_reason 1)" = agent_blocked ] && grep -qx "rounding mode undecided" "$ST/parked/1/question.md" && grep -q "MAX_COST_PER_RUN" "$ST/parked/1/reason.md"'
+over_at 0.10; run ask-done
+check "a question block counts without the status line too" '[ "$(parked_reason 1)" = agent_blocked ] && grep -q "half up (recommended)" "$ST/parked/1/question.md"'
+over_at 0.10; make_bug; run bug-blocked 2
+check "so for an investigation" '[ "$(jq -r .reason_category "$(last_run_dir)/run.json")" = investigation_blocked ] && grep -q "empty strings" "$ST/bugs/2/question.md" && grep -q "MAX_COST_PER_RUN" "$FAKE_GH_DIR/comments/2.md"'
+over_at 0.30; run reject-once
+check "a rejection that reaches the budget keeps its findings for the next run" '[ "$(parked_reason 1)" = budget_exceeded ] && [ "$(calls)" = "1 1" ] && grep -q "mul ignores the overflow case" "$ST/parked/1/reason.md" && [ "$(jq -r ".rounds[-1].verdict" "$(last_run_dir)/run.json")" = rejected ]'
+ready_again 1; sed -i.bak '/^MAX_COST/d' "$ST/config.conf"; run good
+check "which gets them" '[ "$RC" -eq 0 ] && grep -q "mul ignores the overflow case" "$(last_run_dir)/handback.md"'
+over_at 0.30; run verifier-dirty
+check "a verifier that changed the worktree is not hidden by the budget" '[ "$(jq -r .reason_category "$(last_run_dir)/run.json")" = verifier_changed_branch ] && [ ! -e "$ST/parked/1" ]'
+
 echo "== answers: a lock left by a run that was killed"
 last_state() { jq -r ".repos[0].state" "$FACTORY_HUB_DIR/watch/last-tick.json"; }
 answered() { setup; run ask; say_on 1 "Half up."; ready_again 1; L="$ST/bugs/1.lock"; }

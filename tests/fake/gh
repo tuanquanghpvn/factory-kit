@@ -107,8 +107,13 @@ case "$1 ${2:-}" in
     echo "https://github.com/me/demo/issues/$n" ;;
   "pr create")
     mkdir -p "$S/prs"
-    cp "$(opt body-file "$@")" "$S/prs/body.md"
     head="$(opt head "$@")"
+    # GitHub takes one open pull request for a branch.
+    if [ -f "$S/prs.json" ]; then
+      open="$(jq -r --arg h "$head" 'map(select(.headRefName == $h and .state == "OPEN" and (.isCrossRepository | not)))[0].url // empty' "$S/prs.json")"
+      [ -z "$open" ] || { printf 'a pull request for branch "%s" into branch "%s" already exists:\n%s\n' "$head" "$(opt base "$@")" "$open" >&2; exit 1; }
+    fi
+    cp "$(opt body-file "$@")" "$S/prs/body.md"
     printf '%s\n%s\n%s\n' "$(opt title "$@")" "$(opt base "$@")" "$head" > "$S/prs/meta.txt"
     draft=false; grep -q -- '--draft' <<<"$*" && { echo draft >> "$S/prs/meta.txt"; draft=true; }
     P="$S/prs.json"; [ -f "$P" ] || echo '[]' > "$P"
@@ -131,6 +136,11 @@ case "$1 ${2:-}" in
       n="$(printf '%s' "$3" | sed -E 's|.*/pull/([0-9]+)$|\1|')"
       jq --argjson n "$n" --arg b "$nb" 'map(if .number == $n then .baseRefName = $b else . end)' "$P" > "$P.tmp" && mv "$P.tmp" "$P"
     fi
+    nt="$(opt title "$@" || true)"
+    if [ -n "$nt" ] && [ -f "$P" ]; then
+      n="$(printf '%s' "$3" | sed -E 's|.*/pull/([0-9]+)$|\1|')"
+      jq --argjson n "$n" --arg t "$nt" 'map(if .number == $n then .title = $t else . end)' "$P" > "$P.tmp" && mv "$P.tmp" "$P"
+    fi
     bf="$(opt body-file "$@" || true)"
     if [ -n "$bf" ] && [ -f "$P" ]; then
       n="$(printf '%s' "$3" | sed -E 's|.*/pull/([0-9]+)$|\1|')"; cp "$bf" "$S/prs/body-edit-$n.md"
@@ -149,11 +159,12 @@ case "$1 ${2:-}" in
       'map(if .number == $n then .comments += [{author: {login: $a}, body: $b, createdAt: $t}] else . end)' "$P" > "$P.tmp" && mv "$P.tmp" "$P" ;;
   "pr list")
     P="$S/prs.json"; [ -f "$P" ] || echo '[]' > "$P"
+    sha=""; [ -z "$(opt head "$@" || true)" ] || sha="$(git ls-remote origin "refs/heads/$(opt head "$@")" 2>/dev/null | cut -f1)"
     st="$(opt state "$@" || echo open)"; q="$(opt search "$@" || true)"; hd="$(opt head "$@" || true)"; lb="$(opt label "$@" || true)"
-    jq --arg st "$st" --arg q "$q" --arg hd "$hd" --arg lb "$lb" '[.[] | select(($st == "all") or (.state | ascii_downcase) == $st)
+    jq --arg st "$st" --arg q "$q" --arg hd "$hd" --arg lb "$lb" --arg sha "$sha" '[.[] | select(($st == "all") or (.state | ascii_downcase) == $st)
        | select($hd == "" or .headRefName == $hd)
        | select($lb == "" or ([(.labels // [])[].name] | index($lb) != null))
        | select($q == "" or ($q | startswith("Revert") | not) or (.title | startswith("Revert")))
-       | . + {body: (.body // "")}]' "$P" ;;
+       | . + {body: (.body // ""), isCrossRepository: (.isCrossRepository // false), headRefOid: (.headRefOid // $sha)}]' "$P" ;;
   *) echo "fake gh: unsupported: $*" >&2; exit 1 ;;
 esac
