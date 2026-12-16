@@ -109,8 +109,8 @@ prune)
       for w in "$r"/*/; do
         w="${w%/}"; [ -d "$w" ] || continue
         wr="$(cd "$w" && pwd -P)"
-        printf '%s\n' "$known" | grep -qxF "$wr" && continue
-        printf '%s\n' "$known" | grep -qxF "$w" && continue
+        grep -qxF "$wr" <<<"$known" && continue
+        grep -qxF "$w" <<<"$known" && continue
         found=1; echo "stray     $w: not a worktree git knows; check it and delete it by hand"
       done
     done

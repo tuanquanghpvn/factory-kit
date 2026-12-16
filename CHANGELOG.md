@@ -69,6 +69,9 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
   helper scripts had the same problem and are allowed quoted too. If you copied
   `settings/implementer.json` or `settings/verifier.json` to a repository's data folder,
   add `"Bash(bash \"{{GATES}}\":*)"` to its `allow` list.
+- **A locked test could be edited when the list of locked tests was very long** (more than
+  64 KB, over a thousand files): the guard hook, and the runner's check after it, could miss
+  a match near the top of the list. Other lookups in long lists had the same problem.
 
 ## 4.0.1 - 2026-12-15
 

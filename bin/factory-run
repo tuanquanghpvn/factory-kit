@@ -1155,7 +1155,7 @@ merge_answer_tests() {
   local p r
   while IFS=$'\t' read -r p r; do
     if approved_test_change "$p"; then continue; fi
-    if printf '%s\n' "$LOCKED_TESTS" | grep -Fxq -- "$p"; then
+    if grep -Fxq -- "$p" <<<"$LOCKED_TESTS"; then
       log "ignored in an answer, as a test that may change: $p is a locked regression test"; continue
     fi
     if [ "$(git cat-file -t "$BASE_SHA:$p" 2>/dev/null)" != blob ]; then
@@ -1177,7 +1177,7 @@ merge_answer_tests() {
 }
 # approved_test_change PATH : PATH is among the tests that may change.
 approved_test_change() {
-  [ -n "$TEST_CHANGE_PATHS" ] && printf '%s\n' "$TEST_CHANGE_PATHS" | grep -Fxq -- "$1"
+  [ -n "$TEST_CHANGE_PATHS" ] && grep -Fxq -- "$1" <<<"$TEST_CHANGE_PATHS"
 }
 merge_answer_tests
 
@@ -1446,7 +1446,7 @@ agent_question() {
 }
 
 # asks_something : the reply holds a question block with a text in it.
-asks_something() { printf '%s\n' "$RESULT" | question_block | grep -q '[^[:space:]]'; }
+asks_something() { grep -q '[^[:space:]]' <<<"$(question_block <<<"$RESULT")"; }
 
 # investigation_stopped LINE : the investigator's status line says that it needs the human.
 investigation_stopped() { case "$1" in *status=not_reproduced*|*status=environmental*|*status=blocked*) return 0 ;; esac; return 1; }
@@ -1512,7 +1512,7 @@ diff_stats() {
     if [ -z "$path" ]; then IFS= read -r -d "" _; IFS= read -r -d "" path; fi   # rename: skip old, read new
     FILES=$((FILES + 1))
     if [ "$a" = "-" ] || generated_match "$path"; then skipped=$((skipped + 1)); continue; fi
-    if [ "$a" = 0 ] && [ -n "$deleted" ] && printf '%s\n' "$deleted" | grep -Fxq -- "$path"; then
+    if [ "$a" = 0 ] && [ -n "$deleted" ] && grep -Fxq -- "$path" <<<"$deleted"; then
       DELETED_LINES=$((DELETED_LINES + d)); DELETED_FILES=$((DELETED_FILES + 1))
     elif is_test_file "$path"; then TEST_ADDS=$((TEST_ADDS + a)); TEST_DELS=$((TEST_DELS + d))
     else CODE_ADDS=$((CODE_ADDS + a)); CODE_DELS=$((CODE_DELS + d)); fi
@@ -1596,7 +1596,7 @@ $(printf '%s\n' "$dirty" | head -n 20)
     [ -n "$st" ] || continue
     for p in "$a" ${b:+"$b"}; do
       if g="$(protected_match "$p")"; then prot="$prot $p($g)"; fi
-      if [ -n "$LOCKED_TESTS" ] && printf '%s\n' "$LOCKED_TESTS" | grep -Fxq -- "$p"; then locked_changed="$locked_changed $p"; fi
+      if [ -n "$LOCKED_TESTS" ] && grep -Fxq -- "$p" <<<"$LOCKED_TESTS"; then locked_changed="$locked_changed $p"; fi
     done
     case "$st" in
       A)   is_test_file "$a" && new_tests="$new_tests$a"$'\n' ;;
@@ -1724,7 +1724,7 @@ $(printf '%s\n' "$dirty" | head -n 20)
     for p in "$a" ${b:+"$b"}; do
       if g="$(protected_match "$p")"; then prot="$prot $p($g)"; fi
     done
-    if [ "$st" = A ] && is_test_file "$a" && printf '%s\n' "${a##*/}" | grep -Eiq 'factory-probe|scratch|probe'; then
+    if [ "$st" = A ] && is_test_file "$a" && grep -Eiq 'factory-probe|scratch|probe' <<<"${a##*/}"; then
       probes="$probes \`$a\`"
     elif [ "$st" = A ] && is_test_file "$a"; then REG_TESTS="$REG_TESTS$a"$'\n'
     else other="$other ${b:-$a}"; fi
@@ -2065,7 +2065,7 @@ while [ "$ROUND" -le "$MAX_ROUNDS" ]; do
     [ -z "$REVIEW_RESPONSES" ] || printf '%s\n' "$REVIEW_RESPONSES" | sanitize_agent_text > "$CTX/review-responses.md"
     MISSING=""
     for rid in $(jq -r '.[].id' "$RUN_DIR/review-items.json"); do
-      printf '%s\n' "$REVIEW_RESPONSES" | grep -q "^$rid: " || MISSING="$MISSING $rid"
+      grep -q "^$rid: " <<<"$REVIEW_RESPONSES" || MISSING="$MISSING $rid"
     done
     if [ -n "$MISSING" ] && [ "$CHECK_RESULT" != fatal ]; then
       CHECK_RESULT=fix; CHECK_CATS="$CHECK_CATS review_items_unanswered"

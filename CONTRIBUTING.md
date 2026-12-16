@@ -19,7 +19,7 @@ the test suite.
 
 ```bash
 bash tests/run.sh
-shellcheck -x -S warning bin/* lib/*.sh install.sh gates.sh prove-test.sh hooks/guard.sh tests/run.sh tests/fake/*
+shellcheck -x -S warning bin/* lib/*.sh install.sh gates.sh prove-test.sh hooks/guard.sh tests/*.sh tests/suites/*.sh tests/fake/*
 claude plugin validate --strict .
 python3 tests/release/release.py check
 python3 tests/docs/check-links.py
@@ -32,7 +32,7 @@ secret scan.
 
 - **Scripts run on bash 3.2** (the one macOS ships): no associative arrays, no `${var,,}`,
   guard empty arrays under `set -u`.
-- **Behavior changes come with tests** in `tests/run.sh` and with the docs that describe
+- **Behavior changes come with tests** in `tests/suites/` and with the docs that describe
   them. Docs, prompts, skills and messages are in English.
 - **The guarantees do not get weaker:** never merge, only `ALLOWED_AUTHORS`, read-only
   tools, nothing written into the served repository except what the human asks

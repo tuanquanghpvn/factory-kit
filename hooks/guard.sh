@@ -70,7 +70,7 @@ case "$tool" in
       fi
     fi
     case "$rel" in "$CTX"/*) block "$rel is approved input (spec, plan, bug report, root cause); it is read-only" ;; esac
-    if [ -n "${FACTORY_LOCKED_FILES:-}" ] && printf '%s\n' "$FACTORY_LOCKED_FILES" | grep -Fxq -- "$rel"; then
+    if [ -n "${FACTORY_LOCKED_FILES:-}" ] && grep -Fxq -- "$rel" <<<"$FACTORY_LOCKED_FILES"; then
       block "$rel is a locked regression test: it must pass unchanged after the fix"
     fi
     if g="$(protected_match "$rel")"; then
@@ -80,7 +80,7 @@ case "$tool" in
        && git -C "$WT" cat-file -e "$BASE:$rel" 2>/dev/null; then
       # The approved issue may list existing tests that this change may edit.
       case "$ROLE" in implementer|fixer) allowed="${FACTORY_TEST_CHANGES:-}" ;; *) allowed="" ;; esac
-      if [ -z "$allowed" ] || ! printf '%s\n' "$allowed" | grep -Fxq -- "$rel"; then
+      if [ -z "$allowed" ] || ! grep -Fxq -- "$rel" <<<"$allowed"; then
         block "$rel is an existing test file; add a new test file instead"
       fi
     fi
