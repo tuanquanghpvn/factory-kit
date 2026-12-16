@@ -262,8 +262,8 @@ builds then uses the same gates.
 Superpowers skills run helper scripts by absolute path: `subagent-driven-development`
 uses `sdd-workspace`, `task-brief`, `review-package` and `sdd-repo`; `executing-plans` uses
 `task-start` and `task-done`; `systematic-debugging` uses `find-polluter.sh`. The runner
-allows exactly those files, for the working roles only (not the verifier), from the
-superpowers copy that Claude Code loads:
+allows exactly those files, with or without quotes around the path, for the working roles
+only (not the verifier), from the superpowers copy that Claude Code loads:
 
 1. the `installPath` of `superpowers@...` in `~/.claude/plugins/installed_plugins.json`
    (or under `CLAUDE_CONFIG_DIR`): `superpowers@claude-plugins-official`, the factory's

@@ -22,7 +22,7 @@ A finding about behavior gets a failing test first (`superpowers:test-driven-dev
 Before you report done, use `superpowers:verification-before-completion`: claim only what
 the commands you ran show.
 
-Commit, leave a clean working tree, and run `bash {{GATES}} {{GATE_LEVEL}}`{{GATE_NOTE}}.
+Commit, leave a clean working tree, and run `bash "{{GATES}}" {{GATE_LEVEL}}`{{GATE_NOTE}}.
 
 {{QUESTION_NOTE}}
 

@@ -2,7 +2,7 @@
   "permissions": {
     "allow": [
       "Read", "Glob", "Grep", "LS", "TodoWrite", "Skill",
-      "Bash(bash {{GATES}}:*)",
+      "Bash(bash {{GATES}}:*)", "Bash(bash \"{{GATES}}\":*)",
       "Bash(git status:*)", "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)",
       "Bash(git ls-files:*)", "Bash(git rev-parse:*)",
       "Bash(npm test:*)", "Bash(npm run test:*)", "Bash(npm run typecheck:*)", "Bash(npm run lint:*)",

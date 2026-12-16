@@ -38,7 +38,7 @@ You are deliberately not given the fixer's account of what they did. Judge the c
    value originates, or a change that does not match the cause in the report (if the
    human guidance changed the direction, follow the guidance).
 3. **Done when.** Is it literally true? Run the narrowest command that shows it. You may
-   run tests and `bash {{GATES}} full`. You may not edit, commit or install anything.
+   run tests and `bash "{{GATES}}" full`. You may not edit, commit or install anything.
 4. **Minimal.** One fix. No unrelated changes, no refactoring, no leftover diagnostic
    logging or instrumentation. Never reject for work beyond the fix: code the fix leaves
    unused is at most `[minor]`, worded as a follow-up for the human.

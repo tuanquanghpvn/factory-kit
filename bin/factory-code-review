@@ -29,7 +29,8 @@ while [ -L "$SELF" ]; do
   LINK="$(readlink "$SELF")"
   case "$LINK" in /*) SELF="$LINK" ;; *) SELF="$(dirname "$SELF")/$LINK" ;; esac
 done
-KIT="$(cd "$(dirname "$SELF")/.." && pwd)"
+# The real path: a Claude profile folder may link to the kit by a path with a space.
+KIT="$(cd "$(dirname "$SELF")/.." && pwd -P)"
 # shellcheck source=../lib/common.sh
 . "$KIT/lib/common.sh"
 load_config
@@ -167,7 +168,7 @@ if [ "$TRUSTED" -eq 1 ]; then
   fi
   log "  $GATES_LINE"
   ROLE=reviewer; SETTINGS_TPL=settings/verifier.json
-  MODE_NOTE="You may run code: @$AUTHOR is in ALLOWED_AUTHORS and the PR is from this repository. The current folder is the repository at the PR's commit; run the narrowest tests that show a suspected problem, or \`bash $KIT/gates.sh full\`. Do not edit, commit or install anything."
+  MODE_NOTE="You may run code: @$AUTHOR is in ALLOWED_AUTHORS and the PR is from this repository. The current folder is the repository at the PR's commit; run the narrowest tests that show a suspected problem, or \`bash \"$KIT/gates.sh\" full\`. Do not edit, commit or install anything."
   EVIDENCE_NOTE="The runner ran the gates on the PR's commit: \`$GATES_LINE\`. A red gate is a finding."
 else
   WORK="$RD/review"; mkdir -p "$WORK/code"; CTXD="$WORK"; REL=""

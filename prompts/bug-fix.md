@@ -30,7 +30,7 @@ Use `superpowers:systematic-debugging`, Phase 4, steps 2 to 5:
    failed fixes, stop: the skill treats that as an architecture question for the human.
 4. Remove any temporary logging or instrumentation before you finish.
 5. Commit with a message a reviewer can follow, leave a clean working tree, and run
-   `bash {{GATES}} {{GATE_LEVEL}}` until its last line reads `status=GREEN`.
+   `bash "{{GATES}}" {{GATE_LEVEL}}` until its last line reads `status=GREEN`.
 
 ## Hard rules
 

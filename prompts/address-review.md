@@ -33,7 +33,7 @@ Use `superpowers:receiving-code-review`:
    naming the item in the message (`R2: ...`).
 4. **Nothing beyond what the review asks.** No extra refactors, renames or formatting.
 5. Before you report done, use `superpowers:verification-before-completion`: run
-   `bash {{GATES}} {{GATE_LEVEL}}` until its last line reads `status=GREEN`, and claim only
+   `bash "{{GATES}}" {{GATE_LEVEL}}` until its last line reads `status=GREEN`, and claim only
    what the output shows. Leave a clean working tree.
 
 ## Hard rules
