@@ -12,7 +12,8 @@ where the limits are.
    fails.
 2. **Deterministic checks after every round**, run by the runner, not the agent: protected
    paths, diff size, no edits to existing or locked tests (beyond the files the approved
-   issue lists, [hash-pinned](how-it-works.md#existing-tests-that-may-change)), gates, and
+   issue lists, [hash-pinned](how-it-works.md#existing-tests-that-may-change), or an
+   [answer](#who-can-make-the-factory-work) of yours allows), gates, and
    `prove-test.sh`. A
    fresh verifier session reviews the diff without the author's story.
    ([How it works](how-it-works.md#the-work-check-verify-loop))
@@ -79,6 +80,34 @@ affected: nothing is ever pushed to it.
 - **Approvals are checked.** A root cause counts as approved only if someone in
   `ALLOWED_AUTHORS` put `factory:ready-to-implement` back after the investigation. Only
   their comments reach the fixer.
+- **Only `ALLOWED_AUTHORS` can answer.** When the factory hands an issue back with a
+  question, only their comments on it count as answers, for the agent and for the verifier.
+  An answer is binding on what it answers, also over the approved spec, so it has the same
+  weight as writing the issue. What it **cannot** change: protected paths, size limits, a
+  bug's locked regression tests, the allowlist and the hook, or who is allowed. The one
+  permission it can give is to change an existing test file named on a line of its own,
+  after the first hand-back and outside a code fence, for the implementer and the fixer
+  only. What was answered during a bug's investigation also reaches the fixer, the verifier
+  and the PR, but allows no test to change and approves nothing. A fix continues only after
+  one of them has put `factory:ready-to-implement` back.
+- **A comment that someone else edited does not count.** On GitHub, people with write access
+  can edit your comments. The runner, and `factory batch answer` in its checks, ask who last
+  edited each edited issue comment that could count as an answer, as guidance for a bug, or
+  as the factory's own question. One whose last editor is not in `ALLOWED_AUTHORS`, or that
+  GitHub does not name, is left out, and the log says which. The factory's account may edit
+  its own comments. When GitHub cannot be asked, nothing is claimed or posted. This covers
+  comments on the issue, not review comments on the PR.
+- **An answer sent through a session is yours.** `factory batch answer` posts with your `gh`
+  account, and refuses when that account is not in `ALLOWED_AUTHORS`. The skills may send
+  only words you gave or confirmed; that is an instruction to the session, not a technical
+  barrier. The comment is on the issue, where you can read it.
+- **Saved work continues only as it was left.** Before a run continues a hand-back it
+  compares the branch, the commit and the uncommitted changes with what was saved, and
+  refuses when one differs. For a feature and a fix it also compares the approved content
+  with the one the work was built from; an investigation has only the check of the hash in
+  the issue, as every run. A worktree that was deleted is no reason to refuse: it is made
+  again from the branch, at the saved commit, without its uncommitted changes, and the agent
+  is told.
 - **Review requests are checked the same way.** `factory:changes-requested` counts only
   when someone in `ALLOWED_AUTHORS` applied it. By default every reviewer's PR comments
   then reach the agent (`REVIEW_COMMENTS_FROM=everyone`), so on a private repository
@@ -122,10 +151,14 @@ user, with your `PATH`; `factory loop stop` stops it, `factory loop stop --all` 
   and the feature's spec and plan ([what reaches GitHub](configuration.md#what-reaches-github)).
 - Everything the runner posts is scrubbed of AWS keys, GitHub, Slack and API tokens, JWTs,
   bearer tokens, private keys, `password=...` values and emails. The filter works by
-  patterns: a safety net, not a guarantee. For truly sensitive data, rely on narrow
+  patterns: a safety net, not a guarantee. Your own answers are never altered:
+  `factory batch answer` refuses a text with what looks like a private key, an AWS key, a
+  GitHub, Slack or `sk-` token or a JWT. Other secrets (`password=...`) it would post as
+  written. For truly sensitive data, rely on narrow
   credentials and a private repository.
 - With read-only tools configured, the runner refuses to start on a public repository
   unless `ALLOW_TOOLS_ON_PUBLIC_REPO=true`.
+- Notifications carry titles and links only, never a question.
 - Logs, transcripts and the hub stay on your machine. `factory history share` writes a
   copy only when you ask, numbers and categories only unless you add `--with-text`.
 

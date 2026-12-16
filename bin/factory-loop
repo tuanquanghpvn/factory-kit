@@ -6,15 +6,18 @@
 #   factory loop stop [--now] [--all]   stop looping here; what runs finishes (--now: stopped
 #                                       and handed back). --all: every repository, every run
 #   factory loop status [--json]        on or off, paused, the last check, cost of the day
+#   factory loop wait [--timeout S] [--seen RUN_ID]...
+#                                       block until an issue waits for your answer (other than
+#                                       the runs you name), or until the loop is off here
 #   factory loop pause [MINUTES]        start nothing new for a while (every repository)
 #   factory loop resume
 #
 # Each check, in every repository that loops: code reviews requested with the
 # factory:review-requested label, stacked PRs moved onto what they build on (restack), then
-# a batch: review changes first, then ready issues whose dependencies allow it. It starts
-# nothing while the decisions waiting for you reach MAX_REVIEW, while WATCH_MAX_ACTIVE jobs
-# run on this machine, past MAX_COST_PER_DAY, or while paused; a Claude usage limit pauses
-# it until the limit resets.
+# a batch: review changes first, then saved work that is ready again, then new ready issues
+# whose dependencies allow it. It starts nothing new while the decisions waiting for you
+# reach MAX_REVIEW, and nothing while WATCH_MAX_ACTIVE jobs run on this machine, past
+# MAX_COST_PER_DAY, or while paused; a Claude usage limit pauses it until the limit resets.
 #
 # The schedule is the watch (factory-watch): a LaunchAgent on macOS, a cron line elsewhere.
 
@@ -59,9 +62,36 @@ case "$cmd" in
       if [ -n "$NOW" ]; then echo "loop: off in $FACTORY_REPO_KEY; running issues stopped and handed back"
       else echo "loop: off in $FACTORY_REPO_KEY; what runs now finishes, nothing new starts"; fi
     fi ;;
+  wait)
+    TIMEOUT=0; SEEN=""
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --timeout) TIMEOUT="${2:-}"; case "$TIMEOUT" in ''|*[!0-9]*) die "--timeout needs seconds" ;; esac; shift 2 ;;
+        --seen) [ -n "${2:-}" ] || die "--seen needs a run id"; SEEN="$SEEN $2"; shift 2 ;;
+        *) die "unknown argument: $1" ;;
+      esac
+    done
+    ROOT="$(main_root)" || exit 1
+    cd "$ROOT"
+    require_setup
+    require_cmd gh jq
+    loops_here() { (FACTORY_QUIET_CONFIG=1 load_config; [ "$WATCH" = true ]); }   # as the config says now
+    start_s="$(date +%s)"
+    while :; do
+      on=1; loops_here || on=0   # before the look: a question that came just before the end is told
+      if look_for_questions "$SEEN" "$([ "$on" -eq 1 ] || echo now)"; then
+        questions_text <<<"$QUESTIONS"
+        exec "$KIT/bin/factory-batch" status
+      fi
+      [ "$on" -eq 1 ] || { echo "loop: off in $FACTORY_REPO_KEY"; exit 0; }
+      if [ "$TIMEOUT" -gt 0 ] && [ $(( $(date +%s) - start_s )) -ge "$TIMEOUT" ]; then
+        echo "(still on after ${TIMEOUT}s)"; exit 0
+      fi
+      sleep "${FACTORY_BATCH_POLL:-15}"
+    done ;;
   status) exec "$KIT/bin/factory-watch" status "$@" ;;
   pause|resume) exec "$KIT/bin/factory-watch" "$cmd" "$@" ;;
   tick) exec "$KIT/bin/factory-watch" tick ;;   # what the schedule runs
-  -h|--help|help) sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//' ;;
-  *) die "unknown command: $cmd (start, stop, status, pause, resume)" ;;
+  -h|--help|help) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *) die "unknown command: $cmd (start, stop, status, wait, pause, resume)" ;;
 esac

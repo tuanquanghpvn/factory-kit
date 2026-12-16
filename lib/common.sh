@@ -209,7 +209,7 @@ kit_file() {
 # The hub itself moves only with FACTORY_HUB_DIR: its location is needed before
 # any config file can be found.
 load_config() {
-  BASE_BRANCH=""; MAX_REVIEW=3; MAX_CHANGED_LINES=400; MAX_ROUNDS=3
+  BASE_BRANCH=""; MAX_REVIEW=8; MAX_CHANGED_LINES=400; MAX_ROUNDS=3
   ALLOWED_AUTHORS=""
   PROTECTED_GLOBS=".factory/** .claude/** .github/workflows/**"
   TESTS_ARE_LOAD_BEARING=true
@@ -915,6 +915,13 @@ gh_issue_editor() { # $1 issue -> login or empty
     | jq -r '.data.repository.issue.editor.login // empty'
 }
 
+# Who last edited an issue comment (its GraphQL id); empty when GitHub names nobody. 1 when
+# it cannot be read.
+gh_comment_editor() { # $1 comment id -> login or empty
+  gh api graphql -f query='query($id:ID!){node(id:$id){... on IssueComment{editor{login}}}}' -f id="$1" \
+    | jq -r '.data.node | if type == "object" then .editor.login // "" else error("no such comment") end'
+}
+
 # The latest time LABEL was added to ISSUE, and by whom: "login<TAB>time".
 gh_last_labeled() { # $1 issue, $2 label
   local nwo
@@ -981,6 +988,15 @@ detach() { exec perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV or die "exec: $!"' 
 # Alive and not a zombie (a finished child waits to be reaped and still answers kill -0).
 pid_running() { local st; st="$(ps -o stat= -p "$1" 2>/dev/null | tr -d ' ')"; [ -n "$st" ] && [ "${st#Z}" = "$st" ]; }
 
+# with_lock FILE COMMAND ARGS... : runs COMMAND (a function too) in a subshell while holding
+# FILE's lock, and returns its status. The kernel holds the lock and frees it when the
+# process ends, however it ends: none is ever left behind, so none has to be taken over.
+# For moments only. perl takes the lock on the subshell's descriptor, which outlives it.
+with_lock() {
+  local f="$1"; shift
+  ( perl -MFcntl=:flock -e 'open(my $l, ">&=", 9) or die "lock: $!\n"; flock($l, LOCK_EX) or die "lock: $!\n"' && "$@" ) 9> "$f"
+}
+
 # install_deps WORKTREE LOG : installs the worktree's dependencies (SETUP_CMD, else from
 # the lockfile). Prints the command; returns 1 when it fails.
 install_deps() {
@@ -1041,12 +1057,24 @@ dependency_state() {
   return 0
 }
 
-# runnable_ready_issues : the issues labeled ready whose dependencies allow a run now,
-# oldest first. Bugs and issues without dependencies are always runnable.
+# runnable_ready_issues : the issues labeled ready that can run here now. First those whose
+# saved work continues (resumable_ready), then the others whose dependencies allow it, each
+# oldest first. Left out, since a run would only exit 4, at every check: saved work that is
+# locked, and an issue with its branch on origin and nothing saved here, which another
+# machine has claimed.
 runnable_ready_issues() {
-  local n deps
+  local n deps ready heads
+  ready="$(gh_issue_numbers_with_label "$LABEL_READY" 2>/dev/null || true)"
+  [ -n "$ready" ] || return 0
+  with_saved_work <<<"$ready" | not_locked
+  heads="$(git ls-remote --heads origin 2>/dev/null)" || heads=""   # not readable: nothing is left out
   while IFS= read -r n; do
-    [ -n "$n" ] || continue
+    if resume_env "$n" >/dev/null; then continue; fi
+    if [ ! -f "$(factory_state_dir)/bugs/$n/state.env" ]; then   # else the branch is this machine's
+      case "$heads"$'\n' in
+        *"refs/heads/$FEATURE_BRANCH_PREFIX$n"$'\n'*|*"refs/heads/$BUG_BRANCH_PREFIX$n"$'\n'*) continue ;;
+      esac
+    fi
     deps="$(gh issue view "$n" --json body 2>/dev/null | jq -r '.body // ""' \
             | extract_block "$HANDOFF_BEGIN" "$HANDOFF_END" | handoff_field depends_on)"
     if [ -n "$deps" ]; then
@@ -1054,7 +1082,7 @@ runnable_ready_issues() {
       [ "$DEP_STATE" != wait ] || continue
     fi
     printf '%s\n' "$n"
-  done < <(gh_issue_numbers_with_label "$LABEL_READY" 2>/dev/null || true)
+  done <<<"$ready"
 }
 
 # pr_marker_field BODY_FILE KEY : a value of the factory-pr:v1 marker of a PR body.
@@ -1121,3 +1149,7 @@ claude_smoke() {
 # removes these copies, and only the ones carrying the old installer's marker.
 FACTORY_OLD_SKILLS="factory-new factory-run factory-stats factory-review factory-setup factory-feature factory-bug factory-status factory-kit-review"
 FACTORY_SKILL_MARK="<!-- installed by factory-template -->"
+
+# --- Handed-back work: saved state and questions ------------------------------------
+# shellcheck source=parked.sh
+. "$FACTORY_KIT_DIR/lib/parked.sh"

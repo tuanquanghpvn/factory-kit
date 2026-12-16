@@ -24,6 +24,9 @@ n=$(( $(cat "$D/$role.count" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$D/$rol
 cat > "$D/$role-$n.prompt"
 printf '%s\n' "$*" > "$D/$role-$n.args"
 env | grep -E '^(AWS_PROFILE|FACTORY_ROLE|FACTORY_LOCKED_FILES|CLAUDECODE|CLAUDE_CODE_ENTRYPOINT)=' > "$D/$role-$n.env" || true
+# FAKE_NO_RESUME: a saved session that does not open any more.
+case " $* " in *" --resume "*)
+  if [ -n "${FAKE_NO_RESUME:-}" ]; then echo "No conversation found with session ID" >&2; exit 1; fi ;; esac
 # FAKE_SLEEP: a slow implementer (or FAKE_SLEEP_ROLE), to watch a run while it works.
 if [ -n "${FAKE_SLEEP:-}" ] && [ "$role" = "${FAKE_SLEEP_ROLE:-implementer}" ]; then sleep "$FAKE_SLEEP"; fi
 SC="${FAKE_SCENARIO:?}"
@@ -46,16 +49,24 @@ emit() { # emit RESULT_EVENT_JSON
     printf '%s\n' "$1"
   fi
 }
+# Stopped inside its first call: the session has started, no result yet.
+if [ "$SC" = hang ]; then
+  jq -n -c '{type: "system", subtype: "init", session_id: "sess-fake"}'; sleep 30; exit 1
+fi
 DENIED='[]'; [ -n "${FAKE_DENY:-}" ] && DENIED="$(jq -n -c --arg t "$FAKE_DENY" '[{tool_name: $t, tool_use_id: "t9", tool_input: {}}]')"
 reply_json() { emit "$(jq -n --arg r "$1" --argjson d "$DENIED" '{type: "result", subtype: "success", is_error: false, result: $r,
   session_id: "sess-fake", num_turns: 3, total_cost_usd: 0.25, permission_denials: $d}')"; }
 
 # A usage limit, as Claude Code reports it (the epoch is when it resets).
-if [ "$SC" = usage-limit ] && [ "$role" != verifier ]; then
-  emit "$(jq -n '{type: "result", subtype: "success", is_error: true, result: "Claude AI usage limit reached|1999999999", session_id: "s", num_turns: 1}')"
+usage_limit() { # session id
+  emit "$(jq -n --arg s "$1" '{type: "result", subtype: "success", is_error: true, result: "Claude AI usage limit reached|1999999999", session_id: $s, num_turns: 1}')"
   exit 1
-fi
-if [ "$SC" = api-error ]; then
+}
+if [ "$SC" = usage-limit ] && [ "$role" != verifier ]; then usage_limit s; fi
+# reject-limit: the first change is rejected, and the next turn reaches the limit.
+if [ "$SC:$role" = reject-limit:implementer ] && [ "$n" -gt 1 ]; then usage_limit s; fi
+# reject-fail: the first change is rejected, and the next turn does not run.
+if [ "$SC" = api-error ] || { [ "$SC:$role" = reject-fail:implementer ] && [ "$n" -gt 1 ]; }; then
   emit "$(jq -n '{type: "result", subtype: "success", is_error: true, result: "Authentication error", session_id: "s", num_turns: 1}')"
   exit 1
 fi
@@ -143,6 +154,19 @@ good_fix() {
 reply="Changed src/math.js and added test/mul.test.js.
 FACTORY_IMPLEMENT: status=done"
 
+# A run that stops half way with a question: mul is committed, its test is not written yet.
+ASK="Added mul, stopped before rounding.
+FACTORY_QUESTION: begin
+Round half up or half down? ops@example.com asked too.
+- half up (recommended)
+- half down
+FACTORY_QUESTION: end
+FACTORY_IMPLEMENT: status=blocked reason=rounding mode undecided"
+half_impl() {
+  printf 'function add(a, b) { return a + b; }\nfunction mul(a, b) { return a * b; }\nmodule.exports = { add, mul };\n' > src/math.js
+  commit "feat: add mul, rounding open"; reply="$ASK"
+}
+
 # A review round (prompts/address-review.md): answer every item of the review file.
 #   review-miss: round 1 leaves the last item unanswered.
 if [ "$role" != verifier ] && grep -q -e "asked for changes" -e "answer each as R" "$D/$role-$n.prompt"; then
@@ -157,6 +181,7 @@ if [ "$role" != verifier ] && grep -q -e "asked for changes" -e "answer each as 
   done
   [ "$SC" = review-miss ] && touch "$D/review-miss.done"
   reply="${reply}FACTORY_IMPLEMENT: status=done"
+  [ "$SC" != ask-review ] || reply="$ASK"
   reply_json "$reply"
   exit 0
 fi
@@ -173,6 +198,21 @@ case "$role" in
         commit "weak" ;;
       blocked:*) reply="The spec does not say which rounding mode to use.
 FACTORY_IMPLEMENT: status=blocked reason=rounding mode undecided" ;;
+      ask:1|ask-twice:1|ask-twice:2) half_impl ;;
+      limit-mid:1) half_impl; usage_limit sess-fake ;;   # half way: mul is committed, its test is not written
+      limit-broken:1) half_impl; echo broken > "$(git rev-parse --git-dir)/index"; usage_limit sess-fake ;;
+      ask-done:1) half_impl; reply="${ASK%FACTORY_IMPLEMENT*}FACTORY_IMPLEMENT: status=done" ;;   # asks, and does not say that it stopped
+      leaky-ask:1) half_impl; reply="$ASK, key AKIAABCDEFGHIJKLMNOP" ;;   # on the status line
+      # An existing test must change: the question has the line that allows it.
+      ask-test:1) half_impl; reply="${ASK/- half up (recommended)/- \`test/add.test.js\`: add now rounds}" ;;
+      ask-test:*) good_impl; echo "// tweaked" >> test/add.test.js; commit "tweak existing test" ;;
+      ask-many:1) half_impl; for i in $(seq 1 31); do git commit -q --allow-empty -m "step $i"; done ;;
+      ask-dirty:1) half_impl; echo "// draft" > src/draft.js ;;
+      ask-dirty:*) if [ -f src/draft.js ]; then touch "$D/draft-seen"; rm -f src/draft.js; fi; good_impl ;;
+      # Stops after pow is committed; nothing is left to do then (a marker: task 1 used call 1).
+      pow-ask:*) if [ ! -e "$D/pow-asked" ]; then pow_impl; touch "$D/pow-asked"; reply="$ASK"; fi ;;
+      ask-then-broken:1) half_impl ;;
+      ask-then-broken:*|ask-broken:1) half_impl; echo broken > "$(git rev-parse --git-dir)/index" ;;   # git cannot read the worktree any more
       protected:*) good_impl; mkdir -p .github/workflows; echo "on: push" > .github/workflows/x.yml; commit "ci" ;;
       big:*) good_impl; seq 1 600 | sed 's/^/\/\/ line /' >> src/math.js; commit "big" ;;
       test-heavy:*) good_impl; seq 1 300 | sed 's/^/\/\/ code /' >> src/math.js
@@ -209,6 +249,11 @@ FACTORY_INVESTIGATE: status=not_reproduced reason=need a real failing input" ;;
         reply="Reproduced, but the bug report does not say what empty strings should give.
 FACTORY_INVESTIGATE: status=blocked reason=expected result for empty strings undecided" ;;
       bug-resume:*) write_rootcause src/math.js ;;
+      # The same, with an untracked file left behind at the hand-back.
+      bug-blocked-stray:1) good_investigation; echo scratch > notes.txt
+        reply="Reproduced, but the bug report does not say what empty strings should give.
+FACTORY_INVESTIGATE: status=blocked reason=expected result for empty strings undecided" ;;
+      bug-blocked-stray:*) rm -f notes.txt; write_rootcause src/math.js ;;
       *) good_investigation ;;
     esac ;;
   fixer)
@@ -217,6 +262,13 @@ FACTORY_IMPLEMENT: status=done"
     case "$SC:$n" in
       bug-fix-edits-locked:1) good_fix; echo "// loosened" >> test/add-strings.test.js; commit "loosen test" ;;
       bug-fix-edits-locked:*) git checkout -q HEAD~2 -- test/add-strings.test.js 2>/dev/null || true; commit "restore test"; good_fix ;;
+      bug-fix-ask:1|bug-fix-ask-test:1) echo "// strings arrive here from forms" >> src/math.js; commit "fix: note where strings come from"
+        reply="Found the place, stopped before the fix.
+FACTORY_QUESTION: begin
+Should empty strings count as 0?
+FACTORY_QUESTION: end
+FACTORY_IMPLEMENT: status=blocked reason=empty strings undecided" ;;
+      bug-fix-ask-test:*) good_fix; echo "// tweaked" >> test/add.test.js; commit "tweak existing test" ;;
       *) good_fix ;;
     esac ;;
   reviewer|reader)   # factory-code-review: trusted (may run code) or read-only
@@ -269,10 +321,11 @@ FACTORY_SUMMARY: end
 FACTORY_VERIFY: verdict=accepted"
     [ "$SC" != no-summary ] || reply="1. [minor] src/math.js:2 fine.
 FACTORY_VERIFY: verdict=accepted"
-    if [ "$SC" = reject-once ] && [ "$n" -eq 1 ]; then
+    if { [ "$SC" = reject-once ] || [ "$SC" = reject-fail ] || [ "$SC" = reject-limit ]; } && [ "$n" -eq 1 ]; then
       reply="1. [blocker] src/math.js:2 mul ignores the overflow case named in the spec.
 FACTORY_VERIFY: verdict=rejected"
-    fi ;;
+    fi
+    [ "$SC" != verifier-dirty ] || echo stray > stray.txt ;;
 esac
 
 reply_json "$reply"
