@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   test:
-    name: tests (${{ matrix.os }})
+    name: tests (${{ matrix.os }}, ${{ matrix.part }}/4)
     # A pull request from a branch of this repository is already tested by its push.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     strategy:
@@ -23,8 +23,11 @@ jobs:
       matrix:
         # macOS is where the factory runs; Linux catches anything that only works on BSD tools.
         os: [macos-latest, ubuntu-latest]
+        # The suites in four parts of about the same length. Other numbers: also in "name"
+        # above and in "End-to-end tests" below.
+        part: [1, 2, 3, 4]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 90   # about half an hour on a fast Mac; the macOS runners are slower
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -52,7 +55,7 @@ jobs:
           node --version
 
       - name: End-to-end tests
-        run: bash tests/run.sh
+        run: bash tests/run.sh --shard ${{ matrix.part }}/4 --jobs 2
 
   shellcheck:
     name: shellcheck and actionlint
@@ -63,7 +66,7 @@ jobs:
         with:
           persist-credentials: false
       - name: shellcheck
-        run: shellcheck -x -S warning bin/* lib/*.sh install.sh gates.sh prove-test.sh hooks/guard.sh tests/run.sh tests/fake/*
+        run: shellcheck -x -S warning bin/* lib/*.sh install.sh gates.sh prove-test.sh hooks/guard.sh tests/*.sh tests/suites/*.sh tests/fake/*
       - name: actionlint (the workflows, and shellcheck on their scripts)
         run: pipx run --spec actionlint-py==1.7.12.25 actionlint
 

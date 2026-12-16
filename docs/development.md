@@ -59,7 +59,9 @@ factory-kit/
   lib/contracts.mjs          task contracts: a safe YAML subset, validation (node, no deps)
   lib/migrate.sh             moving an install from before the plugin
   install.sh                 only prints the plugin install steps
-  tests/run.sh               end-to-end tests
+  tests/run.sh               runs the end-to-end tests, several suites at a time
+  tests/suites/              the tests, one file per subject
+  tests/lib.sh               what the suites share: the throwaway repository, helpers
   tests/fake/                stand-ins for gh and claude
   tests/docs/                link, anchor and Mermaid checks for the documentation
   tests/release/release.py   version and changelog checks, release notes
@@ -160,13 +162,29 @@ superpowers at the same time, pass its clone too: `claude --plugin-dir ~/src/sup
 ## Tests
 
 ```bash
-bash tests/run.sh
+bash tests/run.sh                  # everything, several suites at a time
+bash tests/run.sh bugs reviews     # only these suites (--list names them all)
+bash tests/suites/bugs.sh          # one suite, shown while it runs
 ```
 
-It takes about half an hour: 32 minutes on an 8-core Mac with little else to do, 22 of them
-CPU time. CI stops it after 90 minutes.
+All of it takes about 12 minutes on an 8-core Mac that is also used for other things, four
+suites at a time. Most of that is starting processes (`git`, `jq`, `node`), not waiting.
+CI runs the suites in four parts on macOS and on Linux.
 
-The suite uses fake `gh` and `claude` (`tests/fake/`) with real git, node, gates and
+A suite (`tests/suites/*.sh`) runs in its own process and must not depend on another one:
+what two of them need goes into `tests/lib.sh`, and a check never looks at the whole machine
+(such as at every `claude` process). When you write one:
+
+- Its second line, `# weight: N`, is its length in seconds on CI's macOS runner. The order
+  and CI's four parts come from it, so a rough number is enough.
+- Its last line is `finish`. Without its totals, `tests/run.sh` reports that the suite did
+  not finish, and fails.
+- `setup` makes a new world. Runs in it skip the check that the base branch is green
+  (`BASELINE_GATES=none`), which would take a fifth of each; `BASELINE=full setup` keeps it.
+- Do not wait a fixed time. `next_second` waits until GitHub's times differ. To act while an
+  agent works, start the run with `FAKE_SLEEP=60` (at most that long), then call `agents_go`.
+
+The suites use fake `gh` and `claude` (`tests/fake/`) with real git, node, gates and
 worktrees, against a throwaway repository with a local bare origin whose path ends in
 `me/demo.git`, so its data is `me__demo` like a GitHub repository's. Each test world has
 its own hub (`FACTORY_HUB_DIR`) and worktree root (`FACTORY_WORKTREE_ROOT`), and runs the
@@ -253,7 +271,7 @@ chosen by `FAKE_SCENARIO`. It covers:
 Also run, before committing:
 
 ```bash
-shellcheck -x -S warning bin/* lib/*.sh install.sh gates.sh prove-test.sh hooks/guard.sh tests/run.sh tests/fake/*
+shellcheck -x -S warning bin/* lib/*.sh install.sh gates.sh prove-test.sh hooks/guard.sh tests/*.sh tests/suites/*.sh tests/fake/*
 claude plugin validate --strict .
 claude plugin validate --strict .claude-plugin/marketplace.json
 python3 tests/release/release.py check

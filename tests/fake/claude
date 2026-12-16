@@ -28,7 +28,10 @@ env | grep -E '^(AWS_PROFILE|FACTORY_ROLE|FACTORY_LOCKED_FILES|CLAUDECODE|CLAUDE
 case " $* " in *" --resume "*)
   if [ -n "${FAKE_NO_RESUME:-}" ]; then echo "No conversation found with session ID" >&2; exit 1; fi ;; esac
 # FAKE_SLEEP: a slow implementer (or FAKE_SLEEP_ROLE), to watch a run while it works.
-if [ -n "${FAKE_SLEEP:-}" ] && [ "$role" = "${FAKE_SLEEP_ROLE:-implementer}" ]; then sleep "$FAKE_SLEEP"; fi
+if [ -n "${FAKE_SLEEP:-}" ] && [ "$role" = "${FAKE_SLEEP_ROLE:-implementer}" ]; then
+  # Until the test says go (agents_go in tests/lib.sh), at most that long.
+  for _ in $(seq 1 $((FAKE_SLEEP * 5))); do [ -e "$D/go" ] && break; sleep 0.2; done
+fi
 SC="${FAKE_SCENARIO:?}"
 CTX="${FACTORY_CONTEXT_DIR:-.factory-context}"
 

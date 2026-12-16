@@ -1,0 +1,211 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2034
+# What the suites in tests/suites share: a throwaway repo with a local bare "origin", a
+# fake gh and a fake claude. Real git, real gates, real node. tests/run.sh runs the suites;
+# one can also be run by itself: bash tests/suites/bugs.sh
+set -uo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+KIT_SRC="$(cd "$HERE/.." && pwd)"
+PATH0="$PATH"
+PASS=0; FAIL=0; LOCKFILE=""
+
+ok()   { printf '  ok    %s\n' "$1"; PASS=$((PASS + 1)); }
+bad()  { printf '  FAIL  %s\n' "$1"; FAIL=$((FAIL + 1)); }
+check() { if eval "$2"; then ok "$1"; else bad "$1"; fi; }
+# The last command of every suite: without its line, tests/run.sh says the suite did not finish.
+finish() { printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"; [ "$FAIL" -eq 0 ]; }
+# next_second : waits until the clock shows another second, for what must come later than
+# something before it. GitHub's times have no fractions.
+next_second() { local s; s="$(date +%s)"; while [ "$(date +%s)" = "$s" ]; do sleep 0.05; done; }
+# agents_go : the fake agents that FAKE_SLEEP keeps working finish now.
+agents_go() { : > "$FAKE_CLAUDE_DIR/go"; }
+
+# The issue's state labels (kind labels factory:feature / factory:bug left out).
+labels_of() { jq -r --argjson n "$1" 'map(select(.number == $n))[0].labels | map(.name)
+  | map(select(. != "factory:feature" and . != "factory:bug")) | join(",")' "$FAKE_GH_DIR/issues.json"; }
+kind_of() { jq -r --argjson n "$1" 'map(select(.number == $n))[0].labels | map(.name)
+  | map(select(. == "factory:feature" or . == "factory:bug")) | join(",")' "$FAKE_GH_DIR/issues.json"; }
+
+# setup : fresh world in $W, cwd = repo, $B = how to call commands, $ST data, $WTD worktrees.
+# A run does not check that main is green first (that takes a fifth of it), unless BASELINE=full.
+setup() {
+  W="$(mktemp -d)"
+  export FAKE_GH_DIR="$W/gh" FAKE_CLAUDE_DIR="$W/claude"
+  export FACTORY_HUB_DIR="${HUB_OVERRIDE:-$W/hub}"   # never the real ~/.factory-hub
+  mkdir -p "$FAKE_GH_DIR" "$FAKE_CLAUDE_DIR"; echo '[]' > "$FAKE_GH_DIR/issues.json"
+  export PATH="$HERE/fake:$PATH0"   # from PATH0: a PATH that grows with every world slows each command
+  # A superpowers plugin laid out like Claude Code's plugin cache.
+  export CLAUDE_CONFIG_DIR="$W/claude-config"
+  SP="$CLAUDE_CONFIG_DIR/plugins/cache/mk/superpowers/9.9.9/skills"
+  mkdir -p "$SP/subagent-driven-development/scripts" "$SP/executing-plans/scripts"
+  for f in sdd-workspace task-brief review-package sdd-repo; do echo '#!/bin/sh' > "$SP/subagent-driven-development/scripts/$f"; done
+  for f in task-start task-done; do echo '#!/bin/sh' > "$SP/executing-plans/scripts/$f"; done
+  # The remote's path ends in owner/repo, like a GitHub URL: the factory names the
+  # repository's data after it (me__demo, or FAKE_GH_REPO).
+  ORIGIN="$W/remote/${FAKE_GH_REPO:-me/demo}.git"; mkdir -p "$(dirname "$ORIGIN")"
+  git init -q --bare "$ORIGIN"; export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=push.negotiate GIT_CONFIG_VALUE_0=false
+  git init -q -b main "$W/repo"; cd "$W/repo" || exit 1
+  git config user.email t@t; git config user.name t; git config push.negotiate false
+  mkdir -p src test docs/superpowers/specs docs/superpowers/plans
+  cat > package.json <<'JSON'
+{ "name": "demo", "private": true,
+  "scripts": { "typecheck": "node --check src/math.js", "lint": "node -e \"process.exit(0)\"", "test": "node --test" } }
+JSON
+  printf 'function add(a, b) { return a + b; }\nmodule.exports = { add };\n' > src/math.js
+  printf "const test = require('node:test');\nconst assert = require('node:assert');\nconst { add } = require('../src/math.js');\ntest('add', () => assert.strictEqual(add(1, 2), 3));\n" > test/add.test.js
+  printf '# Multiply\n\nAdd `mul(a, b)` to src/math.js.\n' > docs/superpowers/specs/2026-12-12-mul-design.md
+  printf '# Plan\n\n1. Test for mul in test/mul.test.js\n2. Implement mul\n' > docs/superpowers/plans/2026-12-12-mul.md
+  # The same package.json every time: npm writes its lockfile once per suite.
+  [ -n "$LOCKFILE" ] || { npm install --package-lock-only --silent >/dev/null 2>&1; LOCKFILE="$(cat package-lock.json)"; }
+  printf '%s\n' "$LOCKFILE" > package-lock.json
+  git add -A; git commit -q -m init
+  git remote add origin "$ORIGIN"; git push -q origin main; git remote set-head origin main >/dev/null
+  # The user's flow: the plugin is installed once (here: the source checkout), then
+  # /factory:init runs `factory init` in the repository. Data goes to the hub,
+  # worktrees under WORKTREE_ROOT; nothing is written in the repository.
+  export FACTORY_WORKTREE_ROOT="$W/wt"
+  B="$KIT_SRC/bin/"
+  export PATH="$KIT_SRC/bin:$PATH"   # bare command names, as the plugin's bin/ on PATH
+  "${B}factory-init" --labels > "$W/install.log" 2>&1
+  PATHS="$("${B}factory-status" --paths)"
+  ST="$(jq -r .data <<<"$PATHS")"; WTD="$(jq -r .worktrees <<<"$PATHS")"
+  cat >> "$ST/config.conf" <<'CONF'
+TEST_FILES_CMD="node --test"
+USE_CAFFEINATE=false
+NOTIFY=false
+CONF
+  [ "${BASELINE:-none}" = full ] || echo 'BASELINE_GATES=none' >> "$ST/config.conf"
+  ISSUE_N="$("${B}factory-feature" --spec docs/superpowers/specs/2026-12-12-mul-design.md \
+     --plan docs/superpowers/plans/2026-12-12-mul.md --title "Add mul" \
+     --done-when "test/mul.test.js passes" 2>/dev/null)"
+  ISSUE_N="${ISSUE_N##*/}"
+}
+
+run() { # scenario -> RC, OUT
+  export FAKE_SCENARIO="$1"; shift
+  OUT="$("${B}factory-run" "$@" 2>&1)"; RC=$?
+}
+
+remote_has() { git ls-remote --exit-code --heads origin "$1" >/dev/null 2>&1; }
+
+make_bug() { # [origin] -> BUG_N
+  cat > "$ST/docs/bugs/add.md" <<'EOF'
+# add() concatenates numeric strings
+## Expected behavior
+add('2', '3') returns 5.
+## Actual behavior
+It returns '23'.
+## Steps to reproduce
+Call add('2', '3') with values coming from a form.
+EOF
+  BUG_N="$("${B}factory-bug" --report $ST/docs/bugs/add.md --title "add() concatenates numeric strings" \
+    --done-when "a new regression test fails on main and passes after the fix" ${1:+--origin "$1"} 2>/dev/null)"
+  BUG_N="${BUG_N##*/}"
+}
+approve() { # issue [actor]
+  next_second
+  FAKE_GH_ACTOR="${2:-me}" gh issue edit "$1" --remove-label factory:fix-review --add-label factory:ready-to-implement
+}
+last_run_dir() { ls -td $ST/runs/* | head -n 1; }
+
+KIT_GATES="$(cd "$KIT_SRC" && pwd -P)/gates.sh"
+link_kit() { mkdir -p "$W/Application Support"; ln -s "$KIT_SRC" "$W/Application Support/kit"; B="$W/Application Support/kit/bin/"; }
+allows() { jq -e '$ARGS.positional - .permissions.allow == []' "$1" --args "${@:2}" >/dev/null; } # SETTINGS RULE... : every rule is there
+tc_issue() { # extra factory-feature args -> TC_N
+  TC_N="$("${B}factory-feature" --spec docs/superpowers/specs/2026-12-12-mul-design.md \
+     --plan docs/superpowers/plans/2026-12-12-mul.md --title "Add mul, rework add tests" \
+     --done-when "test/mul.test.js passes" "$@" 2>"$W/tc.err")"; TC_N="${TC_N##*/}"
+}
+body_of() { jq -r --argjson n "$1" 'map(select(.number == $n))[0].body' "$FAKE_GH_DIR/issues.json"; }
+say_on() { printf '%s\n' "$2" > "$W/say.md"; FAKE_GH_ACTOR="${3:-me}" gh issue comment "$1" --body-file "$W/say.md"; }
+ready_again() { gh issue edit "$1" --remove-label factory:needs-info --add-label factory:ready-to-implement; }
+refused_ok() { [ "$RC" -eq 6 ] && [ "$(labels_of "$1")" = "factory:needs-info" ] && [ "$(jq -r .reason_category "$(last_run_dir)/run.json")" = "$2" ] && jq -e .back_to_human "$(last_run_dir)/run.json" >/dev/null && grep -q "factory-resume-refused:v1" "$FAKE_GH_DIR/comments/$1.md"; }
+# More feature issues in the same repo (the fake implementer handles any of them).
+new_feature() { # title -> issue number
+  local n; n="$("${B}factory-feature" --spec docs/superpowers/specs/2026-12-12-mul-design.md \
+    --plan docs/superpowers/plans/2026-12-12-mul.md --title "$1" --done-when "ok" 2>/dev/null)"; echo "${n##*/}"
+}
+batch_status() { "${B}factory-batch" status --json 2>/dev/null; }
+until_running() { # count [step prefix]: wait up to 20s for that many runs (at that step)
+  local i; for i in $(seq 1 40); do
+    [ "$(batch_status | jq --arg p "${2:-}" "[.running[] | select((.stage // \"\") | startswith(\$p))] | length")" -ge "$1" ] && return 0
+    sleep 0.5
+  done; return 1
+}
+# add_review WHO KIND TEXT [ASSOCIATION] : a review item on PR 100, written now.
+# KIND: review | inline | comment. ASSOCIATION as GitHub reports it (default: OWNER for
+# me, NONE for anyone else). A login ending in [bot] is a bot.
+add_review() {
+  local P="$FAKE_GH_DIR/prs.json" t a; t="${REVIEW_AT:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}"
+  a="${4:-}"; [ -n "$a" ] || { if [ "$1" = me ]; then a=OWNER; else a=NONE; fi; }
+  case "$2" in
+    review)  jq --arg w "$1" --arg b "$3" --arg t "$t" --arg a "$a" '(.[] | select(.number == 100) | .reviews) += [{state: "CHANGES_REQUESTED", body: $b, author: {login: $w}, authorAssociation: $a, submittedAt: $t}]' "$P" ;;
+    inline)  jq --arg w "$1" --arg b "$3" --arg t "$t" --arg a "$a" '(.[] | select(.number == 100) | .review_comments) += [{id: 1, path: "src/math.js", line: 2, body: $b, user: {login: $w, type: (if ($w | endswith("[bot]")) then "Bot" else "User" end)}, author_association: $a, created_at: $t, diff_hunk: "@@ -1,2 +1,3 @@"}]' "$P" ;;
+    comment) jq --arg w "$1" --arg b "$3" --arg t "$t" --arg a "$a" '(.[] | select(.number == 100) | .comments) += [{author: {login: $w}, authorAssociation: $a, body: $b, createdAt: $t}]' "$P" ;;
+  esac > "$P.tmp" && mv "$P.tmp" "$P"
+}
+request_changes() { # [actor]
+  FAKE_GH_ACTOR="${1:-me}" gh issue edit 1 --remove-label factory:awaiting-review --add-label factory:changes-requested >/dev/null
+}
+# merge_pr N squash|merge : merges PR N on the fake origin, the way GitHub would.
+merge_pr() {
+  local n="$1" how="$2" head base c="$W/merge-$1"
+  head="$(jq -r --argjson n "$n" 'map(select(.number == $n))[0].headRefName' "$FAKE_GH_DIR/prs.json")"
+  base="$(jq -r --argjson n "$n" 'map(select(.number == $n))[0].baseRefName' "$FAKE_GH_DIR/prs.json")"
+  rm -rf "$c"; git clone -q "$ORIGIN" "$c" 2>/dev/null; git -C "$c" config user.email t@t; git -C "$c" config user.name t
+  git -C "$c" checkout -q "$base"
+  if [ "$how" = squash ]; then git -C "$c" merge -q --squash "origin/$head" >/dev/null && git -C "$c" commit -q -m "squash #$n"
+  else git -C "$c" merge -q --no-ff "origin/$head" -m "Merge pull request #$n"; fi
+  git -C "$c" push -q origin "$base"
+  jq --argjson n "$n" --arg t "$(date -u +%Y-%m-%dT%H:%M:%SZ)" 'map(if .number == $n then .state = "MERGED" | .mergedAt = $t else . end)' \
+    "$FAKE_GH_DIR/prs.json" > "$W/p" && mv "$W/p" "$FAKE_GH_DIR/prs.json"
+}
+stack_setup() {
+  setup
+  mkdir -p docs/plans
+  cat > docs/plans/s.md <<'PLAN'
+```yaml
+- id: s-t01
+  goal: "mul"
+  spec_refs: []
+  depends_on: []
+  non_goals: ["pow (t02)"]
+  acceptance: ["mul(2, 3) is 6"]
+  verification: []
+  risk: low
+- id: s-t02
+  goal: "pow on top of mul"
+  spec_refs: []
+  depends_on: [s-t01]
+  non_goals: []
+  acceptance: ["pow(2, 3) is 8"]
+  verification: ["node --test test/pow.test.js"]
+  risk: low
+```
+PLAN
+  for t in 1 2; do
+    n="$("${B}factory-feature" --spec docs/superpowers/specs/2026-12-12-mul-design.md --plan docs/superpowers/plans/2026-12-12-mul.md \
+         --title "Task $t" --contract "docs/plans/s.md#s-t0$t" 2>/dev/null)"
+    eval "T$t=${n##*/}"
+  done
+}
+fix_review() { next_second; add_review me comment "Explain the conversion."; next_second; gh issue edit 2 --remove-label factory:awaiting-review --add-label factory:changes-requested; run "$1" 2; }
+pr_body() { jq -r ".[-1].body" "$FAKE_GH_DIR/prs.json"; }
+ans() { OUT="$("${B}factory-batch" answer "$@" 2>&1)"; RC=$?; }
+n_comments() { jq --argjson n "$1" 'map(select(.number == $n))[0].comments | length' "$FAKE_GH_DIR/issues.json"; }
+unchanged() { [ "$RC" -ne 0 ] && [ "$(n_comments 1)" = "$C0" ] && [ "$(labels_of 1)" = "factory:needs-info" ]; }
+add_pr() { # number author fork(true|false) body [label] : a PR on refs/pull/N/head with mul added
+  git checkout -q -b "pr-$1" main
+  printf 'function add(a, b) { return a + b; }\nfunction mul(a, b) { return a * b; }\nmodule.exports = { add, mul };\n' > src/math.js
+  git commit -qam "add mul ($1)"; local sha; sha="$(git rev-parse HEAD)"
+  git push -q origin "HEAD:refs/heads/pr-$1" "HEAD:refs/pull/$1/head"; git checkout -q main
+  local P="$FAKE_GH_DIR/prs.json"; [ -f "$P" ] || echo '[]' > "$P"
+  jq --argjson n "$1" --arg a "$2" --argjson f "$3" --arg b "$4" --arg sha "$sha" --arg l "${5:-}" \
+    '. + [{number: $n, url: "https://github.com/me/demo/pull/\($n)", title: "Add mul (\($n))", author: {login: $a},
+           isCrossRepository: $f, headRefName: "pr-\($n)", headRefOid: $sha, baseRefName: "main", state: "OPEN", body: $b,
+           labels: (if $l == "" then [] else [{name: $l}] end),
+           events: (if $l == "" then [] else [{event: "labeled", label: {name: $l}, actor: {login: $a}, created_at: "2030-01-01T00:00:00Z"}] end),
+           reviews: [], comments: [], review_comments: [], commits: [{oid: $sha}], createdAt: "2030-01-01T00:00:00Z", mergedAt: null, closedAt: null}]' \
+    "$P" > "$P.tmp" && mv "$P.tmp" "$P"
+}

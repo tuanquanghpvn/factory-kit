@@ -88,7 +88,7 @@ installed plugin's directory (it is replaced on every update):
 
 1. If the current folder is not a factory-kit clone, ask for the path of one.
 2. Check `git status` is clean, then create a branch, for example `kit-improve-YYYY-MM-DD`.
-3. Make the approved changes, and add or update a test in `tests/run.sh` when the change is
+3. Make the approved changes, and add or update a test in `tests/suites/` when the change is
    behavior.
 4. Run `bash tests/run.sh`; everything must pass.
 5. Commit. Push or open a PR only if the human asks.
