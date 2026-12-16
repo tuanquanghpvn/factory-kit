@@ -34,7 +34,8 @@ while [ -L "$SELF" ]; do
   LINK="$(readlink "$SELF")"
   case "$LINK" in /*) SELF="$LINK" ;; *) SELF="$(dirname "$SELF")/$LINK" ;; esac
 done
-KIT="$(cd "$(dirname "$SELF")/.." && pwd)"
+# The real path: a Claude profile folder may link to the kit by a path with a space.
+KIT="$(cd "$(dirname "$SELF")/.." && pwd -P)"
 PATH="$KIT/bin:$PATH"   # the kit's helpers (factory-test-files) for TEST_FILES_CMD and contracts
 # shellcheck source=../lib/common.sh
 . "$KIT/lib/common.sh"
@@ -839,7 +840,8 @@ while IFS= read -r dir; do
   for f in "$dir"/*; do
     [ -f "$f" ] || continue
     case "$(basename "$f")" in *.sh) ;; *.*) continue ;; esac
-    SP_ALLOW="$(jq -c --arg f "$f" '. + ["Bash(bash \($f):*)", "Bash(\($f):*)"]' <<<"$SP_ALLOW")"
+    # Claude Code compares a command with a rule as text: a quoted path needs its own rule.
+    SP_ALLOW="$(jq -c --arg f "$f" '. + ["Bash(bash \($f):*)", "Bash(\($f):*)", "Bash(bash \"\($f)\":*)", "Bash(\"\($f)\":*)"]' <<<"$SP_ALLOW")"
     SP_COUNT=$((SP_COUNT + 1))
   done
 done < <(superpowers_script_dirs | sort -u)

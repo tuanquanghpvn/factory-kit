@@ -3,7 +3,7 @@
     "allow": [
       "Read", "Edit", "Write", "MultiEdit", "Glob", "Grep", "LS",
       "TodoWrite", "Task", "Agent", "Skill",
-      "Bash(bash {{GATES}}:*)",
+      "Bash(bash {{GATES}}:*)", "Bash(bash \"{{GATES}}\":*)",
       "Bash(git status:*)", "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)",
       "Bash(git add:*)", "Bash(git commit:*)", "Bash(git restore:*)", "Bash(git rm:*)",
       "Bash(git mv:*)", "Bash(git stash:*)", "Bash(git rev-parse:*)", "Bash(git ls-files:*)",

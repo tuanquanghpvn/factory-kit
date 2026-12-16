@@ -135,6 +135,24 @@ SP_N=6; [ "$(cd "$SP" && pwd -P)" = "$SP" ] || SP_N=12
 check "count logged" 'grep -q "superpowers helper scripts allowed: $SP_N" "$RD/run.log"'
 check "rendered settings are valid JSON" 'jq empty "$RD/implementer-settings.json" "$RD/verifier-settings.json"'
 
+echo "== kit and Claude profile reached through a folder with a space in its path"
+KIT_GATES="$(cd "$KIT_SRC" && pwd -P)/gates.sh"
+link_kit() { mkdir -p "$W/Application Support"; ln -s "$KIT_SRC" "$W/Application Support/kit"; B="$W/Application Support/kit/bin/"; }
+allows() { jq -e '$ARGS.positional - .permissions.allow == []' "$1" --args "${@:2}" >/dev/null; } # SETTINGS RULE... : every rule is there
+setup; link_kit
+ln -s "$CLAUDE_CONFIG_DIR" "$W/Application Support/claude"; export CLAUDE_CONFIG_DIR="$W/Application Support/claude"
+run good
+RD="$(last_run_dir)"
+check "exit 0" '[ "$RC" -eq 0 ]'
+# Claude Code compares a command with a rule as text: bare and quoted are two rules.
+check "the implementer may run the gates by the kit's real path, bare or quoted" 'allows "$RD/implementer-settings.json" "Bash(bash $KIT_GATES:*)" "Bash(bash \"$KIT_GATES\":*)"'
+check "so may the verifier" 'allows "$RD/verifier-settings.json" "Bash(bash $KIT_GATES:*)" "Bash(bash \"$KIT_GATES\":*)"'
+check "the implementer's prompt quotes that path" 'grep -Fq "bash \"$KIT_GATES\" full" "$FAKE_CLAUDE_DIR/implementer-1.prompt"'
+check "so does the verifier's" 'grep -Fq "bash \"$KIT_GATES\" full" "$FAKE_CLAUDE_DIR/verifier-1.prompt"'
+check "no prompt of the kit shows the gates command without quotes" '[ -z "$(grep -rnF "bash {{GATES}}" "$KIT_SRC/prompts")" ]'
+SP_TASK_DONE="$CLAUDE_CONFIG_DIR/plugins/cache/mk/superpowers/9.9.9/skills/executing-plans/scripts/task-done"
+check "superpowers scripts are allowed bare or quoted, with or without bash" 'allows "$RD/implementer-settings.json" "Bash(bash $SP_TASK_DONE:*)" "Bash($SP_TASK_DONE:*)" "Bash(bash \"$SP_TASK_DONE\":*)" "Bash(\"$SP_TASK_DONE\":*)"'
+
 echo "== superpowers not installed -> run continues with a clear warning"
 setup; rm -rf "$CLAUDE_CONFIG_DIR/plugins"; run good
 check "warning logged" 'grep -q "no superpowers helper scripts found" <<<"$OUT"'
@@ -1271,6 +1289,10 @@ review 203 --post
 check "the label is removed once the review is posted" 'jq -e "map(select(.number == 203))[0].labels == []" "$FAKE_GH_DIR/prs.json" >/dev/null'
 FACTORY_KIT_DIR="$KIT_SRC" "$FACTORY_HUB_DIR/bin/factory" > "$W/cmds.txt" 2>&1
 check "factory code-review, loop, watch and stop are in the terminal command" 'grep -q "^  code-review " "$W/cmds.txt" && grep -q "^  loop " "$W/cmds.txt" && grep -q "^  watch " "$W/cmds.txt" && grep -q "^  stop " "$W/cmds.txt"'
+
+setup; link_kit; add_pr 200 me false ""; review 200
+check "kit reached through a folder with a space: the reviewer may run the gates by the real path, bare or quoted" '[ "$REVIEW_RC" -eq 0 ] && allows "$RV/settings.json" "Bash(bash $KIT_GATES:*)" "Bash(bash \"$KIT_GATES\":*)"'
+check "...and its prompt quotes that path" 'grep -Fq "bash \"$KIT_GATES\" full" "$FAKE_CLAUDE_DIR/reviewer-1.prompt"'
 
 echo "== watch: runs what is ready, by itself"
 setup

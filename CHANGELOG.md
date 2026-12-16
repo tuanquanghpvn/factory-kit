@@ -4,6 +4,18 @@ All notable changes, newest first. Versions follow [semver](https://semver.org/)
 version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 `factory--v<version>`.
 
+## Unreleased
+
+### Fixed
+
+- **Agents were denied the gates when they quoted the path**, as they must when it has a
+  space, such as a Claude profile in `~/Library/Application Support`: a finished fix was
+  handed back as blocked. The quoted command is allowed now, next to the bare one, and the
+  prompts use it. The runner and the code review use the kit's real path. Superpowers'
+  helper scripts had the same problem and are allowed quoted too. If you copied
+  `settings/implementer.json` or `settings/verifier.json` to a repository's data folder,
+  add `"Bash(bash \"{{GATES}}\":*)"` to its `allow` list.
+
 ## 4.0.1 - 2026-12-15
 
 ### Added

@@ -39,7 +39,7 @@ not commit messages or comments that describe it.
    narrowest command that shows it, such as the specific test file. The plan lists
    verification steps for its tasks (commands with their expected output): run the ones
    that only read or test, and compare. A mismatch is a finding. You may run tests and
-   `bash {{GATES}} full`. You may not edit, commit, or install anything.
+   `bash "{{GATES}}" full`. You may not edit, commit, or install anything.
 3. **Tests.** Do the new tests assert the behavior the spec describes? Watch for tests
    that mock the unit under test, assert tautologies, only snapshot output, or would let a
    plausible bug through.
