@@ -95,14 +95,18 @@ queue_take() { echo "$1" > "$B/taken" && awk -v n="$1" '$0 != n' "$B/queue" | qu
 queue_back() { rm -f "$B/taken"; queue_front "$1"; }                        # N : not now, first again
 # An answered issue must not end in the queue of a batch that starts nothing more. So what
 # ends a batch is written under the same lock: "halt" (why it starts nothing more) and
-# "closed" (the worker ends). "fresh" says that an answer came since the last queue_pop.
+# "closed" (the worker ends). "fresh" says that an answer came since the last queue_pop;
+# "answered" lists every issue that queue_first has put in.
 queue_first() { # N : answered, its label is back: first. 1 when the batch starts nothing more, 2 when it runs N already
   if [ "$(cat "$B/taken" 2>/dev/null)" = "$1" ] || [ -f "$B/running/$1" ]; then return 2; fi
   if [ -e "$B/stop" ] || [ -e "$B/halt" ] || [ -e "$B/closed" ]; then return 1; fi
-  : > "$B/fresh" && queue_front "$1"
+  : > "$B/fresh" && echo "$1" >> "$B/answered" && queue_front "$1"
 }
 queue_halt() { echo "$1" > "$B/halt"; }                                     # WHY
 queue_halt_full() { [ ! -e "$B/fresh" ] && queue_halt "$1"; }               # WHY : 1 when an answer came meanwhile
+# The same for a run that found the limit by itself (exit 3): not while an answered issue is
+# queued. The worker then looks at the limit itself, for each issue it takes.
+queue_halt_exit3() { ! { [ -s "$B/answered" ] && grep -Fxq -f "$B/answered" "$B/queue"; } && queue_halt "$1"; }   # WHY
 queue_close() { [ ! -s "$B/queue" ] && : > "$B/closed"; }                   # 1 when the queue has an issue
 
 cmd="${1:-status}"; [ $# -gt 0 ] && shift
@@ -430,7 +434,7 @@ wait)
   done
   if [ "$QUESTION" -eq 1 ]; then
     # The batch can have ended since the last look, with a question.
-    if [ "$QUESTIONS" != "[]" ] || look_for_questions "$SEEN"; then questions_text <<<"$QUESTIONS"; fi
+    if [ "$QUESTIONS" != "[]" ] || look_for_questions "$SEEN" now; then questions_text <<<"$QUESTIONS"; fi
   fi
   "$KIT/bin/factory-batch" status ;;
 
@@ -543,7 +547,7 @@ __worker)
       echo "$n $how" >> "$B/attempted"
       wlog "done #$n: exit $rc, $(tail -n 1 "$B/results.jsonl" | jq -r '"\(.outcome) \(.reason_category // "")"')"
       case "$rc" in
-        3) queue_edit queue_halt_full "too many decisions waiting for you (MAX_REVIEW=$MAX_REVIEW)" || true ;;
+        3) queue_edit queue_halt_exit3 "too many decisions waiting for you (MAX_REVIEW=$MAX_REVIEW)" || true ;;
         5) queue_edit queue_halt "#$n: setup, base branch gates or tool preflight failed; every issue would fail the same way" ;;
         7) queue_edit queue_halt "Claude usage limit reached (#$n); the loop starts again after it resets" ;;
       esac

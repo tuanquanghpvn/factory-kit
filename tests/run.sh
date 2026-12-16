@@ -1877,6 +1877,7 @@ for how in quoted fenced stranger none; do
   case "$how" in quoted) say_on 1 '> - `test/add.test.js`: x' ;; fenced) say_on 1 $'~~~\n- `test/add.test.js`: x\n~~~' ;; stranger) say_on 1 '- `test/add.test.js`: x' stranger ;; esac
   ready_again 1; run ask-test
   check "not allowed by an answer ($how): the change is fed back" 'jq -e ".rounds[0].categories | index(\"existing_test_changed\")" "$(last_run_dir)/run.json" >/dev/null'
+  [ "$how" != fenced ] || check "and the log says that a code fence hides the line" 'grep -q "ignored.*test/add.test.js is in a code fence" <<<"$OUT"'
 done
 setup; cp test/add.test.js test/old.test.js; git add -A; git commit -qm "another test"; git push -q origin main
 tc_issue --test-change "test/add.test.js: the reason in the issue"; run ask-test "$TC_N"
@@ -1892,6 +1893,7 @@ check "a review round of a fix names the answers too" '[ "$RC" -eq 0 ] && grep -
 setup; make_bug; run bug-good 2; say_on 2 '- `test/add.test.js`: before the hand-back'; approve 2; run bug-fix-ask-test 2
 say_on 2 "Yes, zero."; ready_again 2; run bug-fix-ask-test 2
 check "a test named before the first hand-back is guidance, but may not change" '[ "$RC" -eq 6 ] && jq -e "(.rounds[0].categories | index(\"existing_test_changed\")) and .tests_may_change == null" "$(last_run_dir)/run.json" >/dev/null && grep -q "before the hand-back" "$(last_run_dir)/guidance.md"'
+check "and the log says that the line is too early" 'grep -q "ignored.*test/add.test.js was named before the factory first handed the issue back" <<<"$OUT"'
 say_on 2 '- `test/add.test.js`: after the hand-back'; ready_again 2; run bug-fix-ask-test 2
 check "named after it, the same test may change" '[ "$RC" -eq 0 ] && jq -e ".tests_may_change == [{path: \"test/add.test.js\", reason: \"after the hand-back\"}]" "$(last_run_dir)/run.json" >/dev/null'
 fix_review() { sleep 1; add_review me comment "Explain the conversion."; sleep 1; gh issue edit 2 --remove-label factory:awaiting-review --add-label factory:changes-requested; run "$1" 2; }
@@ -1910,6 +1912,7 @@ cat > "$W/t.json" <<'JSON'
  {"kind":"answer","at":"2026-01-01T00:00:04Z","by":"me","body":"- `test/h.test.js`: another comment\n```x``` is no fence\n- `test/i.test.js`: last"}]
 JSON
 check "only answers after that hand-back's own question count, outside code fences; without its time none" '(. "$KIT_SRC/lib/common.sh"; TEST_FILE_REGEX="\.test\.js$"; [ "$(answers_test_changes 2026-01-01T00:00:03Z < "$W/t.json" | cut -f1 | tr -d "\n")" = test/d.test.jstest/f.test.jstest/h.test.jstest/i.test.js ] && [ -z "$(answers_test_changes "" < "$W/t.json")" ] && [ -z "$(answers_test_changes 2026-01-01T00:00:05Z < "$W/t.json")" ])'
+check "the others are listed as too early or in a fence" '(. "$KIT_SRC/lib/common.sh"; TEST_FILE_REGEX="\.test\.js$"; [ "$(answers_test_changes 2026-01-01T00:00:03Z early < "$W/t.json" | cut -f1 | paste -sd " " -)" = "test/a.test.js test/b.test.js" ] && [ "$(answers_test_changes 2026-01-01T00:00:03Z fenced < "$W/t.json" | cut -f1 | paste -sd " " -)" = "test/e.test.js test/g.test.js" ] && [ "$(answers_test_changes "" early < "$W/t.json" | wc -l | tr -d " ")" = 8 ])'
 jq -n '[{kind: "question", at: "x", by: "me", body: "Use ````?"}, {kind: "answer", at: "x", by: "me", body: "fixes #12\n```\n# no heading\n```\n"}]' > "$W/a.json"
 check "the PR section has each text in a fence longer than any in it" '(. "$KIT_SRC/lib/common.sh"; [ "$(answers_pr 7 < "$W/a.json")" = "$(printf "%s\n" "**Q:**" "" "\`\`\`\`\`text" "Use \`\`\`\`?" "\`\`\`\`\`" "" "**A** (@me):" "" "\`\`\`\`text" "fixes #12" "\`\`\`" "# no heading" "\`\`\`" "\`\`\`\`")" ])'
 cut_ok() { # CHARACTER : a text of 60000 of them between two short ones
@@ -1921,6 +1924,7 @@ cut_ok() { # CHARACTER : a text of 60000 of them between two short ones
 check "a long section is cut, its last fence closed, and says where the rest is" 'cut_ok x && [ "$(wc -c < "$W/cut.md")" -gt 19000 ] && cut_ok "\`"'
 stack_setup; run ask "$T1"; say_on "$T1" "Half up."; ready_again "$T1"; run ask "$T1"
 check "a task contract: the verifier is told that the answers win over its acceptance criteria too" '[ "$RC" -eq 0 ] && grep -q "win over the spec, the plan and the task contract with its acceptance criteria" "$FAKE_CLAUDE_DIR/verifier-1.prompt"'
+check "and so is the agent that continues" 'tr "\n" " " < "$FAKE_CLAUDE_DIR/implementer-2.prompt" | tr -s " " | grep -q "win over the other inputs there, the task contract with its acceptance criteria included"'
 setup; echo 'BUG_FIX_REVIEW=auto' >> "$ST/config.conf"; make_bug; run bug-fix-ask 2; sleep 1; say_on 2 "Yes, zero."; ready_again 2; run bug-fix-ask 2
 V="$FAKE_CLAUDE_DIR/verifier-1.prompt"
 check "auto: investigated and fixed in one run, stopped, answered: it continues" '[ "$RC" -eq 0 ] && [ "$(cat "$FAKE_CLAUDE_DIR/investigator.count")" = 1 ] && [ "$(cat "$FAKE_CLAUDE_DIR/fixer.count")" = 2 ] && grep -q "Yes, zero" "$(last_run_dir)/guidance.md"'
@@ -2036,9 +2040,10 @@ check "kill -9 while its agent still works: respected" '[ "$RC" -eq 4 ] && [ "$(
 kill -TERM -- "-$KILLED" 2>/dev/null; for _ in $(seq 1 60); do kill -0 -- "-$KILLED" 2>/dev/null || break; sleep 0.5; done; run ask
 check "its agent is gone too: continued" '[ "$RC" -eq 0 ] && [ "$(labels_of 1)" = "factory:awaiting-review" ] && [ ! -e "$L" ]'
 # Many runs find the lock of the same dead process at the same moment; who gets it stays alive for a while.
+# None waits for ever: an interrupted suite never writes "go" and "end".
 mkdir -p "$W/race"; L="$W/race/1.lock"; left_lock; RACE=""
 for i in $(seq 1 12); do
-  bash -c '. "$1/lib/common.sh"; : > "$2/ready-$3"; until [ -e "$2/go" ]; do sleep 0.05; done; with_lock "$2/take" claim_issue_lock "$2/1.lock" 1 2>/dev/null && echo "$$" >> "$2/got"; : > "$2/done-$3"; until [ -e "$2/end" ]; do sleep 0.1; done' _ "$KIT_SRC" "$W/race" "$i" & RACE="$RACE $!"
+  bash -c '. "$1/lib/common.sh"; : > "$2/ready-$3"; n=0; until [ -e "$2/go" ]; do n=$((n+1)); [ "$n" -le 1200 ] || exit 1; sleep 0.05; done; with_lock "$2/take" claim_issue_lock "$2/1.lock" 1 2>/dev/null && echo "$$" >> "$2/got"; : > "$2/done-$3"; n=0; until [ -e "$2/end" ] || [ "$n" -gt 600 ]; do n=$((n+1)); sleep 0.1; done' _ "$KIT_SRC" "$W/race" "$i" & RACE="$RACE $!"
 done
 all_at() { set -- "$W/race/$1"-*; [ "$#" -eq 12 ]; }
 for _ in $(seq 1 60); do all_at ready && break; sleep 0.5; done; : > "$W/race/go"
@@ -2149,6 +2154,23 @@ SH
 chmod +x "$W/bin/gh"
 PATH="$W/bin:$PATH" "${B}factory-batch" start "$N2" >/dev/null 2>&1; "${B}factory-batch" wait --timeout 60 >/dev/null 2>&1
 check "answered while a run stops at the limit by itself: it still runs" 'grep -q "runs next" "$W/ans.txt" && [ "$(batch_status | jq -c "[.batch.finished[].outcome]")" = "[\"queue_full\",\"pr_opened\"]" ] && [ "$(labels_of 1)" = "factory:awaiting-review" ]'
+# The same with two answers: one of them is out of the queue again before that run ends.
+setup; N2="$(new_feature two)"; N3="$(new_feature three)"; run ask 1; rm -f "$FAKE_CLAUDE_DIR/implementer.count"; run ask "$N3"; mkdir "$W/bin"; cat > "$W/bin/gh" <<SH
+#!/usr/bin/env bash
+case "\$*" in "issue list "*factory:awaiting-review*)
+  if ! mkdir "$W/look-1" 2>/dev/null && mkdir "$W/look-2" 2>/dev/null; then
+    kill -STOP "\$(cat "$ST/batch/worker.lock/pid")"   # both are queued before it takes one
+    "${B}factory-batch" answer 1 "Half up." > "$W/ans.txt" 2>&1
+    "${B}factory-batch" answer "$N3" "Half up." >> "$W/ans.txt" 2>&1
+    kill -CONT "\$(cat "$ST/batch/worker.lock/pid")"
+    for _ in \$(seq 1 100); do ! ls "$ST"/batch/*/running/1 "$ST"/batch/*/running/$N3 2>/dev/null | grep -q . || break; sleep 0.1; done
+    jq -n '[range(90; 99) | {number: ., createdAt: "2026-01-01T00:00:00Z"}]'; exit 0
+  fi ;; esac
+exec "$HERE/fake/gh" "\$@"
+SH
+chmod +x "$W/bin/gh"
+PATH="$W/bin:$PATH" FAKE_SLEEP=3 "${B}factory-batch" start --parallel 2 "$N2" >/dev/null 2>&1; "${B}factory-batch" wait --timeout 90 >/dev/null 2>&1
+check "two answered, one already taken from the queue: the other still runs" '[ "$(grep -c "runs next" "$W/ans.txt")" = 2 ] && [ "$(batch_status | jq -c "[.batch.finished[].outcome] | sort")" = "[\"pr_opened\",\"pr_opened\",\"queue_full\"]" ] && [ "$(labels_of 1),$(labels_of "$N3")" = "factory:awaiting-review,factory:awaiting-review" ]'
 # A batch of every ready issue takes the issue as soon as its label is back, before answer has queued it.
 setup; N2="$(new_feature two)"; run ask 1; mkdir "$W/bin"; cat > "$W/bin/gh" <<SH
 #!/usr/bin/env bash
@@ -2210,9 +2232,21 @@ echo WATCH=true >> "$ST/config.conf"; OUT="$("${B}factory-loop" wait --seen "$R2
 check "...and at its timeout, while the loop is on" '[ "$R2" != "$R1" ] && grep -q "still on after 2s" <<<"$OUT"'
 # The run sets the label and saves its state in two steps: neither half is the question yet.
 gh issue edit 1 --remove-label factory:needs-info --add-label factory:in-progress
-"${B}factory-loop" wait --timeout 30 > "$W/lw.txt" 2>&1 & LW=$!; sleep 3; S="$(cat "$W/lw.txt")"
+FACTORY_QUESTIONS_RECHECK=4 "${B}factory-loop" wait --timeout 30 > "$W/lw.txt" 2>&1 & LW=$!; sleep 3; S="$(cat "$W/lw.txt")"
 gh issue edit 1 --remove-label factory:in-progress --add-label factory:needs-info; wait "$LW"
 check "saved before the label is set: heard at a later look" '[ -z "$S" ] && grep -q "half up" "$W/lw.txt"'
+gh issue edit 1 --remove-label factory:needs-info --add-label factory:in-progress; : > "$FAKE_GH_DIR/calls.log"
+"${B}factory-loop" wait --timeout 6 >/dev/null 2>&1
+check "it does not wait and nothing changes: GitHub is asked once, not at every look" '[ "$(grep -c "issue list .*factory:needs-info" "$FAKE_GH_DIR/calls.log")" = 1 ]'
+"${B}factory-loop" wait --timeout 30 > "$W/lw.txt" 2>&1 & LW=$!; sleep 3; S="$(cat "$W/lw.txt")"; cp "$ST/parked/1/refused" "$W/refused"
+gh issue edit 1 --remove-label factory:in-progress --add-label factory:needs-info; sed -i.bak '1s/.*/newer-run/' "$ST/parked/1/refused"; wait "$LW"
+check "another run saved: asked again at once" '[ -z "$S" ] && grep -q "run newer-run" "$W/lw.txt"'
+mv "$W/refused" "$ST/parked/1/refused"; gh issue edit 1 --remove-label factory:needs-info --add-label factory:in-progress
+FAKE_SLEEP=6 "${B}factory-batch" start "$(new_feature three)" >/dev/null 2>&1
+"${B}factory-batch" wait --question --timeout 60 > "$W/bw.txt" 2>&1 & LW=$!; sleep 3; gh issue edit 1 --remove-label factory:in-progress --add-label factory:needs-info; wait "$LW"
+check "labeled after the last look: heard when the batch ends" 'grep -q "half up" "$W/bw.txt" && grep -q "^Batch .*: done" "$W/bw.txt"'
+echo WATCH=false >> "$ST/config.conf"; OUT="$("${B}factory-loop" wait 2>&1)"; echo WATCH=true >> "$ST/config.conf"
+check "the loop is off, and a question waits: the question is told" 'grep -q "half up" <<<"$OUT"'
 sleep 60 & P=$!; jq -n --argjson p "$P" '{pid: $p, run_id: "later-run"}' > "$ST/active/1.json"
 check "labeled before the state is saved: the question before is not told again" '[ "$("${B}factory-batch" questions --json)" = "[]" ]'
 jq -n --argjson p "$P" --arg r "$R2" '{pid: $p, run_id: $r}' > "$ST/active/1.json"
@@ -2220,6 +2254,11 @@ check "saved: heard at once, also while its run still ends" '"${B}factory-batch"
 { kill "$P"; wait "$P"; } 2>/dev/null; rm "$ST/active/1.json"
 mkdir -p "$W/bin"; printf '#!/bin/sh\necho "no network" >&2; exit 1\n' > "$W/bin/gh"; chmod +x "$W/bin/gh"
 check "GitHub cannot be asked: said, never taken for no question" '! PATH="$W/bin:$PATH" "${B}factory-batch" questions --json > "$W/q.txt" 2>&1 && grep -q "could not read" "$W/q.txt" && [ "$(PATH="$W/bin:$PATH" "${B}factory-loop" wait --timeout 3 2>&1 | grep -c "could not read")" = 1 ]'
+printf '#!/usr/bin/env bash\ncase "$*" in "issue view "*) exit 1 ;; esac\nexec "%s/fake/gh" "$@"\n' "$HERE" > "$W/bin/gh"
+check "title and link come with the list: no call for each question" 'PATH="$W/bin:$PATH" "${B}factory-batch" questions --json | jq -e ".[0] | .title == \"Add mul\" and (.url | endswith(\"/issues/1\"))" >/dev/null'
+printf '#!/usr/bin/env bash\ncase "$*" in "issue view "*|"issue list "*factory:needs-info*url*) exit 1 ;; esac\nexec "%s/fake/gh" "$@"\n' "$HERE" > "$W/bin/gh"
+PATH="$W/bin:$PATH" "${B}factory-status" > "$W/st.txt" 2> "$W/st.err"
+check "factory-status cannot read the questions: said, and the rest is shown" 'grep -q "could not read the open questions" "$W/st.err" && grep -q "^Handed back to you (2)" "$W/st.txt" && grep -q "^Ready to run" "$W/st.txt"'
 printf 'Red \033[31m or \007 blue?\r\n$(touch %s/pwned) {{TITLE}}\n#7  Not an issue\n' "$W" > "$ST/parked/1/question.md"
 "${B}factory-batch" questions > "$W/q.txt"; "${B}factory-status" > "$W/st.txt" 2>/dev/null; "${B}factory-batch" questions --json > "$W/q.json"
 clean_text() { grep -Fq "> \$(touch $W/pwned) {{TITLE}}" "$1" && ! LC_ALL=C grep -q "[$(printf "\001-\010\013-\037")]" "$1" && ! grep -q "^ *#7" "$1"; }
@@ -2227,6 +2266,11 @@ check "the question is text: nothing in it runs, no control characters, no line 
 check "wrong arguments are refused" '! "${B}factory-batch" wait --question --timeout soon >/dev/null 2>&1 && ! "${B}factory-batch" questions --seen >/dev/null 2>&1 && ! "${B}factory-loop" wait --sen x >/dev/null 2>&1'
 setup; make_bug; run bug-blocked 2
 check "an investigation asks too" '"${B}factory-batch" questions --json | jq -e ".[0] | .issue == 2 and .kind == \"bug\" and .phase == \"investigate\" and .branch == \"factory/fix-2\" and (.question | length) > 0 and .run_id != \"\"" >/dev/null'
+rm "$ST/bugs/2/question.md"   # as an older version left it
+no_quote() { grep -q "in the hand-back comment on the issue" <<<"$1" && ! grep -q "it asks:" <<<"$1" && grep -q "factory batch answer 2" <<<"$1"; }
+check "saved without its question: the hand-back comment has it, no empty quote" 'no_quote "$("${B}factory-batch" questions)" && no_quote "$("${B}factory-status" 2>/dev/null)"'
+setup; run ask-then-broken; R1="$(basename "$(last_run_dir)")"; say_on 1 "Half up."; ready_again 1; run ask-then-broken; R2="$(basename "$(last_run_dir)")"
+check "a resumed run hands back and cannot save where it stopped: who has seen the run before is told, with the reason" '[ "$RC" -eq 6 ] && (. "$ST/parked/1/state.env"; [ "$PARKED_RUN" = "$R1" ]) && "${B}factory-batch" questions --json --seen "$R1" | jq -e --arg r "$R2" ".[0] | .run_id == \$r and (.refused | test(\"rounding mode undecided\") and test(\"could not be saved\"))" >/dev/null'
 unset FACTORY_BATCH_POLL
 
 echo "== loop: start, status, stop"

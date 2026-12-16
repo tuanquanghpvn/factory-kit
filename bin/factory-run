@@ -730,6 +730,8 @@ park_claimed() {
   if [ "$KIND" = bug ] && [ "$PHASE" = investigate ]; then
     if save_investigation "$category"; then saved=investigation; fi
   elif save_parked "$category"; then saved=work; fi
+  # An older state stays with the run before: who has seen that one must hear of this one.
+  [ -n "$saved" ] || write_refused "$(printf 'It went on, and stopped again:\n\n%s\n\nWhere it stopped could not be saved. The hand-back comment on the issue says how to go on.\n' "$1" | scrub_secrets)"
   [ -z "$saved" ] || rj --arg q "$QUESTION" '.question = $q'
   {
     printf '%s\n**Factory handed this issue back to you.**\n\n%s\n\n' "$PARK_MARK" "$1"
@@ -1088,6 +1090,12 @@ merge_answer_tests() {
     rj --arg p "$p" --arg r "$r" '.tests_may_change = ((.tests_may_change // []) + [{path: $p, reason: $r}])'
   done < <(answers_test_changes "$HANDED_BACK_AT" <<<"$ANSWERS" \
     | awk -F'\t' '{ if (!($1 in last)) path[++n] = $1; last[$1] = $0 } END { for (i = 1; i <= n; i++) print last[path[i]] }')
+  while IFS=$'\t' read -r p r; do
+    approved_test_change "$p" || log "ignored in an answer, as a test that may change: $p was named before the factory first handed the issue back"
+  done < <(answers_test_changes "$HANDED_BACK_AT" early <<<"$ANSWERS")
+  while IFS=$'\t' read -r p r; do
+    approved_test_change "$p" || log "ignored in an answer, as a test that may change: $p is in a code fence"
+  done < <(answers_test_changes "$HANDED_BACK_AT" fenced <<<"$ANSWERS")
 }
 # approved_test_change PATH : PATH is among the tests that may change.
 approved_test_change() {

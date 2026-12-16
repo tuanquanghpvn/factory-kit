@@ -78,11 +78,12 @@ case "$cmd" in
     loops_here() { (FACTORY_QUIET_CONFIG=1 load_config; [ "$WATCH" = true ]); }   # as the config says now
     start_s="$(date +%s)"
     while :; do
-      if look_for_questions "$SEEN"; then
+      on=1; loops_here || on=0   # before the look: a question that came just before the end is told
+      if look_for_questions "$SEEN" "$([ "$on" -eq 1 ] || echo now)"; then
         questions_text <<<"$QUESTIONS"
         exec "$KIT/bin/factory-batch" status
       fi
-      loops_here || { echo "loop: off in $FACTORY_REPO_KEY"; exit 0; }
+      [ "$on" -eq 1 ] || { echo "loop: off in $FACTORY_REPO_KEY"; exit 0; }
       if [ "$TIMEOUT" -gt 0 ] && [ $(( $(date +%s) - start_s )) -ge "$TIMEOUT" ]; then
         echo "(still on after ${TIMEOUT}s)"; exit 0
       fi

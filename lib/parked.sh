@@ -99,14 +99,15 @@ question_run() {
   printf '%s\n' "$rid"
 }
 
-# unseen_questions SEEN : the issues whose question_run is not in the list SEEN. Local files only.
+# unseen_questions SEEN : "N RUN" for each issue whose question_run is not in the list SEEN.
+# Local files only.
 unseen_questions() {
   local st f n rid; st="$(factory_state_dir)"
   for f in "$st"/parked/*/state.env "$st"/bugs/*/investigation.env; do
     [ -f "$f" ] || continue
     n="$(basename "$(dirname "$f")")"
     rid="$(question_run "$n")" || continue
-    word_in_list "$rid" "$1" || printf '%s\n' "$n"
+    word_in_list "$rid" "$1" || printf '%s %s\n' "$n" "$rid"
   done
 }
 
@@ -114,26 +115,27 @@ unseen_questions() {
 # array; without the runs in the list SEEN. 1 when GitHub could not be asked, which happens
 # only when a saved run is not in SEEN.
 questions_json() {
-  local unseen list n rid q out="[]"
-  unseen="$(unseen_questions "$1" | tr '\n' ' ')"
-  [ -n "$unseen" ] || { echo "[]"; return 0; }
-  list="$(open_questions 2>/dev/null)" || return 1
-  for n in $list; do
+  local list n rid q out="[]"
+  [ -n "$(unseen_questions "$1")" ] || { echo "[]"; return 0; }
+  # Title and link come along: one call, however many questions there are.
+  list="$(gh issue list --state open --label "$LABEL_NEEDS_INFO" --limit 100 --json number,title,url,createdAt 2>/dev/null)" || return 1
+  for n in $(jq -r 'sort_by(.createdAt) | .[].number' <<<"$list" | with_saved_work); do
     # Looked up again: its run can have saved a newer question since.
     rid="$(question_run "$n")" || continue
     ! word_in_list "$rid" "$1" || continue
-    q="$(question_json "$n" "$rid")" || return 1
+    q="$(question_json "$n" "$rid" "$(jq -c --argjson n "$n" '.[] | select(.number == $n)' <<<"$list")")" \
+      || { log "could not read the saved question of #$n"; continue; }
     out="$(jq -c --argjson q "$q" '. + [$q]' <<<"$out")"
   done
   printf '%s\n' "$out"
 }
 
-# question_json N RUN : one entry of questions_json. Titles, questions and reasons come from
-# GitHub and from agents: they lose their control characters, which a terminal would obey.
+# question_json N RUN ISSUE_JSON : one entry of questions_json. Titles, questions and reasons
+# come from GitHub and from agents: they lose their control characters, which a terminal
+# would obey.
 question_json() {
-  local env dir issue
+  local env dir
   env="$(resume_env "$1")" || return 1; dir="$(dirname "$env")"
-  issue="$(gh issue view "$1" --json title,url 2>/dev/null)" || return 1
   saved_text() { cat "$dir/$1" 2>/dev/null || true; }
   (
     # shellcheck source=/dev/null
@@ -141,7 +143,7 @@ question_json() {
     phase="${PARKED_PHASE:-investigate}"   # an older version saved only investigations, without it
     if [ "$phase" = feature ]; then kind=feature; branch="$FEATURE_BRANCH_PREFIX$1"; wt="feat-$1"
     else kind=bug; branch="$BUG_BRANCH_PREFIX$1"; wt="fix-$1"; fi
-    jq -n -c --argjson n "$1" --argjson issue "$issue" --arg kind "$kind" --arg phase "$phase" --arg run "$2" \
+    jq -n -c --argjson n "$1" --argjson issue "$3" --arg kind "$kind" --arg phase "$phase" --arg run "$2" \
       --arg category "${PARKED_REASON:-}" --arg question "$(saved_text question.md)" \
       --arg refused "$(saved_text refused | sed 1d)" --arg summary "$(saved_text summary.md)" \
       --arg commits "$(git -C "$FACTORY_REPO" log --oneline --no-decorate "${SAVED_IMPL_BASE:-${INVESTIGATE_BASE:-}}..$PARKED_SHA" 2>/dev/null || true)" \
@@ -161,7 +163,9 @@ JQ_QUESTION='
 def question_lines($command):
   def quoted: split("\n") | map("      > " + .) | .[];
   (.refused | strings | "      it did not continue:", quoted),
-  "      it asks:", (.question | quoted),
+  # A state saved by an older version can have no question.
+  (if .question | test("\\S") then "      it asks:", (.question | quoted)
+   else "      what it needs from you is in the hand-back comment on the issue" end),
   "      answer: \($command) \(.issue) \"your answer\"";
 '
 # questions_text < array of questions_json : the same as text.
@@ -170,14 +174,21 @@ questions_text() {
     .[] | "#\(.issue)  \(.title | gsub("\\s+"; " "))  (\(.reason_category), run \(.run_id))", "      \(.url)", question_lines($c), ""'
 }
 
-# look_for_questions SEEN : sets QUESTIONS to questions_json; 0 when it has one. For commands
-# that look again and again: that GitHub cannot be asked is said once.
-QUESTIONS="[]"; QUESTIONS_UNREAD=0
+# look_for_questions SEEN [now] : sets QUESTIONS to questions_json; 0 when it has one. For
+# commands that look again and again: that GitHub cannot be asked is said once, and after a
+# look that found nothing GitHub is asked again when the unseen runs are others than then,
+# or after a minute (a label can come late). With "now", in any case.
+QUESTIONS="[]"; QUESTIONS_UNREAD=0; NOTHING_FOR=""; NOTHING_AT=0
 look_for_questions() {
+  local unseen; unseen="$(unseen_questions "$1")"
+  if [ -z "${2:-}" ] && [ -n "$unseen" ] && [ "$unseen" = "$NOTHING_FOR" ] \
+     && [ $(( $(date +%s) - NOTHING_AT )) -lt "${FACTORY_QUESTIONS_RECHECK:-60}" ]; then return 1; fi
+  NOTHING_FOR=""
   if ! QUESTIONS="$(questions_json "$1")"; then
     QUESTIONS="[]"
     [ "$QUESTIONS_UNREAD" -eq 1 ] || log "could not read the open questions on GitHub"
     QUESTIONS_UNREAD=1
+  elif [ "$QUESTIONS" = "[]" ]; then NOTHING_FOR="$unseen"; NOTHING_AT="$(date +%s)"
   fi
   [ "$QUESTIONS" != "[]" ]
 }
@@ -320,23 +331,25 @@ valid_answers_range() {
   [ "$1" = "$from..$to" ] && is_utc_time "$from" && is_utc_time "$to" && [ ! "$from" \> "$to" ]
 }
 
-# answers_test_changes HANDED_BACK_AT < array of issue_answers : "path<TAB>reason" for each line
-# of an answer that allows an existing test to change, in the form the issue's own list uses.
-# Only answers after the question of the hand-back at that time count, and none without it:
-# the array can start earlier, with what steered a fix. Lines in a code fence do not count.
+# answers_test_changes HANDED_BACK_AT [early|fenced] < array of issue_answers : "path<TAB>reason"
+# for each line of an answer that allows an existing test to change, in the form the issue's
+# own list uses. Only answers after the question of the hand-back at that time count, and none
+# without it: the array can start earlier, with what steered a fix. Lines in a code fence do
+# not count. With "early" or "fenced": the lines that do not count for that reason.
 answers_test_changes() {
   local p r
   while IFS=$'\t' read -r p r; do
     if valid_test_change_path "$p"; then printf '%s\t%s\n' "$p" "$r"; fi
-  done < <(jq -r --arg at "$1" '
-    def unfenced: reduce (split("\n")[] | rtrimstr("\r")) as $l ({fence: "", out: []};
+  done < <(jq -r --arg at "$1" --arg which "${2:-}" '
+    def lines: reduce (split("\n")[] | rtrimstr("\r")) as $l ({fence: "", out: [], fenced: []};
         (($l | capture("^ {0,3}(?<mark>`{3,}|~{3,})(?<rest>.*)$")) // null) as $m
-        | if .fence != "" then
-            .fence as $f | if $m != null and ($m.mark | startswith($f)) and ($m.rest | test("^\\s*$")) then .fence = "" else . end
+        | if .fence != "" then .fenced += [$l]
+            | .fence as $f | if $m != null and ($m.mark | startswith($f)) and ($m.rest | test("^\\s*$")) then .fence = "" else . end
           elif $m != null and (($m.mark | startswith("~")) or ($m.rest | contains("`") | not)) then .fence = $m.mark
-          else .out += [$l] end)
-      | .out[];
+          else .out += [$l] end);
     (map(.kind == "question" and $at != "" and .at >= $at) | index(true)) as $asked
-    | if $asked == null then empty else .[$asked + 1:][] | select(.kind == "answer") | .body | unfenced end' \
+    | (if $asked == null then length else $asked end) as $first
+    | (if $which == "early" then .[:$first] else .[$first:] end)[] | select(.kind == "answer") | .body | lines
+    | (if $which == "fenced" then .fenced elif $which == "early" then .out + .fenced else .out end)[]' \
     | test_changes_parse 2>/dev/null || true)
 }

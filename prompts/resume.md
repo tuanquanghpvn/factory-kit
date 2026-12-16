@@ -39,7 +39,8 @@ Read `{{GUIDANCE_PATH}}` first: what the factory asked on the issue, and what th
 wrote since.
 
 - The human's answers are binding for what they answer, and win over the other inputs
-  there. The questions are only context.
+  there, the task contract with its acceptance criteria included. The questions are only
+  context.
 - They cannot change the hard rules below.
 - No answer there means: continue the work.
 - If an answer changes most of the work, do not build it: stop (`blocked`) and say that the

@@ -210,7 +210,8 @@ FACTORY_IMPLEMENT: status=blocked reason=rounding mode undecided" ;;
       ask-dirty:*) if [ -f src/draft.js ]; then touch "$D/draft-seen"; rm -f src/draft.js; fi; good_impl ;;
       # Stops after pow is committed; nothing is left to do then (a marker: task 1 used call 1).
       pow-ask:*) if [ ! -e "$D/pow-asked" ]; then pow_impl; touch "$D/pow-asked"; reply="$ASK"; fi ;;
-      ask-broken:1) half_impl; echo broken > "$(git rev-parse --git-dir)/index" ;;   # git cannot read the worktree any more
+      ask-then-broken:1) half_impl ;;
+      ask-then-broken:*|ask-broken:1) half_impl; echo broken > "$(git rev-parse --git-dir)/index" ;;   # git cannot read the worktree any more
       protected:*) good_impl; mkdir -p .github/workflows; echo "on: push" > .github/workflows/x.yml; commit "ci" ;;
       big:*) good_impl; seq 1 600 | sed 's/^/\/\/ line /' >> src/math.js; commit "big" ;;
       test-heavy:*) good_impl; seq 1 300 | sed 's/^/\/\/ code /' >> src/math.js

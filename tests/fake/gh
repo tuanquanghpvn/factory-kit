@@ -76,7 +76,7 @@ case "$1 ${2:-}" in
     label="$(opt label "$@")"; st="$(opt state "$@" || echo open)"
     jq --arg l "$label" --arg st "$st" '[.[] | select(($st == "all") or (.state | ascii_downcase) == $st)
        | select([.labels[].name] | index($l) != null)
-       | {number, title, createdAt, updatedAt, body, state}]' "$I" ;;
+       | {number, title, url, createdAt, updatedAt, body, state}]' "$I" ;;
   "issue view")
     jq --argjson n "$3" 'map(select(.number == $n))[0]
        | {number, title, body, author, labels, state, url, comments: (.comments // [])}' "$I" ;;

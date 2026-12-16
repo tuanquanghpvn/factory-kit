@@ -64,7 +64,7 @@ printf '\nOn this machine\n'
 
 list "$LABEL_REVIEW"     "Draft PRs waiting for your review"
 list "$LABEL_FIX_REVIEW" "Bug root causes waiting for your approval (put ready-to-implement back to approve)"
-list "$LABEL_NEEDS_INFO" "Handed back to you" "$(questions_json "" || echo '[]')"
+list "$LABEL_NEEDS_INFO" "Handed back to you" "$(questions_json "" || { log "could not read the open questions on GitHub"; echo '[]'; })"
 list "$LABEL_CHANGES"    "Review changes requested (the factory will address them, before new work)"
 list "$LABEL_PROGRESS"   "In progress"
 list "$LABEL_READY"      "Ready to run"
