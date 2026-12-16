@@ -42,19 +42,21 @@ require_setup
 if superpowers_locate; then SPH="superpowers ${SP_VERSION:-unknown}"; else SPH="superpowers NOT FOUND (claude plugin install $SP_DEPENDENCY)"; fi
 printf 'Factory %s · %s · %s\n\n' "$(kit_version)" "$FACTORY_REPO_KEY" "$SPH"
 
-list() { # label heading
+list() { # label heading [questions, as questions_json gives them: each goes under its issue]
   local rows
   rows="$(gh issue list --state open --label "$1" --limit 100 --json number,title,updatedAt \
-    | jq -r 'sort_by(.updatedAt) | .[] | "  #\(.number)  \(.title)  (updated \(.updatedAt[0:10]))"')"
-  printf '\n%s (%s)\n' "$2" "$(printf '%s' "$rows" | grep -c . || true)"
+    | jq -r --argjson q "${3:-[]}" --arg c "$(fcmd factory-batch) answer" "$JQ_QUESTION"'
+        sort_by(.updatedAt) | .[] | .number as $n | "  #\($n)  \(.title)  (updated \(.updatedAt[0:10]))",
+        ($q[] | select(.issue == $n) | question_lines($c))')"
+  printf '\n%s (%s)\n' "$2" "$(printf '%s' "$rows" | grep -c '^  #' || true)"
   [ -n "$rows" ] && printf '%s\n' "$rows"
   return 0
 }
 
 
-REVIEW=$(( $(gh_count_label "$LABEL_REVIEW") + $(gh_count_label "$LABEL_FIX_REVIEW") ))
+REVIEW="$(decisions_waiting)"
 printf 'Decisions waiting for you: %s / %s' "$REVIEW" "$MAX_REVIEW"
-[ "$REVIEW" -ge "$MAX_REVIEW" ] && printf '  <- FULL: factory-run will refuse to start'
+[ "$REVIEW" -ge "$MAX_REVIEW" ] && printf '  <- FULL: no new work starts (review changes and answered issues still do)'
 printf '\n'
 
 printf '\nOn this machine\n'
@@ -62,7 +64,7 @@ printf '\nOn this machine\n'
 
 list "$LABEL_REVIEW"     "Draft PRs waiting for your review"
 list "$LABEL_FIX_REVIEW" "Bug root causes waiting for your approval (put ready-to-implement back to approve)"
-list "$LABEL_NEEDS_INFO" "Handed back to you"
+list "$LABEL_NEEDS_INFO" "Handed back to you" "$(questions_json "" || { log "could not read the open questions on GitHub"; echo '[]'; })"
 list "$LABEL_CHANGES"    "Review changes requested (the factory will address them, before new work)"
 list "$LABEL_PROGRESS"   "In progress"
 list "$LABEL_READY"      "Ready to run"

@@ -57,8 +57,9 @@ if [ "$LIVE" -eq 1 ] && command -v gh >/dev/null 2>&1 && gh auth status >/dev/nu
     --argjson chg "$(gh_issue_numbers_with_label "$LABEL_CHANGES" | nums)" \
     --argjson rdy "$(gh_issue_numbers_with_label "$LABEL_READY" | nums)" \
     --argjson inf "$(gh_issue_numbers_with_label "$LABEL_NEEDS_INFO" | nums)" \
+    --argjson qst "$(open_questions | nums)" \
     --argjson bat "$("$KIT/bin/factory-batch" status --json 2>/dev/null || echo '{"running": [], "batch": null}')" \
-    '{prs: $prs, root_causes: $rcs, changes: $chg, ready: $rdy, needs_info: $inf,
+    '{prs: $prs, root_causes: $rcs, changes: $chg, ready: $rdy, needs_info: $inf, questions: $qst,
       running: ($bat.running // []), queued: ($bat.batch.queued // []),
       batch_state: ($bat.batch.state // null)}')"
 fi
@@ -144,12 +145,12 @@ jq -r '
   | "Factory · \($s.repo) · " + (if $s.period.since == null then "all time" elif $s.period.days then "last \($s.period.days) days (since \($s.period.since))" else "since \($s.period.since)" end),
     "",
     (if $s.now then
-      ($s.now.prs | length) as $np | ($s.now.root_causes | length) as $nr
+      ($s.now.prs | length) as $np | ($s.now.root_causes | length) as $nr | ($s.now.questions | length) as $nq
       | "Now",
         (if ($s.now.running | length) == 0 then "  Running                   nothing"
          else ($s.now.running[] | "  Running                   #\(.issue) \(.title // "" | .[0:34]) · \(.stage // "starting") (\(dur(.stage_elapsed_s)))") end),
         (if ($s.now.queued | length) > 0 then "  Queued                    \(issues($s.now.queued))" else empty end),
-        "  Waiting for you           \(bar($np + $nr; $s.max_review; 10))  \($np + $nr) / \($s.max_review)  (draft PRs: \(issues($s.now.prs)) · root causes: \(issues($s.now.root_causes)))",
+        "  Waiting for you           \(bar($np + $nr + $nq; $s.max_review; 10))  \($np + $nr + $nq) / \($s.max_review)  (draft PRs: \(issues($s.now.prs)) · root causes: \(issues($s.now.root_causes)) · questions: \(issues($s.now.questions)))",
         "  Ready \(($s.now.ready | length)) · review changes \(($s.now.changes | length)) · handed back \(($s.now.needs_info | length))",
         ""
      else empty end),
@@ -188,7 +189,7 @@ jq -r '
        (if $s.now and ($s.now.needs_info | length) > 0 then
           "Handed back to you: \(issues($s.now.needs_info)) (read the factory comment on each)" else empty end),
        (if $s.now and ($s.now.ready | length) > 0 and ($s.now.running | length) == 0
-           and (($s.now.prs | length) + ($s.now.root_causes | length)) < $s.max_review then
+           and (($s.now.prs | length) + ($s.now.root_causes | length) + ($s.now.questions | length)) < $s.max_review then
           "\($s.now.ready | length) ready to run: /factory:run N, or /factory:loop start" else empty end),
        (if $s.runs_since_review >= $s.remind_after then
           "\($s.runs_since_review) runs since " + (if $s.last_review then "the review of \($s.last_review)" else "the start, never reviewed" end) + ": /factory:improve" else empty end),

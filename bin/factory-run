@@ -1,19 +1,23 @@
 #!/usr/bin/env bash
 # factory-run - take ONE ready issue to its next stop, on this machine.
 #
-#   factory-run                 # oldest issue labeled factory:ready-to-implement
+#   factory-run                 # review changes first, then saved work that is ready
+#                               # again, then the oldest issue labeled
+#                               # factory:ready-to-implement that can run now
 #   factory-run 42              # a specific issue
 #   factory-run --dry-run [42]  # validate and show what would happen; change nothing
 #
 # Feature (created with factory-feature):
 #   implement the approved plan -> checks -> fresh verifier -> draft PR "feat: ..."
+#   Handed back to you, it keeps its worktree: answer on the issue, put
+#   factory:ready-to-implement back, and the next run continues where it stopped.
 # Bug (created with factory-bug), two phases:
 #   investigate  failing regression test + root cause report. With
 #                BUG_FIX_REVIEW=human it stops here: the report is posted and the
 #                issue waits in factory:fix-review until you put
 #                factory:ready-to-implement back (that is the approval).
 #   fix          fix at the root cause with the regression test locked -> checks ->
-#                fresh verifier -> draft PR "fix: ..."
+#                fresh verifier -> draft PR "fix: ...". Handed back, it continues like a feature.
 # Review (an open draft PR whose issue you labeled factory:changes-requested):
 #   address your review comments on the same branch with
 #   superpowers:receiving-code-review -> checks -> fresh verifier -> push to the PR
@@ -53,7 +57,7 @@ unset REVIEW_CHECKLIST
 while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run) DRY=1; shift ;;
-    -h|--help) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     ''|*[!0-9]*) die "unknown argument: $1" ;;
     *) ISSUE="$1"; shift ;;
   esac
@@ -144,11 +148,14 @@ finalize_run() { # exit code
 
 # A failure must leave things tidy:
 #   STAGE=local    only a fresh local worktree/branch exist -> remove them
+#   STAGE=remade   a saved branch got its worktree back      -> remove the worktree only
 #   STAGE=claimed  GitHub shows the claim                    -> hand the issue back
 STAGE=none
 LOCKED_BY_ME=0
 STOPPED=0
 ACTIVE=""
+# What a hand-back says and saves (park_claimed); on_exit may need them at any moment.
+QUESTION=""; FEEDBACK=""; HANDBACK_REASON=""; HANDBACK_SUMMARY=""; SESSION=""; SESSION_ID=""; IMPL_BASE=""
 on_exit() {
   local rc=$?
   # A second stop signal must not cut the hand-back short (the gh calls below inherit this).
@@ -156,6 +163,7 @@ on_exit() {
   if [ "$rc" -ne 0 ]; then
     case "$STAGE" in
       local)   log "cleaning up local worktree and branch"; cleanup_local ;;
+      remade)  git worktree remove --force "$WT" >/dev/null 2>&1 || true ;;
       claimed)
         if [ "$STOPPED" -eq 1 ]; then
           park_claimed "Stopped by you while it was working (factory batch stop --now). The worktree and branch are kept." stopped_by_user
@@ -166,7 +174,7 @@ on_exit() {
   fi
   # Stopped before the claim: nothing was written to GitHub, the issue is still ready.
   [ "$STOPPED" -eq 1 ] && outcome stopped stopped_by_user "stopped before the issue was claimed; it is still ready"
-  [ "$LOCKED_BY_ME" -eq 1 ] && rmdir "$LOCK" 2>/dev/null
+  [ "$LOCKED_BY_ME" -eq 1 ] && rm -rf "$LOCK"
   [ -n "$ACTIVE" ] && rm -f "$ACTIVE"
   finalize_run "$rc"
   return 0
@@ -208,19 +216,24 @@ fi
 
 # --------------------------------------------------------------------------
 step "1. back-pressure"
-PENDING=$(( $(gh_count_label "$LABEL_REVIEW") + $(gh_count_label "$LABEL_FIX_REVIEW") ))
-log "decisions waiting for you (PRs + bug root causes): $PENDING (limit $MAX_REVIEW)"
-# Review changes you asked for finish work already in flight: they go first, and the
-# limit does not hold them back.
+PENDING="$(decisions_waiting)"
+log "decisions waiting for you (PRs, bug root causes, open questions): $PENDING (limit $MAX_REVIEW)"
+# Review changes you asked for, then saved work that is ready again, finish work already in
+# flight: they go first, and the limit does not hold them back.
 [ -n "$ISSUE" ] || ISSUE="$(gh_issue_numbers_with_label "$LABEL_CHANGES" | awk 'NR == 1')"
-IS_REVISION=0
-if [ -n "$ISSUE" ] && gh issue view "$ISSUE" --json labels > "$RUN_DIR/labels-pick.json" 2>/dev/null \
-   && gh_issue_has_label "$RUN_DIR/labels-pick.json" "$LABEL_CHANGES"; then
-  IS_REVISION=1
-  log "#$ISSUE: you requested changes on its PR; that goes first and is not held back by the limit"
+[ -n "$ISSUE" ] || ISSUE="$(resumable_ready | awk 'NR == 1')"
+FINISHES_WORK=0
+if [ -n "$ISSUE" ] && gh issue view "$ISSUE" --json labels > "$RUN_DIR/labels-pick.json" 2>/dev/null; then
+  if gh_issue_has_label "$RUN_DIR/labels-pick.json" "$LABEL_CHANGES"; then
+    FINISHES_WORK=1
+    log "#$ISSUE: you requested changes on its PR; that goes first and is not held back by the limit"
+  elif gh_issue_has_label "$RUN_DIR/labels-pick.json" "$LABEL_READY" && resume_env "$ISSUE" >/dev/null; then
+    FINISHES_WORK=1
+    log "#$ISSUE: its saved work continues; that goes before new work and is not held back by the limit"
+  fi
 fi
-if [ "$PENDING" -ge "$MAX_REVIEW" ] && [ "$IS_REVISION" -eq 0 ]; then
-  log "too many decisions are waiting for you. Review PRs or approve root causes first; producing more is not progress."
+if [ "$PENDING" -ge "$MAX_REVIEW" ] && [ "$FINISHES_WORK" -eq 0 ]; then
+  log "too many decisions are waiting for you. Review PRs, approve root causes or answer questions first; producing more is not progress."
   notify "Factory stopped" "Decisions waiting: $PENDING/$MAX_REVIEW"
   outcome queue_full back_pressure "$PENDING decisions waiting, limit $MAX_REVIEW"
   exit 3
@@ -228,6 +241,8 @@ fi
 
 # --------------------------------------------------------------------------
 step "2. pick"
+[ -n "$ISSUE" ] || ISSUE="$(runnable_ready_issues | awk 'NR == 1')"
+# None can run: the oldest ready one says why (exit 4 or 8).
 [ -n "$ISSUE" ] || ISSUE="$(gh_issue_numbers_with_label "$LABEL_READY" | awk 'NR == 1')"
 if [ -z "$ISSUE" ]; then log "nothing labeled $LABEL_READY"; outcome nothing_to_do none ""; exit 0; fi
 # Visible to factory-batch status and factory-status while this run works on the issue.
@@ -259,15 +274,51 @@ EDITOR_LOGIN="$(gh_issue_editor "$ISSUE")"
 if [ -n "$EDITOR_LOGIN" ] && ! word_in_list "$EDITOR_LOGIN" "$ALLOWED_AUTHORS"; then
   log "#$ISSUE was last edited by '$EDITOR_LOGIN', who is not in ALLOWED_AUTHORS. Refusing."; outcome refused untrusted_editor "$EDITOR_LOGIN"; exit 6
 fi
+# Comments become instructions too: from here on the file holds only those that count.
+trusted_comments "$RUN_DIR/issue.json" || { log "could not read who edited a comment on #$ISSUE, so nothing was started. Run it again."; exit 1; }
+
+# back_to_human LABEL : the issue goes from LABEL to needs-info. run.json says so only when
+# GitHub took the label.
+back_to_human() {
+  if gh_set_label "$ISSUE" "$1" "$LABEL_NEEDS_INFO"; then rj '.back_to_human = true' || true; fi
+}
+
+# write_refused REASON : when this issue has saved work, `refused` next to it says that it
+# did not continue: the run id, then the reason.
+write_refused() {
+  local f
+  f="$(resume_env "$ISSUE")" || return 0
+  f="$(dirname "$f")/refused"
+  { printf '%s\n%s\n' "$RUN_ID" "$1" > "$f.tmp" && mv -f "$f.tmp" "$f"; } || log "could not write $f"
+}
 
 park_unclaimed() { # reason [category]
   log "parking #$ISSUE: $1"
   outcome invalid_issue "${2:-invalid_issue}" "$1"
   [ "$DRY" -eq 1 ] && exit 6
+  write_refused "$1"
   printf '<!-- factory-invalid:v1 -->\n**Factory could not start this issue.**\n\n%s\n\nFix the issue (or recreate it with `%s` or `%s`), then put the `%s` label back.\n\n<sub>run %s</sub>\n' \
     "$1" "$(fcmd factory-feature)" "$(fcmd factory-bug)" "$LABEL_READY" "$RUN_ID" > "$RUN_DIR/park.md"
   gh issue comment "$ISSUE" --body-file "$RUN_DIR/park.md" >/dev/null || true
-  gh_set_label "$ISSUE" "$LABEL_READY" "$LABEL_NEEDS_INFO" || true
+  back_to_human "$LABEL_READY"
+  exit 6
+}
+
+# refuse_resume REASON(markdown) CATEGORY : the saved work cannot continue. Nothing is
+# claimed and the state stays, with the refusal next to it. The issue says why, and is no
+# longer ready, or the loop would try it again at every check. The label goes first, as in
+# park_claimed.
+refuse_resume() {
+  local reason
+  reason="$(printf '%s\n' "$1" | scrub_secrets)"   # it may hold a command and its output
+  log "#$ISSUE cannot continue: $reason"
+  outcome refused "$2" "$reason"
+  [ "$DRY" -eq 1 ] && exit 6
+  write_refused "$reason"
+  back_to_human "$LABEL_READY"
+  printf '<!-- factory-resume-refused:v1 -->\n**Factory could not continue this issue.**\n\n%s\n\n<sub>run %s</sub>\n' \
+    "$reason" "$RUN_ID" > "$RUN_DIR/refused.md"
+  gh issue comment "$ISSUE" --body-file "$RUN_DIR/refused.md" >/dev/null || true
   exit 6
 }
 
@@ -319,7 +370,7 @@ GOT_HASH="$(content_hash_of_body "$KIND" "$RUN_DIR/body.md")"
 [ -n "$DONE_WHEN" ] || park_unclaimed "done_when is empty."
 
 # Existing tests the human allowed this issue to change ("path<TAB>reason" lines).
-TEST_CHANGES=""; TEST_CHANGE_PATHS=""
+TEST_CHANGES=""; TEST_CHANGE_PATHS=""; TEST_CHANGES_FROM="the approved issue"
 if has_block "$TESTS_BEGIN" "$TESTS_END" < "$RUN_DIR/body.md"; then
   extract_block "$TESTS_BEGIN" "$TESTS_END" < "$RUN_DIR/body.md" | test_changes_parse > "$RUN_DIR/test-changes.tsv" 2> "$RUN_DIR/test-changes.err" \
     || park_unclaimed "The \"Tests that may change\" list must hold only lines of the form - \`path\`: reason ($(head -n 1 "$RUN_DIR/test-changes.err"))." invalid_test_changes
@@ -340,6 +391,9 @@ BUG_DIR="$ST/bugs/$ISSUE"
 LOCK="$ST/bugs/$ISSUE.lock"
 ROOTCAUSE_STATUS=""; LOCKED_TESTS=""; REPRO_LINE=""; REVIEW_NOTE=""
 RESUME=0; INVESTIGATE_BASE=""; PREVIOUS_NOTE=""   # RESUME=1: continue a handed-back investigation
+HANDED_BACK_AT=""   # GitHub's time of the first hand-back: only an answer after it can allow a test to change
+ASKED_RUN=""; ASKED_AT=""   # a bug's first hand-back in its investigation: its answers count for the fix too
+RESUME_BUILD=0; ANSWERS="[]"; ANSWERS_FROM=""; PARKED_TREE=""; TREE_NOTE=""   # RESUME_BUILD=1: continue a handed-back build
 TRUNK="$BASE"; STACKED_ON=""; STACKED_PR=""   # a stacked PR builds on another one's branch
 TASK_ID="${TASK_ID:-}"; DEPENDS_ON="${DEPENDS_ON:-}"; CONTRACT_PATH="${CONTRACT_PATH:-}"
 CONTRACT_NOTE=""; CONTRACT_LINE=""
@@ -396,6 +450,30 @@ gather_review() {
     | sort_by(.at) | to_entries | map(.value + {id: "R\(.key + 1)"})' > "$RUN_DIR/review-items.json"
 }
 
+# load_parked [AT] : the saved state of a handed-back feature or fix, to continue it on the
+# base it was built on, whatever its dependencies and the configuration say now. Answers
+# count from AT, or from its first hand-back.
+load_parked() {
+  # shellcheck source=/dev/null
+  . "$ST/parked/$ISSUE/state.env"   # PARKED_* FIRST_* SAVED_*, see save_parked
+  RESUME_BUILD=1
+  BASE="$SAVED_BASE"; TRUNK="$SAVED_TRUNK"; STACKED_ON="$SAVED_STACKED_ON"; STACKED_PR="$SAVED_STACKED_PR"
+  SPEC_IN_PR="$SAVED_SPEC_IN_PR"
+  ANSWERS_FROM="$(answers_from "$RUN_DIR/issue.json" "$FIRST_RUN" "${1:-$FIRST_AT}")"
+  ANSWERS="$(issue_answers "$RUN_DIR/issue.json" "" "$ANSWERS_FROM")"
+  # Not ANSWERS_FROM: that can be the time of the root cause, or from a clock that is behind.
+  HANDED_BACK_AT="${SAVED_HANDED_BACK_AT:-$(handback_at "$RUN_DIR/issue.json" "$PARKED_RUN")}"
+}
+
+# answers_of_investigation : answers count from the first hand-back of the bug's investigation.
+# HANDED_BACK_AT stays that of the fix, so they allow no test to change.
+answers_of_investigation() {
+  local from
+  from="$(answers_from "$RUN_DIR/issue.json" "$ASKED_RUN" "$ASKED_AT")"
+  if [ -z "$ANSWERS_FROM" ] || [ "$from" \< "$ANSWERS_FROM" ]; then ANSWERS_FROM="$from"; fi
+  ANSWERS="$(issue_answers "$RUN_DIR/issue.json" "" "$ANSWERS_FROM")"
+}
+
 if [ "$REVIEW_MODE" -eq 1 ]; then
   PHASE=review
   if [ "$KIND" = feature ]; then BRANCH="${FEATURE_BRANCH_PREFIX}${ISSUE}"; WT="$FACTORY_WORKTREES/feat-$ISSUE"
@@ -425,6 +503,15 @@ if [ "$REVIEW_MODE" -eq 1 ]; then
   [ -z "$PR_BASE_REF" ] || BASE="$PR_BASE_REF"
   MARK_TRUNK="$(printf '%s' "$PR_MARK" | sed -n 's/.* trunk=\([^ ]*\) .*/\1/p')"; [ -z "$MARK_TRUNK" ] || TRUNK="$MARK_TRUNK"
   STACKED_ON="$(printf '%s' "$PR_MARK" | sed -n 's/.* stacked_on=\([^ ]*\) .*/\1/p')"
+  # What the human answered while the PR was built: the same range is read again.
+  MARK_ANSWERS="$(printf '%s' "$PR_MARK" | sed -n 's/.* answers=\([^ ]*\) .*/\1/p')"
+  if valid_answers_range "$MARK_ANSWERS"; then
+    ANSWERS="$(issue_answers "$RUN_DIR/issue.json" "" "${MARK_ANSWERS%%..*}" "${MARK_ANSWERS##*..}")"
+    HANDED_BACK_AT="$(printf '%s' "$PR_MARK" | sed -n 's/.* handed_back=\([^ ]*\) .*/\1/p')"
+    is_utc_time "$HANDED_BACK_AT" || HANDED_BACK_AT=""
+  elif [ -n "$MARK_ANSWERS" ]; then
+    log "ignored in the PR's factory marker: answers=$MARK_ANSWERS is not a range of two times, so this round gets no earlier answers"
+  fi
   SINCE="$(gh_last_labeled "$ISSUE" "$LABEL_REVIEW")"; SINCE="${SINCE#*$'\t'}"
   [ -n "$SINCE" ] || SINCE="$(jq -r '.[0].createdAt' "$RUN_DIR/pr.json")"
   gather_review "$SINCE"
@@ -444,9 +531,11 @@ if [ "$REVIEW_MODE" -eq 1 ]; then
 elif [ "$KIND" = feature ]; then
   PHASE=feature
   BRANCH="${FEATURE_BRANCH_PREFIX}${ISSUE}"; WT="$FACTORY_WORKTREES/feat-$ISSUE"
+  if [ -f "$ST/parked/$ISSUE/state.env" ]; then
+    load_parked
   # The tasks it depends on: merged (build on the trunk), an open PR (build on top of
   # it: a stacked PR), or not ready (wait; nothing is claimed).
-  if [ -n "$DEPENDS_ON" ]; then
+  elif [ -n "$DEPENDS_ON" ]; then
     dependency_state "$DEPENDS_ON"
     case "$DEP_STATE" in
       wait)
@@ -463,25 +552,42 @@ else
   BRANCH="${BUG_BRANCH_PREFIX}${ISSUE}"; WT="$FACTORY_WORKTREES/fix-$ISSUE"
   if [ -f "$BUG_DIR/state.env" ]; then
     # shellcheck source=/dev/null
-    . "$BUG_DIR/state.env"   # INVESTIGATED_SHA INVESTIGATED_AT INVESTIGATE_BASE SAVED_BASE_SHA LOCKED_TESTS REPRO_LINE
+    . "$BUG_DIR/state.env"   # INVESTIGATED_SHA INVESTIGATED_AT INVESTIGATE_BASE SAVED_BASE_SHA LOCKED_TESTS REPRO_LINE ASKED_*
+    APPROVED_SINCE="$INVESTIGATED_AT"
+    if [ -f "$ST/parked/$ISSUE/state.env" ]; then
+      # The fix was handed back. What steered it before that stays in, so answers count from
+      # the root cause; with this Mac's clock ahead, from GitHub's time of the hand-back.
+      load_parked "$INVESTIGATED_AT"
+      APPROVED_SINCE="$ANSWERS_FROM"
+    fi
+    # Only now: an answer in the investigation is no approval of the root cause it led to.
+    if [ -n "$ASKED_AT" ]; then answers_of_investigation; fi
     # The approval is you putting the ready label back after the investigation.
     LAST="$(gh_last_labeled "$ISSUE" "$LABEL_READY")"
     APPROVER="${LAST%%$'\t'*}"; APPROVED_AT="${LAST#*$'\t'}"
-    if [ -n "$LAST" ] && [ "$APPROVED_AT" \> "$INVESTIGATED_AT" ] && word_in_list "$APPROVER" "$ALLOWED_AUTHORS"; then
-      PHASE=fix; ROOTCAUSE_STATUS="approved by @$APPROVER"
+    if [ -n "$LAST" ] && [ "$APPROVED_AT" \> "$APPROVED_SINCE" ] && word_in_list "$APPROVER" "$ALLOWED_AUTHORS"; then
+      # Putting back a fix that stopped answers it; who approved the root cause stays as it was.
+      PHASE=fix; ROOTCAUSE_STATUS="${SAVED_ROOTCAUSE_STATUS:-approved by @$APPROVER}"
     else
-      log "#$ISSUE was investigated at $INVESTIGATED_AT, but $LABEL_READY was not put back by someone in ALLOWED_AUTHORS since. Refusing."
+      if [ -z "$LAST" ]; then WHY="GitHub does not say who put it back"
+      elif ! word_in_list "$APPROVER" "$ALLOWED_AUTHORS"; then WHY="it was put back by \`$APPROVER\`, who is not in \`ALLOWED_AUTHORS\`, at $APPROVED_AT"
+      else WHY="it was put back by \`$APPROVER\` at $APPROVED_AT, before the factory stopped for you ($APPROVED_SINCE)"; fi
+      [ "$RESUME_BUILD" -eq 0 ] \
+        || refuse_resume "A fix continues only after someone in \`ALLOWED_AUTHORS\` has put \`$LABEL_READY\` back, and $WHY. To continue, someone in \`ALLOWED_AUTHORS\` puts it back." approval_missing
+      log "#$ISSUE was investigated at $INVESTIGATED_AT, but $LABEL_READY was not put back by someone in ALLOWED_AUTHORS since: $WHY. Refusing."
       outcome refused approval_missing "ready label not re-applied by an allowed user"
       exit 6
     fi
   elif [ -f "$BUG_DIR/investigation.env" ] && git show-ref --verify --quiet "refs/heads/$BRANCH"; then
     # shellcheck source=/dev/null
-    . "$BUG_DIR/investigation.env"   # PARKED_SHA PARKED_AT PARKED_RUN INVESTIGATE_BASE SAVED_BASE_SHA
+    . "$BUG_DIR/investigation.env"   # PARKED_SHA PARKED_AT PARKED_RUN INVESTIGATE_BASE SAVED_BASE_SHA FIRST_*
+    ASKED_RUN="${FIRST_RUN:-$PARKED_RUN}"   # an older version saved no FIRST_*
+    ASKED_AT="$(answers_from "$RUN_DIR/issue.json" "$ASKED_RUN" "${FIRST_AT:-$PARKED_AT}")"
     PHASE=investigate; RESUME=1
   else
     if [ -f "$BUG_DIR/investigation.env" ]; then
       log "the branch $BRANCH of the handed-back investigation is gone: investigating from the start"
-      [ "$DRY" -eq 1 ] || rm -f "$BUG_DIR/investigation.env"
+      [ "$DRY" -eq 1 ] || rm -f "$BUG_DIR/investigation.env" "$BUG_DIR/question.md" "$BUG_DIR/reason.md" "$BUG_DIR/summary.md" "$BUG_DIR/refused"
     fi
     PHASE=investigate
   fi
@@ -494,14 +600,48 @@ log "kind: $KIND | phase: $PHASE | done_when: $DONE_WHEN"
 log "gate: $GATE_LEVEL | execution: $EXECUTION | base: $BASE | branch: $BRANCH"
 [ "$KIND" = feature ] && log "spec: $SPEC_PATH | plan: $PLAN_PATH"
 [ "$RESUME" -eq 1 ] && log "resumes the investigation handed back at $PARKED_AT (run $PARKED_RUN)"
+[ "$RESUME_BUILD" -eq 1 ] && log "continues the work handed back at $PARKED_AT (run $PARKED_RUN, $PARKED_REASON)"
 [ "$PHASE" = fix ] && log "root cause $ROOTCAUSE_STATUS | locked regression tests: $(printf '%s' "$LOCKED_TESTS" | tr '\n' ' ')"
 [ "$PHASE" = review ] && rj --arg url "$PR_URL" --argjson n "$REVIEW_COUNT" '.pr_url = $url | .review = {items: $n}'
 true
 
+# Saved work continues only for the approved content it was built from, and a question needs
+# its answer. Its worktree is compared once the lock is taken (open_parked_worktree).
+if [ "$RESUME_BUILD" -eq 1 ]; then
+  [ "$SAVED_HASH" = "$WANT_HASH" ] \
+    || refuse_resume "The approved content is not the one this work was built from. To build the new one, start over: \`$(fcmd factory-release) $ISSUE --to ready\`." content_changed
+  case "$PARKED_REASON" in agent_blocked*)
+    # It would only ask again. An answer from before its last question does not count.
+    issue_answers "$RUN_DIR/issue.json" "$PARKED_RUN" "$PARKED_AT" | jq -e 'any(.kind == "answer")' >/dev/null \
+      || refuse_resume "The agent stopped with a question, and nobody in \`ALLOWED_AUTHORS\` has answered it since.$LEFT_OUT Answer in a comment on this issue, then put \`$LABEL_READY\` back. To start over: \`$(fcmd factory-release) $ISSUE --to ready\`." no_answer ;;
+  esac
+fi
+
+# open_pr : the open pull request of $BRANCH in this repository, as JSON, or nothing. A fork
+# can have a branch of the same name.
+open_pr() {
+  gh pr list --head "$BRANCH" --state open --json number,url,body,headRefOid,isCrossRepository \
+    | jq -c 'map(select(.isCrossRepository | not))[0] // empty'
+}
+
+# The run before may have ended just after it opened the pull request. When that holds the
+# commit the work stopped at, nothing is left for an agent: this run only finishes
+# (FINISH_PR=1). Not when the agent had a question: then the answer still has to go in.
+FINISH_PR=0
+if [ "$RESUME_BUILD" -eq 1 ]; then
+  OPEN_PR="$(open_pr)" || { log "could not read whether $BRANCH has an open pull request, so nothing was started. Run it again."; exit 1; }
+  case "$PARKED_REASON" in agent_blocked*) OPEN_PR="" ;; esac
+  if [ -n "$OPEN_PR" ] && [ "${PARKED_TREE:-$(sha256_stdin < /dev/null)}" = "$(sha256_stdin < /dev/null)" ] \
+     && jq -e --arg sha "$PARKED_SHA" '.headRefOid == $sha and (.body // "" | contains("<!-- factory-pr:v1 "))' <<<"$OPEN_PR" >/dev/null; then
+    FINISH_PR=1; PR_URL="$(jq -r .url <<<"$OPEN_PR")"
+    log "its pull request is open already and holds this work: $PR_URL. Only what was left is done, without an agent"
+  fi
+fi
+
 # --------------------------------------------------------------------------
 # Read-only tools: never on a public repository unless you said so, and only
 # with working credentials (an expired SSO login stops here, before any claim).
-if tools_configured; then
+if [ "$FINISH_PR" -eq 0 ] && tools_configured; then
   VIS="$(gh_repo_visibility)"
   if [ "$VIS" = PUBLIC ] && [ "$ALLOW_TOOLS_ON_PUBLIC_REPO" != true ]; then
     log "this repository is PUBLIC and read-only production tools are configured: what the runner posts (scrubbed, but pattern-based) would be public. Set ALLOW_TOOLS_ON_PUBLIC_REPO=true to accept that, or clear the tools."
@@ -520,7 +660,7 @@ if [ "$DRY" -eq 1 ]; then log "dry run: issue is valid; next phase would be '$PH
 # Claude Code must start here before anything is claimed: otherwise the first agent
 # fails after the claim and the issue needs a manual release. factory-batch checks
 # once per batch and tells its runs (FACTORY_CLAUDE_CHECKED=1).
-if [ "$CLAUDE_PREFLIGHT" = true ] && [ "${FACTORY_CLAUDE_CHECKED:-}" != 1 ]; then
+if [ "$FINISH_PR" -eq 0 ] && [ "$CLAUDE_PREFLIGHT" = true ] && [ "${FACTORY_CLAUDE_CHECKED:-}" != 1 ]; then
   if WHY="$(claude_smoke "$RUN_DIR/claude-check.json")"; then
     log "claude check ok"
   else
@@ -537,40 +677,116 @@ cleanup_local() {
   git branch -D "$BRANCH" >/dev/null 2>&1 || true
 }
 
-# save_investigation : where a handed-back investigation continues (see RESUME).
+# handback_question CATEGORY : what to tell the human when no agent asked something.
+handback_question() {
+  case "$1" in
+    check:protected_path|check:investigation_protected_path|check:proposed_fix_protected|check:*too_large)
+      echo "An answer cannot allow this: change the setting or narrow the work. You can still give guidance, or put the label back to continue." ;;
+    budget_exceeded|stopped_by_user|runner_crashed|usage_limit|claude_call_failed)
+      echo "Nothing to decide: put the label back to continue." ;;
+    *) echo "Give guidance on how to go on, or put the label back to continue." ;;
+  esac
+}
+
+# parked_session : the working agent's Claude session. A run stopped inside its first
+# call has it only in that call's stream.
+parked_session() {
+  local s="${SESSION:-$SESSION_ID}" stream
+  if [ -z "$s" ]; then
+    stream="$(ls -t "$RUN_DIR"/implementer-*.stream.jsonl "$RUN_DIR"/fixer-*.stream.jsonl 2>/dev/null | head -n 1 || true)"
+    [ -z "$stream" ] || s="$(jq -n -R -r 'first(inputs | fromjson? | objects | .session_id // empty)' "$stream" 2>/dev/null || true)"
+  fi
+  printf '%s\n' "$s"
+}
+
+# save_handback FILE PHASE CATEGORY KEY=VALUE... : what both kinds of saved state share,
+# plus the given keys, with QUESTION, HANDBACK_REASON and HANDBACK_SUMMARY next to it. The first hand-back's
+# run and time are kept: answers count from there.
+save_handback() {
+  local out="$1" phase="$2" category="$3" dir head tree now first reason; shift 3
+  head="$(git -C "$WT" rev-parse HEAD 2>/dev/null)" || return 1
+  tree="$(worktree_print "$WT")" || return 1
+  now="$(now_utc)"; dir="$(dirname "$out")"
+  # A state saved by an older version has no FIRST_*: its own hand-back is the first known.
+  # shellcheck source=/dev/null
+  first="$(f="$(resume_env "$ISSUE")" || exit 0; unset FIRST_RUN FIRST_AT; . "$f"
+           printf '%s %s' "${FIRST_RUN:-$PARKED_RUN}" "${FIRST_AT:-$PARKED_AT}")"
+  [ -n "$first" ] || first="$RUN_ID $now"
+  mkdir -p "$dir" || return 1
+  printf '%s\n' "$QUESTION" > "$dir/question.md" || return 1
+  # A run that ended before its agent replied keeps the earlier summary, and the earlier
+  # reason: no agent has dealt with the findings in it yet.
+  if [ -n "$HANDBACK_SUMMARY" ] || [ ! -f "$dir/summary.md" ]; then
+    printf '%s\n' "$HANDBACK_SUMMARY" > "$dir/summary.md" || return 1
+  fi
+  if [ -n "$HANDBACK_SUMMARY$FEEDBACK" ] || [ ! -f "$dir/reason.md" ]; then
+    reason="$HANDBACK_REASON"
+    # FEEDBACK that is still set was never answered (see claude_call): it goes along.
+    case "$reason" in *"$FEEDBACK"*) ;; *) reason="$reason"$'\n\nFindings of the round before, not dealt with yet:\n\n'"$FEEDBACK" ;; esac
+    printf '%s\n' "$reason" | sanitize_agent_text > "$dir/reason.md" || return 1
+  fi
+  save_env "$out" "PARKED_PHASE=$phase" "PARKED_RUN=$RUN_ID" "PARKED_AT=$now" \
+    "FIRST_RUN=${first%% *}" "FIRST_AT=${first#* }" "PARKED_SHA=$head" "PARKED_TREE=$tree" \
+    "PARKED_REASON=$category" "$@" || return 1
+  rm -f "$dir/refused"
+}
+
+# save_investigation CATEGORY : where a handed-back investigation continues (see RESUME).
 save_investigation() {
   local head
   head="$(git -C "$WT" rev-parse HEAD 2>/dev/null)" || return 1
-  mkdir -p "$BUG_DIR"
-  {
-    printf 'PARKED_SHA=%q\n' "$head"
-    printf 'PARKED_AT=%q\n' "$(now_utc)"
-    printf 'PARKED_RUN=%q\n' "$RUN_ID"
-    printf 'INVESTIGATE_BASE=%q\n' "${INVESTIGATE_BASE:-$head}"
-    printf 'SAVED_BASE_SHA=%q\n' "${BASE_SHA:-}"
-  } > "$BUG_DIR/investigation.env"
+  remove_probes
+  save_handback "$BUG_DIR/investigation.env" investigate "$1" \
+    "INVESTIGATE_BASE=${INVESTIGATE_BASE:-$head}" "SAVED_BASE_SHA=${BASE_SHA:-}"
 }
 
-park_claimed() { # reason (markdown) [category]
-  local investigation=0 report
+# save_parked CATEGORY : where a handed-back feature or fix continues. Returns 1 when
+# nothing is saved: a review round, nothing built yet, or a worktree that cannot be
+# trusted (then an older state must not resume it either).
+save_parked() {
+  [ "$PHASE" != review ] && [ -n "$IMPL_BASE" ] || return 1
+  case "$1" in verifier_changed_branch|check:prove_restore_failed) drop_parked "$ISSUE"; return 1 ;; esac
+  save_handback "$ST/parked/$ISSUE/state.env" "$PHASE" "$1" "PARKED_SESSION=$(parked_session)" \
+    "SAVED_BASE=$BASE" "SAVED_BASE_SHA=$BASE_SHA" "SAVED_IMPL_BASE=$IMPL_BASE" "SAVED_TRUNK=$TRUNK" \
+    "SAVED_STACKED_ON=$STACKED_ON" "SAVED_STACKED_PR=$STACKED_PR" "SAVED_HASH=$WANT_HASH" "SAVED_SPEC_IN_PR=$SPEC_IN_PR" \
+    "SAVED_ROOTCAUSE_STATUS=$ROOTCAUSE_STATUS" "SAVED_HANDED_BACK_AT=$HANDED_BACK_AT"
+}
+
+# park_claimed REASON(markdown) [CATEGORY] : hands the issue back and saves where it
+# stopped, with QUESTION (a text by category when no agent asked) and HANDBACK_SUMMARY.
+park_claimed() {
+  local category="${2:-unknown}" saved="" asked="$QUESTION" report by_command
+  by_command="Or, on this machine, in one step: \`$(fcmd factory-batch) answer $ISSUE \"your answer\"\`, or \`/factory:run\` in Claude Code."
   log "handing #$ISSUE back to a human"
-  outcome parked "${2:-unknown}" "$1"
+  outcome parked "$category" "$1"
   # The label first: the queue reads it, and whatever ends this run early must not
   # leave the issue in progress.
-  gh_set_label "$ISSUE" "$LABEL_PROGRESS" "$LABEL_NEEDS_INFO" || true
+  back_to_human "$LABEL_PROGRESS"
   STAGE=parked
-  if [ "$KIND" = bug ] && [ "$PHASE" = investigate ] && save_investigation; then investigation=1; fi
+  [ -n "$QUESTION" ] || QUESTION="$(handback_question "$category")"
+  HANDBACK_REASON="$1"
+  if [ "$KIND" = bug ] && [ "$PHASE" = investigate ]; then
+    if save_investigation "$category"; then saved=investigation; fi
+  elif save_parked "$category"; then saved=work; fi
+  # An older state stays with the run before: who has seen that one must hear of this one.
+  [ -n "$saved" ] || write_refused "$(printf 'It went on, and stopped again:\n\n%s\n\nWhere it stopped could not be saved. The hand-back comment on the issue says how to go on.\n' "$1" | scrub_secrets)"
+  [ -z "$saved" ] || rj --arg q "$QUESTION" '.question = $q'
   {
     printf '%s\n**Factory handed this issue back to you.**\n\n%s\n\n' "$PARK_MARK" "$1"
+    if [ -n "$saved" ]; then
+      printf '**What it needs from you:**\n\n%s\n%s\n%s\n\n' "$QUESTION_REGION_BEGIN" "$QUESTION" "$QUESTION_REGION_END"
+    elif [ "$PHASE" != review ] && [ -n "$asked" ]; then   # the state could not be saved: no region, nothing to resume
+      printf '**What it asked:**\n\n%s\n\n' "$asked"
+    fi
     if [ "$REMOTE_CLAIM" = true ]; then
       printf -- '- Branch `%s` (pushed to origin) and worktree `%s` were kept for inspection.\n' "$BRANCH" "$WT"
     else
       printf -- '- Branch `%s` (local only) and worktree `%s` were kept for inspection.\n' "$BRANCH" "$WT"
     fi
     printf -- '- Logs: `%s`\n' "$RUN_DIR"
-    if [ "$investigation" -eq 1 ]; then
-      printf -- '- Answer on this issue, then put `%s` back and run `%s %s`: the investigation resumes from its branch with your answers. To start over instead: `%s %s --to ready`.\n' \
-        "$LABEL_READY" "$(fcmd factory-run)" "$ISSUE" "$(fcmd factory-release)" "$ISSUE"
+    if [ "$saved" = investigation ]; then
+      printf -- '- Answer on this issue, then put `%s` back and run `%s %s`: the investigation resumes from its branch with your answers. %s To start over instead: `%s %s --to ready`.\n' \
+        "$LABEL_READY" "$(fcmd factory-run)" "$ISSUE" "$by_command" "$(fcmd factory-release)" "$ISSUE"
       # A resumed run that ends before its own report keeps the earlier one: the next
       # resume reads the questions from this comment.
       report="$WT/$CONTEXT_DIR/rootcause.md"
@@ -578,6 +794,9 @@ park_claimed() { # reason (markdown) [category]
       if [ -s "$report" ]; then
         printf '\n<details><summary>Investigation report</summary>\n\n%s\n\n</details>\n' "$(sanitize_agent_text < "$report")"
       fi
+    elif [ "$saved" = work ]; then
+      printf -- '- Answer on this issue, then put `%s` back and run `%s %s`: the work continues from where it stopped. %s To start over instead: `%s %s --to ready`.\n' \
+        "$LABEL_READY" "$(fcmd factory-run)" "$ISSUE" "$by_command" "$(fcmd factory-release)" "$ISSUE"
     else
       printf -- '- Retry after fixing the cause: `%s %s --to ready` then `%s %s`\n' \
         "$(fcmd factory-release)" "$ISSUE" "$(fcmd factory-run)" "$ISSUE"
@@ -587,16 +806,31 @@ park_claimed() { # reason (markdown) [category]
   notify "Factory: #$ISSUE needs you" "$TITLE" "$(jq -r '.url // empty' "$RUN_DIR/issue.json" 2>/dev/null)"
 }
 
+# take_lock : one run at a time works on an issue. Only a run that continues saved work takes
+# over the lock of a run that was killed: it then checks that the worktree is as it was saved.
 take_lock() {
   mkdir -p "$ST/bugs"
-  if mkdir "$LOCK" 2>/dev/null; then LOCKED_BY_ME=1
-  else log "another run is working on #$ISSUE ($LOCK exists)"; outcome claimed_elsewhere lock "$LOCK"; exit 4; fi
+  if with_lock "$ST/bugs/.take-lock" claim_issue_lock "$LOCK" $((RESUME | RESUME_BUILD)); then LOCKED_BY_ME=1
+  else log "another run is working on #$ISSUE ($LOCK exists). If none is, $(fcmd factory-release) $ISSUE removes the lock, and says what else it removes"; outcome claimed_elsewhere lock "$LOCK"; exit 4; fi
 }
 
+# refuse_remade WHAT OUTPUT CATEGORY ADVICE : the worktree of saved work could not be made
+# again. That can be due to this one issue's branch, so it must not halt a batch (exit 5).
+refuse_remade() {
+  refuse_resume "The worktree was deleted, and making it again from the branch \`$BRANCH\` did not work: $1.
+
+\`\`\`text
+$(printf '%s\n' "$2" | sanitize_agent_text)
+\`\`\`
+
+$4 Then put \`$LABEL_READY\` back. Do not commit to the branch: only the commit the work stopped at continues. To start over: \`$(fcmd factory-release) $ISSUE --to ready\`." "$3"
+}
 
 run_setup() {
   local cmd
   if ! cmd="$(install_deps "$WT" "$RUN_DIR/setup.log")"; then
+    [ "$STAGE" != remade ] || refuse_remade "the setup command \`$cmd\` failed" "$(tail -n 20 "$RUN_DIR/setup.log")" setup_failed \
+      "Fix the cause on this machine (tools, network, sign-in), or set \`SETUP_CMD\` to a command that works on this branch."
     tail -n 30 "$RUN_DIR/setup.log"; log "dependency install failed"; outcome setup_failed dependency_install "$cmd"; exit 5
   fi
   [ -z "$cmd" ] || log "setup: $cmd"
@@ -614,10 +848,55 @@ remove_probes() {
 no_leftovers() {
   local left; left="$(git -C "$WT" status --porcelain)"
   [ -z "$left" ] && return 0
+  [ "$STAGE" != remade ] || refuse_remade "setup changed files in it" "$(printf '%s\n' "$left" | sed -n 1,20p)" setup_failed \
+    "Set \`SETUP_CMD\` to a command that leaves no changes on this branch."
   printf '%s\n' "$left" | head -n 20
   log "setup or gates changed the worktree (above). Commit the lockfile to $BASE, add build output to .gitignore, or set SETUP_CMD."
   outcome setup_failed leftovers "$(printf '%s' "$left" | head -n 3 | tr '\n' ' ')"
   exit 5
+}
+
+# open_parked_worktree : WT on its branch, with the commit and the uncommitted changes of the
+# hand-back, or a refusal. A deleted one is made again from the branch: its uncommitted
+# changes are lost, so only the commit is compared. Sets TREE_NOTE, for the agent.
+open_parked_worktree() {
+  local clean want head tree ref="refs/heads/$BRANCH" what="The worktree \`$WT\`" why="" f
+  clean="$(sha256_stdin < /dev/null)"
+  want="${PARKED_TREE:-$clean}"   # an older version saved none, and resumed only a clean worktree
+  if [ -d "$WT" ]; then
+    head="$(git -C "$WT" rev-parse HEAD 2>/dev/null || true)"
+    tree="$(worktree_print "$WT" || true)"
+    ref="$(git -C "$WT" symbolic-ref -q HEAD || true)"   # empty: detached
+  else
+    what="The branch \`$BRANCH\`"
+    head="$(git rev-parse "$ref")"; tree="$want"
+  fi
+  if [ -z "$head" ] || [ -z "$tree" ]; then why="git cannot read it"
+  elif [ "$ref" != "refs/heads/$BRANCH" ]; then why="it is not on its branch \`$BRANCH\` but on \`${ref:-a detached HEAD}\`"
+  elif [ "$head" != "$PARKED_SHA" ]; then why="it is at commit \`${head:0:12}\`, the work stopped at \`${PARKED_SHA:0:12}\`"
+  elif [ "$tree" != "$want" ]; then why="its uncommitted changes are not the ones the work stopped with"; fi
+  if [ -n "$why" ]; then
+    [ ! -d "$WT" ] || git -C "$WT" status --short | sed -n 1,20p || true
+    refuse_resume "$what is not as the hand-back left it: $why. Undo what changed since, then put \`$LABEL_READY\` back. To start over: \`$(fcmd factory-release) $ISSUE --to ready\`." worktree_changed
+  fi
+  if [ ! -d "$WT" ]; then
+    git worktree remove --force "$WT" >/dev/null 2>&1 || true   # deleted by hand: git still lists it
+    STAGE=remade
+    git worktree add -q "$WT" "$BRANCH" 2> "$RUN_DIR/worktree.err" \
+      || refuse_remade "git refused" "$(tail -n 20 "$RUN_DIR/worktree.err")" worktree_changed \
+           "If the branch is checked out somewhere else, switch that checkout to another branch."
+    run_setup; no_leftovers
+    TREE_NOTE="The worktree was deleted and has been made again from the branch; nothing was uncommitted."
+    if [ "$want" != "$clean" ]; then
+      TREE_NOTE="The worktree was deleted and has been made again from the branch: its uncommitted changes are lost."
+      log "$WT was deleted: made again from $BRANCH, its uncommitted changes are lost"
+    fi
+  elif [ "$tree" != "$clean" ]; then
+    TREE_NOTE="The worktree still has the uncommitted changes it stopped with (\`git status\`, \`git diff\`). Commit what belongs to the change and discard the rest."
+  else
+    TREE_NOTE="The worktree has no uncommitted changes."
+  fi
+  if f="$(resume_env "$ISSUE")"; then rm -f "$(dirname "$f")/refused"; fi   # it goes on now
 }
 
 # --------------------------------------------------------------------------
@@ -654,7 +933,7 @@ if [ "$PHASE" = review ]; then
   BASE_SHA="${MARK_BASE_SHA:-$IMPL_BASE}"
   git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null || BASE_SHA="$IMPL_BASE"
   log "revising PR $PR_URL from ${REVIEW_HEAD:0:12} (change starts at ${IMPL_BASE:0:12})"
-elif [ "$PHASE" = fix ]; then
+elif [ "$PHASE" = fix ] && [ "$RESUME_BUILD" -eq 0 ]; then
   take_lock
   BASE_SHA="$SAVED_BASE_SHA"
   git show-ref --verify --quiet "refs/heads/$BRANCH" \
@@ -672,18 +951,22 @@ elif [ "$PHASE" = fix ]; then
 elif [ "$RESUME" -eq 1 ]; then
   take_lock
   BASE_SHA="${SAVED_BASE_SHA:-$INVESTIGATE_BASE}"
-  if [ ! -d "$WT" ]; then
-    git worktree add -q "$WT" "$BRANCH"
-    run_setup; no_leftovers
-  fi
-  remove_probes
-  if [ "$(git -C "$WT" rev-parse HEAD)" != "$PARKED_SHA" ] || [ -n "$(git -C "$WT" status --porcelain)" ]; then
-    git -C "$WT" status --short | sed -n 1,20p
-    log "$WT is not at the commit the investigation was handed back with (${PARKED_SHA:0:12}), or has local changes. Clean it up, or start over with \`$(fcmd factory-release) $ISSUE --to ready\`."
-    outcome refused worktree_changed "$WT"
-    exit 6
-  fi
+  [ ! -d "$WT" ] || remove_probes
+  open_parked_worktree
   log "resuming the parked investigation in $WT at ${PARKED_SHA:0:12} ($(git rev-list --count "$INVESTIGATE_BASE..$PARKED_SHA") commit(s) so far)"
+elif [ "$FINISH_PR" -eq 1 ]; then
+  take_lock
+  BASE_SHA="$SAVED_BASE_SHA"; IMPL_BASE="$SAVED_IMPL_BASE"; SESSION="$PARKED_SESSION"
+  # It goes away at the end: not with something in it that is not in the pull request.
+  [ ! -d "$WT" ] || open_parked_worktree
+elif [ "$RESUME_BUILD" -eq 1 ]; then
+  git show-ref --verify --quiet "refs/heads/$BRANCH" \
+    || refuse_resume "The local branch \`$BRANCH\` with the work so far is gone, so there is nothing to continue. To start over: \`$(fcmd factory-release) $ISSUE --to ready\`." branch_gone
+  take_lock
+  # Known before the claim: a run that stops at any point from there saves them again.
+  BASE_SHA="$SAVED_BASE_SHA"; IMPL_BASE="$SAVED_IMPL_BASE"; SESSION="$PARKED_SESSION"
+  open_parked_worktree
+  log "continuing in $WT at $(git -C "$WT" rev-parse --short=12 HEAD) ($(git rev-list --count "$IMPL_BASE..$BRANCH") commit(s) so far)"
 else
   git fetch -q origin "$BASE"
   BASE_SHA="$(git rev-parse "origin/$BASE")"
@@ -716,7 +999,7 @@ fi
 
 # --------------------------------------------------------------------------
 step "4. claim"
-if [ "$PHASE" != fix ] && [ "$PHASE" != review ] && [ "$RESUME" -eq 0 ]; then
+if [ "$PHASE" != fix ] && [ "$PHASE" != review ] && [ "$RESUME" -eq 0 ] && [ "$RESUME_BUILD" -eq 0 ]; then
   if [ "$REMOTE_CLAIM" = true ]; then
     # The first non-forced push of this branch wins; a label alone is not a lock.
     git -C "$WT" commit -q --allow-empty -m "factory: claim #$ISSUE (run $RUN_ID)"
@@ -733,23 +1016,64 @@ gh issue view "$ISSUE" --json labels > "$RUN_DIR/labels.json"
 gh_issue_has_label "$RUN_DIR/labels.json" "$LABEL_PROGRESS" || { log "could not confirm $LABEL_PROGRESS"; exit 1; }
 log "claimed: $BRANCH, #$ISSUE -> $LABEL_PROGRESS"
 
+# finish_pr HEAD ROUNDS DIFF : everything after the pull request is open ($PR_URL). A run that
+# ends before STAGE=done is continued by one that does only this (FINISH_PR).
+finish_pr() {
+  gh pr edit "$PR_URL" --add-label "$LABEL_VERIFIED" >/dev/null 2>&1 || log "  (could not add $LABEL_VERIFIED to the PR)"
+  gh_set_label "$ISSUE" "$LABEL_PROGRESS" "$LABEL_REVIEW"
+  STAGE="done"
+  drop_parked "$ISSUE"
+  rj --arg url "$PR_URL" --arg sha "$1" --argjson rounds "$2" --arg d "$3" \
+    '.pr_url = $url | .head_sha = $sha | .rounds_to_accept = $rounds | .diff = $d'
+  outcome pr_opened none "$PR_URL"
+
+  [ "$REMOVE_WORKTREE_ON_SUCCESS" = true ] && git worktree remove --force "$WT" >/dev/null 2>&1 || true
+  [ "$KIND" != bug ] || rm -rf "$BUG_DIR"
+
+  log "draft PR: $PR_URL"
+  log "issue #$ISSUE -> $LABEL_REVIEW. Your move: review, then merge, request changes, or close."
+  notify "Factory: draft PR ready" "#$ISSUE $TITLE" "$PR_URL"
+  printf '%s\n' "$PR_URL"
+}
+
+if [ "$FINISH_PR" -eq 1 ]; then
+  step "10. draft pull request"
+  if issue_answers "$RUN_DIR/issue.json" "$PARKED_RUN" "$PARKED_AT" | jq -e 'any(.kind == "answer")' >/dev/null; then
+    log "what you wrote on the issue since is not in the pull request: say it there, and put $LABEL_CHANGES on the issue"
+  fi
+  # How the work got there is in the run that opened it.
+  LAST_ROUND="$(jq -c '.rounds[-1] // {}' "$ST/runs/$PARKED_RUN/run.json" 2>/dev/null || true)"
+  [ -n "$LAST_ROUND" ] || LAST_ROUND='{}'
+  finish_pr "$PARKED_SHA" "$(jq '.round // null' <<<"$LAST_ROUND")" "$(jq -r '.diff // ""' <<<"$LAST_ROUND")"
+  exit 0
+fi
+
 # --------------------------------------------------------------------------
 # Inputs the agents read. Approved content is written into an ignored folder
 # (or committed, for a feature with SPEC_IN_PR=true) exactly as hashed.
 CTX="$WT/$CONTEXT_DIR"
 make_self_ignoring "$CTX"   # hidden from git by its own .gitignore; nothing written to .git
 SPEC_NOTE=""; BUG_PATH=""; ROOTCAUSE_PATH="$CONTEXT_DIR/rootcause.md"; GUIDANCE_PATH="$CONTEXT_DIR/guidance.md"
+# What the human answered on the issue, for the agents: in a review round the guidance is the review.
+count_answers() {
+  ANSWER_COUNT="$(jq 'map(select(.kind == "answer")) | length' <<<"$ANSWERS")"
+  ANSWERS_TO="$(jq -r 'map(select(.kind == "answer"))[-1].at // ""' <<<"$ANSWERS")"
+}
+count_answers
+ANSWERS_PATH="$GUIDANCE_PATH"; [ "$PHASE" != review ] || ANSWERS_PATH="$CONTEXT_DIR/answers.md"
 
 if [ "$KIND" = feature ]; then
   if [ "$SPEC_IN_PR" = true ] && [ "$PHASE" = review ]; then
     SPEC_NOTE="Spec \`$SPEC_PATH\` and plan \`$PLAN_PATH\` are committed in this PR."   # already on the branch
   elif [ "$SPEC_IN_PR" = true ]; then
-    mkdir -p "$WT/$(dirname "$SPEC_PATH")" "$WT/$(dirname "$PLAN_PATH")"
-    extract_block "$SPEC_BEGIN" "$SPEC_END" < "$RUN_DIR/body.md" > "$WT/$SPEC_PATH"
-    extract_block "$PLAN_BEGIN" "$PLAN_END" < "$RUN_DIR/body.md" > "$WT/$PLAN_PATH"
-    git -C "$WT" add -- "$SPEC_PATH" "$PLAN_PATH"
-    git -C "$WT" diff --cached --quiet \
-      || git -C "$WT" commit -q -m "docs(factory): approved spec and plan for #$ISSUE"
+    if [ "$RESUME_BUILD" -eq 0 ]; then   # else the first run committed them
+      mkdir -p "$WT/$(dirname "$SPEC_PATH")" "$WT/$(dirname "$PLAN_PATH")"
+      extract_block "$SPEC_BEGIN" "$SPEC_END" < "$RUN_DIR/body.md" > "$WT/$SPEC_PATH"
+      extract_block "$PLAN_BEGIN" "$PLAN_END" < "$RUN_DIR/body.md" > "$WT/$PLAN_PATH"
+      git -C "$WT" add -- "$SPEC_PATH" "$PLAN_PATH"
+      git -C "$WT" diff --cached --quiet \
+        || git -C "$WT" commit -q -m "docs(factory): approved spec and plan for #$ISSUE"
+    fi
     SPEC_NOTE="Spec \`$SPEC_PATH\` and plan \`$PLAN_PATH\` are committed in this PR; their hash \`${WANT_HASH:0:12}\` matches the approved issue."
   else
     extract_block "$SPEC_BEGIN" "$SPEC_END" < "$RUN_DIR/body.md" > "$CTX/spec.md"
@@ -757,7 +1081,7 @@ if [ "$KIND" = feature ]; then
     SPEC_PATH="$CONTEXT_DIR/spec.md"; PLAN_PATH="$CONTEXT_DIR/plan.md"
     SPEC_NOTE="Spec and plan are not committed (SPEC_IN_PR=false); they live in issue #$ISSUE, hash \`${WANT_HASH:0:12}\`."
   fi
-  [ "$PHASE" = review ] || IMPL_BASE="$(git -C "$WT" rev-parse HEAD)"
+  [ "$PHASE" = review ] || [ "$RESUME_BUILD" -eq 1 ] || IMPL_BASE="$(git -C "$WT" rev-parse HEAD)"
 else
   extract_block "$BUG_BEGIN" "$BUG_END" < "$RUN_DIR/body.md" > "$CTX/bug.md"
   BUG_PATH="$CONTEXT_DIR/bug.md"
@@ -767,6 +1091,8 @@ else
     [ ! -f "$CTX/rootcause.md" ] || mv -f "$CTX/rootcause.md" "$CTX/previous-rootcause.md"
   elif [ "$PHASE" = investigate ]; then
     IMPL_BASE="$(git -C "$WT" rev-parse HEAD)"; INVESTIGATE_BASE="$IMPL_BASE"
+  elif [ "$PHASE" = fix ]; then
+    IMPL_BASE="$INVESTIGATED_SHA"
   fi
 fi
 
@@ -777,10 +1103,15 @@ if [ "$PHASE" = review ]; then
     jq -r '.[] | "## \(.id): \(.kind) by @\(.by)\(if .trusted then "" elif .bot then " (bot)" else " (\(.assoc | ascii_downcase))" end), \(.at)\(if .where then ", at `\(.where)`" else "" end)\n\n\(if .hunk then "```diff\n\(.hunk)\n```\n\n" else "" end)\(.body)\n"' "$RUN_DIR/review-items.json"
   } > "$CTX/review.md"
   cp "$CTX/review.md" "$RUN_DIR/review.md"
+  if [ "$ANSWER_COUNT" -gt 0 ]; then
+    answers_md <<<"$ANSWERS" > "$CTX/answers.md"
+    cp "$CTX/answers.md" "$RUN_DIR/answers.md"
+  fi
   if [ "$KIND" = bug ]; then
     # The investigation state is gone once the PR opened; the PR description has the root cause.
     { printf '# The pull request description, with the root cause report\n\n'; jq -r '.[0].body // ""' "$RUN_DIR/pr.json"; } > "$CTX/rootcause.md"
     printf 'No separate guidance: the review comments in %s are the guidance.\n' "$CONTEXT_DIR/review.md" > "$CTX/guidance.md"
+    [ "$ANSWER_COUNT" -eq 0 ] || printf 'The human also answered questions before the PR opened: %s.\n' "$ANSWERS_PATH" >> "$CTX/guidance.md"
     INVESTIGATE_BASE="$IMPL_BASE"; ROOTCAUSE_STATUS="approved earlier; see the PR description"
   fi
 fi
@@ -816,6 +1147,39 @@ write_investigation_guidance() {
     "$RUN_DIR/issue.json" > "$CTX/guidance.md"
   cp "$CTX/guidance.md" "$RUN_DIR/guidance.md"
 }
+
+# merge_answer_tests : the existing tests that an answer allows to change join the issue's own
+# list, whose reasons stay. Only answers after the first hand-back count, and of two about one
+# test the last. A locked regression test is never among them.
+merge_answer_tests() {
+  local p r
+  while IFS=$'\t' read -r p r; do
+    if approved_test_change "$p"; then continue; fi
+    if printf '%s\n' "$LOCKED_TESTS" | grep -Fxq -- "$p"; then
+      log "ignored in an answer, as a test that may change: $p is a locked regression test"; continue
+    fi
+    if [ "$(git cat-file -t "$BASE_SHA:$p" 2>/dev/null)" != blob ]; then
+      log "ignored in an answer, as a test that may change: $p is not a file at ${BASE_SHA:0:12}"; continue
+    fi
+    log "an answer allows an existing test to change: $p"
+    [ -z "$TEST_CHANGES" ] || { TEST_CHANGES="$TEST_CHANGES"$'\n'; TEST_CHANGE_PATHS="$TEST_CHANGE_PATHS"$'\n'; }
+    TEST_CHANGES="$TEST_CHANGES$p"$'\t'"$r"; TEST_CHANGE_PATHS="$TEST_CHANGE_PATHS$p"
+    TEST_CHANGES_FROM="the approved issue or an answer of the human on it"
+    rj --arg p "$p" --arg r "$r" '.tests_may_change = ((.tests_may_change // []) + [{path: $p, reason: $r}])'
+  done < <(answers_test_changes "$HANDED_BACK_AT" <<<"$ANSWERS" \
+    | awk -F'\t' '{ if (!($1 in last)) path[++n] = $1; last[$1] = $0 } END { for (i = 1; i <= n; i++) print last[path[i]] }')
+  while IFS=$'\t' read -r p r; do
+    approved_test_change "$p" || log "ignored in an answer, as a test that may change: $p was named before the first hand-back of the feature or the fix"
+  done < <(answers_test_changes "$HANDED_BACK_AT" early <<<"$ANSWERS")
+  while IFS=$'\t' read -r p r; do
+    approved_test_change "$p" || log "ignored in an answer, as a test that may change: $p is in a code fence"
+  done < <(answers_test_changes "$HANDED_BACK_AT" fenced <<<"$ANSWERS")
+}
+# approved_test_change PATH : PATH is among the tests that may change.
+approved_test_change() {
+  [ -n "$TEST_CHANGE_PATHS" ] && printf '%s\n' "$TEST_CHANGE_PATHS" | grep -Fxq -- "$1"
+}
+merge_answer_tests
 
 # --------------------------------------------------------------------------
 # Permissions. Same base for the implementer, investigator and fixer; the guard
@@ -868,10 +1232,10 @@ if [ "$TESTS_ARE_LOAD_BEARING" = true ]; then
   TEST_RULE_LOCKED="$TEST_RULE"
   if [ -n "$TEST_CHANGES" ]; then
     TC_LIST="$(printf '%s\n' "$TEST_CHANGES" | awk -F'\t' 'NF { printf "  - `%s`: %s\n", $1, $2 }')"
-    TEST_RULE="Do not modify, rename or delete any existing test file, except these, which the approved issue allows you to change or delete for the stated reason only:
+    TEST_RULE="Do not modify, rename or delete any existing test file, except these, which $TEST_CHANGES_FROM allows you to change or delete for the stated reason only:
 $TC_LIST
   Change each one only as far as its reason requires (for example, remove only the cases of the removed API), and say in your summary what you changed in each. New cases go in new test files."
-    TEST_CHANGES_NOTE="**Existing tests the human allowed to change**, from the approved issue (the runner has checked that no other existing test changed):
+    TEST_CHANGES_NOTE="**Existing tests the human allowed to change**, from $TEST_CHANGES_FROM (the runner has checked that no other existing test changed):
 $TC_LIST
 For each one the diff changes, check that the change stays within its reason. Removing or adapting the cases of behavior that the approved input changes or removes is fine; weakening, skipping or deleting checks of behavior that still exists is \`[important]\`."
   fi
@@ -891,6 +1255,26 @@ FACTORY_INVESTIGATE: status=not_reproduced reason=<one line>
 FACTORY_INVESTIGATE: status=environmental reason=<one line>
 FACTORY_INVESTIGATE: status=blocked reason=<one line>"
 
+# How an agent that stops asks the human. A review round saves nothing to continue.
+QUESTION_NOTE=""
+# shellcheck disable=SC2016  # literal backticks
+[ "$PHASE" = review ] || QUESTION_NOTE='**If you stop because you need the human**, put everything you need from them in one block,
+above the final line, as plain lines like these (no code fence around it):
+
+FACTORY_QUESTION: begin
+<what you need to know or have decided, and why>
+- <option> (recommended): <what it means>
+- <other option>: <what it means>
+FACTORY_QUESTION: end
+
+- This does not change when to stop: the bar stays where the rules put it.
+- The human answers on the issue, and the work continues from what you committed. Ask
+  everything at once, readable without the code, with options and the recommended one
+  first when there are any.
+- When an existing test must change, give it a line of its own in the block, in this form:
+  `` - `path`: reason ``
+- An answer cannot lift protected paths, size limits or locked tests: do not ask for that.'
+
 # render_prompt TEMPLATE OUT KEY=VALUE... : the shared variables first, so the
 # phase's own KEY=VALUE arguments win where they overlap (e.g. GATE_LEVEL).
 render_prompt() {
@@ -900,11 +1284,13 @@ render_prompt() {
     "TEST_CHANGES_NOTE=$TEST_CHANGES_NOTE" \
     "PROTECTED=$PROTECTED_GLOBS" "MAX_LINES=$MAX_CHANGED_LINES" "MAX_TEST_LINES=$MAX_TEST_LINES" "MAX_DELETED_LINES=$MAX_DELETED_LINES" "MAX_ROUNDS=$MAX_ROUNDS" \
     "CONTEXT_DIR=$CONTEXT_DIR" "TOOLS_NOTE=$TOOLS_NOTE" "BASE_SHA=${BASE_SHA:-}" "CONTRACT_NOTE=$CONTRACT_NOTE" \
-    "LOCKED_CSV=$(printf '%s' "${LOCKED_TESTS:-}" | paste -sd ',' -)" "$@"
+    "QUESTION_NOTE=$QUESTION_NOTE" "LOCKED_CSV=$(printf '%s' "${LOCKED_TESTS:-}" | paste -sd ',' -)" "$@"
   render "$(kit_file "$tpl")" "$@" > "$out"
 }
 
-# claude_call ROLE PROMPT_FILE OUT_JSON [RESUME_SESSION] -> sets RESULT, SESSION_ID, CALL_OK
+# claude_call ROLE PROMPT_FILE OUT_JSON [RESUME_SESSION] -> sets RESULT, SESSION_ID, CALL_OK,
+# and for a working agent that replied SESSION, before the budget check may hand back.
+# Its reply also answers FEEDBACK, which is cleared.
 claude_call() {
   local role="$1" prompt="$2" out="$3" resume="${4:-}" model="$IMPLEMENT_MODEL" settings="implementer" extra kv
   if [ "$role" = verifier ]; then model="$VERIFY_MODEL"; settings="verifier"; fi
@@ -938,6 +1324,13 @@ claude_call() {
   else
     log "  claude produced no result event; see $stream and $out.err"
   fi
+  # The author's own account, for a hand-back and the PR. Its question is kept apart,
+  # except in a review round, whose hand-back has no place of its own for it.
+  if [ "$role" != verifier ] && [ "$CALL_OK" -eq 1 ]; then
+    HANDBACK_SUMMARY="$(printf '%s\n' "$RESULT" | if [ "$PHASE" = review ]; then cat; else without_question; fi | sanitize_agent_text)"
+    [ -z "$SESSION_ID" ] || SESSION="$SESSION_ID"
+    FEEDBACK=""
+  fi
   # Account for the call in run.json: cost, turns, denied tools, per call.
   local cost=0 turns=0 denied='[]'
   if [ -s "$out" ]; then
@@ -948,42 +1341,65 @@ claude_call() {
      --argjson cost "$cost" --argjson turns "$turns" --argjson den "$denied" --arg model "${model:-default}" \
      '.claude.calls += [{role: $role, session: $sid, ok: ($ok == 1), model: $model, cost_usd: $cost, turns: $turns, denied: $den, transcript: $file}]
       | .claude.cost_usd += $cost | .claude.turns += $turns | .claude.denied = ((.claude.denied + $den) | unique)'
-  check_run_budget
+  if [ "$role" != verifier ]; then check_run_budget "$role"; fi   # a verifier's verdict is read first
 }
 
-# check_run_budget : hands the issue back once this run's Claude calls cost more than
-# MAX_COST_PER_RUN (checked after each call; a call is never cut off half way).
+# check_run_budget [ROLE] : hands the issue back once this run's Claude calls cost more than
+# MAX_COST_PER_RUN (checked after each call; a call is never cut off half way). What the
+# working agent ROLE asked in that call is what the human has to answer.
 check_run_budget() {
-  local spent; spent="$(jq -r '.claude.cost_usd // 0' "$RJ")"
+  local spent over line; spent="$(jq -r '.claude.cost_usd // 0' "$RJ")"
   over_budget "$MAX_COST_PER_RUN" "$spent" || return 0
   log "  budget: \$$spent spent, MAX_COST_PER_RUN=\$$MAX_COST_PER_RUN"
-  park_claimed "This run's Claude calls cost \$$spent, over \`MAX_COST_PER_RUN\` (\$$MAX_COST_PER_RUN). The work so far is kept. Check the logs for a loop, then raise the limit or split the issue." budget_exceeded
+  over="This run's Claude calls cost \$$spent, over \`MAX_COST_PER_RUN\` (\$$MAX_COST_PER_RUN). The work so far is kept."
+  if [ -n "${1:-}" ] && [ "$CALL_OK" -eq 1 ]; then
+    if [ "$1" = investigator ]; then
+      line="$(last_line_matching 'FACTORY_INVESTIGATE:' "$RESULT")"
+      if investigation_stopped "$line"; then stop_investigation "$line" "$over"; fi
+      if asks_something; then stop_investigation "FACTORY_INVESTIGATE: status=blocked reason=it has a question" "$over"; fi
+    else
+      line="$(last_line_matching 'FACTORY_IMPLEMENT:' "$RESULT")"
+      case "$line" in *status=blocked*) stop_build "$line" "$over" ;; esac
+      # A review round has no place for a question (see QUESTION_NOTE).
+      if [ "$PHASE" != review ] && asks_something; then stop_build "FACTORY_IMPLEMENT: status=blocked reason=it has a question" "$over"; fi
+    fi
+  fi
+  park_claimed "$over Check the logs for a loop, then raise the limit or split the issue." budget_exceeded
   exit 6
 }
 
 # stop_for_usage_limit OUT_FILE... : Claude Code reports a usage or rate limit. Nothing
-# is wrong with the issue, so a feature (or a review change) goes back to the queue as
-# it was, and the watch pauses until the limit resets. A bug keeps its investigation and
-# is handed back, to be released by hand. Returns when the files report no limit.
+# is wrong with the issue, and the watch pauses until the limit resets. A feature goes back
+# to the queue with its work saved, a review change as it was. A bug is handed back with its
+# work saved, and waits for the label. Returns when the files report no limit.
 stop_for_usage_limit() {
-  local until when
+  local until when kept=""
   until="$(usage_limit_reset "$@" 2>/dev/null)" || return 0
   when="$(date -r "$until" '+%Y-%m-%d %H:%M' 2>/dev/null || date -d "@$until" '+%Y-%m-%d %H:%M' 2>/dev/null || echo "$until")"
   log "Claude usage limit reached; resets around $when"
   watch_pause "$until" "Claude usage limit (#$ISSUE)"
   if [ "$KIND" = bug ] && [ "$REVIEW_MODE" -eq 0 ]; then
-    park_claimed "Claude Code reached its usage limit (resets around $when), so nothing was judged. The investigation is kept. Put \`$LABEL_READY\` back after the reset, or release with \`$(fcmd factory-release) $ISSUE\` to start over." usage_limit
+    park_claimed "Claude Code reached its usage limit (resets around $when), so nothing was judged. The work so far is kept. Put \`$LABEL_READY\` back after the reset, or release with \`$(fcmd factory-release) $ISSUE\` to start over." usage_limit
     exit 7
+  fi
+  if [ "$REVIEW_MODE" -eq 0 ]; then
+    QUESTION="$(handback_question usage_limit)"; HANDBACK_REASON="Claude Code reached its usage limit; the last turn was not judged."
+    if ! save_parked usage_limit; then
+      if ! resume_env "$ISSUE" >/dev/null; then
+        # Ready with its branch on origin and no state, it would never run again.
+        QUESTION=""
+        park_claimed "Claude Code reached its usage limit (resets around $when), and where the work stopped could not be saved." usage_limit
+        exit 7
+      fi
+      log "could not save where the work stopped: the earlier state stays"
+    fi
+    kept=" The work so far is kept on this machine, and continues from where it stopped. To start over, or to free the issue for another machine: \`$(fcmd factory-release) $ISSUE --to ready\`."
   fi
   outcome requeued usage_limit "Claude usage limit; back in the queue, resets around $when"
   STAGE=requeued
-  git worktree remove --force "$WT" >/dev/null 2>&1 || true
-  if [ "$REVIEW_MODE" -eq 0 ]; then
-    git branch -D "$BRANCH" >/dev/null 2>&1 || true
-    [ "$REMOTE_CLAIM" != true ] || git push -q origin --delete "$BRANCH" >/dev/null 2>&1 || true
-  fi
-  printf '<!-- factory-requeue:v1 -->\n**Factory paused this issue: Claude Code reached its usage limit** (resets around %s). Nothing is wrong with the issue: it is back in the queue as `%s`, and the watch starts it again after the reset.\n\n<sub>run %s</sub>\n' \
-    "$when" "$FROM_LABEL" "$RUN_ID" > "$RUN_DIR/requeue.md"
+  [ "$REVIEW_MODE" -eq 0 ] || git worktree remove --force "$WT" >/dev/null 2>&1 || true
+  printf '<!-- factory-requeue:v1 -->\n**Factory paused this issue: Claude Code reached its usage limit** (resets around %s). Nothing is wrong with the issue: it is back in the queue as `%s`, and the watch starts it again after the reset.%s\n\n<sub>run %s</sub>\n' \
+    "$when" "$FROM_LABEL" "$kept" "$RUN_ID" > "$RUN_DIR/requeue.md"
   gh issue comment "$ISSUE" --body-file "$RUN_DIR/requeue.md" >/dev/null || true
   gh_set_label "$ISSUE" "$LABEL_PROGRESS" "$FROM_LABEL" || true
   notify "Factory paused: Claude usage limit" "resets around $when"
@@ -1009,7 +1425,6 @@ $(jq -r '.result // empty' "$3" 2>/dev/null | head -c 500; tail -n 5 "$3.err" 2>
 Check \`claude\` works in a terminal (sign-in, usage limits), then run it again as described below." claude_call_failed
     exit 6
   fi
-  [ -n "$SESSION_ID" ] && SESSION="$SESSION_ID"
   return 0
 }
 
@@ -1022,6 +1437,47 @@ record_round() {
         categories: ($cats | split(" ") | map(select(. != ""))), gates: $g, proof: $p, repro: $rp, diff: $d, verdict: null}]'
 }
 record_verdict() { rj --arg v "$1" '.rounds[-1].verdict = $v'; }
+
+# agent_question STATUS_LINE : what the agent that stopped asks -> QUESTION: its question
+# block, else the reason on its status line.
+agent_question() {
+  QUESTION="$(printf '%s\n' "$RESULT" | question_block | sanitize_agent_text)"
+  case "$QUESTION" in *[![:space:]]*) ;; *) QUESTION="$(printf '%s\n' "${1#*reason=}" | sanitize_agent_text)" ;; esac
+}
+
+# asks_something : the reply holds a question block with a text in it.
+asks_something() { printf '%s\n' "$RESULT" | question_block | grep -q '[^[:space:]]'; }
+
+# investigation_stopped LINE : the investigator's status line says that it needs the human.
+investigation_stopped() { case "$1" in *status=not_reproduced*|*status=environmental*|*status=blocked*) return 0 ;; esac; return 1; }
+
+# stop_investigation LINE [NOTE], stop_build LINE [NOTE] : the agent stopped with that status
+# line: hands the issue back with what it asks, and ends the run.
+stop_investigation() {
+  INV_STATUS="$(printf '%s' "$1" | sed -n 's/.*status=\([a-z_]*\).*/\1/p')"
+  CHECK_RESULT=""; CHECK_CATS=""; record_round investigate "$ROUND" "$INV_STATUS"
+  agent_question "$1"
+  park_claimed "The investigation stopped: \`${1#FACTORY_INVESTIGATE: }\`
+
+${2:+$2
+
+}$HANDBACK_SUMMARY" "investigation_$INV_STATUS"
+  exit 6
+}
+stop_build() {
+  local category=agent_blocked
+  CHECK_RESULT=""; CHECK_CATS=""; record_round "$PHASE" "$ROUND" blocked
+  case "${1#*reason=}" in architecture*) category=agent_blocked_architecture ;; esac
+  agent_question "$1"
+  park_claimed "The $ROLE stopped: \`${1#*reason=}\`
+
+${2:+$2
+
+}Its summary:
+
+$HANDBACK_SUMMARY" "$category"
+  exit 6
+}
 
 last_line_matching() { printf '%s\n' "$2" | grep -E "^$1" | tail -n 1 || true; }
 
@@ -1080,10 +1536,6 @@ record_test_changes() {
   [ -n "${APPROVED_TEST_CHANGES:-}" ] || return 0
   rj --arg t "$APPROVED_TEST_CHANGES" \
     '.tests_changed = ($t | split("\n") | map(select(length > 0) | split("\t") | {change: .[0], path: .[1], reason: .[2]}))'
-}
-# approved_test_change PATH : the approved issue lists PATH among the tests that may change.
-approved_test_change() {
-  [ -n "$TEST_CHANGE_PATHS" ] && printf '%s\n' "$TEST_CHANGE_PATHS" | grep -Fxq -- "$1"
 }
 # note_approved_test_change STATUS PATH [NEW_PATH]
 note_approved_test_change() {
@@ -1178,7 +1630,7 @@ $(printf '%s\n' "$dirty" | head -n 20)
   [ -z "$locked_changed" ] || fix locked_test_changed "Locked regression tests were changed:$locked_changed. Restore them (\`git checkout $IMPL_BASE -- <file>\`): they must pass unchanged."
   if [ -n "$bad_tests" ]; then
     if [ -n "$TEST_CHANGE_PATHS" ]; then
-      fix existing_test_changed "Existing test files were modified, renamed or deleted:$bad_tests. Only the tests the issue lists under \"Tests that may change\" may change. Restore these (\`git checkout $IMPL_BASE -- <file>\`) and put new cases in new test files."
+      fix existing_test_changed "Existing test files were modified, renamed or deleted:$bad_tests. Only the tests that $TEST_CHANGES_FROM lists may change. Restore these (\`git checkout $IMPL_BASE -- <file>\`) and put new cases in new test files."
     else
       fix existing_test_changed "Existing test files were modified, renamed or deleted:$bad_tests. Restore them (\`git checkout $IMPL_BASE -- <file>\`) and put new cases in new test files."
     fi
@@ -1345,6 +1797,7 @@ verify() {
     VERDICT="$(last_line_matching 'FACTORY_VERIFY:' "$RESULT")"
     [ -n "$VERDICT" ] && break
     log "  no verdict from the verifier (attempt $attempt)"
+    check_run_budget
   done
   if [ "$(git -C "$WT" rev-parse HEAD)" != "$head_before" ] || [ -n "$(git -C "$WT" status --porcelain)" ]; then
     park_claimed "The verifier changed the branch or left files behind. That should be impossible; inspect the worktree." verifier_changed_branch
@@ -1424,9 +1877,9 @@ $(git -C "$WT" log --oneline "$INVESTIGATE_BASE..HEAD" | head -n 30)
 Its report and open questions are the last section of \`$GUIDANCE_PATH\`$([ ! -f "$CTX/previous-rootcause.md" ] || printf ' (the full report: `%s/previous-rootcause.md`)' "$CONTEXT_DIR"); the human may have answered them above it. Continue from
 this work, do not start over: keep the committed regression test when it still matches the
 bug report and the guidance, and change or replace it (it is not an existing test) when they
-say otherwise. Write a new \`$CONTEXT_DIR/rootcause.md\`."
+say otherwise. Write a new \`$CONTEXT_DIR/rootcause.md\`. $TREE_NOTE"
   fi
-  ROUND=1; FEEDBACK=""; SESSION=""; OK=0; INV_SUMMARY=""
+  ROUND=1; FEEDBACK=""; SESSION=""; OK=0
   while [ "$ROUND" -le "$MAX_ROUNDS" ]; do
     step "5.$ROUND investigate (round $ROUND/$MAX_ROUNDS)"
     if [ "$ROUND" -eq 1 ]; then
@@ -1441,16 +1894,8 @@ say otherwise. Write a new \`$CONTEXT_DIR/rootcause.md\`."
     agent_turn investigator "$RUN_DIR/investigate-$ROUND.prompt.md" "$RUN_DIR/investigate-$ROUND.json"
     INV_LINE="$(last_line_matching 'FACTORY_INVESTIGATE:' "$RESULT")"
     log "  ${INV_LINE:-no FACTORY_INVESTIGATE line}"
-    INV_SUMMARY="$(printf '%s\n' "$RESULT" | sanitize_agent_text)"
     INV_STATUS="$(printf '%s' "$INV_LINE" | sed -n 's/.*status=\([a-z_]*\).*/\1/p')"
-    case "$INV_LINE" in
-      *status=not_reproduced*|*status=environmental*|*status=blocked*)
-        CHECK_RESULT=""; CHECK_CATS=""; record_round investigate "$ROUND" "$INV_STATUS"
-        park_claimed "The investigation stopped: \`${INV_LINE#FACTORY_INVESTIGATE: }\`
-
-$INV_SUMMARY" "investigation_$INV_STATUS"
-        exit 6 ;;
-    esac
+    if investigation_stopped "$INV_LINE"; then stop_investigation "$INV_LINE"; fi
     step "6.$ROUND investigation checks"
     investigate_checks "$ROUND"
     record_round investigate "$ROUND" "${INV_STATUS:-none}"
@@ -1485,8 +1930,10 @@ $FEEDBACK" rounds_exhausted
     printf 'SAVED_BASE_SHA=%q\n' "$BASE_SHA"
     printf 'LOCKED_TESTS=%q\n' "$LOCKED_TESTS"
     printf 'REPRO_LINE=%q\n' "$REPRO_LINE"
+    printf 'ASKED_RUN=%q\n' "$ASKED_RUN"   # empty: never handed back
+    printf 'ASKED_AT=%q\n' "$ASKED_AT"
   } > "$BUG_DIR/state.env"
-  rm -f "$BUG_DIR/investigation.env"
+  rm -f "$BUG_DIR/investigation.env" "$BUG_DIR/question.md" "$BUG_DIR/reason.md" "$BUG_DIR/summary.md"
   [ "$REMOTE_CLAIM" = true ] && git -C "$WT" push -q origin "HEAD:refs/heads/$BRANCH"
 
   if [ "$BUG_FIX_REVIEW" = auto ]; then NEXT="BUG_FIX_REVIEW=auto: the fix starts now, without waiting for a human."
@@ -1510,9 +1957,11 @@ $FEEDBACK" rounds_exhausted
     notify "Factory: root cause ready" "#$ISSUE $TITLE" "$(jq -r '.url // empty' "$RUN_DIR/issue.json" 2>/dev/null)"
     exit 0
   fi
+  # Nothing of the investigator's may be saved as the fix's.
+  IMPL_BASE="$INVESTIGATED_SHA"; SESSION=""; SESSION_ID=""; HANDBACK_SUMMARY=""
   PHASE=fix; ROOTCAUSE_STATUS="not reviewed by a human (BUG_FIX_REVIEW=auto)"
   rj '.phases += ["fix"]'
-  SESSION=""
+  if [ -n "$ASKED_AT" ]; then answers_of_investigation; count_answers; merge_answer_tests; fi
 fi
 
 # --------------------------------------------------------------------------
@@ -1531,27 +1980,67 @@ if [ "$PHASE" = review ]; then
     WHAT_FOR="the spec \`$SPEC_PATH\` and the plan \`$PLAN_PATH\`"
     set -- "SPEC_PATH=$SPEC_PATH" "PLAN_PATH=$PLAN_PATH" "EXEC_SKILL=$EXEC_SKILL"
   fi
+  [ "$ANSWER_COUNT" -eq 0 ] || WHAT_FOR="$WHAT_FOR; and the human's answers on the issue \`$ANSWERS_PATH\`, binding for what they answer"
   TEST_RULE="$TEST_RULE Test files this PR added (absent at \`${BASE_SHA:0:12}\`) may be changed where the review asks."
   INPUTS="the review comments \`$CONTEXT_DIR/review.md\` (answer each as R<n>), and $WHAT_FOR"
   set -- "$@" "WHAT_FOR=$WHAT_FOR" "REVIEW_PATH=$CONTEXT_DIR/review.md" "PR_URL=$PR_URL" "REVIEW_HEAD=$REVIEW_HEAD"
   REVIEW_NOTE="**This change addresses the human's review of the draft PR.** Their comments are in \`$CONTEXT_DIR/review.md\`, and the author's one-line response to each in \`$CONTEXT_DIR/review-responses.md\` (the only part of the author's account you get, so you can judge what was declined). Also check: every item marked fixed is actually fixed, correctly, with a test where behavior changed; every item declined has a sound technical reason, and a weak reason for not doing what the human asked is \`[important]\`; nothing changed beyond what the comments ask. Review the whole PR (\`git diff $IMPL_BASE..HEAD\`), not only this round (\`git diff $REVIEW_HEAD..HEAD\`)."
 elif [ "$PHASE" = fix ]; then
-  IMPL_BASE="$INVESTIGATED_SHA"
   cp "$BUG_DIR/rootcause.md" "$CTX/rootcause.md"
-  write_guidance "$INVESTIGATED_AT"
   LOCKED_LIST="$(printf '%s' "$LOCKED_TESTS" | sed 's/.*/`&`/' | paste -sd ',' - | sed 's/,/, /g')"
   ROLE=fixer; FIRST_TPL=prompts/bug-fix.md; VERIFY_TPL=prompts/verify-bug.md
-  INPUTS="the bug report \`$BUG_PATH\`, the root cause report \`$ROOTCAUSE_PATH\`, the guidance \`$GUIDANCE_PATH\`; the locked regression tests $LOCKED_LIST must pass unchanged"
+  INPUTS="the bug report \`$BUG_PATH\`, the root cause report \`$ROOTCAUSE_PATH\`"
+  if [ "$RESUME_BUILD" -eq 0 ]; then   # else the answers below are the guidance
+    if [ "$ANSWER_COUNT" -gt 0 ]; then   # they go on to what was written after the root cause
+      answers_md <<<"$ANSWERS" > "$CTX/guidance.md"
+      cp "$CTX/guidance.md" "$RUN_DIR/guidance.md"
+      INPUTS="$INPUTS, the human's answers on the issue \`$GUIDANCE_PATH\`, binding for what they answer"
+    else
+      write_guidance "$INVESTIGATED_AT"
+      INPUTS="$INPUTS, the guidance \`$GUIDANCE_PATH\`"
+    fi
+  fi
+  INPUTS="$INPUTS; the locked regression tests $LOCKED_LIST must pass unchanged"
   set -- "BUG_PATH=$BUG_PATH" "ROOTCAUSE_PATH=$ROOTCAUSE_PATH" "GUIDANCE_PATH=$GUIDANCE_PATH" \
     "ROOTCAUSE_STATUS=$ROOTCAUSE_STATUS" "LOCKED_TESTS=$LOCKED_LIST" "INVESTIGATE_BASE=$INVESTIGATE_BASE"
+  METHOD="Continue the fix with \`superpowers:systematic-debugging\`, Phase 4, steps 2 to 5: a single fix at the root cause, no bundled refactoring, with the locked regression tests as your failing tests. If a fix does not work, return to the evidence before trying another. After three more failed fixes, stop (\`blocked\`, with a reason that starts with \`architecture:\`): the skill treats that as an architecture question for the human. Remove any temporary logging before you finish."
+  [ "$RESUME_BUILD" -eq 0 ] || set -- "$@" "TEST_RULE=Do not modify the locked regression tests $LOCKED_LIST. $TEST_RULE"   # as prompts/bug-fix.md says
 else
   ROLE=implementer; FIRST_TPL=prompts/feature-implement.md; VERIFY_TPL=prompts/verify-feature.md
   INPUTS="the spec \`$SPEC_PATH\` and the plan \`$PLAN_PATH\`"
   set -- "SPEC_PATH=$SPEC_PATH" "PLAN_PATH=$PLAN_PATH" "EXEC_SKILL=$EXEC_SKILL"
+  METHOD="Continue the plan from its first unfinished task, with the \`superpowers:$EXEC_SKILL\` skill. The human already chose this execution method; do not ask again. If superpowers skills are not available, execute the plan task by task yourself."
+fi
+if [ "$RESUME_BUILD" -eq 1 ]; then
+  FIRST_TPL=prompts/resume.md
+  answers_md <<<"$ANSWERS" > "$CTX/guidance.md"
+  cp "$CTX/guidance.md" "$RUN_DIR/guidance.md"
+  # For this agent only: the verifier is not told of it, it holds the author's account.
+  HANDBACK_PATH="$CONTEXT_DIR/handback.md"
+  cp "$ST/parked/$ISSUE/reason.md" "$CTX/handback.md"
+  cp "$CTX/handback.md" "$RUN_DIR/handback.md"
+  INPUTS="$INPUTS; the human's answers on the issue \`$GUIDANCE_PATH\`, binding for what they answer"
+  log "answers on the issue since the first hand-back: $ANSWER_COUNT"
+  rj --arg run "$PARKED_RUN" --arg r "$PARKED_REASON" --argjson n "$ANSWER_COUNT" '.resumed = {run: $run, reason: $r, answers: $n}'
+  COMMITS="$(git -C "$WT" log --oneline -n 30 "$IMPL_BASE..HEAD")"
+  OLDER=$(( $(git -C "$WT" rev-list --count "$IMPL_BASE..HEAD") - 30 ))
+  [ "$OLDER" -le 0 ] || COMMITS="$COMMITS"$'\n'"... and $OLDER older commit(s) not shown"
+  # COMMITS last: nothing is filled in inside a commit message.
+  set -- "$@" "INPUTS=$INPUTS" "GUIDANCE_PATH=$GUIDANCE_PATH" "HANDBACK_PATH=$HANDBACK_PATH" "METHOD=$METHOD" "TREE_NOTE=$TREE_NOTE" \
+    "PARKED_AT=$PARKED_AT" "STOPPED_WHY=reason: \`$PARKED_REASON\`" "FINAL_LINES=$FINAL_IMPLEMENT" \
+    "COMMITS=$COMMITS"
 fi
 PV=("$@")
+if [ "$ANSWER_COUNT" -gt 0 ]; then
+  if [ "$KIND" = bug ]; then WIN_OVER="the bug report and the root cause report"
+  elif [ -n "$CONTRACT_NOTE" ]; then WIN_OVER="the spec, the plan and the task contract with its acceptance criteria"
+  else WIN_OVER="the spec and the plan"; fi
+  REVIEW_NOTE="${REVIEW_NOTE:+$REVIEW_NOTE
 
-ROUND=1; FEEDBACK=""; SESSION=""; ACCEPTED=0
+}**The human answered questions while this was built.** What the factory asked on the issue, and what the human wrote there, is in \`$ANSWERS_PATH\`. The answers are binding, and win over $WIN_OVER where they answer something: work that follows an answer is not a deviation, and work that goes against one is \`[important]\`. An answer cannot allow changes to protected paths, locked tests or existing tests not named below: not following it there is right. The questions are only context."
+fi
+
+ROUND=1; FEEDBACK=""; ACCEPTED=0   # SESSION is set already when saved work continues
 IMPL_SUMMARY=""; VERIFY_TEXT=""; GATES_LINE=""; PROOF_LINE=""; DIFF_STATS=""
 while [ "$ROUND" -le "$MAX_ROUNDS" ]; do
   step "7.$ROUND $ROLE (round $ROUND/$MAX_ROUNDS)"
@@ -1565,18 +2054,8 @@ while [ "$ROUND" -le "$MAX_ROUNDS" ]; do
   IMPL_LINE="$(last_line_matching 'FACTORY_IMPLEMENT:' "$RESULT")"
   log "  ${IMPL_LINE:-no FACTORY_IMPLEMENT line}"
   IMPL_STATUS="$(printf '%s' "$IMPL_LINE" | sed -n 's/.*status=\([a-z_]*\).*/\1/p')"
-  case "$IMPL_LINE" in
-    *status=blocked*)
-      CHECK_RESULT=""; CHECK_CATS=""; record_round "$PHASE" "$ROUND" blocked
-      case "${IMPL_LINE#*reason=}" in architecture*) BLOCK_CAT=agent_blocked_architecture ;; *) BLOCK_CAT=agent_blocked ;; esac
-      park_claimed "The $ROLE stopped: \`${IMPL_LINE#*reason=}\`
-
-Its summary:
-
-$(printf '%s\n' "$RESULT" | sanitize_agent_text)" "$BLOCK_CAT"
-      exit 6 ;;
-  esac
-  [ -n "$RESULT" ] && IMPL_SUMMARY="$(printf '%s\n' "$RESULT" | sanitize_agent_text)"
+  case "$IMPL_LINE" in *status=blocked*) stop_build "$IMPL_LINE" ;; esac
+  IMPL_SUMMARY="$HANDBACK_SUMMARY"
 
   step "8.$ROUND deterministic checks"
   run_checks "$ROUND"
@@ -1609,11 +2088,15 @@ $CHECK_REPORT" "check:$FATAL_CAT"
   step "9.$ROUND fresh verifier"
   verify "$ROUND" "$VERIFY_TPL" "${PV[@]}" "GATES_LINE=$GATES_LINE" "PROOF_LINE=$PROOF_LINE" \
     "DIFF_STATS=$DIFF_STATS" "REPRO_LINE=$REPRO_LINE" "REVIEW_NOTE=$REVIEW_NOTE"
-  case "$VERDICT" in *verdict=accepted*) record_verdict accepted; ACCEPTED=1; break ;; esac
-  record_verdict rejected
-  FEEDBACK="An independent verifier rejected the change. Its findings:
+  case "$VERDICT" in
+    *verdict=accepted*) record_verdict accepted; ACCEPTED=1 ;;
+    *) record_verdict rejected
+       FEEDBACK="An independent verifier rejected the change. Its findings:
 
-$VERIFY_TEXT"
+$VERIFY_TEXT" ;;
+  esac
+  check_run_budget   # a hand-back saves FEEDBACK for the next run
+  [ "$ACCEPTED" -eq 0 ] || break
   ROUND=$((ROUND + 1))
 done
 
@@ -1674,23 +2157,46 @@ if [ "$PHASE" = review ]; then
 fi
 
 step "10. draft pull request"
-git -C "$WT" push -q origin "HEAD:refs/heads/$BRANCH"
+# A run before this one may have opened it: GitHub takes one open pull request for a branch,
+# so that one is updated. Its description goes first and the push last: with this commit on
+# it, the next run would take it for finished (FINISH_PR).
+PR_URL="$(open_pr | jq -r .url)"
+[ -n "$PR_URL" ] || git -C "$WT" push -q origin "HEAD:refs/heads/$BRANCH"
 record_test_changes
 TEST_CHANGES_SECTION=""
 if [ -n "$APPROVED_TEST_CHANGES" ]; then
   TEST_CHANGES_SECTION="## Existing tests changed (approved in #$ISSUE)
 
-The issue allowed these existing tests to change. Every other existing test is unchanged
-(checked by the runner).
+Allowed by $TEST_CHANGES_FROM. Every other existing test is unchanged (checked by the runner).
 
-| File | Change | Reason given in the issue |
+| File | Change | Reason given in $TEST_CHANGES_FROM |
 |---|---|---|
 $(printf '%s' "$APPROVED_TEST_CHANGES" | awk -F'\t' 'NF { gsub(/\|/, "\\|", $3); printf "| `%s` | %s | %s |\n", $2, $1, $3 }')"
+fi
+if [ "$ANSWER_COUNT" -gt 0 ]; then
+  # The texts themselves go in at the end: nothing is filled in or squeezed inside them.
+  answers_pr "$ISSUE" <<<"$ANSWERS" > "$RUN_DIR/pr-answers.md"
+  TEST_CHANGES_SECTION="## Answered during the run
+
+Questions the factory asked on #$ISSUE, and what the human wrote there.
+
+<!-- factory-answers -->${TEST_CHANGES_SECTION:+
+
+$TEST_CHANGES_SECTION}"
 fi
 pr_summary_region "$RUN_DIR/summary-$ROUND.md" > "$RUN_DIR/pr-region.md"
 SUMMARY_REGION="$(cat "$RUN_DIR/pr-region.md")"
 STACK_NOTE=""
+PR_BASE="$BASE"
 if [ -n "$STACKED_ON" ]; then
+  # Its branch can be gone when the work waited for an answer: that pull request merged.
+  rc=0; git ls-remote --exit-code --heads origin "refs/heads/$STACKED_ON" >/dev/null 2>&1 || rc=$?
+  [ "$rc" -ne 2 ] || PR_BASE="$TRUNK"   # 2: no such branch; anything else is git's own trouble
+fi
+if [ "$PR_BASE" != "$BASE" ]; then
+  log "\`$STACKED_ON\` is gone from origin: the pull request targets $TRUNK, and factory restack moves it there"
+  STACK_NOTE="**Stacked on ${STACKED_PR:-\`$STACKED_ON\`}**: its branch \`$STACKED_ON\` is gone from origin, so this one targets \`$TRUNK\`. It can show changes of that pull request too, until \`factory restack\` (the watch runs it) moves it."
+elif [ -n "$STACKED_ON" ]; then
   STACK_NOTE="**Stacked on ${STACKED_PR:-\`$STACKED_ON\`}**: merge that pull request first. This one targets its branch \`$STACKED_ON\` and shows only its own changes; once it merges, \`factory restack\` (the watch runs it) moves this one onto \`$TRUNK\`."
 fi
 CONTRACT_DETAILS=""
@@ -1699,6 +2205,7 @@ if [ -n "$TASK_ID" ]; then
     "$TASK_ID" "$CONTRACT_PATH" "$(cat "$RUN_DIR/contract.yaml")")"
 fi
 [ -z "$PR_SUMMARY_TITLE" ] || log "  PR title from the verifier's summary: $PR_SUMMARY_TITLE"
+# TEST_CHANGES last: nothing is filled in inside a reason, which can be the human's words.
 if [ "$KIND" = bug ]; then
   PR_TITLE="$(conventional_title fix "${PR_SUMMARY_TITLE:-$TITLE}")"
   ORIGIN_LINE=""; [ -z "$ORIGIN" ] || ORIGIN_LINE=$'\n'"Fixes #$ORIGIN"
@@ -1706,29 +2213,33 @@ if [ "$KIND" = bug ]; then
     "GATES_LINE=$GATES_LINE" "PROOF_LINE=$PROOF_LINE" "DIFF_STATS=$DIFF_STATS" "REPRO_LINE=$REPRO_LINE" \
     "ORIGIN_LINE=$ORIGIN_LINE" "ROOTCAUSE=$(sanitize_agent_text < "$CTX/rootcause.md" | sed 's/^#/##/')" \
     "RUN_ID=$RUN_ID" "RUN_DIR=$RUN_DIR" "VERIFY_FINDINGS=$VERIFY_TEXT" "IMPL_SUMMARY=${IMPL_SUMMARY:-_(none)_}" \
-    "TEST_CHANGES=$TEST_CHANGES_SECTION" "SUMMARY_REGION=$SUMMARY_REGION" "CONTRACT_DETAILS=$CONTRACT_DETAILS" "CONTRACT_LINE=$CONTRACT_LINE" \
-    "STACK_NOTE=$STACK_NOTE" "TRUNK=$TRUNK" "STACKED_ON=$STACKED_ON"
+    "SUMMARY_REGION=$SUMMARY_REGION" "CONTRACT_DETAILS=$CONTRACT_DETAILS" "CONTRACT_LINE=$CONTRACT_LINE" \
+    "STACK_NOTE=$STACK_NOTE" "TRUNK=$TRUNK" "STACKED_ON=$STACKED_ON" \
+    "TEST_CHANGES=$TEST_CHANGES_SECTION"
 else
   PR_TITLE="$(conventional_title feat "${PR_SUMMARY_TITLE:-$TITLE}")"
   render_prompt prompts/pr-body-feature.md "$RUN_DIR/pr-body.md" "${PV[@]}" "ROUND=$ROUND" \
     "GATES_LINE=$GATES_LINE" "PROOF_LINE=$PROOF_LINE" "DIFF_STATS=$DIFF_STATS" "SPEC_NOTE=$SPEC_NOTE" \
     "RUN_ID=$RUN_ID" "RUN_DIR=$RUN_DIR" "VERIFY_FINDINGS=$VERIFY_TEXT" "IMPL_SUMMARY=${IMPL_SUMMARY:-_(none)_}" \
-    "TEST_CHANGES=$TEST_CHANGES_SECTION" "SUMMARY_REGION=$SUMMARY_REGION" "CONTRACT_DETAILS=$CONTRACT_DETAILS" "CONTRACT_LINE=$CONTRACT_LINE" \
-    "STACK_NOTE=$STACK_NOTE" "TRUNK=$TRUNK" "STACKED_ON=$STACKED_ON"
+    "SUMMARY_REGION=$SUMMARY_REGION" "CONTRACT_DETAILS=$CONTRACT_DETAILS" "CONTRACT_LINE=$CONTRACT_LINE" \
+    "STACK_NOTE=$STACK_NOTE" "TRUNK=$TRUNK" "STACKED_ON=$STACKED_ON" \
+    "TEST_CHANGES=$TEST_CHANGES_SECTION"
 fi
-cat -s "$RUN_DIR/pr-body.md" | scrub_secrets > "$RUN_DIR/pr-body.scrubbed.md"
-PR_URL="$(gh pr create --draft --base "$BASE" --head "$BRANCH" --title "$PR_TITLE" --body-file "$RUN_DIR/pr-body.scrubbed.md")"
-gh pr edit "$PR_URL" --add-label "$LABEL_VERIFIED" >/dev/null 2>&1 || log "  (could not add $LABEL_VERIFIED to the PR)"
-gh_set_label "$ISSUE" "$LABEL_PROGRESS" "$LABEL_REVIEW"
-STAGE="done"
-rj --arg url "$PR_URL" --arg sha "$(git -C "$WT" rev-parse HEAD)" --argjson rounds "$ROUND" \
-   --arg d "$DIFF_STATS" '.pr_url = $url | .head_sha = $sha | .rounds_to_accept = $rounds | .diff = $d'
-outcome pr_opened none "$PR_URL"
-
-[ "$REMOVE_WORKTREE_ON_SUCCESS" = true ] && git worktree remove --force "$WT" >/dev/null 2>&1 || true
-[ "$KIND" = bug ] && rm -rf "$BUG_DIR"
-
-log "draft PR: $PR_URL"
-log "issue #$ISSUE -> $LABEL_REVIEW. Your move: review, then merge, request changes, or close."
-notify "Factory: draft PR ready" "#$ISSUE $TITLE" "$PR_URL"
-printf '%s\n' "$PR_URL"
+cat -s "$RUN_DIR/pr-body.md" \
+  | TEXTS="$RUN_DIR/pr-answers.md" perl -0777 -pe '
+      if (open my $f, "<", $ENV{TEXTS}) { my $t = <$f>; $t =~ s/\n\z//; s/^<!-- factory-answers -->$/$t/m }' \
+  | scrub_secrets > "$RUN_DIR/pr-body.scrubbed.md"
+if [ "$ANSWER_COUNT" -gt 0 ]; then
+  # For review rounds: the saved state is gone by then. Set here, so that a repository's own
+  # template gets it too.
+  ASKED="${HANDED_BACK_AT:+ handed_back=$HANDED_BACK_AT}" RANGE="$ANSWERS_FROM..$ANSWERS_TO" \
+    perl -0777 -pi -e 's/(.*<!-- factory-pr:v1)( [^>]*?)(?= locked_tests=)/$1$ENV{ASKED}$2 answers=$ENV{RANGE}/s' "$RUN_DIR/pr-body.scrubbed.md"
+fi
+if [ -n "$PR_URL" ]; then
+  log "$PR_URL is open already: updating it"
+  gh pr edit "$PR_URL" --base "$PR_BASE" --title "$PR_TITLE" --body-file "$RUN_DIR/pr-body.scrubbed.md" >/dev/null
+  git -C "$WT" push -q origin "HEAD:refs/heads/$BRANCH"
+else
+  PR_URL="$(gh pr create --draft --base "$PR_BASE" --head "$BRANCH" --title "$PR_TITLE" --body-file "$RUN_DIR/pr-body.scrubbed.md")"
+fi
+finish_pr "$(git -C "$WT" rev-parse HEAD)" "$ROUND" "$DIFF_STATS"

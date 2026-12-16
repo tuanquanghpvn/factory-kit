@@ -10,4 +10,5 @@ description = "Fake secrets in the scrubbing tests"
 regexes = [
   '''AKIAABCDEFGHIJKLMNOP''',
   '''ghp_abcdefghijklmnopqrstuvwxyz0123456789''',
+  '''^abcdef123456$''',
 ]

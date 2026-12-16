@@ -24,6 +24,8 @@ the commands you ran show.
 
 Commit, leave a clean working tree, and run `bash "{{GATES}}" {{GATE_LEVEL}}`{{GATE_NOTE}}.
 
+{{QUESTION_NOTE}}
+
 Reply with a short summary of what you changed and why, then, as the very last line,
 exactly one of:
 

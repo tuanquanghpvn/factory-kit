@@ -6,7 +6,7 @@
 #   factory-release 42 --yes        # no confirmation prompt
 #
 # Removes the local worktree, the local branch and the remote branch
-# (factory/feat-42 or factory/fix-42), and a bug's saved investigation.
+# (factory/feat-42 or factory/fix-42), and what a hand-back or an investigation saved.
 # Commits on that branch are lost unless a PR or another ref holds them.
 #
 # If the branch has an open pull request (for example after a review run was
@@ -45,6 +45,15 @@ ST="$(factory_state_dir)"
 PAIRS="${FEATURE_BRANCH_PREFIX}${ISSUE}|$(worktree_for "${FEATURE_BRANCH_PREFIX}${ISSUE}" "$FACTORY_WORKTREES/feat-$ISSUE")
 ${BUG_BRANCH_PREFIX}${ISSUE}|$(worktree_for "${BUG_BRANCH_PREFIX}${ISSUE}" "$FACTORY_WORKTREES/fix-$ISSUE")"
 
+# say_parked [HEADING] : the saved work of a hand-back, and how to continue it instead.
+say_parked() {
+  [ -f "$ST/parked/$ISSUE/state.env" ] || return 0
+  [ -z "${1:-}" ] || echo "$1"
+  # shellcheck source=/dev/null
+  ( . "$ST/parked/$ISSUE/state.env"; echo "  saved work, handed back at $PARKED_AT ($PARKED_REASON)." )
+  echo "            To continue it instead: answer on the issue, put $LABEL_READY back, then $(fcmd factory-run) $ISSUE"
+}
+
 # An open PR on the issue's branch: deleting the branch would close it.
 PR_URL=""
 while IFS='|' read -r b w; do
@@ -57,6 +66,7 @@ if [ -n "$PR_URL" ]; then
   echo "#$ISSUE has an open pull request: $PR_URL"
   echo "Its branch and the PR are kept. This removes only the local worktree(s) and the lock,"
   echo "and sets #$ISSUE to $NEW."
+  say_parked "It also removes:"
   if [ "$YES" -ne 1 ]; then
     printf 'Continue? [y/N] '; read -r answer
     case "$answer" in y|Y|yes) ;; *) echo "aborted"; exit 1 ;; esac
@@ -65,6 +75,7 @@ if [ -n "$PR_URL" ]; then
 $PAIRS
 EOF
   rm -rf "$ST/bugs/$ISSUE.lock"
+  drop_parked "$ISSUE"
   for l in "$LABEL_PROGRESS" "$LABEL_NEEDS_INFO" "$LABEL_REVIEW" "$LABEL_FIX_REVIEW" "$LABEL_READY" "$LABEL_CHANGES"; do
     [ "$l" = "$NEW" ] || gh issue edit "$ISSUE" --remove-label "$l" >/dev/null 2>&1 || true
   done
@@ -93,6 +104,7 @@ if [ -f "$ST/bugs/$ISSUE/investigation.env" ]; then
 elif [ -d "$ST/bugs/$ISSUE" ]; then
   echo "  bug state $ST/bugs/$ISSUE (regression test commit and root cause report)"
 fi
+say_parked
 echo "and set #$ISSUE to $NEW."
 if [ "$YES" -ne 1 ]; then
   printf 'Continue? [y/N] '; read -r answer
@@ -107,6 +119,7 @@ done <<EOF
 $PAIRS
 EOF
 rm -rf "$ST/bugs/$ISSUE" "$ST/bugs/$ISSUE.lock"
+drop_parked "$ISSUE"
 
 for l in "$LABEL_PROGRESS" "$LABEL_NEEDS_INFO" "$LABEL_REVIEW" "$LABEL_FIX_REVIEW" "$LABEL_READY" "$LABEL_CHANGES"; do
   [ "$l" = "$NEW" ] || gh issue edit "$ISSUE" --remove-label "$l" >/dev/null 2>&1 || true

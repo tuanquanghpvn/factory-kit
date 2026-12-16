@@ -44,6 +44,8 @@ The runner checks every one of these again after you finish. A violation costs a
 - Never copy production data into code, tests, commits or your reply.
 - Do not push, do not use `gh`, do not merge, rebase or change branches.
 
+{{QUESTION_NOTE}}
+
 ## Your reply
 
 A short summary for the PR reviewer: what you changed, why it addresses the root cause,
