@@ -4,6 +4,9 @@
 #   FAKE_GH_ACTOR       login recorded for label events and comments (default: me)
 #   FAKE_GH_VISIBILITY  PRIVATE (default) or PUBLIC
 #   FAKE_GH_SLOW_COMMENT seconds each issue comment takes
+#   FAKE_GH_NO_EDITOR   who last edited a comment cannot be read
+# A comment someone edited has `editor` in issues.json: the login, or null for an account
+# that is gone. Like the real CLI, "issue view" only says that it was edited.
 set -euo pipefail
 S="${FAKE_GH_DIR:?}"
 # Parallel runs call gh at the same time: one call at a time, like a real server.
@@ -43,6 +46,14 @@ case "$1 ${2:-}" in
   "auth status") exit 0 ;;
   "api user") echo '{"login":"me"}' ;;
   "api graphql")
+    id=""; for a in "$@"; do case "$a" in id=*) id="${a#id=}" ;; esac; done
+    if [ -n "$id" ]; then   # an issue comment: IC_<issue>_<index>
+      [ -z "${FAKE_GH_NO_EDITOR:-}" ] || { echo "gh: HTTP 502" >&2; exit 1; }
+      n="${id#IC_}"; k="${n#*_}"; n="${n%_*}"
+      jq --argjson n "$n" --argjson k "$k" '{data: {node: (map(select(.number == $n))[0].comments[$k]
+        | {editor: (.editor | if . then {login: .} else null end)})}}' "$I"
+      exit 0
+    fi
     n=""; for a in "$@"; do case "$a" in n=*) n="${a#n=}" ;; esac; done
     jq --argjson n "$n" '{data:{repository:{issue:{editor:
        (map(select(.number == $n))[0].editor | if . then {login: .} else null end)}}}}' "$I" ;;
@@ -79,7 +90,8 @@ case "$1 ${2:-}" in
        | {number, title, url, createdAt, updatedAt, body, state}]' "$I" ;;
   "issue view")
     jq --argjson n "$3" 'map(select(.number == $n))[0]
-       | {number, title, body, author, labels, state, url, comments: (.comments // [])}' "$I" ;;
+       | {number, title, body, author, labels, state, url, comments: ((.comments // []) | to_entries
+          | map((.value | del(.editor)) + {id: "IC_\($n)_\(.key)", includesCreatedEdit: (.value | has("editor"))}))}' "$I" ;;
   "issue edit")
     n="$3"; shift 3
     while [ $# -gt 0 ]; do

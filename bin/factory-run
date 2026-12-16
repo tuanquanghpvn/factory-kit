@@ -273,6 +273,8 @@ EDITOR_LOGIN="$(gh_issue_editor "$ISSUE")"
 if [ -n "$EDITOR_LOGIN" ] && ! word_in_list "$EDITOR_LOGIN" "$ALLOWED_AUTHORS"; then
   log "#$ISSUE was last edited by '$EDITOR_LOGIN', who is not in ALLOWED_AUTHORS. Refusing."; outcome refused untrusted_editor "$EDITOR_LOGIN"; exit 6
 fi
+# Comments become instructions too: from here on the file holds only those that count.
+trusted_comments "$RUN_DIR/issue.json" || { log "could not read who edited a comment on #$ISSUE, so nothing was started. Run it again."; exit 1; }
 
 # back_to_human LABEL : the issue goes from LABEL to needs-info. run.json says so only when
 # GitHub took the label.
@@ -389,6 +391,7 @@ LOCK="$ST/bugs/$ISSUE.lock"
 ROOTCAUSE_STATUS=""; LOCKED_TESTS=""; REPRO_LINE=""; REVIEW_NOTE=""
 RESUME=0; INVESTIGATE_BASE=""; PREVIOUS_NOTE=""   # RESUME=1: continue a handed-back investigation
 HANDED_BACK_AT=""   # GitHub's time of the first hand-back: only an answer after it can allow a test to change
+ASKED_RUN=""; ASKED_AT=""   # a bug's first hand-back in its investigation: its answers count for the fix too
 RESUME_BUILD=0; ANSWERS="[]"; ANSWERS_FROM=""; PARKED_TREE=""; TREE_NOTE=""   # RESUME_BUILD=1: continue a handed-back build
 TRUNK="$BASE"; STACKED_ON=""; STACKED_PR=""   # a stacked PR builds on another one's branch
 TASK_ID="${TASK_ID:-}"; DEPENDS_ON="${DEPENDS_ON:-}"; CONTRACT_PATH="${CONTRACT_PATH:-}"
@@ -459,6 +462,15 @@ load_parked() {
   ANSWERS="$(issue_answers "$RUN_DIR/issue.json" "" "$ANSWERS_FROM")"
   # Not ANSWERS_FROM: that can be the time of the root cause, or from a clock that is behind.
   HANDED_BACK_AT="${SAVED_HANDED_BACK_AT:-$(handback_at "$RUN_DIR/issue.json" "$PARKED_RUN")}"
+}
+
+# answers_of_investigation : answers count from the first hand-back of the bug's investigation.
+# HANDED_BACK_AT stays that of the fix, so they allow no test to change.
+answers_of_investigation() {
+  local from
+  from="$(answers_from "$RUN_DIR/issue.json" "$ASKED_RUN" "$ASKED_AT")"
+  if [ -z "$ANSWERS_FROM" ] || [ "$from" \< "$ANSWERS_FROM" ]; then ANSWERS_FROM="$from"; fi
+  ANSWERS="$(issue_answers "$RUN_DIR/issue.json" "" "$ANSWERS_FROM")"
 }
 
 if [ "$REVIEW_MODE" -eq 1 ]; then
@@ -539,7 +551,7 @@ else
   BRANCH="${BUG_BRANCH_PREFIX}${ISSUE}"; WT="$FACTORY_WORKTREES/fix-$ISSUE"
   if [ -f "$BUG_DIR/state.env" ]; then
     # shellcheck source=/dev/null
-    . "$BUG_DIR/state.env"   # INVESTIGATED_SHA INVESTIGATED_AT INVESTIGATE_BASE SAVED_BASE_SHA LOCKED_TESTS REPRO_LINE
+    . "$BUG_DIR/state.env"   # INVESTIGATED_SHA INVESTIGATED_AT INVESTIGATE_BASE SAVED_BASE_SHA LOCKED_TESTS REPRO_LINE ASKED_*
     APPROVED_SINCE="$INVESTIGATED_AT"
     if [ -f "$ST/parked/$ISSUE/state.env" ]; then
       # The fix was handed back. What steered it before that stays in, so answers count from
@@ -547,6 +559,8 @@ else
       load_parked "$INVESTIGATED_AT"
       APPROVED_SINCE="$ANSWERS_FROM"
     fi
+    # Only now: an answer in the investigation is no approval of the root cause it led to.
+    if [ -n "$ASKED_AT" ]; then answers_of_investigation; fi
     # The approval is you putting the ready label back after the investigation.
     LAST="$(gh_last_labeled "$ISSUE" "$LABEL_READY")"
     APPROVER="${LAST%%$'\t'*}"; APPROVED_AT="${LAST#*$'\t'}"
@@ -565,7 +579,9 @@ else
     fi
   elif [ -f "$BUG_DIR/investigation.env" ] && git show-ref --verify --quiet "refs/heads/$BRANCH"; then
     # shellcheck source=/dev/null
-    . "$BUG_DIR/investigation.env"   # PARKED_SHA PARKED_AT PARKED_RUN INVESTIGATE_BASE SAVED_BASE_SHA
+    . "$BUG_DIR/investigation.env"   # PARKED_SHA PARKED_AT PARKED_RUN INVESTIGATE_BASE SAVED_BASE_SHA FIRST_*
+    ASKED_RUN="${FIRST_RUN:-$PARKED_RUN}"   # an older version saved no FIRST_*
+    ASKED_AT="$(answers_from "$RUN_DIR/issue.json" "$ASKED_RUN" "${FIRST_AT:-$PARKED_AT}")"
     PHASE=investigate; RESUME=1
   else
     if [ -f "$BUG_DIR/investigation.env" ]; then
@@ -596,7 +612,7 @@ if [ "$RESUME_BUILD" -eq 1 ]; then
   case "$PARKED_REASON" in agent_blocked*)
     # It would only ask again. An answer from before its last question does not count.
     issue_answers "$RUN_DIR/issue.json" "$PARKED_RUN" "$PARKED_AT" | jq -e 'any(.kind == "answer")' >/dev/null \
-      || refuse_resume "The agent stopped with a question, and nobody in \`ALLOWED_AUTHORS\` has answered it since. Answer in a comment on this issue, then put \`$LABEL_READY\` back. To start over: \`$(fcmd factory-release) $ISSUE --to ready\`." no_answer ;;
+      || refuse_resume "The agent stopped with a question, and nobody in \`ALLOWED_AUTHORS\` has answered it since.$LEFT_OUT Answer in a comment on this issue, then put \`$LABEL_READY\` back. To start over: \`$(fcmd factory-release) $ISSUE --to ready\`." no_answer ;;
   esac
 fi
 
@@ -1038,8 +1054,11 @@ CTX="$WT/$CONTEXT_DIR"
 make_self_ignoring "$CTX"   # hidden from git by its own .gitignore; nothing written to .git
 SPEC_NOTE=""; BUG_PATH=""; ROOTCAUSE_PATH="$CONTEXT_DIR/rootcause.md"; GUIDANCE_PATH="$CONTEXT_DIR/guidance.md"
 # What the human answered on the issue, for the agents: in a review round the guidance is the review.
-ANSWER_COUNT="$(jq 'map(select(.kind == "answer")) | length' <<<"$ANSWERS")"
-ANSWERS_TO="$(jq -r 'map(select(.kind == "answer"))[-1].at // ""' <<<"$ANSWERS")"
+count_answers() {
+  ANSWER_COUNT="$(jq 'map(select(.kind == "answer")) | length' <<<"$ANSWERS")"
+  ANSWERS_TO="$(jq -r 'map(select(.kind == "answer"))[-1].at // ""' <<<"$ANSWERS")"
+}
+count_answers
 ANSWERS_PATH="$GUIDANCE_PATH"; [ "$PHASE" != review ] || ANSWERS_PATH="$CONTEXT_DIR/answers.md"
 
 if [ "$KIND" = feature ]; then
@@ -1149,7 +1168,7 @@ merge_answer_tests() {
   done < <(answers_test_changes "$HANDED_BACK_AT" <<<"$ANSWERS" \
     | awk -F'\t' '{ if (!($1 in last)) path[++n] = $1; last[$1] = $0 } END { for (i = 1; i <= n; i++) print last[path[i]] }')
   while IFS=$'\t' read -r p r; do
-    approved_test_change "$p" || log "ignored in an answer, as a test that may change: $p was named before the factory first handed the issue back"
+    approved_test_change "$p" || log "ignored in an answer, as a test that may change: $p was named before the first hand-back of the feature or the fix"
   done < <(answers_test_changes "$HANDED_BACK_AT" early <<<"$ANSWERS")
   while IFS=$'\t' read -r p r; do
     approved_test_change "$p" || log "ignored in an answer, as a test that may change: $p is in a code fence"
@@ -1909,6 +1928,8 @@ $FEEDBACK" rounds_exhausted
     printf 'SAVED_BASE_SHA=%q\n' "$BASE_SHA"
     printf 'LOCKED_TESTS=%q\n' "$LOCKED_TESTS"
     printf 'REPRO_LINE=%q\n' "$REPRO_LINE"
+    printf 'ASKED_RUN=%q\n' "$ASKED_RUN"   # empty: never handed back
+    printf 'ASKED_AT=%q\n' "$ASKED_AT"
   } > "$BUG_DIR/state.env"
   rm -f "$BUG_DIR/investigation.env" "$BUG_DIR/question.md" "$BUG_DIR/reason.md" "$BUG_DIR/summary.md"
   [ "$REMOTE_CLAIM" = true ] && git -C "$WT" push -q origin "HEAD:refs/heads/$BRANCH"
@@ -1938,6 +1959,7 @@ $FEEDBACK" rounds_exhausted
   IMPL_BASE="$INVESTIGATED_SHA"; SESSION=""; SESSION_ID=""; HANDBACK_SUMMARY=""
   PHASE=fix; ROOTCAUSE_STATUS="not reviewed by a human (BUG_FIX_REVIEW=auto)"
   rj '.phases += ["fix"]'
+  if [ -n "$ASKED_AT" ]; then answers_of_investigation; count_answers; merge_answer_tests; fi
 fi
 
 # --------------------------------------------------------------------------
@@ -1967,8 +1989,14 @@ elif [ "$PHASE" = fix ]; then
   ROLE=fixer; FIRST_TPL=prompts/bug-fix.md; VERIFY_TPL=prompts/verify-bug.md
   INPUTS="the bug report \`$BUG_PATH\`, the root cause report \`$ROOTCAUSE_PATH\`"
   if [ "$RESUME_BUILD" -eq 0 ]; then   # else the answers below are the guidance
-    write_guidance "$INVESTIGATED_AT"
-    INPUTS="$INPUTS, the guidance \`$GUIDANCE_PATH\`"
+    if [ "$ANSWER_COUNT" -gt 0 ]; then   # they go on to what was written after the root cause
+      answers_md <<<"$ANSWERS" > "$CTX/guidance.md"
+      cp "$CTX/guidance.md" "$RUN_DIR/guidance.md"
+      INPUTS="$INPUTS, the human's answers on the issue \`$GUIDANCE_PATH\`, binding for what they answer"
+    else
+      write_guidance "$INVESTIGATED_AT"
+      INPUTS="$INPUTS, the guidance \`$GUIDANCE_PATH\`"
+    fi
   fi
   INPUTS="$INPUTS; the locked regression tests $LOCKED_LIST must pass unchanged"
   set -- "BUG_PATH=$BUG_PATH" "ROOTCAUSE_PATH=$ROOTCAUSE_PATH" "GUIDANCE_PATH=$GUIDANCE_PATH" \

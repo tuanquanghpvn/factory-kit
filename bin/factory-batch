@@ -246,6 +246,7 @@ answer)
   [ -n "$ALLOWED_AUTHORS" ] || ALLOWED_AUTHORS="$ME"
   word_in_list "$ME" "$ALLOWED_AUTHORS" \
     || die "gh is signed in as '$ME', who is not in ALLOWED_AUTHORS ($ALLOWED_AUTHORS): the answer would not count. Nothing was posted"
+  trusted_comments "$TMP/issue.json" || die "could not read who edited a comment on #$N: nothing was posted. Try again"
 
   # The words stay in files: no shell and no template sees them.
   WORDS="$TMP/words"; TEST_LINES="$TMP/lines"; BODY="$TMP/body.md"

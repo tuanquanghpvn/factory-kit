@@ -915,6 +915,13 @@ gh_issue_editor() { # $1 issue -> login or empty
     | jq -r '.data.repository.issue.editor.login // empty'
 }
 
+# Who last edited an issue comment (its GraphQL id); empty when GitHub names nobody. 1 when
+# it cannot be read.
+gh_comment_editor() { # $1 comment id -> login or empty
+  gh api graphql -f query='query($id:ID!){node(id:$id){... on IssueComment{editor{login}}}}' -f id="$1" \
+    | jq -r '.data.node | if type == "object" then .editor.login // "" else error("no such comment") end'
+}
+
 # The latest time LABEL was added to ISSUE, and by whom: "login<TAB>time".
 gh_last_labeled() { # $1 issue, $2 label
   local nwo

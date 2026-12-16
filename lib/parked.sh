@@ -239,6 +239,33 @@ without_question() {
   perl -0777 -pe 's/^FACTORY_QUESTION: begin[ \t]*\r?\n.*?^FACTORY_QUESTION: end[ \t]*\r?(\n|\z)//msg' || true
 }
 
+# trusted_comments ISSUE_JSON : takes the comments out of that file that count by their author
+# (someone in ALLOWED_AUTHORS, or the factory's own account ME) but were last edited by
+# someone else: those are not the author's words. ME may edit its own comments. LEFT_OUT then
+# says which, as markdown. GitHub is asked only about comments that were edited. To be run
+# before anything reads the comments; 1 when an editor cannot be read, and then nothing may.
+LEFT_OUT=""
+trusted_comments() {
+  local edited id author at editor drop="[]"
+  LEFT_OUT=""
+  edited="$(jq -r --arg ok "$ALLOWED_AUTHORS" --arg me "${ME:-}" '
+    .comments // [] | .[] | select(.includesCreatedEdit != false)
+    | select((.author.login // "") as $a | $a != "" and ($a == $me or ($ok | split(" ") | index($a) != null)))
+    | [.id, .author.login, .createdAt] | @tsv' "$1")" || return 1
+  while IFS=$'\t' read -r id author at; do
+    [ -n "$id" ] || continue
+    editor="$(gh_comment_editor "$id" < /dev/null)" || { log "could not read who edited the comment by $author of $at"; return 1; }
+    if [ -n "$editor" ]; then
+      if word_in_list "$editor" "$ALLOWED_AUTHORS" || { [ "$editor" = "${ME:-}" ] && [ "$author" = "$editor" ]; }; then continue; fi
+    fi
+    log "left out the comment by $author of $at: it was last edited by '${editor:-an account GitHub does not name}', who is not in ALLOWED_AUTHORS"
+    LEFT_OUT="$LEFT_OUT The comment by \`$author\` of $at does not count: it was last edited by \`${editor:-an account GitHub does not name}\`, who is not in \`ALLOWED_AUTHORS\`."
+    drop="$(jq -c --arg id "$id" '. + [$id]' <<<"$drop")" || return 1
+  done <<<"$edited"
+  [ "$drop" != "[]" ] || return 0
+  jq --argjson drop "$drop" '.comments |= map(select(.id as $i | $drop | index($i) == null))' "$1" > "$1.tmp" && mv -f "$1.tmp" "$1"
+}
+
 # The jq side of reading a hand-back's questions and answers from an issue: who counts, and
 # the question between the markers of a hand-back comment (null without one).
 # shellcheck disable=SC2016  # a jq program
