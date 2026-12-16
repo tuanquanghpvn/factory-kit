@@ -991,6 +991,7 @@ check "full transcripts kept, compressed" 'ls "$(dirname "$RJ")"/*.stream.jsonl.
 check "one line in history/runs.jsonl" '[ "$(wc -l < "$H/runs.jsonl" | tr -d " ")" = 1 ] && [ "$(jq -r .run_id "$H/runs.jsonl")" = "$(jq -r .run_id "$RJ")" ]'
 gh issue edit 1 --remove-label factory:awaiting-review --add-label factory:ready-to-implement >/dev/null
 git push -q origin --delete factory/feat-1 >/dev/null 2>&1; git branch -q -D factory/feat-1 2>/dev/null
+jq 'map(.state = "CLOSED")' "$FAKE_GH_DIR/prs.json" > "$W/p" && mv "$W/p" "$FAKE_GH_DIR/prs.json"   # as GitHub does when the branch goes
 rm -f "$FAKE_CLAUDE_DIR"/*.count
 FAKE_DENY="Bash(aws s3 ls)" run modify-test
 RJ="$(last_run_dir)/run.json"
