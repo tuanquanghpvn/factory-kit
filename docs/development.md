@@ -202,7 +202,9 @@ chosen by `FAKE_SCENARIO`. It covers:
   by an answer; the usage limit; the order of the queue and `MAX_REVIEW`; a lock left by a
   killed run; `factory batch answer` (refusals that change nothing, words byte for byte,
   races with a batch that stops or starts); `questions`, `wait --question`, `factory loop
-  wait`, `factory status`.
+  wait`, `factory status`; a run that ended just after its PR opened; a comment someone else
+  edited; answers from a bug's investigation in its fix; a question in the call that reaches
+  the budget.
 - **Read-only tools and security:** tools for every session, failed preflight, public
   repositories, secret scrubbing, the plugin off in every agent session.
 - **History:** `run.json` and reason categories, compressed transcripts, `runs.jsonl`,

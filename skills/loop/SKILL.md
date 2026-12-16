@@ -36,8 +36,9 @@ here, and stop.
      `factory:review-requested`, stacked PRs moved onto what they build on after a merge,
      then the review changes (`factory:changes-requested`) and the ready issues
      (`factory:ready-to-implement`), in dependency order;
-   - it starts nothing while the decisions waiting for the human reach `MAX_REVIEW`
-     (they review first), while `WATCH_MAX_ACTIVE` jobs already run on this machine
+   - it starts no new work while the decisions waiting for the human reach `MAX_REVIEW`
+     (they review and answer first; review changes and answered issues still run), and
+     nothing at all while `WATCH_MAX_ACTIVE` jobs already run on this machine
      (default 1), past the daily budget, or while paused; a Claude usage limit pauses it
      until the limit resets;
    - it never merges.
@@ -78,7 +79,8 @@ While the loop is on, an issue can stop with a question for the human. Run
 question waits, or when the loop is off here. On a question:
 
 1. `factory-batch questions --json`: show issue, question, options, what is built so far,
-   and `refused` (why it did not continue) if set. Ask about all of them in one message.
+   and `refused` (why it did not continue; the question is then the one before that, maybe
+   answered already) if set. Ask about all of them in one message.
    An empty `question`: the hand-back comment on the issue has the details.
 2. **Never answer for the human.** Explain or read the code when they ask. Any wording
    that is not theirs needs their yes.

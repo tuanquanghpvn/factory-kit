@@ -23,8 +23,10 @@ Show all open questions in one message, so that they can answer them together. F
 - the issue's number and title, and the question as it was asked, with its options;
 - in one or two lines: what is built so far, from `commits` and `summary`;
 - `refused`, when it is set, first: an answer was there or the label was back, and the work
-  still did not continue. Say why. Some reasons need more than words (a worktree that
-  changed, an approved text that was edited): say what has to be done first.
+  still did not continue. Say why. The `question` is then the one from before that: unless
+  the reason is that nobody answered it, say that they may have answered it already, and do
+  not ask it as a new one. Some reasons need more than words (a worktree that changed, an
+  approved text that was edited): say what has to be done first.
 
 An empty `question` means that the hand-back comment on the issue has the details: give
 its link. When the question says that nothing has to be decided, "continue" is enough.
@@ -62,7 +64,9 @@ human approves it with the label on the issue.
 ## 4. Wait again
 
 Run the wait you came from again, in the background, with `--seen RUN_ID` for every
-`run_id` shown so far, answered or not:
+`run_id` shown so far, answered or not. Without one to go back to (after a bare
+`/factory:run`, which asks first), start this one when an answer has started a batch or one
+runs:
 
 ```bash
 factory-batch wait --question --seen 20261215T101500Z-123 --seen 20261215T104200Z-456

@@ -87,14 +87,27 @@ affected: nothing is ever pushed to it.
   bug's locked regression tests, the allowlist and the hook, or who is allowed. The one
   permission it can give is to change an existing test file named on a line of its own,
   after the first hand-back and outside a code fence, for the implementer and the fixer
-  only. A fix continues only after one of them has put `factory:ready-to-implement` back.
+  only. What was answered during a bug's investigation also reaches the fixer, the verifier
+  and the PR, but allows no test to change and approves nothing. A fix continues only after
+  one of them has put `factory:ready-to-implement` back.
+- **A comment that someone else edited does not count.** On GitHub, people with write access
+  can edit your comments. The runner, and `factory batch answer` in its checks, ask who last
+  edited each edited issue comment that could count as an answer, as guidance for a bug, or
+  as the factory's own question. One whose last editor is not in `ALLOWED_AUTHORS`, or that
+  GitHub does not name, is left out, and the log says which. The factory's account may edit
+  its own comments. When GitHub cannot be asked, nothing is claimed or posted. This covers
+  comments on the issue, not review comments on the PR.
 - **An answer sent through a session is yours.** `factory batch answer` posts with your `gh`
   account, and refuses when that account is not in `ALLOWED_AUTHORS`. The skills may send
   only words you gave or confirmed; that is an instruction to the session, not a technical
   barrier. The comment is on the issue, where you can read it.
 - **Saved work continues only as it was left.** Before a run continues a hand-back it
-  compares the approved content, the branch, the commit and the uncommitted changes with
-  what was saved, and refuses when one differs.
+  compares the branch, the commit and the uncommitted changes with what was saved, and
+  refuses when one differs. For a feature and a fix it also compares the approved content
+  with the one the work was built from; an investigation has only the check of the hash in
+  the issue, as every run. A worktree that was deleted is no reason to refuse: it is made
+  again from the branch, at the saved commit, without its uncommitted changes, and the agent
+  is told.
 - **Review requests are checked the same way.** `factory:changes-requested` counts only
   when someone in `ALLOWED_AUTHORS` applied it. By default every reviewer's PR comments
   then reach the agent (`REVIEW_COMMENTS_FROM=everyone`), so on a private repository

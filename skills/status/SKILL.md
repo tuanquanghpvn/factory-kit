@@ -31,7 +31,8 @@ Answer in this order, leaving out what is empty:
    to approve (`factory:fix-review`: comment to steer, put `factory:ready-to-implement`
    back to approve); issues handed back (`factory:needs-info`). Those whose work
    is saved here show what they ask (`factory-batch questions --json` has the whole
-   question, what is built so far, and `refused`: why it did not continue). Show the
+   question, what is built so far, and `refused`: why it did not continue; the question is
+   then the one before that, maybe answered already). Show the
    question and say that `/factory:run` takes the answer, or a comment on the issue with
    `factory:ready-to-implement` put back after it; the work then continues, no release.
    For the others, the reason from the latest factory comment. If the decisions waiting

@@ -154,10 +154,12 @@ saved work on this machine, the text is empty or holds a factory marker or what 
 a key or token, or your `gh` account is not in `ALLOWED_AUTHORS`.
 
 **What counts as an answer:** comments by people in `ALLOWED_AUTHORS`, from the first
-hand-back on (for a bug's fix, from the root cause on). They are binding for the agent and for the verifier where they answer
-something, over the spec, the plan, the task contract or the bug report. Stopped a second
-time, the work still has your earlier answers. The draft PR lists them under "Answered
-during the run".
+hand-back on. For a bug's fix that is the first hand-back of its investigation, if there was
+one, else the root cause. They are binding for the agent and for the verifier where they
+answer something, over the spec, the plan, the task contract or the bug report. Stopped a
+second time, the work still has your earlier answers. The draft PR lists them under
+"Answered during the run". A comment that someone outside `ALLOWED_AUTHORS` edited
+[does not count](security.md#who-can-make-the-factory-work).
 
 **Without an answer.** After a question of an agent (`agent_blocked`), a feature or a fix
 does not continue until there is one: the label alone brings a comment that says so. After
@@ -171,8 +173,9 @@ itself uses, on a line of its own:
 ```
 
 `factory batch answer 12 --test-change "test/export.test.ts: the separator is now a
-semicolon"` writes that line and checks it. It counts only in a comment after the issue's
-first hand-back, and not inside a code fence or a quote; the log of the run says when one
+semicolon"` writes that line and checks it. It counts only in a comment after the first
+hand-back of the feature or the fix (not of a bug's investigation), and not inside a code
+fence or a quote; the log of the run says when one
 in an allowed person's comment is ignored because it is too early or in a fence. A bug's
 locked regression test, protected paths and size limits cannot be allowed by an answer:
 change the setting, narrow the work, or write a new issue.
@@ -181,6 +184,10 @@ change the setting, narrow the work, or write a new issue.
 is gone), the run says why on the issue, changes nothing else, and the issue waits for you
 again ([the reasons](troubleshooting.md#run-it-again)). Only the machine that ran the issue
 can continue it: worktree and Claude session are there.
+
+**When the draft PR is open already** (the run ended right after opening it), the next run
+only does what was left, the labels and the cleanup, without an agent. What you write on the
+issue by then is not in that PR: ask for it there, and put `factory:changes-requested` on the issue.
 
 To hear about questions in a script or another session: `factory batch wait --question`
 returns when one waits or the batch ends, `factory loop wait` when one waits or the loop is
@@ -325,7 +332,9 @@ body). It counts toward the daily budget.
 ## Budgets and Claude usage limits
 
 - **`MAX_COST_PER_RUN`**: after each Claude call, a run that has cost more is handed back
-  (`budget_exceeded`) with its work kept. Catches a run going in circles.
+  (`budget_exceeded`) with its work kept. Catches a run going in circles. When the agent
+  asked something in that call, the hand-back is its question (`agent_blocked`), and says
+  that the budget was reached too.
 - **`MAX_COST_PER_DAY`**: the loop starts nothing new while runs and reviews of the last
   24 hours, every repository on this machine, cost more. It notifies once a day.
 - Both are off by default. `/factory:loop start` suggests about twice what your runs usually
@@ -338,8 +347,10 @@ body). It counts toward the daily budget.
 Code reports one:
 
 - A **feature** goes back to the queue with its work kept (branch, worktree, Claude
-  session), and continues where it stopped after the reset. The work is on this machine, so
-  another one leaves the issue alone; `factory release N` frees it and starts over.
+  session), and continues where it stopped after the reset. The work is on this machine.
+  Another one leaves the issue alone because its branch is on origin; `factory release N`
+  frees it and starts over. With `REMOTE_CLAIM=false` the branch is only here, so a machine
+  with the loop on takes the issue, which is ready again, and starts it from the beginning.
 - A **review change** goes back to the queue as it was.
 - A **bug** keeps its work and is handed back: put `factory:ready-to-implement` back after
   the reset, or answer "continue".

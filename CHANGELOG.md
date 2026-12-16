@@ -37,8 +37,13 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 - **Open questions count toward `MAX_REVIEW`**, with draft PRs and root causes. Answered
   issues are not held by it, like review changes, and run before new work.
 - **A feature stopped by a Claude usage limit keeps its work** and continues after the reset.
-  Before, its branch and worktree were deleted. Another machine no longer picks it up;
-  `factory release N` frees it.
+  Before, its branch and worktree were deleted. Another machine no longer picks it up, as
+  its branch stays on origin; `factory release N` frees it. With `REMOTE_CLAIM=false` no
+  branch is there, and another machine with the loop on starts it from the beginning.
+- **A comment on the issue that someone outside `ALLOWED_AUTHORS` edited no longer counts**,
+  as an answer, as guidance for a bug or as the factory's question. When GitHub cannot be
+  asked who edited one, nothing starts
+  ([security](docs/security.md#who-can-make-the-factory-work)).
 - **A resume that is refused says why on the issue** and leaves it in `factory:needs-info`,
   not ready, so the loop does not try it at every check.
 - A batch runs an issue again that was handed back and is ready again; it used to wait for
@@ -50,7 +55,13 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 ### Fixed
 
 - The lock of a run that was killed no longer keeps saved work from continuing: the next run
-  takes it over once that process is gone.
+  takes it over once that process and the agents it started are gone.
+- A run that failed or was stopped just after it opened its PR can be continued: the next run
+  only finishes (labels, cleanup), without an agent. One that has more to do updates the open
+  PR; before, it failed because the PR was there.
+- What you answer while a bug is being investigated reaches the fixer, the verifier and the PR.
+- A question asked in the call that reaches `MAX_COST_PER_RUN` is handed back as a question;
+  a rejection by the verifier in that call keeps its findings for the next run.
 
 ## 4.0.1 - 2026-12-15
 
