@@ -2103,6 +2103,16 @@ kill -9 "$KILLED"; wait "$KILLED" 2>/dev/null; gh issue edit 1 --remove-label fa
 check "kill -9 while its agent still works: respected" '[ "$RC" -eq 4 ] && [ "$(cat "$L/pid")" = "$KILLED" ] && [ "$(cat "$FAKE_CLAUDE_DIR/implementer.count")" = 2 ]'
 kill -TERM -- "-$KILLED" 2>/dev/null; for _ in $(seq 1 60); do kill -0 -- "-$KILLED" 2>/dev/null || break; sleep 0.5; done; run ask
 check "its agent is gone too: continued" '[ "$RC" -eq 0 ] && [ "$(labels_of 1)" = "factory:awaiting-review" ] && [ ! -e "$L" ]'
+# As under caffeinate: the run is the child of the process that leads its group.
+answered; export FAKE_SCENARIO=ask
+FAKE_SLEEP=60 perl -MPOSIX -e 'POSIX::setsid(); if (my $p = fork) { waitpid $p, 0; exit 0 } exec @ARGV or die' -- "${B}factory-run" 1 > "$W/killed.log" 2>&1 & LEADER=$!
+for _ in $(seq 1 120); do [ -e "$FAKE_CLAUDE_DIR/implementer-2.args" ] && break; sleep 0.5; done
+KILLED="$(cat "$L/pid")"; kill -9 "$KILLED"; wait "$LEADER" 2>/dev/null; gh issue edit 1 --remove-label factory:in-progress --add-label factory:ready-to-implement; run ask 1
+check "the same when the run does not lead its process group: respected while the agent works" '[ "$KILLED" != "$LEADER" ] && kill -0 -- "-$LEADER" 2>/dev/null && [ "$RC" -eq 4 ] && [ "$(cat "$L/pid")" = "$KILLED" ] && [ "$(cat "$FAKE_CLAUDE_DIR/implementer.count")" = 2 ]'
+kill -TERM -- "-$LEADER" 2>/dev/null; for _ in $(seq 1 60); do kill -0 -- "-$LEADER" 2>/dev/null || break; sleep 0.5; done; run ask
+check "and continued once it is gone" '[ "$RC" -eq 0 ] && [ "$(labels_of 1)" = "factory:awaiting-review" ] && [ ! -e "$L" ]'
+answered; left_lock; echo x > "$L/pgid"; run ask 1
+check "a lock whose process group cannot be read is respected" '[ "$RC" -eq 4 ] && [ -d "$L" ]'
 # Many runs find the lock of the same dead process at the same moment; who gets it stays alive for a while.
 # None waits for ever: an interrupted suite never writes "go" and "end".
 mkdir -p "$W/race"; L="$W/race/1.lock"; left_lock; RACE=""
@@ -2348,6 +2358,8 @@ OUT="$("${B}factory-batch" questions)"
 check "as text: issue, reason, run, why it did not continue, how to answer" 'grep -q "^#1  Add mul  (agent_blocked, run $(basename "$(last_run_dir)"))" <<<"$OUT" && grep -q "> .*nobody in" <<<"$OUT" && grep -q "factory batch answer 1 \"" <<<"$OUT"'
 gh issue edit "$N2" --remove-label factory:awaiting-review --add-label factory:needs-info   # without saved work
 ST_TXT="$("${B}factory-status" 2>/dev/null)"
+earlier() { grep -q "asked before that (you may have answered it already):" <<<"$1" && ! grep -q "it asks:" <<<"$1"; }
+check "next to a refusal, the question is said to be the one before it" 'earlier "$OUT" && earlier "$ST_TXT"'
 check "factory-status shows the question and how to answer" 'grep -q "half up (recommended)" <<<"$ST_TXT" && grep -q "factory batch answer 1" <<<"$ST_TXT"'
 check "an issue without saved work looks as before; the count is of issues" 'grep -q "^Handed back to you (2)" <<<"$ST_TXT" && grep -A1 "^  #$N2  two  (updated " <<<"$ST_TXT" | tail -n 1 | grep -Eq "^(  #1 |$)"'
 check "the notification does not carry the question" 'grep -q "Title: Factory: #1 needs you" "$W/webhook.log" && ! grep -rq "half up" "$W/webhook.log" 2>/dev/null'
@@ -2381,6 +2393,11 @@ check "saved: heard at once, also while its run still ends" '"${B}factory-batch"
 { kill "$P"; wait "$P"; } 2>/dev/null; rm "$ST/active/1.json"
 mkdir -p "$W/bin"; printf '#!/bin/sh\necho "no network" >&2; exit 1\n' > "$W/bin/gh"; chmod +x "$W/bin/gh"
 check "GitHub cannot be asked: said, never taken for no question" '! PATH="$W/bin:$PATH" "${B}factory-batch" questions --json > "$W/q.txt" 2>&1 && grep -q "could not read" "$W/q.txt" && [ "$(PATH="$W/bin:$PATH" "${B}factory-loop" wait --timeout 3 2>&1 | grep -c "could not read")" = 1 ]'
+printf '#!/bin/sh\necho "$*" >> "%s/failed-calls"; exit 1\n' "$W" > "$W/bin/gh"; PATH="$W/bin:$PATH" "${B}factory-loop" wait --timeout 5 >/dev/null 2>&1
+check "after a look that failed GitHub is asked again after a minute, not at every look" '[ "$(grep -c "issue list .*factory:needs-info" "$W/failed-calls")" = 1 ]'
+printf '#!/usr/bin/env bash\n[ -e "%s/up" ] || { : > "%s/up"; exit 1; }\nexec "%s/fake/gh" "$@"\n' "$W" "$W" "$HERE" > "$W/bin/gh"
+OUT="$(PATH="$W/bin:$PATH" FACTORY_QUESTIONS_RECHECK=1 "${B}factory-loop" wait --timeout 20 2>&1)"
+check "and then the question is heard" 'grep -q "could not read" <<<"$OUT" && grep -q "half up" <<<"$OUT"'
 printf '#!/usr/bin/env bash\ncase "$*" in "issue view "*) exit 1 ;; esac\nexec "%s/fake/gh" "$@"\n' "$HERE" > "$W/bin/gh"
 check "title and link come with the list: no call for each question" 'PATH="$W/bin:$PATH" "${B}factory-batch" questions --json | jq -e ".[0] | .title == \"Add mul\" and (.url | endswith(\"/issues/1\"))" >/dev/null'
 printf '#!/usr/bin/env bash\ncase "$*" in "issue view "*|"issue list "*factory:needs-info*url*) exit 1 ;; esac\nexec "%s/fake/gh" "$@"\n' "$HERE" > "$W/bin/gh"

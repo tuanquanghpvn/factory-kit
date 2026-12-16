@@ -47,14 +47,21 @@ saved_with_label() {
   done
 }
 
-# The lock of issue N is the folder bugs/N.lock, with the process id of its run in `pid`. An
-# older version wrote no pid.
+# The lock of issue N is the folder bugs/N.lock, with the process id of its run in `pid` and
+# its process group in `pgid` (under caffeinate the run does not lead its group). Older
+# versions wrote no pgid, or neither.
 # lock_abandoned LOCK : its run is gone, and so is every process it started (the agent works
 # on in the run's process group when only the run was killed). Not so without a readable
-# pid, or when the pid now belongs to another process: what is not known is in use.
+# pid, with a pgid that cannot be read, or when either number now belongs to another
+# process: what is not known is in use.
 lock_abandoned() {
-  local pid; pid="$(cat "$1/pid" 2>/dev/null)" || return 1
+  local pid group; pid="$(cat "$1/pid" 2>/dev/null)" || return 1
   case "$pid" in ''|0*|*[!0-9]*) return 1 ;; esac
+  if [ -e "$1/pgid" ]; then
+    group="$(cat "$1/pgid" 2>/dev/null)" || return 1
+    case "$group" in ''|0*|*[!0-9]*) return 1 ;; esac
+    ! kill -0 -- "-$group" 2>/dev/null || return 1
+  fi
   ! pid_running "$pid" && ! kill -0 "$pid" 2>/dev/null && ! kill -0 -- "-$pid" 2>/dev/null
 }
 
@@ -66,6 +73,11 @@ claim_issue_lock() {
     [ "$2" -eq 1 ] && lock_abandoned "$1" || return 1
     log "taking over $1 from process $(cat "$1/pid"), which is gone"
   fi
+  # The group first: with the new pid the old one would be wrong.
+  local group; group="$(ps -o pgid= -p "$$" 2>/dev/null | tr -d ' ')" || group=""
+  if [ -n "$group" ]; then
+    { echo "$group" > "$1/pgid.tmp" && mv -f "$1/pgid.tmp" "$1/pgid"; } || { rm -rf "$1"; return 1; }
+  else rm -f "$1/pgid"; fi
   # One that does not say whose it is would never be taken over.
   { echo "$$" > "$1/pid.tmp" && mv -f "$1/pid.tmp" "$1/pid"; } || { rm -rf "$1"; return 1; }
 }
@@ -164,7 +176,8 @@ def question_lines($command):
   def quoted: split("\n") | map("      > " + .) | .[];
   (.refused | strings | "      it did not continue:", quoted),
   # A state saved by an older version can have no question.
-  (if .question | test("\\S") then "      it asks:", (.question | quoted)
+  (if .question | test("\\S") then
+     (if .refused then "      what it asked before that (you may have answered it already):" else "      it asks:" end), (.question | quoted)
    else "      what it needs from you is in the hand-back comment on the issue" end),
   "      answer: \($command) \(.issue) \"your answer\"";
 '
@@ -176,21 +189,21 @@ questions_text() {
 
 # look_for_questions SEEN [now] : sets QUESTIONS to questions_json; 0 when it has one. For
 # commands that look again and again: that GitHub cannot be asked is said once, and after a
-# look that found nothing GitHub is asked again when the unseen runs are others than then,
-# or after a minute (a label can come late). With "now", in any case.
+# look that found nothing or failed GitHub is asked again when the unseen runs are others
+# than then, or after a minute (a label can come late). With "now", in any case.
 QUESTIONS="[]"; QUESTIONS_UNREAD=0; NOTHING_FOR=""; NOTHING_AT=0
 look_for_questions() {
   local unseen; unseen="$(unseen_questions "$1")"
   if [ -z "${2:-}" ] && [ -n "$unseen" ] && [ "$unseen" = "$NOTHING_FOR" ] \
      && [ $(( $(date +%s) - NOTHING_AT )) -lt "${FACTORY_QUESTIONS_RECHECK:-60}" ]; then return 1; fi
-  NOTHING_FOR=""
+  NOTHING_FOR="$unseen"; NOTHING_AT="$(date +%s)"
   if ! QUESTIONS="$(questions_json "$1")"; then
     QUESTIONS="[]"
     [ "$QUESTIONS_UNREAD" -eq 1 ] || log "could not read the open questions on GitHub"
     QUESTIONS_UNREAD=1
-  elif [ "$QUESTIONS" = "[]" ]; then NOTHING_FOR="$unseen"; NOTHING_AT="$(date +%s)"
   fi
-  [ "$QUESTIONS" != "[]" ]
+  [ "$QUESTIONS" != "[]" ] || return 1
+  NOTHING_FOR=""
 }
 
 # decisions_waiting : how many decisions wait for the human, the number MAX_REVIEW limits:
