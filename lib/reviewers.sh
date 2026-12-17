@@ -5,10 +5,18 @@
 # reviewer_names : the names in REVIEWERS, one per line, as written (a * stays a *).
 reviewer_names() { awk '{ for (i = 1; i <= NF; i++) print $i }' <<<"$REVIEWERS"; }
 
+# reviewer_name NAME : small letters, digits and - only, so that no name is a path, and none
+# finds another one's script on a disk that ignores case.
+reviewer_name() {
+  local LC_ALL=C   # elsewhere a-z can include capitals
+  case "$1" in ''|*[!a-z0-9-]*) return 1 ;; esac
+}
+
 # reviewer_source NAME : where this reviewer comes from: "built in", or the path of its
 # script. 1 when there is none.
 reviewer_source() {
   local f
+  reviewer_name "$1" || return 1
   [ "$1" != claude ] || { echo "built in"; return 0; }
   f="$(kit_file "reviewers/$1.sh")"
   [ -f "$f" ] || return 1
@@ -22,13 +30,11 @@ at_least_one() { case "$1" in ''|0*|*[!0-9]*) return 1 ;; esac; }
 # check_reviewers : prints the first problem with the reviewer settings and returns 1.
 # Without reviewers the other settings do not matter.
 check_reviewers() {
-  local LC_ALL=C names name seen=""   # LC_ALL: elsewhere a-z can include capitals
+  local names name seen=""
   names="$(reviewer_names)"
   [ -n "$names" ] || return 0
   while IFS= read -r name; do
-    case "$name" in *[!a-z0-9-]*)
-      echo "REVIEWERS: '$name' is not a name (small letters, digits and - only)"; return 1 ;;
-    esac
+    reviewer_name "$name" || { echo "REVIEWERS: '$name' is not a name (small letters, digits and - only)"; return 1; }
     if word_in_list "$name" "$seen"; then echo "REVIEWERS names $name twice"; return 1; fi
     seen="$seen $name"
     reviewer_source "$name" >/dev/null \
@@ -153,14 +159,15 @@ findings_md() {
 # findings_pr STORE PASSES HEAD : the section "Reviewers" of the pull request with HEAD, or
 # nothing without passes and findings. PASSES: a JSON line for each reviewer and pass of this run
 # (review_pass); the store can also hold findings of the run that this one continues. What the
-# reviewers and the agent wrote is one line each, without HTML, and mentions nobody and no issue
-# ("fixes #12" would close it). At most 30 findings in a list, and about 20000 characters in
-# all, since GitHub limits a description.
+# reviewers and the agent wrote is one line each, without HTML, images or links, and mentions
+# nobody and no issue ("fixes #12" would close it). At most 30 findings in a list, and about
+# 20000 characters in all, since GitHub limits a description.
 findings_pr() {
   { stored_findings "$1"; [ ! -e "$2" ] || cat "$2"; } | jq -s -r --arg head "$3" '
     def line($max): gsub("\\s+"; " ") | sub("^ "; "") | sub(" $"; "") | if length > $max then .[:$max - 3] + "..." else . end
-      | gsub("<"; "&lt;") | gsub("(?<a>[@#]|gh-|://)(?=\\w)"; .a + "\u200b"; "i");
-    def sentence($max): line($max) | sub("\\.$"; "");
+      | gsub("<"; "&lt;") | gsub("(?<a>[@#]|gh-|://)(?=\\w)|(?<b>!)(?=\\[)|(?<c>\\])(?=\\()|(?<d>www)(?=\\.)"; (.a // .b // .c // .d) + "\u200b"; "i");
+    # sentence: without its full stop, since the text goes on after it; several become one sign.
+    def sentence($max): line($max) | sub("\\.\\.+$"; "…") | sub("\\.$"; "");
     def place: if .path == "" then "" else " `\(.path | gsub("`"; "") | line(200))\(if .line > 0 then ":\(.line)" else "" end)`" end;
     def status($s): map(select(.answer.status == $s));
     def answers: (status("fixed") | length) as $fixed | (status("declined") | length) as $declined
@@ -169,8 +176,9 @@ findings_pr() {
         else [select($fixed > 0) | "\($fixed) finding\(if $fixed == 1 then "" else "s" end) fixed"]
           + [select($declined > 0) | "\($declined) \(if $fixed > 0 then "" elif $declined == 1 then "finding " else "findings " end)declined"]
           | join(", ") end;
-    def entry: "- \(.id) [\(.severity)]\(place) (\(.reviewer)) \(.title | sentence(200)): \(.body | sentence(300))" +
-      (if .answer == null then "" elif .answer.status == "declined" then ". Answer: declined, see above"
+    # entry($above) : $above holds the numbers whose reason is listed above.
+    def entry($above): "- \(.id) [\(.severity)]\(place) (\(.reviewer)) \(.title | sentence(200)): \(.body | sentence(300))" +
+      (if .answer == null then "" elif .answer.status == "declined" then ". Answer: declined" + (if .id | IN($above[]) then ", see above" else "" end)
        else ". Answer: fixed\(if .answer.text == "" then "" else " — " + (.answer.text | line(500)) end)" end);
     # limited($lines) : .out is the lines that fit into .left, and how many do not.
     def limited($lines): .out = [] | .more = 0
@@ -202,10 +210,13 @@ findings_pr() {
     | {left: 18000, text: ["## Reviewers", ($lines | join("\n"))]}
     | if ($seen | length) > 0 and all($seen[]; .sha != $head) then .text += ["The last fixes were not seen by a reviewer."] else . end
     | ($all | status("declined")) as $declined
+    | .above = []
     | if ($declined | length) == 0 then . else
         limited([$declined[] | "- \(.id) [\(.severity)]\(place) \(.title | sentence(200)). Reason: \(.answer.text | line(500))"])
+        | .above = ($declined[:($declined | length) - .more] | map(.id))
         | .text += ["**Declined findings:**", (.out | join("\n"))] end
-    | folded("All findings"; [$all[] | select(.introduced) | entry])
-    | folded("Older problems it noticed"; [$all[] | select(.introduced | not) | entry])
+    | .above as $above
+    | folded("All findings"; [$all[] | select(.introduced) | entry($above)])
+    | folded("Older problems it noticed"; [$all[] | select(.introduced | not) | entry($above)])
     | .text | join("\n\n")'
 }

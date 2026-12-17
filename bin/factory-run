@@ -666,7 +666,9 @@ if [ "$FINISH_PR" -eq 0 ] && tools_configured; then
 fi
 
 # Reviewers read the change of a feature or a fix; a review round and a run that only
-# finishes have none. One that is not installed or signed in is no reason to stop here.
+# finishes have none. Nor has an investigation, also with BUG_FIX_REVIEW=auto; it is checked all
+# the same, since its fix needs them, with auto in this very run. One that is not installed or
+# signed in is no reason to stop here.
 if [ "$REVIEW_MODE" -eq 0 ] && [ "$FINISH_PR" -eq 0 ] && ! WHY="$(check_reviewers)"; then
   log "reviewer settings: $WHY"
   log "nothing was claimed. Correct the setting in the hub's config.conf, then rerun."

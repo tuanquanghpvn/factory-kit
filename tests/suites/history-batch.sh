@@ -256,6 +256,9 @@ echo 'MAX_REVIEW=1' >> $ST/config.conf
 "${B}factory-batch" start --all >/dev/null 2>&1; "${B}factory-batch" wait >/dev/null 2>&1
 S="$(batch_status)"
 check "MAX_REVIEW counts runs in flight: one PR, then the batch waits for you" '[ "$(jq -c "[.batch.finished[].outcome]" <<<"$S")" = "[\"pr_opened\"]" ] && jq -r ".batch.halted" <<<"$S" | grep -q "decisions waiting"'
+sed -i.bak '/^MAX_REVIEW=1$/d' "$ST/config.conf"; echo 'REVIEWERS="nope"' >> "$ST/config.conf"
+"${B}factory-batch" start --all >/dev/null 2>&1; "${B}factory-batch" wait >/dev/null 2>&1
+check "a wrong reviewer setting stops it too, and the reason names it" '[ "$(batch_status | jq ".batch.finished | length")" = 1 ] && batch_status | jq -r .batch.halted | grep -q "reviewer setting"'
 unset FACTORY_BATCH_POLL
 
 finish

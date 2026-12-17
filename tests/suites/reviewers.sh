@@ -44,6 +44,8 @@ settings_problem 'REVIEWERS="" REVIEWER_ROUNDS=0'
 check "without reviewers the rounds do not matter" '[ "$RC" -eq 0 ] && [ -z "$OUT" ]'
 settings_problem 'REVIEWERS="" REVIEWER_TIMEOUT=abc'
 check "nor does the timeout" '[ "$RC" -eq 0 ] && [ -z "$OUT" ]'
+OUT="$(bash -c ". \"$KIT_SRC/lib/common.sh\"; load_config; reviewer_source Codex; reviewer_source '' || reviewer_source codex" 2>&1)"
+check "a name with capitals has no source, also where the disk ignores case" '[ "$OUT" = "$KIT_SRC/reviewers/codex.sh" ]'
 
 echo "== reviewers: findings"
 W="$(mktemp -d)"; S="$W/findings.json"
@@ -214,6 +216,13 @@ pass codex "$H" "usage limit reached."
 check "pull request: the same, when it failed in this one" 'has "- \`codex\`: did not review: usage limit reached. From the run before: 1 finding fixed, 1 declined."'
 fresh; f critical true null "" | jq -c '.[0] |= (.path = "a`b" | .title = "</details> fixes #12, ask @me" | .body = "one\n\n<!-- factory-summary:end --> https://github.com/me/demo/issues/7 " + "x" * 400)' | findings_merge "$S" 1 codex
 check "pull request: one line each, without HTML, mentions or links to issues" '[ "$(pr | grep -c "^- F1 ")" = 1 ] && ! pr | grep "^- F1 " | grep -Eq "<|#12|@me|://github|a\`b" && pr | grep -q "^- F1 .*&lt;/details> fixes #.*one &lt;!-- factory-summary:end" && [ "$(pr | grep "^- F1 " | tr -d -c x | wc -c | tr -d " ")" -lt 300 ]'
+fresh; f critical true null "" | jq -c '.[0] |= (.title = "![x](https://e.com/i.png)" | .body = "see www.e.com, [a](b)")' | findings_merge "$S" 1 codex
+check "pull request: no image and no link either" '[ "$(pr | grep "^- F1 " | perl -CS -pe "s/\x{200b}/~/g")" = "- F1 [critical] \`src/a.js:2\` (codex) !~[x]~(https://~e.com/i.png): see www~.e.com, [a]~(b)" ]'
+fresh; f critical true null "" | jq -c '.[0] |= (.title = "t" * 300 | .body = "b" * 400)' | findings_merge "$S" 1 codex; replied "F1: declined — no" 0
+check "pull request: a cut text ends in one sign, not in dots" 'pr | grep -q "ttt…\. Reason: no$" && pr | grep -q "ttt…: bbb*…\. Answer: " && ! pr | grep -qF ".."'
+fresh; f critical true null "" | jq -c '.[0] as $f | [range(12) | $f]' | findings_merge "$S" 1 codex
+replied "$(for i in $(seq 12); do echo "F$i: declined — $(printf "%0500d" 0 | tr 0 "<")"; done)" 0
+check "pull request: \"see above\" only for a reason that is listed there" '[ "$(pr | grep -c "Reason: ")" = 8 ] && [ "$(pr | grep -c "Answer: declined, see above$")" = 8 ] && [ "$(pr | grep -c "Answer: declined$")" = 4 ]'
 fresh; f critical true null "" | jq -c '.[0] as $f | [range(50) | $f | .path = "p" * 4000 | .title = "y" * 200 | .body = "<" * 4000]' | findings_merge "$S" 1 codex
 replied "$(for i in $(seq 50); do echo "F$i: declined — $(printf "%0500d" 7)"; done)" 0
 check "pull request: never longer than about 20000 characters, and it says what is missing" '[ "$(pr | wc -m)" -lt 21000 ] && [ "$(pr | wc -m)" -gt 10000 ] && [ "$(pr | grep -c "^- \.\.\. and [0-9]* more in the run.s logs$")" = 2 ] && [ "$(pr | grep -c "<details>")" = "$(pr | grep -c "</details>")" ]'
