@@ -168,6 +168,55 @@ replied "F1: fixed — done" 1; found important true '"F1"' ""
 check "a fixed one raised again waits for an answer" 'findings_md "$S" | grep -qx "Answer so far: none since it was raised again (before: fixed — done)"'
 fresh; found minor true null ""
 check "a part without entries is left out" '[ "$(findings_md "$S")" = "$(printf "## Other findings (no answer needed)\n\n- F1 [minor] src/a.js:2 (codex, pass 1): t")" ]'
+# The section in the pull request: passes as review_pass records them. pass NAME SHA [REASON].
+P="$W/passes.jsonl"; A=aaaaaaaaaaaaaaaa; H=cccccccccccccccc
+pass() { jq -n -c --arg n "$1" --arg sha "$2" --arg r "${3:-}" '{name: $n, sha: $sha, status: (if $r == "" then "reviewed" else "failed" end), reason: (if $r == "" then null else $r end)}' >> "$P"; }
+pr() { findings_pr "$S" "$P" "$H"; }
+has() { pr | grep -qxF -- "$1"; }   # LINE
+UNSEEN="The last fixes were not seen by a reviewer."
+fresh; check "pull request: nothing without passes and findings" '[ -z "$(pr)" ]'
+pass codex "$H"; pass claude "$H" "timed out after 30 min"
+check "pull request: nothing found, and one that did not review" '[ "$(pr)" = "$(printf "## Reviewers\n\n- \`codex\`: 1 pass, no findings. Last saw \`cccccccccccc\`.\n- \`claude\`: did not review: timed out after 30 min")" ]'
+{ f important true null ""; f important true null "" | jq -c '.[0] |= (.line = 0 | .title = "T2.")'; f minor true null ""; f minor false null ""; } | jq -s -c add | findings_merge "$S" 1 codex
+replied $'F1: fixed — done\nF2: declined — the spec asks for this order' 1
+rm "$P"; pass codex "$A"; pass codex "$H"
+EXPECTED='## Reviewers
+
+- `codex`: 2 passes, 1 finding fixed, 1 declined. Last saw `cccccccccccc`.
+
+**Declined findings:**
+
+- F2 [important] `src/a.js` T2. Reason: the spec asks for this order
+
+<details><summary>All findings (3)</summary>
+
+- F1 [important] `src/a.js:2` (codex) t: b. Answer: fixed — done
+- F2 [important] `src/a.js` (codex) T2: b. Answer: declined, see above
+- F3 [minor] `src/a.js:2` (codex) t: b
+
+</details>
+
+<details><summary>Older problems it noticed (1)</summary>
+
+- F4 [minor] `src/a.js:2` (codex) t: b
+
+</details>'
+check "pull request: the whole section" '[ "$(pr)" = "$EXPECTED" ]'
+rm "$P"; pass codex "$A"
+check "pull request: HEAD is not the commit of the last pass" 'has "$UNSEEN"'
+pass codex "$H" "usage limit reached"
+check "pull request: failed in the last pass: the commit before is the last it saw" 'has "- \`codex\`: 2 passes, 1 finding fixed, 1 declined, failed 1 time: usage limit reached. Last saw \`aaaaaaaaaaaa\`." && has "$UNSEEN"'
+pass claude "$H"
+check "pull request: one of two saw the last commit" '! has "$UNSEEN" && has "- \`claude\`: 1 pass, no findings. Last saw \`cccccccccccc\`."'
+rm "$P"
+check "pull request: findings of the run before, without a pass in this one" 'has "- \`codex\`: no pass in this run. From the run before: 1 finding fixed, 1 declined." && has "**Declined findings:**" && ! has "$UNSEEN"'
+pass codex "$H" "usage limit reached."
+check "pull request: the same, when it failed in this one" 'has "- \`codex\`: did not review: usage limit reached. From the run before: 1 finding fixed, 1 declined."'
+fresh; f critical true null "" | jq -c '.[0] |= (.path = "a`b" | .title = "</details> fixes #12, ask @me" | .body = "one\n\n<!-- factory-summary:end --> https://github.com/me/demo/issues/7 " + "x" * 400)' | findings_merge "$S" 1 codex
+check "pull request: one line each, without HTML, mentions or links to issues" '[ "$(pr | grep -c "^- F1 ")" = 1 ] && ! pr | grep "^- F1 " | grep -Eq "<|#12|@me|://github|a\`b" && pr | grep -q "^- F1 .*&lt;/details> fixes #.*one &lt;!-- factory-summary:end" && [ "$(pr | grep "^- F1 " | tr -d -c x | wc -c | tr -d " ")" -lt 300 ]'
+fresh; f critical true null "" | jq -c '.[0] as $f | [range(50) | $f | .path = "p" * 4000 | .title = "y" * 200 | .body = "<" * 4000]' | findings_merge "$S" 1 codex
+replied "$(for i in $(seq 50); do echo "F$i: declined — $(printf "%0500d" 7)"; done)" 0
+check "pull request: never longer than about 20000 characters, and it says what is missing" '[ "$(pr | wc -m)" -lt 21000 ] && [ "$(pr | wc -m)" -gt 10000 ] && [ "$(pr | grep -c "^- \.\.\. and [0-9]* more in the run.s logs$")" = 2 ] && [ "$(pr | grep -c "<details>")" = "$(pr | grep -c "</details>")" ]'
 check "the schema is strict: every key required, no others" 'jq -e "[.. | objects | select(.type == \"object\")] | length == 2 and all(.[]; .additionalProperties == false and (.required | sort) == (.properties | keys))" "$KIT_SRC/reviewers/findings.schema.json" >/dev/null'
 rm -r "$W"
 

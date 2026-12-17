@@ -113,6 +113,7 @@ check "an older revise.md of the data folder: the feedback says how to answer" '
 rv; make_bug; go bug-good 2; check "an investigation has no reviewer" '[ "$(rjq .outcome) $(calls codex)" = "root_cause_posted 0" ]'
 approve 2; f important true null "" | result 1; go bug-good 2
 check "a fix has: the fixer answers" 'accepted && [ "$(calls codex) $(calls fixer)" = "2 2" ] && [ "$(answers)" = "F1 fixed done" ] && grep -q "bug report" "$C/codex-1.prompt"'
+check "its pull request has the section, and its verifier's prompt names the answers" 'pr_body | grep -qx "## Reviewers" && ! pr_body | grep -q "factory-reviewers" && grep -qF "account of what they did, except the answers to the reviewers'"'"' findings. Judge" "$C/verifier-1.prompt"'
 check "the regression test stays locked in that turn" 'grep -q "FACTORY_LOCKED_FILES=test/add-strings\.test\.js" "$C/fixer-2.env" && grep -q "test/add-strings\.test\.js" "$C/fixer-2.prompt"'
 
 finish

@@ -15,7 +15,7 @@
 #                                            text, overrides with a diff, scrubbed)
 #   factory history stats [--hub] [--since DATE] [--json]
 #                                            success rates, rounds, failure categories,
-#                                            verifier rejections, denied tools, cost,
+#                                            verifier rejections, reviewers, denied tools, cost,
 #                                            time to merge, rework, reverts;
 #                                            --hub: every repo in the hub, by repo,
 #                                            by kit version, failures shared by repos
@@ -63,7 +63,7 @@ list)
   [ -s "$RUNS" ] || { echo "no runs recorded yet"; exit 0; }
   printf '%-24s %6s %-8s %-18s %-18s %-30s %6s %8s\n' RUN ISSUE KIND PHASES OUTCOME REASON ROUNDS COST
   tail -n "$N" "$RUNS" | jq -r '[.run_id, (.issue // "-" | tostring), (.kind // "-"), (.phases | join(">") | if . == "" then "-" else . end),
-      .outcome, (.reason_category // "-"), (.rounds | length | tostring), ("$" + ((.claude.cost_usd // 0) * 100 | round / 100 | tostring))] | @tsv' \
+      .outcome, (.reason_category // "-"), ([.rounds[]? | select(.turn != "findings")] | length | tostring), ("$" + ((.claude.cost_usd // 0) * 100 | round / 100 | tostring))] | @tsv' \
     | while IFS="$(printf '\t')" read -r a b c d e f g h; do
         printf '%-24s %6s %-8s %-18s %-18s %-30s %6s %8s\n' "$a" "$b" "$c" "$d" "$e" "$f" "$g" "$h"
       done ;;
@@ -229,7 +229,8 @@ share)
   OUTD="$1"; shift; TEXT=0
   [ "${1:-}" = "--with-text" ] && TEXT=1
   [ ! -e "$OUTD" ] || [ -z "$(ls -A "$OUTD" 2>/dev/null)" ] || die "$OUTD exists and is not empty"
-  if [ "$TEXT" -eq 1 ]; then STRIP='.'; else STRIP='del(.title, .reason, .feedback, .question, .tests_may_change[]?.reason, .tests_changed[]?.reason)'; fi
+  if [ "$TEXT" -eq 1 ]; then STRIP='.'; else STRIP='del(.title, .reason, .feedback, .question, .tests_may_change[]?.reason, .tests_changed[]?.reason,
+    .findings[]?.title, .findings[]?.reason, .reviewers[]?.reason)'; fi
   n=0
   for d in "$HUB_DIR"/repos/*/; do
     d="${d%/}"; ID="$(basename "$d")"
@@ -309,6 +310,10 @@ stats)
     | ($outs | map(select(.type == "root_cause" and (.run_id as $r | $ids | index($r))))) as $RC
     | ($R | map(select(.outcome == "pr_opened"))) as $opened
     | ($P | map(select(.merged))) as $merged
+    # A run that continues another one starts with its findings: those count once, in the last.
+    | ($R | map(select(.findings and .resumed) | [.repo, .resumed.run])) as $continued
+    | ($R | map([.repo, .run_id] as $r | select($continued | any(. == $r) | not) | .findings[]?)) as $F
+    | ($R | map(.reviewers[]?)) as $passes
     | {
         since: (if $since == "" then null else $since end),
         runs: ($R | length),
@@ -325,6 +330,12 @@ stats)
         check_failures: ($R | [.[].rounds[]?.categories[]?] | count_by(.)),
         verifier: {accepted: ($R | [.[].rounds[]? | select(.verdict == "accepted")] | length),
                    rejected: ($R | [.[].rounds[]? | select(.verdict == "rejected")] | length)},
+        # passes: all of them, failed ones too.
+        reviewers: ([$passes[].name, $F[].reviewer] | unique | map(. as $n
+          | ($passes | map(select(.name == $n))) as $p | ($F | map(select(.reviewer == $n) | .answer)) as $a
+          | {name: $n, passes: ($p | length), failed: ($p | map(select(.status == "failed")) | length),
+             minutes: ($p | map(.seconds) | add // 0 | . / 6 | round / 10),
+             fixed: ($a | map(select(. == "fixed")) | length), declined: ($a | map(select(. == "declined")) | length)})),
         investigation: ($R | [.[].rounds[]? | select(.phase == "investigate") | .agent] | count_by(.)),
         denied_tools: ($R | [.[].claude.calls[]?.denied[]?] | count_by(.)),
         cost_usd: {total: ($R | map(.claude.cost_usd // 0) | add * 100 | round / 100),
@@ -388,6 +399,8 @@ stats)
     "", "Rounds: avg to accept \(.rounds.avg_to_accept // "-"), accepted in round 1: \(.rounds.first_round_accept_pct // "-")%",
     "", "Check failures (all rounds):", (.check_failures | rows("")),
     "", "Verifier: \(.verifier.accepted) accepted, \(.verifier.rejected) rejected",
+    "", "Reviewers:", (.reviewers | if length == 0 then "  (none)" else
+      (.[] | "  \(.name): \(.passes) pass(es), \(.failed) failed, \(.minutes) min, \(.fixed) finding(s) fixed, \(.declined) declined") end),
     "", "Investigations:", (.investigation | rows("")),
     "", "Denied tool calls:", (.denied_tools | rows("")),
     "", "Cost: $\(.cost_usd.total) total, $\(.cost_usd.per_pr_opened // "-") per PR opened, $\(.cost_usd.per_merged // "-") per PR merged",

@@ -24,7 +24,7 @@ a human reviewer yet.
 
 {{TEST_CHANGES_NOTE}}
 
-You are deliberately not given the author's account of what they did. Judge the code,
+You are deliberately not given the author's account of what they did{{ACCOUNT_EXCEPT}}. Judge the code,
 not commit messages or comments that describe it.
 
 ## Check, in this order

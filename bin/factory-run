@@ -1904,7 +1904,7 @@ take_answers() {
   if committed_since_review; then committed=1; fi
   findings_answers "$STORE" "$committed" <<<"$RESULT"
   write_findings
-  [ "$REVIEW_PASS" -eq 0 ] || record_review
+  record_review
 }
 
 # findings_note : for the working agent, in every turn after one that had findings to answer.
@@ -2045,6 +2045,7 @@ review_pass() {
 
 # record_review : the passes so far, and the findings with their latest answers -> run.json.
 record_review() {
+  : >> "$RUN_DIR/reviewer-passes.jsonl"   # none yet, in a run that continues
   stored_findings "$STORE" | rj --slurpfile passes "$RUN_DIR/reviewer-passes.jsonl" --slurpfile store /dev/stdin '
     .reviewers = $passes
     | .findings = ($store[0] | map({id, reviewer, severity, introduced, path, line, title, answer: .answer.status, reason: .answer.text}))'
@@ -2056,7 +2057,7 @@ record_review() {
 # session that did not write the change); built from the diff when it gave no usable
 # summary. Sets PR_SUMMARY_TITLE (empty without one).
 pr_summary_region() {
-  local block why changes check scope note="${2:-}" ptr="the verifier's report below"
+  local block why changes check scope note="${2:-}" ptr="the verifier's report below" saw="never saw the author's reasoning"
   block="$(cat "$1" 2>/dev/null || true)"
   PR_SUMMARY_TITLE="$(printf '%s\n' "$block" | summary_title)"
   why="$(printf '%s\n' "$block" | summary_section "What & why")"
@@ -2089,7 +2090,8 @@ pr_summary_region() {
   printf -- '- Gates, run by the runner (not the agent): `%s`\n' "$GATES_LINE"
   [ -z "$CONTRACT_LINE" ] || printf -- '- The task contract'\''s verification commands, run by the runner: `%s`\n' "$CONTRACT_LINE"
   printf -- '- The new tests fail without the change: `%s`\n' "$PROOF_LINE"
-  printf -- '- A separate verifier, which never saw the author'\''s reasoning, accepted it: fresh session, round %s of %s\n' "$ROUND" "$ROUND_LIMIT"
+  if findings_asked "$STORE"; then saw="saw nothing of the author's reasoning but the answers to the reviewers' findings"; fi
+  printf -- '- A separate verifier, which %s, accepted it: fresh session, round %s of %s\n' "$saw" "$ROUND" "$ROUND_LIMIT"
   if [ -n "$TASK_ID" ]; then
     printf -- '- Task contract `%s` (risk: %s): the verifier checked each of its %s acceptance criteria\n' \
       "$TASK_ID" "$(jq -r .risk "$RUN_DIR/contract.json")" "$(jq '.acceptance | length' "$RUN_DIR/contract.json")"
@@ -2261,6 +2263,8 @@ if [ "$RESUME_BUILD" -eq 1 ]; then
   INPUTS="$INPUTS; the human's answers on the issue \`$GUIDANCE_PATH\`, binding for what they answer"
   log "answers on the issue since the first hand-back: $ANSWER_COUNT"
   rj --arg run "$PARKED_RUN" --arg r "$PARKED_REASON" --argjson n "$ANSWER_COUNT" '.resumed = {run: $run, reason: $r, answers: $n}'
+  # With .resumed: from here on the findings of that run are this one's (factory-history stats).
+  [ ! -e "$STORE" ] || record_review
   COMMITS="$(git -C "$WT" log --oneline -n 30 "$IMPL_BASE..HEAD")"
   OLDER=$(( $(git -C "$WT" rev-list --count "$IMPL_BASE..HEAD") - 30 ))
   [ "$OLDER" -le 0 ] || COMMITS="$COMMITS"$'\n'"... and $OLDER older commit(s) not shown"
@@ -2298,7 +2302,11 @@ while [ "$ROUND" -le "$ROUND_LIMIT" ]; do
   log "  ${IMPL_LINE:-no FACTORY_IMPLEMENT line}"
   IMPL_STATUS="$(printf '%s' "$IMPL_LINE" | sed -n 's/.*status=\([a-z_]*\).*/\1/p')"
   case "$IMPL_LINE" in *status=blocked*) stop_build "$IMPL_LINE" ;; esac
-  IMPL_SUMMARY="$HANDBACK_SUMMARY"
+  if [ -n "$IMPL_SUMMARY" ] && [ -n "$(reviewer_names)" ]; then
+    # With reviewers most changes take several turns, and a later reply is only about its own:
+    # the earlier notes stay above it. As long as one reply at most (sanitize_agent_text).
+    IMPL_SUMMARY="$(printf '%s\n\n**Round %s:**\n\n%s\n' "$IMPL_SUMMARY" "$ROUND" "$HANDBACK_SUMMARY" | sanitize_agent_text)"
+  else IMPL_SUMMARY="$HANDBACK_SUMMARY"; fi
 
   step "8.$ROUND deterministic checks"
   if [ "$TURN" = findings ] && ! committed_since_review && [ -z "$(git -C "$WT" status --porcelain)" ]; then
@@ -2352,7 +2360,8 @@ $CHECK_REPORT" "check:$FATAL_CAT"
 
   step "9.$ROUND fresh verifier"
   verify "$ROUND" "$VERIFY_TPL" "${PV[@]}" "GATES_LINE=$GATES_LINE" "PROOF_LINE=$PROOF_LINE" \
-    "DIFF_STATS=$DIFF_STATS" "REPRO_LINE=$REPRO_LINE" "REVIEW_NOTE=$(verifier_note)"
+    "DIFF_STATS=$DIFF_STATS" "REPRO_LINE=$REPRO_LINE" "REVIEW_NOTE=$(verifier_note)" \
+    "ACCOUNT_EXCEPT=$(! findings_asked "$STORE" || echo ", except the answers to the reviewers' findings")"
   case "$VERDICT" in
     *verdict=accepted*) record_verdict accepted; ACCEPTED=1 ;;
     *) record_verdict rejected
@@ -2449,6 +2458,12 @@ Questions the factory asked on #$ISSUE, and what the human wrote there.
 
 $TEST_CHANGES_SECTION}"
 fi
+# The reviewers' section goes in at the end too. It is outside the summary region, so a review
+# round leaves it as it is.
+findings_pr "$STORE" "$RUN_DIR/reviewer-passes.jsonl" "$(git -C "$WT" rev-parse HEAD)" > "$RUN_DIR/pr-reviewers.md"
+[ ! -s "$RUN_DIR/pr-reviewers.md" ] || TEST_CHANGES_SECTION="${TEST_CHANGES_SECTION:+$TEST_CHANGES_SECTION
+
+}<!-- factory-reviewers -->"
 pr_summary_region "$RUN_DIR/summary-$ROUND.md" > "$RUN_DIR/pr-region.md"
 SUMMARY_REGION="$(cat "$RUN_DIR/pr-region.md")"
 STACK_NOTE=""
@@ -2491,8 +2506,9 @@ else
     "TEST_CHANGES=$TEST_CHANGES_SECTION"
 fi
 cat -s "$RUN_DIR/pr-body.md" \
-  | TEXTS="$RUN_DIR/pr-answers.md" perl -0777 -pe '
-      if (open my $f, "<", $ENV{TEXTS}) { my $t = <$f>; $t =~ s/\n\z//; s/^<!-- factory-answers -->$/$t/m }' \
+  | DIR="$RUN_DIR" perl -0777 -pe '
+      sub text { my ($mark, $name) = @_; open(my $f, "<", "$ENV{DIR}/pr-$name.md") or return $mark; my $t = <$f>; $t =~ s/\n\z//; $t }
+      s/^(<!-- factory-(answers|reviewers) -->)$/text($1, $2)/gme' \
   | scrub_secrets > "$RUN_DIR/pr-body.scrubbed.md"
 if [ "$ANSWER_COUNT" -gt 0 ]; then
   # For review rounds: the saved state is gone by then. Set here, so that a repository's own

@@ -149,3 +149,63 @@ findings_md() {
     (map(select(.asked | not)) | select(length > 0) | "## Other findings (no answer needed)", "",
       (.[] | "- \(.id) [\(.severity)]\(place) (\(.reviewer), pass \(.pass)\(if .introduced then "" else ", older problem" end)): \(.title)"))'
 }
+
+# findings_pr STORE PASSES HEAD : the section "Reviewers" of the pull request with HEAD, or
+# nothing without passes and findings. PASSES: a JSON line for each reviewer and pass of this run
+# (review_pass); the store can also hold findings of the run that this one continues. What the
+# reviewers and the agent wrote is one line each, without HTML, and mentions nobody and no issue
+# ("fixes #12" would close it). At most 30 findings in a list, and about 20000 characters in
+# all, since GitHub limits a description.
+findings_pr() {
+  { stored_findings "$1"; [ ! -e "$2" ] || cat "$2"; } | jq -s -r --arg head "$3" '
+    def line($max): gsub("\\s+"; " ") | sub("^ "; "") | sub(" $"; "") | if length > $max then .[:$max - 3] + "..." else . end
+      | gsub("<"; "&lt;") | gsub("(?<a>[@#]|gh-|://)(?=\\w)"; .a + "\u200b"; "i");
+    def sentence($max): line($max) | sub("\\.$"; "");
+    def place: if .path == "" then "" else " `\(.path | gsub("`"; "") | line(200))\(if .line > 0 then ":\(.line)" else "" end)`" end;
+    def status($s): map(select(.answer.status == $s));
+    def answers: (status("fixed") | length) as $fixed | (status("declined") | length) as $declined
+      | if length == 0 then "no findings"
+        elif $fixed + $declined == 0 then "no findings to answer"
+        else [select($fixed > 0) | "\($fixed) finding\(if $fixed == 1 then "" else "s" end) fixed"]
+          + [select($declined > 0) | "\($declined) \(if $fixed > 0 then "" elif $declined == 1 then "finding " else "findings " end)declined"]
+          | join(", ") end;
+    def entry: "- \(.id) [\(.severity)]\(place) (\(.reviewer)) \(.title | sentence(200)): \(.body | sentence(300))" +
+      (if .answer == null then "" elif .answer.status == "declined" then ". Answer: declined, see above"
+       else ". Answer: fixed\(if .answer.text == "" then "" else " — " + (.answer.text | line(500)) end)" end);
+    # limited($lines) : .out is the lines that fit into .left, and how many do not.
+    def limited($lines): .out = [] | .more = 0
+      | reduce $lines[] as $l (.; if .more > 0 or (.out | length) == 30 or ($l | length) > .left then .more += 1
+          else .out += [$l] | .left -= ($l | length) end)
+      | if .more > 0 then .out += ["- ... and \(.more) more in the run'"'"'s logs"] else . end;
+    def folded($title; $lines): if ($lines | length) == 0 then . else limited($lines)
+      | .text += ["<details><summary>\($title) (\($lines | length))</summary>\n\n\(.out | join("\n"))\n\n</details>"] end;
+
+    .[0] as $all | .[1:] as $passes
+    | select(($all + $passes | length) > 0)
+    | (reduce ($passes[].name, $all[].reviewer) as $n ([]; if index($n) then . else . + [$n] end)) as $names
+    | ($passes | map(select(.status == "reviewed"))) as $seen
+    | [$names[] as $n
+        | ($all | map(select(.reviewer == $n)) | answers) as $answers
+        | ($passes | map(select(.name == $n))) as $mine
+        | ($mine | map(select(.status == "reviewed"))) as $read
+        | ($mine | map(select(.status == "failed"))) as $failed
+        | (if ($failed | length) > 0 then $failed[-1].reason | sentence(200) else "" end) as $why
+        | "- `\($n)`: " +
+          if ($read | length) > 0 then
+            "\($mine | length) pass\(if ($mine | length) == 1 then "" else "es" end), \($answers)" +
+            (if $why == "" then "" else ", failed \($failed | length) time\(if ($failed | length) == 1 then "" else "s" end): \($why)" end) +
+            ". Last saw `\($read[-1].sha[:12])`."
+          else
+            (if $why == "" then "no pass in this run" else "did not review: \($why)" end) +
+            (if any($all[]; .reviewer == $n) then ". From the run before: \($answers)." else "" end)
+          end] as $lines
+    | {left: 18000, text: ["## Reviewers", ($lines | join("\n"))]}
+    | if ($seen | length) > 0 and all($seen[]; .sha != $head) then .text += ["The last fixes were not seen by a reviewer."] else . end
+    | ($all | status("declined")) as $declined
+    | if ($declined | length) == 0 then . else
+        limited([$declined[] | "- \(.id) [\(.severity)]\(place) \(.title | sentence(200)). Reason: \(.answer.text | line(500))"])
+        | .text += ["**Declined findings:**", (.out | join("\n"))] end
+    | folded("All findings"; [$all[] | select(.introduced) | entry])
+    | folded("Older problems it noticed"; [$all[] | select(.introduced | not) | entry])
+    | .text | join("\n\n")'
+}
