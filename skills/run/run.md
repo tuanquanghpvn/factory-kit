@@ -102,8 +102,8 @@ Summarize, in this order:
    the issue with `factory:ready-to-implement` put back after it. `factory release` would
    delete that work. The others have no saved work: the comment says what to fix, then
    `factory release N` and run them again.
-4. Why the batch stopped early, if it did (`halted`: too many decisions waiting, or a red
-   base branch).
+4. Why the batch stopped early, if it did (`halted`: too many decisions waiting, a red
+   base branch, or a wrong reviewer setting).
 
 ## Review changes
 

@@ -148,7 +148,9 @@ if [ ! -f "$FACTORY_STATE_DIR/config.conf" ]; then
     echo "# The factory's config for $FACTORY_REPO_KEY on this machine. Never committed."
     echo "# Uncomment and change only what differs from the kit's defaults.conf."
     echo
-    sed -E 's/^([A-Z_]+=)/# \1/' "$KIT/defaults.conf" | sed '1,/^$/d'
+    # REVIEWERS shows an example, as its default is empty.
+    sed -E -e 's/^REVIEWERS=""$/REVIEWERS="codex"         # for example: Codex reads every change, your code goes to OpenAI/' \
+      -e 's/^([A-Z_]+=)/# \1/' "$KIT/defaults.conf" | sed '1,/^$/d'
   } > "$FACTORY_STATE_DIR/config.conf"
   log "created $FACTORY_STATE_DIR/config.conf"
 else

@@ -99,9 +99,10 @@ constraints.
 
 | File | Contents | Used for |
 |---|---|---|
-| `run.json` | Kit version (commit, `-dirty` if you edited the kit), the superpowers version and copy it used, the overrides in use, key settings, issue, kind, phases, **outcome and reason category**, every round (check failures by category, gates, prove-test, repro, diff, verifier verdict), every Claude call (role, session, model, cost, turns, denied tools), PR, head commit, timing. For a hand-back whose work was saved, the `question`; for a run that continues such work, `resumed`: the run it continues, why that one stopped, and how many answers there were. `back_to_human` is true when the run put the issue in `factory:needs-info` | Statistics, comparing kit versions |
+| `run.json` | Kit version (commit, `-dirty` if you edited the kit), the superpowers version and copy it used, the overrides in use, key settings, issue, kind, phases, **outcome and reason category**, every round (check failures by category, gates, prove-test, repro, diff, verifier verdict), every Claude call (role, session, model, cost, turns, denied tools), PR, head commit, timing. With [independent reviewers](how-it-works.md#independent-reviewers), `reviewers`: one entry per reviewer and pass (commit, reviewed or failed and why, seconds, findings by severity), and `findings`: each with its reviewer, severity, place, answer and reason. For a hand-back whose work was saved, the `question`; for a run that continues such work, `resumed`: the run it continues, why that one stopped, and how many answers there were. `back_to_human` is true when the run put the issue in `factory:needs-info` | Statistics, comparing kit versions |
 | `*.stream.jsonl.gz` | The full transcript of each Claude session (`--output-format stream-json`): everything the agent said, every tool call and result | Seeing where an agent went wrong |
 | `checks-N.md`, `gates-N.log`, `prove-N.log`, `verify-*` | Output of the deterministic checks and the verifier | Debugging one round |
+| `findings.json`, `reviewers/N/` | Only with independent reviewers: every finding with its answers; for each pass the prompt, and each reviewer's result and output | Seeing what a reviewer said, or why it failed |
 | `run.log` | The whole terminal log | Reading the run as it happened |
 
 `outcome` and `reason_category` take fixed values, so they can be counted:
@@ -117,12 +118,12 @@ constraints.
 | `invalid_issue` | Invalid issue, handed back before any work | `missing_handoff`, `hash_mismatch`, `invalid_contract` |
 | `waiting` | Waits for a task it depends on; nothing claimed, still ready | `dependency` |
 | `refused` | Not run, nothing claimed | `untrusted_author`, `untrusted_editor`, `approval_missing`, `untrusted_requester`, `no_open_pr`, `no_review_comments`, `worktree_changed`, `public_repo_tools`. For [saved work that cannot continue](troubleshooting.md#run-it-again), the run says why on the issue: `no_answer`, `worktree_changed`, `setup_failed`, `approval_missing`, `branch_gone`, `content_changed` |
-| `preflight_failed` | A check before the claim failed, nothing written | `claude_unavailable`, `preflight` (read-only tools) |
+| `preflight_failed` | A check before the claim failed, nothing written | `claude_unavailable`, `preflight` (read-only tools), `reviewer_config` (a wrong [reviewer setting](configuration.md#settings)) |
 | `claimed_elsewhere`, `queue_full`, `baseline_red`, `setup_failed` | Stopped before any work | |
 
 Each round also records its check failures by category (`existing_test_changed`, `probe_committed`,
-`not_proven`, `gates_red`, `contract_verification_failed`, `no_new_test`, `repro_passes_unfixed`, `review_items_unanswered`, ...), which shows which
-checks cost the most rounds. Dry runs and runs with nothing to do are not recorded.
+`not_proven`, `gates_red`, `contract_verification_failed`, `no_new_test`, `repro_passes_unfixed`, `review_items_unanswered`, `findings_unanswered`, ...), which shows which
+checks cost the most rounds. A turn that only answers reviewers is not counted as a round. Dry runs and runs with nothing to do are not recorded.
 
 ## `factory-history`
 
@@ -151,6 +152,12 @@ again, so syncing after every run stays fast. It records:
   scrubbed).
 - **Root causes:** approved (a fix run followed), rejected (issue closed or moved to
   `needs-info`), or still pending, with your comments made after it was posted.
+
+**Is an [independent reviewer](how-it-works.md#independent-reviewers) worth it here?** `stats`
+has a line for each: passes, how many failed, minutes, and findings fixed and declined. Many
+declined findings and few fixed ones are a sign that it is not. The minutes are there for
+every reviewer, the cost only for `claude` (with the run's other calls): the factory does not
+know what Codex costs.
 
 To read a transcript:
 
@@ -257,4 +264,4 @@ whether they worked.
 
 To compare notes with another machine or person, `factory history share DIR` writes a copy
 of every repository's history: numbers and categories only by default (no issue titles,
-questions, reasons, review text or overrides), everything scrubbed of secrets with `--with-text`.
+questions, reasons, findings, review text or overrides), everything scrubbed of secrets with `--with-text`.

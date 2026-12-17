@@ -67,7 +67,7 @@
 - `check_reviewers`: prints the first problem and returns 1, or returns 0. Problems: a name not matching `^[a-z0-9-]+$`, a name given twice, a name without a source, `REVIEWER_ROUNDS` or `REVIEWER_TIMEOUT` not a whole number of at least 1. With `REVIEWERS` empty it always returns 0.
 - `reviewers_json`: `[{"name": "codex", "source": "/path"}]`, `source` null when there is none.
 
-- [ ] **Step 1: Write the failing tests** in section `== reviewers: settings`
+- [x] **Step 1: Write the failing tests** in section `== reviewers: settings`
 
 ```bash
 setup
@@ -83,10 +83,10 @@ check "a script in the data folder is found" '[ "$("${B}factory-status" --paths 
 
 Add one `check` each, calling `check_reviewers` in a subshell that sources `lib/common.sh` and sets the variables: `REVIEWERS="claude claude"`, `"../x"`, `REVIEWER_ROUNDS=0`, `REVIEWER_TIMEOUT=abc` are problems; the last two are not when `REVIEWERS` is empty.
 
-- [ ] **Step 2: Run it** — `bash tests/suites/reviewers.sh`. Expected: FAIL on every new check (`.reviewers` is null).
-- [ ] **Step 3: Implement.** In `bin/factory-run`, skip the check for a review round (`REVIEW_MODE=1`) and for `FINISH_PR=1`; else on a problem: log it and `nothing was claimed`, `outcome preflight_failed reviewer_config "$WHY"`, exit 5.
-- [ ] **Step 4: Run the suite.** Expected: `0 failed`.
-- [ ] **Step 5: Commit** `feat: settings for independent reviewers`
+- [x] **Step 2: Run it** — `bash tests/suites/reviewers.sh`. Expected: FAIL on every new check (`.reviewers` is null).
+- [x] **Step 3: Implement.** In `bin/factory-run`, skip the check for a review round (`REVIEW_MODE=1`) and for `FINISH_PR=1`; else on a problem: log it and `nothing was claimed`, `outcome preflight_failed reviewer_config "$WHY"`, exit 5.
+- [x] **Step 4: Run the suite.** Expected: `0 failed`.
+- [x] **Step 5: Commit** `feat: settings for independent reviewers`
 
 ### Task 2: The store of findings
 
@@ -114,7 +114,7 @@ Add one `check` each, calling `check_reviewers` in a subshell that sources `lib/
 
 **The schema** has `additionalProperties: false`, every key required, `severity` as an enum, `line` an integer, `repeats` of type `["string","null"]`, as the spec's JSON shows.
 
-- [ ] **Step 1: Write the failing tests.** Helper: `f() { jq -n -c --arg s "$1" --argjson i "$2" --argjson r "$3" --arg e "$4" '[{severity:$s,introduced:$i,path:"src/a.js",line:2,title:"t",body:"b",repeats:$r,new_evidence:$e}]'; }`. One `check` per row:
+- [x] **Step 1: Write the failing tests.** Helper: `f() { jq -n -c --arg s "$1" --argjson i "$2" --argjson r "$3" --arg e "$4" '[{severity:$s,introduced:$i,path:"src/a.js",line:2,title:"t",body:"b",repeats:$r,new_evidence:$e}]'; }`. One `check` per row:
 
 | Given | Expected |
 |---|---|
@@ -133,10 +133,10 @@ Add one `check` each, calling `check_reviewers` in a subshell that sources `lib/
 | `findings_read` on a reply with two fenced blocks | the last one |
 | a body with `AKIAABCDEFGHIJKLMNOP` | the key is not in the output |
 
-- [ ] **Step 2: Run the suite.** Expected: the new checks FAIL (`findings_read: command not found`).
-- [ ] **Step 3: Implement** with jq; the schema's rules are checked in jq, no validator. Write the store through a temporary file and `mv`.
-- [ ] **Step 4: Run the suite.** Expected: `0 failed`.
-- [ ] **Step 5: Commit** `feat: store and rules for reviewer findings`
+- [x] **Step 2: Run the suite.** Expected: the new checks FAIL (`findings_read: command not found`).
+- [x] **Step 3: Implement** with jq; the schema's rules are checked in jq, no validator. Write the store through a temporary file and `mv`.
+- [x] **Step 4: Run the suite.** Expected: `0 failed`.
+- [x] **Step 5: Commit** `feat: store and rules for reviewer findings`
 
 ### Task 3: One pass, with Codex and own scripts
 
@@ -177,7 +177,7 @@ sub end_group {                         # TERM, up to 5 s, then KILL
 
 **`tests/fake/codex`:** counts calls in `$FAKE_CLAUDE_DIR/codex.count`, saves `codex-N.prompt` and `codex-N.args`, writes `$FAKE_CLAUDE_DIR/codex-result-N` (default `{"findings":[]}`) to the file after `-o`. `FAKE_CODEX`: `fail` (prints `usage limit reached`, exit 1), `hang` (starts `sleep 300` in the background, writes its pid to `codex.child`, waits), `invalid`, `dirty` (writes `stray.txt`), `commit`. `FAKE_CODEX_CALL=N` limits the behavior to call N.
 
-- [ ] **Step 1: Write the failing tests** for `limited.pl` and `codex.sh`, both called directly
+- [x] **Step 1: Write the failing tests** for `limited.pl` and `codex.sh`, both called directly
 
 ```bash
 L="$KIT_SRC/lib/limited.pl"; T="$(mktemp -d)"
@@ -190,10 +190,10 @@ check "a stop ends it and what it started" '[ "$(cut -d" " -f1 "$T/s")" = 143 ] 
 
 For `codex.sh`: with the fake, the args hold each flag above and no `-m` unless `FACTORY_REVIEW_MODEL` is set, and the prompt arrives on stdin; with `PATH=/usr/bin:/bin` (no codex there) it exits 1 and prints `codex is not installed`.
 
-- [ ] **Step 2: Run the suite.** Expected: the new checks FAIL (no such file).
-- [ ] **Step 3: Implement** all files above. `review_pass` is exercised in Task 4.
-- [ ] **Step 4: Run the suite and shellcheck.** Expected: `0 failed`, no warnings.
-- [ ] **Step 5: Commit** `feat: run Codex or an own script as reviewer`
+- [x] **Step 2: Run the suite.** Expected: the new checks FAIL (no such file).
+- [x] **Step 3: Implement** all files above. `review_pass` is exercised in Task 4.
+- [x] **Step 4: Run the suite and shellcheck.** Expected: `0 failed`, no warnings.
+- [x] **Step 5: Commit** `feat: run Codex or an own script as reviewer`
 
 ### Task 4: The loop
 
@@ -235,7 +235,7 @@ done
 
 **`tests/fake/claude`:** in a turn whose prompt starts with that sentence, reply with `$FAKE_CLAUDE_DIR/findings-reply-K` (K counts such turns) if it exists, else `Fn: fixed — done` for every finding with `Answer so far: none`; make a commit (`// review K` in `src/math.js`) unless `findings-nocommit-K` exists. In any implementer or fixer turn, put `reply-extra-N` (N: call of the role), if it exists, before the status line.
 
-- [ ] **Step 1: Write the failing tests.** Helper: `rv() { setup; echo 'REVIEWERS="codex"' >> "$ST/config.conf"; }`; results go to `$FAKE_CLAUDE_DIR/codex-result-N`, built with Task 2's `f` wrapped in `{findings: .}`. `RJ` is the last `run.json`. One section of checks per row:
+- [x] **Step 1: Write the failing tests.** Helper: `rv() { setup; echo 'REVIEWERS="codex"' >> "$ST/config.conf"; }`; results go to `$FAKE_CLAUDE_DIR/codex-result-N`, built with Task 2's `f` wrapped in `{findings: .}`. `RJ` is the last `run.json`. One section of checks per row:
 
 | Case | Expected |
 |---|---|
@@ -262,10 +262,10 @@ done
 | a data folder `prompts/revise.md` without the note, no line for F1 in the findings turn, `reply-extra-3` answers | accepted |
 | a bug: `bug-good`, approve, one finding | the fixer answers; locked tests still locked |
 
-- [ ] **Step 2: Run the suite.** Expected: FAIL (Codex is never called).
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run** `bash tests/run.sh reviewers features bugs reviews answers-resume`. Expected: `0 failed`.
-- [ ] **Step 5: Commit** `feat: reviewers read every change until nothing new turns up`
+- [x] **Step 2: Run the suite.** Expected: FAIL (Codex is never called).
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Run** `bash tests/run.sh reviewers features bugs reviews answers-resume`. Expected: `0 failed`.
+- [x] **Step 5: Commit** `feat: reviewers read every change until nothing new turns up`
 
 ### Task 5: Claude as a reviewer
 
@@ -280,7 +280,7 @@ In `review_pass`, `claude` starts in the background like the others; after `wait
 
 **`tests/fake/claude`**, role `reviewer`, prompt starting with `You are an independent reviewer of one change`: reply with `review-result-N`, default `{"findings":[]}`, in a fenced block after a line of text; scenario `review-limit` calls `usage_limit`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 | Case | Expected |
 |---|---|
@@ -291,10 +291,10 @@ In `review_pass`, `claude` starts in the background like the others; after `wait
 | `FAKE_SLEEP=20 FAKE_SLEEP_ROLE=reviewer REVIEWER_TIMEOUT=2` | `timed out after 2 s`, accepted |
 | `MAX_COST_PER_RUN=0.4` | handed back as `budget_exceeded` after the pass |
 
-- [ ] **Step 2: Run the suite.** Expected: FAIL.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run** `bash tests/run.sh reviewers features answers-interrupted answers-verifier`. Expected: `0 failed`.
-- [ ] **Step 5: Commit** `feat: Claude as an independent reviewer`
+- [x] **Step 2: Run the suite.** Expected: FAIL.
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Run** `bash tests/run.sh reviewers features answers-interrupted answers-verifier`. Expected: `0 failed`.
+- [x] **Step 5: Commit** `feat: Claude as an independent reviewer`
 
 ### Task 6: Stop, hand back and continue
 
@@ -305,7 +305,7 @@ In `review_pass`, `claude` starts in the background like the others; after `wait
 - `on_exit` calls `stop_reviewers` first, then `reset_worktree` when a pass was going on, so a reviewer's leftovers are not saved as the agent's.
 - `save_parked` copies the store when it exists. A continued run copies it back before its first prompt; `FINDINGS_NOTE` then goes into `resume.md`, and Task 4's `findings_unanswered` makes the first turn answer what is open. `REVIEW_PASS` starts at 0.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 | Case | Expected |
 |---|---|
@@ -315,10 +315,10 @@ In `review_pass`, `claude` starts in the background like the others; after `wait
 | F1 declined, handed back later, continued | pass 1 of the new run gets F1 with its reason; a repeat without evidence is not asked; new findings start at F2 |
 | the PR opens | `parked/1` is gone |
 
-- [ ] **Step 2: Run** `bash tests/suites/reviewers-handback.sh`. Expected: FAIL.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run** `bash tests/run.sh reviewers-handback answers-interrupted answers-resume`. Expected: `0 failed`.
-- [ ] **Step 5: Commit** `feat: findings survive a hand-back, a stop ends the reviewers`
+- [x] **Step 2: Run** `bash tests/suites/reviewers-handback.sh`. Expected: FAIL.
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Run** `bash tests/run.sh reviewers-handback answers-interrupted answers-resume`. Expected: `0 failed`.
+- [x] **Step 5: Commit** `feat: findings survive a hand-back, a stop ends the reviewers`
 
 ### Task 7: The pull request and the statistics
 
@@ -348,7 +348,7 @@ The last fixes were not seen by a reviewer.
 - `run.json`: `findings` as `{id, reviewer, severity, introduced, path, line, title, answer, reason}`. `share` without `--with-text` also removes `.findings[]?.title`, `.findings[]?.reason`, `.reviewers[]?.reason`.
 - `stats`: `reviewers: [{name, passes, failed, minutes, fixed, declined}]`, and lines under `Reviewers:` after `Verifier:`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 | Case | Expected |
 |---|---|
@@ -361,18 +361,18 @@ The last fixes were not seen by a reviewer.
 | without `REVIEWERS` | no `## Reviewers` |
 | `factory-history stats --json` after two runs | the numbers per reviewer; `share` has no title, `share --with-text` has it |
 
-- [ ] **Step 2: Run the suite.** Expected: FAIL.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run** `bash tests/run.sh reviewers-handback history-batch reviews contracts-stacking`. Expected: `0 failed`.
-- [ ] **Step 5: Commit** `feat: reviewers in the pull request and the statistics`
+- [x] **Step 2: Run the suite.** Expected: FAIL.
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Run** `bash tests/run.sh reviewers-handback history-batch reviews contracts-stacking`. Expected: `0 failed`.
+- [x] **Step 5: Commit** `feat: reviewers in the pull request and the statistics`
 
 ### Task 8: Setup, documentation, and the real Codex
 
 **Files:** Modify `bin/factory-init` (the commented hub `config.conf` template), `skills/init/SKILL.md`, `README.md`, `SECURITY.md`, `docs/configuration.md`, `docs/how-it-works.md`, `docs/development.md` (layout, fakes), the docs on history and security, `CHANGELOG.md` (`## Unreleased`), the spec's overview page (status: built).
 
-- [ ] **Step 1: `factory init`** writes `# REVIEWERS="codex"` with one line of explanation into the hub template; add a check to `tests/suites/setup.sh`.
-- [ ] **Step 2: `/factory:init`**, a new optional step after the read-only tools: when `command -v codex` succeeds, ask whether Codex should review changes in this repository, saying that the code then goes to OpenAI; on a yes add `REVIEWERS="codex"` to `config.conf` in the data folder. Update the numbers of later steps.
-- [ ] **Step 3: Documentation.** Settings table (five rows); in *how it works* the step, its diagram, the rules for findings, and the contract of an own script with a minimal example; *security*: opt-in per machine, what leaves it, an own script runs with the human's rights.
-- [ ] **Step 4: The real Codex, once, by hand.** In a throwaway repository with a planted bug (`mul` returns `a + b`) and a `.codex/config.toml` naming an MCP server, run `reviewers/codex.sh` with the rendered prompt and the schema. Expected: exit 0, `findings_read` accepts the result, the bug is in it, no file changed, the MCP server was not started. Record Codex's version and the time in the commit message. If the schema or a flag is refused, fix it here and add the case to the fake.
-- [ ] **Step 5: Run everything:** `bash tests/run.sh`, shellcheck, `claude plugin validate --strict .`, `python3 tests/release/release.py check`, `python3 tests/docs/check-links.py`. Expected: all pass.
-- [ ] **Step 6: Commit** `docs: independent reviewers, and their setup`
+- [x] **Step 1: `factory init`** writes `# REVIEWERS="codex"` with one line of explanation into the hub template; add a check to `tests/suites/setup.sh`.
+- [x] **Step 2: `/factory:init`**, a new optional step after the read-only tools: when `command -v codex` succeeds, ask whether Codex should review changes in this repository, saying that the code then goes to OpenAI; on a yes add `REVIEWERS="codex"` to `config.conf` in the data folder. Update the numbers of later steps.
+- [x] **Step 3: Documentation.** Settings table (five rows); in *how it works* the step, its diagram, the rules for findings, and the contract of an own script with a minimal example; *security*: opt-in per machine, what leaves it, an own script runs with the human's rights.
+- [x] **Step 4: The real Codex, once, by hand.** In a throwaway repository with a planted bug (`mul` returns `a + b`) and a `.codex/config.toml` naming an MCP server, run `reviewers/codex.sh` with the rendered prompt and the schema. Expected: exit 0, `findings_read` accepts the result, the bug is in it, no file changed, the MCP server was not started. Record Codex's version and the time in the commit message. If the schema or a flag is refused, fix it here and add the case to the fake.
+- [x] **Step 5: Run everything:** `bash tests/run.sh`, shellcheck, `claude plugin validate --strict .`, `python3 tests/release/release.py check`, `python3 tests/docs/check-links.py`. Expected: all pass.
+- [x] **Step 6: Commit** `docs: independent reviewers, and their setup`

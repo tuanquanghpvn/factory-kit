@@ -46,6 +46,11 @@ for machine settings such as `WORKTREE_ROOT`, in `~/.factory-hub/config.conf`.
 | `ALLOW_TOOLS_ON_PUBLIC_REPO` | `false` | Allow read-only production tools on a public repository |
 | `FEATURE_BRANCH_PREFIX` / `BUG_BRANCH_PREFIX` | `factory/feat-` / `factory/fix-` | Branch names |
 | `IMPLEMENT_MODEL` / `VERIFY_MODEL` | empty | For example, the strongest model for the verifier |
+| `REVIEWERS` | empty (none) | [Independent reviewers](how-it-works.md#independent-reviewers) that read every change before the verifier: `codex` (your code goes to OpenAI), `claude`, or the name of your own script; several separated by spaces. Only in the hub: the repository's shared settings cannot turn one on |
+| `REVIEWER_ROUNDS` | 3 | Reviewer passes per run, at most. Each is one more call per reviewer, and one more turn of the agent when there is something to answer |
+| `REVIEWER_TIMEOUT` | 1800 | Seconds one reviewer may take in one pass; then it is stopped and the run goes on without it |
+| `REVIEWER_CODEX_MODEL` | empty | Model for `codex`; empty: Codex's own default, since your Codex settings are not read |
+| `REVIEWER_CLAUDE_MODEL` | empty | Model for `claude`; empty: as `VERIFY_MODEL` |
 | `CLAUDE_PREFLIGHT` / `CLAUDE_PREFLIGHT_MODEL` | `true` / `haiku` | A tiny `claude -p` call before claiming, so a sign-in or limit problem never leaves an issue stuck |
 | `SUPERPOWERS_SCRIPT_DIRS` | empty (from the installed superpowers) | Folders of superpowers helper scripts, to override the ones found |
 | `RUN_RETENTION_DAYS` | 90 | After this, a run folder keeps only `run.json` |
@@ -58,7 +63,7 @@ for machine settings such as `WORKTREE_ROOT`, in `~/.factory-hub/config.conf`.
 | `WATCH` | `false` | The loop works in this repository: it runs its ready issues and requested code reviews by itself. Set by `factory loop start` / `stop` ([the loop](running.md#the-loop-working-by-itself)) |
 | `WATCH_MAX_ACTIVE` | 1 | Batches and code reviews the loop lets run at once on this machine, every repository together; a machine setting |
 | `WATCH_INTERVAL` | 300 | Seconds between the loop's checks, when it is turned on |
-| `MAX_COST_PER_RUN` | empty (no limit) | US dollars of Claude cost after which a run is handed back (`budget_exceeded`) |
+| `MAX_COST_PER_RUN` | empty (no limit) | US dollars of Claude cost after which a run is handed back (`budget_exceeded`). What a `codex` reviewer uses is not counted |
 | `MAX_COST_PER_DAY` | empty (no limit) | The loop starts nothing new while the last 24 hours cost more, every repository on this machine; a machine setting ([budgets](running.md#budgets-and-claude-usage-limits)) |
 | `NOTIFY_WEBHOOK` | empty | Also post notifications to an ntfy topic URL or a Slack incoming webhook, for a phone; a machine setting |
 | `CODE_REVIEW_RUN_CODE` | `allowed` | `allowed`: a code review installs and runs the gates of a PR by someone in `ALLOWED_AUTHORS` from a branch of this repository, and only reads every other PR. `never`: every review only reads |
@@ -89,7 +94,7 @@ machine:
 `CONTRACT_GLOBS`, `STACKING`.
 
 Any other key is ignored with a note: who may queue work (`ALLOWED_AUTHORS`), whose review
-comments count, tools, budgets, models and the loop stay in each person's hub, so a
+comments count, tools, reviewers, budgets, models and the loop stay in each person's hub, so a
 commit to the repository cannot widen what the factory trusts. `PROTECTED_GLOBS` there
 **adds** paths to the kit's protected list; it cannot remove one. The agents never change
 `.factory/**` (a protected path): a person does, in a normal pull request. The file is read
@@ -127,7 +132,7 @@ flowchart LR
         WATCHD["watch/: the loop's log, last check, pause"]
         subgraph RD["repos/&lt;owner__repo&gt;/"]
             CFG["config.conf, tools.json, checkout"]
-            OVR["prompts/, settings/, templates/ overrides"]
+            OVR["prompts/, settings/, templates/ overrides<br/>reviewers/ your own reviewers"]
             DATA["runs/ logs + transcripts<br/>history/, bugs/, parked/, batch/, reviews/"]
             DOCS["docs/specs, plans, bugs"]
         end
@@ -181,6 +186,7 @@ it hides itself without any other ignore rule.
 | Background batches | `batch/` |
 | Specs, plans and bug reports, out of git | `docs/specs`, `docs/plans`, `docs/bugs` |
 | Prompt, permission and template overrides | `prompts/`, `settings/`, `templates/` |
+| Your own [reviewers](how-it-works.md#a-reviewer-of-your-own) | `reviewers/<name>.sh` |
 
 ## What reaches GitHub
 
@@ -216,6 +222,8 @@ templates/bug-report.md         # the bug report's sections (add required ones)
 prompts/feature-implement.md    # conventions for the implementer
 prompts/bug-investigate.md      # this repository's debugging hints
 prompts/verify-bug.md           # extra review criteria for bugs
+prompts/review-change.md        # what independent reviewers are told
+reviewers/codex.sh              # another way to call Codex as reviewer
 settings/implementer.json       # a wider allowlist, e.g. Bash(make:*)
 ```
 

@@ -14,6 +14,9 @@ draft PR.
 - **Bugs:** you say what correct behavior is. The factory reproduces the bug, finds the
   root cause and **stops for your approval**. Only then does it fix, check, verify and open
   a draft PR.
+- **A second opinion, if you want one.** Codex, another Claude session or a script of yours
+  reads every change before the final check, and the agent fixes or answers what it finds
+  ([independent reviewers](docs/how-it-works.md#independent-reviewers), off by default).
 - **When it needs you, it asks.** An issue it cannot finish comes back with a question. You
   answer in the open Claude session, in a terminal or on GitHub, and
   [the same work continues](docs/running.md#when-an-issue-needs-you-answering).
@@ -106,7 +109,7 @@ Seven commands, one job each. Every action is a verb; looking at the present is 
 | **`/factory:loop start \| stop`** | Let it work by itself, or stop it | Checks GitHub every few minutes and runs what is ready (in dependency order, as stacked PRs), your review changes and requested code reviews; budgets and phone notifications; stops when too much waits for you |
 | **`/factory:status [N]`** | Look, now | What needs you, what runs and at which step, the loop, stacked PRs, waiting issues; one issue: where and why |
 | **`/factory:code-review <PR>`** | Review a pull request | A fresh reviewer reads any PR, against its approved spec if it has one, and shows or posts its findings as comments. Never approves |
-| **`/factory:init`** | Prepare the repository on this machine | Tools, registration, labels, the team's shared files (gates and test layout for Node, Go, Rust or Python, the task contract format), green gates, read-only production tools. Safe to run again |
+| **`/factory:init`** | Prepare the repository on this machine | Tools, registration, labels, the team's shared files (gates and test layout for Node, Go, Rust or Python, the task contract format), green gates, read-only production tools, Codex as a reviewer. Safe to run again |
 | **`/factory:improve`** | Look back, improve | The numbers over a period (delivered PRs, merge rate, hand-back reasons, cost), and changes proposed from them: this repository, or `kit` for every repository |
 
 ```text
@@ -209,7 +212,9 @@ or so), run it and approve the changes you agree with.
   or pushes, and runs a PR's code only for your `ALLOWED_AUTHORS` on a branch of this
   repository; anyone else's PR is read, never run.
 - **Budgets:** optional limits per run and per day stop the factory from spending more
-  than you allow.
+  than you allow on Claude. What a Codex reviewer uses is not counted.
+- **No file in a repository can turn a reviewer on**, and so send your code to another
+  company. You name reviewers, on your own machine.
 
 Details and limits: [docs/security.md](docs/security.md).
 
@@ -219,7 +224,7 @@ Details and limits: [docs/security.md](docs/security.md).
 |---|---|
 | [Getting started](docs/getting-started.md) | Install the plugin, set a repository up, make gates green, first run, update, several machines |
 | [Migrating](docs/migrating.md) | From `factory@factory-template` to `factory@factory-kit` (2.0.0); from `<repo>/.factory` to the plugin, and rolling back |
-| [How it works](docs/how-it-works.md) | Issue labels, the feature flow, the two-phase bug flow, the checks and the verifier |
+| [How it works](docs/how-it-works.md) | Issue labels, the feature flow, the two-phase bug flow, the checks, independent reviewers and the verifier |
 | [Running the factory](docs/running.md) | `/factory:run`, `/factory:loop`, answering questions, stacked PRs, `/factory:code-review`, progress, stopping, budgets |
 | [Configuration](docs/configuration.md) | Every setting, where data lives, per-repository overrides, team setup |
 | [Read-only tools](docs/read-only-tools.md) | `/factory:init`: letting agents read Sentry, logs and metrics while debugging |

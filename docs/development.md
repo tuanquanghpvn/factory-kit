@@ -36,13 +36,17 @@ factory-kit/
   bin/factory-labels         create the labels
   gates.sh                   deterministic verdict (Node scripts, or the language's commands)
   prove-test.sh              the new tests must fail without the change
+  reviewers/                 codex.sh, the reviewer "codex"; findings.schema.json, the result
+                             every reviewer gives
   hooks/guard.sh             role-aware PreToolUse hook (passed with --settings, not a plugin hook)
-  settings/*.json            base permissions: implementer (working roles), verifier (and a
-                             trusted code review), reader (a read-only code review: no shell)
+  settings/*.json            base permissions: implementer (working roles), verifier (also the
+                             reviewer "claude" and a trusted code review), reader (a read-only
+                             code review: no shell)
   prompts/                   feature-implement, bug-investigate, bug-fix, address-review,
                              resume (first turn of a handed-back feature or fix), revise,
                              verify-feature, verify-bug, pr-body-feature, pr-body-bug,
-                             code-review
+                             code-review, review-change (what independent reviewers are told),
+                             address-findings (the agent's turn to answer them)
   templates/                 issue-feature, issue-bug, bug-report: the layout of factory issues;
                              plans-readme, agents-section: what `factory init --shared` writes
   skills/new/                SKILL.md + feature.md, bug.md          -> /factory:new
@@ -56,13 +60,17 @@ factory-kit/
                              presets), GitHub, rendering
   lib/parked.sh              what a hand-back saves, questions and answers read from an
                              issue, what waits and what can continue (sourced by common.sh)
+  lib/reviewers.sh           independent reviewers: their settings, the findings with their
+                             answers, their texts for agents and the PR (sourced by common.sh)
+  lib/limited.pl             runs one command with a time limit and stops all it started
+                             (macOS has no timeout)
   lib/contracts.mjs          task contracts: a safe YAML subset, validation (node, no deps)
   lib/migrate.sh             moving an install from before the plugin
   install.sh                 only prints the plugin install steps
   tests/run.sh               runs the end-to-end tests, several suites at a time
   tests/suites/              the tests, one file per subject
   tests/lib.sh               what the suites share: the throwaway repository, helpers
-  tests/fake/                stand-ins for gh and claude
+  tests/fake/                stand-ins for gh, claude and codex
   tests/docs/                link, anchor and Mermaid checks for the documentation
   tests/release/release.py   version and changelog checks, release notes
   docs/                      this documentation
@@ -167,7 +175,7 @@ bash tests/run.sh bugs reviews     # only these suites (--list names them all)
 bash tests/suites/bugs.sh          # one suite, shown while it runs
 ```
 
-All of it takes about 12 minutes on an 8-core Mac that is also used for other things, four
+All of it takes about 14 minutes on an 8-core Mac that is also used for other things, four
 suites at a time. Most of that is starting processes (`git`, `jq`, `node`), not waiting.
 CI runs the suites in four parts on macOS and on Linux.
 
@@ -184,13 +192,15 @@ what two of them need goes into `tests/lib.sh`, and a check never looks at the w
 - Do not wait a fixed time. `next_second` waits until GitHub's times differ. To act while an
   agent works, start the run with `FAKE_SLEEP=60` (at most that long), then call `agents_go`.
 
-The suites use fake `gh` and `claude` (`tests/fake/`) with real git, node, gates and
+The suites use fake `gh`, `claude` and `codex` (`tests/fake/`) with real git, node, gates and
 worktrees, against a throwaway repository with a local bare origin whose path ends in
 `me/demo.git`, so its data is `me__demo` like a GitHub repository's. Each test world has
 its own hub (`FACTORY_HUB_DIR`) and worktree root (`FACTORY_WORKTREE_ROOT`), and runs the
 scripts from the source checkout, as the plugin would. The fake `claude` refuses to start
 inside a Claude Code session like the real CLI, emits `stream-json`, and plays scenarios
-chosen by `FAKE_SCENARIO`. It covers:
+chosen by `FAKE_SCENARIO`. The fake `codex` keeps the prompt and arguments of each call, gives
+the result a test has prepared (`codex-result-N`) or no findings, and misbehaves with
+`FAKE_CODEX` (`fail`, `hang`, `invalid`, `dirty`, `commit`...). The suites cover:
 
 - **Set-up and layout:** `factory init`, nothing written in the repository, data in the
   hub and worktrees apart, repository identity (remote forms, subfolders, linked
@@ -260,6 +270,11 @@ chosen by `FAKE_SCENARIO`. It covers:
   comments only on diff lines, secrets scrubbed, a 422 retried without inline comments;
   a reply without JSON; a closed PR; a usage limit; `--pending` by label actor; the label
   removed; the guard's `reader` and `reviewer` roles.
+- **Independent reviewers** (the four suites `reviewers*`): settings, the store of findings,
+  the PR section, `limited.pl` and `codex.sh` alone (`reviewers`); passes, answers, the limits,
+  reviewers that fail (`reviewers-loop`); the reviewer `claude`, its cost and usage limit
+  (`reviewers-claude`); stopping, a hand-back with findings, the PR and the statistics
+  (`reviewers-handback`).
 - **Superpowers:** the dependency in the manifests; the copy from the install record over
   another marketplace, an old cached version and other plugins' scripts; project scope of
   another repository ignored; the fallback ordering versions as numbers; the version in

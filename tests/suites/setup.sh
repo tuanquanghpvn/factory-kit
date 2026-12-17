@@ -10,6 +10,7 @@ check "repository clean: no .factory, no ignore line" '[ -z "$(git status --porc
 check "data folders in the hub under repos/<owner__repo>" 'for d in runs bugs history docs/specs docs/plans docs/bugs prompts settings templates; do [ -d "$ST/$d" ] || exit 1; done && [ "$(dirname "$ST")" = "$(cd "$FACTORY_HUB_DIR" && pwd -P)/repos" ]'
 check "worktrees go under WORKTREE_ROOT/<owner__repo>" '[ -d "$WTD" ] && [ "$(basename "$WTD")" = "$(basename "$ST")" ] && [ "$(dirname "$WTD")" = "$(cd "$W/wt" && pwd -P)" ]'
 check "config created, defaults commented out" 'grep -q "^# MAX_REVIEW=8" "$ST/config.conf" && grep -q "^TEST_FILES_CMD" "$ST/config.conf"'
+check "config shows how to turn Codex on as reviewer, and where the code goes then" 'grep -q "^# REVIEWERS=\"codex\" .*OpenAI" "$ST/config.conf" && [ "$(grep -c "REVIEWERS=" "$ST/config.conf")" = 1 ]'
 check "decisions log created" '[ -f "$ST/decisions.md" ]'
 check "this checkout is registered" '[ "$(cat "$ST/checkout")" = "$(pwd -P)" ]'
 check "terminal command copied to the hub" '[ -x "$FACTORY_HUB_DIR/bin/factory" ]'

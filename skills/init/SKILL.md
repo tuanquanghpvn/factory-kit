@@ -1,6 +1,6 @@
 ---
 name: init
-description: Prepares this repository for the factory on this machine, and is safe to run again - checks the tools it needs, registers the repository and its data folder, moves an install from before the plugin, creates the GitHub labels, uses the team's shared factory files or (for the first person) writes them for the team to commit (.factory/config.conf with the gates of the detected language - Node, Go, Rust or Python - the task contract format in docs/plans/, a section in AGENTS.md), gets the gates green, and offers read-only access to MCP tools and CLI commands (Sentry, logs, metrics). Use when the human types /factory:init or /factory:init tools, when another factory command says the repository is not set up, when the gates are MISCONFIGURED, or when the human asks to let the factory read Sentry, logs or metrics.
+description: Prepares this repository for the factory on this machine, and is safe to run again - checks the tools it needs, registers the repository and its data folder, moves an install from before the plugin, creates the GitHub labels, uses the team's shared factory files or (for the first person) writes them for the team to commit (.factory/config.conf with the gates of the detected language - Node, Go, Rust or Python - the task contract format in docs/plans/, a section in AGENTS.md), gets the gates green, offers read-only access to MCP tools and CLI commands (Sentry, logs, metrics), and offers Codex as an independent reviewer when it is installed. Use when the human types /factory:init or /factory:init tools, when another factory command says the repository is not set up, when the gates are MISCONFIGURED, or when the human asks to let the factory read Sentry, logs or metrics.
 argument-hint: "[tools]"
 disable-model-invocation: true
 allowed-tools: Bash(factory-status *) Bash(factory-init *) Bash(factory-gates *) Bash(factory-plan *) Bash(factory-tools show *) Bash(factory-tools check *) Bash(command -v *) Bash(claude --version) Bash(gh auth status) Bash(gh repo view *) Bash(git --version) Bash(git status *) Bash(git diff *) Bash(git check-ignore *) Bash(jq --version) Bash(node --version) Bash(uname *) Read Glob Grep Edit
@@ -88,19 +88,32 @@ straight to it:
 
 8. **Read-only tools (optional).** Offer them; if wanted, follow [tools.md](tools.md).
 
-9. **This machine, the first time only.**
-   - **Terminal command:** `factory-init` copied `factory` to the hub's `bin/` and printed
-     the line to add to the shell profile when it is not on `PATH`. Show that line; do not
-     edit the profile yourself.
-   - **Worktrees:** they go to `WORKTREE_ROOT` (default `~/factory-worktrees`); to change
-     it, set `WORKTREE_ROOT=...` in the hub's `config.conf` (the machine layer).
-   - **macOS** (`uname -s` is `Darwin`): offer to keep the worktrees out of Time Machine
-     and Spotlight with `factory-init --exclude-from-backup`. Run it only on a yes.
+9. **Codex as a reviewer (optional).** Only when `command -v codex` finds it, and
+   `.reviewers` in `factory-status --paths` is empty (else say which reviewers are in use,
+   and go on). Ask whether Codex should review every change the factory makes in this
+   repository, before its verifier. Say with the question:
+   - **the code then goes to OpenAI**, under the human's own Codex account;
+   - it costs: each pass (3 at most) is one more Codex call, and one more turn of the agent
+     when there is something to fix. What Codex uses does not count in `MAX_COST_PER_RUN`.
 
-10. **Check.** `factory-status --check` must pass. Summarize in a few lines: repository,
+   On a yes, set `REVIEWERS="codex"` in `config.conf` in the data folder (uncomment the
+   example line when it is there), never in the repository, and check that
+   `factory-status --paths` shows it. If Codex is not signed in, the human runs
+   `codex login`; until then the runs go on without it, and the PRs say so.
+
+10. **This machine, the first time only.**
+    - **Terminal command:** `factory-init` copied `factory` to the hub's `bin/` and printed
+      the line to add to the shell profile when it is not on `PATH`. Show that line; do not
+      edit the profile yourself.
+    - **Worktrees:** they go to `WORKTREE_ROOT` (default `~/factory-worktrees`); to change
+      it, set `WORKTREE_ROOT=...` in the hub's `config.conf` (the machine layer).
+    - **macOS** (`uname -s` is `Darwin`): offer to keep the worktrees out of Time Machine
+      and Spotlight with `factory-init --exclude-from-backup`. Run it only on a yes.
+
+11. **Check.** `factory-status --check` must pass. Summarize in a few lines: repository,
     data folder, the team's files (in the repository, written now, or not used), gates,
-    tools, and the next step: `/factory:new` to create work; on the machine that builds,
-    `/factory:run N` for one issue or `/factory:loop start` to let it work by itself.
+    tools, reviewers, and the next step: `/factory:new` to create work; on the machine that
+    builds, `/factory:run N` for one issue or `/factory:loop start` to let it work by itself.
 
 ## Rules
 

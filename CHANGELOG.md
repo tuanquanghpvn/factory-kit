@@ -4,6 +4,35 @@ All notable changes, newest first. Versions follow [semver](https://semver.org/)
 version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 `factory--v<version>`.
 
+## Unreleased
+
+### Added
+
+- **Independent reviewers, off by default.** Codex, a fresh Claude session or a script of your
+  own reads every change of a feature or a bug fix after the checks and before the verifier.
+  The agent fixes each finding or declines it with a reason, the change is read again until
+  nothing new turns up, and the verifier judges the answers
+  ([how it works](docs/how-it-works.md#independent-reviewers)).
+  - Turn it on with `REVIEWERS="codex"` (or `claude`, `codex claude`, the name of your script)
+    in the repository's `config.conf` in the hub. `/factory:init` offers it when Codex is
+    installed. **With `codex`, your code goes to OpenAI.** A repository's own
+    `.factory/config.conf` cannot turn one on.
+  - New settings: `REVIEWERS`, `REVIEWER_ROUNDS` (3), `REVIEWER_TIMEOUT` (1800 seconds),
+    `REVIEWER_CODEX_MODEL`, `REVIEWER_CLAUDE_MODEL`
+    ([configuration](docs/configuration.md#settings)).
+  - It costs one more call per reviewer and pass, and one more turn of the agent when there is
+    something to answer. What Codex uses does not count in `MAX_COST_PER_RUN`.
+  - A reviewer that is missing, signed out or too slow stops nothing. The PR has a section
+    **Reviewers**: what each found, what was declined and why, and who did not review.
+  - Findings and answers survive a hand-back. `run.json` records them, and
+    `factory history stats` shows for each reviewer the passes, minutes, and findings fixed and
+    declined.
+
+### Changed
+
+- A batch that stops because every issue would fail the same way names the reviewer settings
+  as a possible cause too.
+
 ## 4.1.0 - 2026-12-16
 
 ### Added

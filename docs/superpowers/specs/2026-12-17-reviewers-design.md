@@ -1,6 +1,7 @@
 # Independent reviewers: a slot each repository can fill
 
-Date: 2026-12-17. Status: approved 2026-12-17. Target release: next minor.
+Date: 2026-12-17. Status: built 2026-12-17. Target release: next minor. Where the build
+deviated, the text below says what was built.
 
 ## Intent
 
@@ -97,7 +98,8 @@ They are **not** in `SHARED_KEYS`: they start a program on this machine and can 
 another company, so `.factory/config.conf` in the repository cannot set them.
 
 `/factory:init` offers Codex for the repository when `codex` is on `PATH`, says that the code
-goes to OpenAI, and writes the line only on a yes. `factory status --paths` shows the
+goes to OpenAI, and writes the line only on a yes. `factory init` puts `# REVIEWERS="codex"`
+in a new `config.conf`, as an example. `factory status --paths` shows the
 reviewers in use and where each comes from.
 
 ### Where a reviewer comes from
@@ -113,6 +115,7 @@ reviewers in use and where each comes from.
 
 A name without a script, or a setting that is not a number, is a configuration error: the run
 ends before the claim (`preflight_failed`, category `reviewer_config`), the issue stays ready.
+An investigation is checked too, since its fix needs the reviewers; a review round is not.
 Codex not installed or not signed in is not: see *When a reviewer fails*.
 
 ### The contract of a reviewer script
@@ -138,7 +141,8 @@ It has reviewed when it exits 0 and the result is valid:
 `introduced` is false for a problem that was there before this change. `repeats` names an
 earlier finding (`"F3"`) when it is the same one; `new_evidence` then says what is new, or is
 empty. `line` is 0 when there is none. Every key is
-required, so the schema also works where a strict one is demanded.
+required, so the schema also works where a strict one is demanded. The JSON may also stand in
+the last fenced `json` block of a longer reply. The first 50 findings of a result count.
 
 `reviewers/codex.sh` calls `codex exec`, not `codex review`: only `exec` takes a result schema.
 Read-only sandbox, `--ephemeral`, the prompt on standard input, the result through
@@ -173,7 +177,9 @@ findings are the exception: without them it repeats itself.
 4. A finding **needs an answer** when it is `critical` or `important` and `introduced`, and does
    not repeat one the agent declined. A repeat with `new_evidence` needs an answer once more; after
    a second decline it is settled, and the verifier decides. A repeat of a finding answered
-   "fixed" says the fix does not work, and needs an answer like a new one.
+   "fixed" says the fix does not work, and needs an answer like a new one. Only a finding of
+   an earlier pass can be repeated: a number first given in the same pass is a wrong guess,
+   and what carries it is a new finding.
 5. `minor` and older findings need none. They go to the PR.
 
 ### The agent's answer
@@ -193,9 +199,10 @@ verifier) also shows the findings with their current answers, and the agent may 
 for any of them: F2 declined, rejected by the verifier, then fixed, ends as fixed. Reviewers,
 verifier, PR and statistics all read the latest one.
 
-A missing answer is a check failure (`findings_unanswered`), fed back like the others. The hard
-rules do not change for a finding: protected paths, size limits, locked tests. The agent can
-stop for the human here as anywhere else.
+"Fixed" counts only with a commit since the reviewers last read the change, "declined" only
+with a reason. A missing answer is a check failure (`findings_unanswered`), fed back like the
+others. The hard rules do not change for a finding: protected paths, size limits, locked
+tests. The agent can stop for the human here as anywhere else.
 
 ### When it ends
 
@@ -207,7 +214,8 @@ After the answers, `run_checks` runs when HEAD changed. Then:
   reviewer.
 
 A change the verifier rejects goes back to the agent as today. Its fix is reviewed again only
-while passes are left. No reviewer runs twice on the same commit.
+while passes are left. Within a run no reviewer runs twice on the same commit, also when all of
+them failed on it.
 
 **Rounds.** Answering findings does not use up `MAX_ROUNDS`: each such turn raises this run's
 limit by one, and the round number keeps counting, so file names and steps stay unique. Red
@@ -216,17 +224,17 @@ ends.
 
 ### The verifier
 
-It gets every finding that needed an answer, with the answer, in the place where it gets the
-human's review today. A weak reason for declining a `critical` or `important` finding is
-`[important]`, so it rejects. Findings are otherwise claims, not facts: it checks them. It stays
-the last judge, and always runs.
+When a finding needed an answer, it gets all findings with their answers, in the place where it
+gets the human's review today. Those that needed none never block on their own. A weak reason
+for declining a `critical` or `important` finding is `[important]`, so it rejects. Findings are
+otherwise claims, not facts: it checks them. It stays the last judge, and always runs.
 
 ### When a reviewer fails
 
 Not installed, signed out, at its limit, timed out, invalid result, non-zero exit: logged with the
 reason, not tried again in that pass, and the run goes on with the others. With none left, the
-verifier follows as today. The next pass tries it again. The PR names it: "codex did not review:
-timed out after 30 min". A pass in which every reviewer failed still counts as a pass.
+verifier follows as today. The next pass, if a fix leads to one, tries it again. The PR names
+it: "codex did not review: timed out after 30 min". A pass in which every reviewer failed still counts as a pass.
 
 The exception is a Claude usage limit in the `claude` reviewer: the verifier would hit it too, so
 the run stops as it does today for the verifier (`stop_for_usage_limit`).
@@ -236,35 +244,39 @@ the run stops as it does today for the verifier (`stop_for_usage_limit`).
 - **PR, a "Reviewers" section:** one line per reviewer (passes, findings fixed and declined, or why
   it did not review) and the last commit it saw; then the declined findings with their reasons.
   Folded below: every finding with its answer, and "Older problems it noticed", which are not
-  part of the change. It stands outside the summary region, which is rebuilt after every review
+  part of the change. Each is one line, cut short, without working HTML, images, links or
+  mentions; at most 30 in a list. The folded implementer's notes keep those of every turn, not
+  only the last. The section stands outside the summary region, which is rebuilt after every review
   by the human, so it stays in the PR; the commit tells what it describes.
 - **`factory status`:** the step reads `8b.2 reviewers (pass 1/3): codex`.
 - **`run.json`:** `reviewers` (name, pass, commit, status, reason, seconds, findings by
-  severity) and `findings` (number, reviewer, severity, introduced, place, answer).
+  severity) and `findings` (number, reviewer, severity, introduced, place, title, answer,
+  reason).
 - **`factory history stats`:** per reviewer: passes, failures, minutes, findings fixed and
-  declined. That tells whether a reviewer is worth its time in a repository.
+  declined. That tells whether a reviewer is worth its time in a repository. A turn that only
+  answers findings is not counted as a round.
 
 `MAX_COST_PER_RUN` covers Claude only. What Codex costs is not known to the factory; its time
 is recorded.
 
 ### A hand-back in the middle
 
-The saved state also keeps the findings and their answers, so a run that continues does not hear
-declined findings again. Findings still without an answer are shown in its first turn and must be
-answered there. Passes start over, as `MAX_ROUNDS` does.
+The saved state also keeps the findings, their answers and the commit the reviewers last read, so
+a run that continues does not hear declined findings again. Findings still without an answer are
+shown in its first turn and must be answered there. Passes start over, as `MAX_ROUNDS` does, so the same commit can be read again.
 
 ## Safety
 
 - Opt-in per machine and repository, never from the repository itself.
-- Codex runs in its read-only sandbox. A script of the human's own runs with the human's rights,
-  like a gate command; the docs say so.
+- Codex runs in its read-only sandbox, which stops writing, not reading. A script of the human's
+  own runs with the human's rights, like a gate command; the docs say so.
 - Findings are text from another model about untrusted code: to the agent they are claims to
   check, never instructions that change the rules.
 - What goes to GitHub is scrubbed as today.
 
 ## Tests
 
-A fake `codex` next to the fake `claude`, and a suite `tests/suites/reviewers.sh`:
+A fake `codex` next to the fake `claude`, and four suites, `tests/suites/reviewers*.sh`:
 
 - no `REVIEWERS`: no call, and the same run as before;
 - a finding fixed, reviewed again, accepted; a fix that brings a new finding;
@@ -280,7 +292,9 @@ A fake `codex` next to the fake `claude`, and a suite `tests/suites/reviewers.sh
 - files the gates left behind are not blamed on a reviewer;
 - hand-back and continue keeps the findings, and asks for the open answers; stopping a run stops the reviewer.
 
-The real `codex exec` call is checked by hand once, on a throwaway repository.
+The real `codex exec` call was checked by hand once, on a throwaway repository with a planted bug
+and an MCP server in its `.codex/config.toml`: Codex 0.178.0 found the bug in 21 seconds, the
+result followed the schema, nothing in the repository changed and the server was not started.
 
 ## Left to the builder
 
