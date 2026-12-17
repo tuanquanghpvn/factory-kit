@@ -352,16 +352,17 @@ status)
   RUNNING="[]"
   for a in "$ST"/active/*.json; do
     [ -f "$a" ] || continue
-    pid="$(jq -r .pid "$a")"
+    # A run can end, or still be writing this, right now.
+    A="$(cat "$a" 2>/dev/null)" && pid="$(jq -re .pid <<<"$A" 2>/dev/null)" || continue
     pid_running "$pid" || { rm -f "$a"; continue; }
-    dir="$(jq -r .run_dir "$a")"
+    dir="$(jq -r .run_dir <<<"$A")"
     st_at=""; st_name=""
     if [ -f "$dir/stage" ]; then IFS="$(printf '\t')" read -r st_at st_name < "$dir/stage" || true; fi
     title="$(jq -r '.title // ""' "$dir/run.json" 2>/dev/null || true)"
-    started="$(jq -r .started_at "$a")"
-    RUNNING="$(jq -c --slurpfile a "$a" --arg stage "$st_name" --arg title "$title" \
+    started="$(jq -r .started_at <<<"$A")"
+    RUNNING="$(jq -c --argjson a "$A" --arg stage "$st_name" --arg title "$title" \
       --argjson el $((NOWS - $(epoch_of "$started"))) --argjson sel $((NOWS - $(epoch_of "${st_at:-$started}"))) \
-      '. + [$a[0] + {title: $title, stage: $stage, elapsed_s: $el, stage_elapsed_s: $sel}]' <<<"$RUNNING")"
+      '. + [$a + {title: $title, stage: $stage, elapsed_s: $el, stage_elapsed_s: $sel}]' <<<"$RUNNING")"
   done
   ID="$(current_id)"; BATCH="null"
   if [ -n "$ID" ] && [ -d "$BATCHES/$ID" ]; then

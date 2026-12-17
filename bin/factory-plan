@@ -7,7 +7,7 @@
 #   factory plan show FILE#ID         one contract, as the issue will carry it
 #
 # The format (software-factory's): docs/plans/README.md, written by `factory init --shared`,
-# and docs/issues.md#task-contracts.
+# and docs/running.md#issues-and-task-contracts.
 
 set -euo pipefail
 SELF="$0"

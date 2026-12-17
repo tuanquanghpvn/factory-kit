@@ -196,7 +196,7 @@ render "$(kit_file prompts/code-review.md)" "PR=$PR" "PR_TITLE=$TITLE" "PR_AUTHO
   "SPEC_NOTE=$SPEC_NOTE" "MODE_NOTE=$MODE_NOTE" "SIZE_NOTE=$SIZE_NOTE" "EVIDENCE_NOTE=$EVIDENCE_NOTE" \
   "REVIEW_CHECKLIST=$REVIEW_CHECKLIST" > "$RD/review.prompt.md"
 render "$(kit_file "$SETTINGS_TPL")" "GATES=$KIT/gates.sh" "HOOK=$KIT/hooks/guard.sh" \
-  | jq '.enabledPlugins = ((.enabledPlugins // {}) + {"factory@factory-kit": false, "factory@factory-template": false, "factory@inline": false})' \
+  | jq '.enabledPlugins = ((.enabledPlugins // {}) + {"factory@factory-kit": false, "factory@inline": false})' \
   > "$RD/settings.json"
 
 # ---- the review ---------------------------------------------------------------------

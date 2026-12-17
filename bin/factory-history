@@ -21,11 +21,9 @@
 #                                            by kit version, failures shared by repos
 #   factory history prune [--days N]         keep only run.json in run folders older than
 #                                            N days (default RUN_RETENTION_DAYS)
-#   factory history prune --orphans [--yes]  what nothing uses any more: data of
+#   factory history prune --orphans          what nothing uses any more: data of
 #                                            repositories whose checkout is gone, folders
-#                                            in WORKTREE_ROOT git does not know, old kits
-#                                            and exports from before the plugin (--yes
-#                                            deletes the exports only)
+#                                            in WORKTREE_ROOT git does not know (it only lists)
 # AUTO_SYNC=true (the default) runs sync after every run.
 #
 # Files, in the hub (~/.factory-hub/repos/<owner__repo>/, never committed):
@@ -79,28 +77,19 @@ show)
 
 # ---------------------------------------------------------------------------
 prune)
-  DAYS="$RUN_RETENTION_DAYS"; QUIET=0; ORPHANS=0; YES=0
+  DAYS="$RUN_RETENTION_DAYS"; QUIET=0; ORPHANS=0
   while [ $# -gt 0 ]; do
     case "$1" in --days) DAYS="$2"; shift 2 ;; --quiet) QUIET=1; shift ;; --orphans) ORPHANS=1; shift ;;
-      --yes) YES=1; shift ;; *) die "unknown argument: $1" ;; esac
+      *) die "unknown argument: $1" ;; esac
   done
   if [ "$ORPHANS" -eq 1 ]; then
     found=0
     for d in "$HUB_DIR"/repos/*/; do
       d="${d%/}"; [ -d "$d" ] || continue
-      case "$d" in *.v0-export)
-        found=1
-        if [ "$YES" -eq 1 ]; then rm -rf "$d"; echo "deleted   $d (export from before the plugin)"
-        else echo "old export $d (from before the plugin; --yes deletes it)"; fi
-        continue ;; esac
       co="$(cat "$d/checkout" 2>/dev/null || true)"
       if [ -n "$co" ] && [ ! -e "$co/.git" ]; then
         found=1; echo "gone      $(basename "$d"): checkout $co no longer exists; data kept in $d (delete it by hand if unwanted)"
       fi
-    done
-    for d in "$HUB_DIR"/old-installs/*/; do
-      d="${d%/}"; [ -d "$d" ] || continue
-      found=1; echo "old kit   $d (moved out of a repository by the migration; delete it by hand once v1 works)"
     done
     for r in "$WORKTREE_ROOT"/*/; do
       r="${r%/}"; [ -d "$r" ] || continue
@@ -270,7 +259,6 @@ hub)
   printf '%-40s %6s %9s %-20s %s\n' REPO RUNS OUTCOMES LAST-RUN CHECKOUT
   for d in "$HUB_DIR"/repos/*/; do
     d="${d%/}"; [ -d "$d" ] || continue
-    case "$d" in *.v0-export) continue ;; esac
     runs=0; outs=0; last="-"
     [ -s "$d/history/runs.jsonl" ] && { runs="$(wc -l < "$d/history/runs.jsonl" | tr -d ' ')"; last="$(tail -n 1 "$d/history/runs.jsonl" | jq -r '.started_at // "-"' | cut -c1-16)"; }
     [ -s "$d/history/outcomes.jsonl" ] && outs="$(wc -l < "$d/history/outcomes.jsonl" | tr -d ' ')"

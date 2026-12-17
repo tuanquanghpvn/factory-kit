@@ -146,14 +146,13 @@ check "AUTO_SYNC=false: the run is recorded, no GitHub sync after it" '[ "$(wc -
 
 echo "== prune --orphans: what nothing uses any more, never work in progress"
 setup
-mkdir -p "$FACTORY_HUB_DIR/repos/me__old.v0-export" "$WTD/feat-99"; echo x > "$WTD/feat-99/notes.txt"
+mkdir -p "$WTD/feat-99"; echo x > "$WTD/feat-99/notes.txt"
 mkdir -p "$FACTORY_HUB_DIR/repos/me__gone"; echo "$W/no-such-checkout" > "$FACTORY_HUB_DIR/repos/me__gone/checkout"
 run protected
 PR_OUT="$("${B}factory-history" prune --orphans 2>&1)"
-check "lists the old export, the gone checkout and the stray folder" 'grep -q "old export .*me__old.v0-export" <<<"$PR_OUT" && grep -q "gone .*me__gone" <<<"$PR_OUT" && grep -q "stray .*feat-99" <<<"$PR_OUT"'
+check "lists the gone checkout and the stray folder" 'grep -q "gone .*me__gone" <<<"$PR_OUT" && grep -q "stray .*feat-99" <<<"$PR_OUT"'
 check "a kept worktree of a parked run is not an orphan" '! grep -q "feat-1" <<<"$PR_OUT"'
-"${B}factory-history" prune --orphans --yes >/dev/null 2>&1
-check "--yes deletes only the old export" '[ ! -e "$FACTORY_HUB_DIR/repos/me__old.v0-export" ] && [ -f "$WTD/feat-99/notes.txt" ] && [ -d "$FACTORY_HUB_DIR/repos/me__gone" ] && [ -d "$WTD/feat-1" ]'
+check "and deletes nothing" '[ -f "$WTD/feat-99/notes.txt" ] && [ -d "$FACTORY_HUB_DIR/repos/me__gone" ] && [ -d "$WTD/feat-1" ]'
 
 echo "== hub: several repositories, failures they share"
 export HUB_OVERRIDE; HUB_OVERRIDE="$(mktemp -d)"
@@ -206,6 +205,9 @@ check "both issues done one after the other, PRs opened" '[ "$(jq -r ".batch.sta
 check "one Claude check for the whole batch" '[ "$(wc -l < "$FAKE_CLAUDE_DIR/check.log" | tr -d " ")" = 1 ]'
 check "agents started without the Claude session markers" '! grep -q "^CLAUDECODE=" "$FAKE_CLAUDE_DIR/implementer-1.env" && ! grep -q "^CLAUDE_CODE_ENTRYPOINT=" "$FAKE_CLAUDE_DIR/implementer-1.env"'
 check "nothing left marked as running" '[ "$(batch_status | jq ".running | length")" = 0 ] && [ -z "$(ls $ST/active)" ]'
+echo '{"pid": 1, "run' > "$ST/active/98.json"; echo '{"pid": 1}' > "$ST/active/99.json"; chmod 000 "$ST/active/99.json"
+check "status works while a run writes or removes its entry" '"${B}factory-batch" status | grep -q "^Batch " && [ "$(batch_status | jq ".running | length")" = 0 ] && [ -e "$ST/active/98.json" ]'
+rm -f "$ST/active/98.json" "$ST/active/99.json"
 check "log N shows the issue log" '"${B}factory-batch" log 2 | grep -q "draft PR"'
 echo 'ALLOWED_AUTHORS="someone-else"' >> $ST/config.conf
 N3="$(new_feature "Add div")"

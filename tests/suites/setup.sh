@@ -53,9 +53,6 @@ mkdir -p "$CLAUDE_CONFIG_DIR/plugins"
 jq -n --arg p "$KIT_SRC" '{version: 2, plugins: {"factory@factory-kit": [{scope: "user", installPath: $p, version: "2.0.0"}]}}' > "$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json"
 TC="$("$FACTORY_HUB_DIR/bin/factory" status --paths 2>&1)"
 check "factory <command> runs the installed plugin's factory-<command>" '[ "$(jq -r .kit <<<"$TC")" = "$(cd "$KIT_SRC" && pwd -P)" ]'
-jq -n --arg p "$KIT_SRC" '{version: 2, plugins: {"factory@factory-template": [{scope: "user", installPath: $p, version: "1.3.0"}]}}' > "$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json"
-TC="$("$FACTORY_HUB_DIR/bin/factory" status --paths 2>&1)"
-check "...also under the install id from before 2.0.0 (factory@factory-template)" '[ "$(jq -r .kit <<<"$TC")" = "$(cd "$KIT_SRC" && pwd -P)" ]'
 "$FACTORY_HUB_DIR/bin/factory" > "$W/commands.txt" 2>&1
 check "factory alone lists the commands" 'grep -q "^  run " "$W/commands.txt" && grep -q "^  init " "$W/commands.txt"'
 rm "$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json"
@@ -72,44 +69,6 @@ check "no hooks/hooks.json: the guard hook must not run in the user's own sessio
 check "plugin.json depends on superpowers from the official marketplace" 'jq -e ".dependencies | index(\"superpowers@claude-plugins-official\")" "$PJ" >/dev/null'
 check "the marketplace allows that cross-marketplace dependency" 'jq -e ".allowCrossMarketplaceDependenciesOn | index(\"claude-plugins-official\")" "$MJ" >/dev/null'
 check "the kit version comes from plugin.json" '( . "$KIT_SRC/lib/common.sh"; case "$(kit_version)" in "$(jq -r .version "$PJ")"*) exit 0 ;; *) exit 1 ;; esac )'
-
-echo "== migrate an install from before the plugin"
-setup
-rm -rf "$ST"   # this repository has not been set up with the plugin yet
-mkdir -p .factory/bin .factory/local/history .factory/local/runs/R1 .factory/local/prompts .factory/local/worktrees "$W/skills/factory-new" "$W/skills/mine"
-printf '#!/bin/sh\n' > .factory/bin/factory-run; chmod +x .factory/bin/factory-run
-printf 'TEST_FILES_CMD="node --test"\nUSE_CAFFEINATE=false\nNOTIFY=false\nMAX_REVIEW=7\n' > .factory/local/config.conf
-printf '{"run_id":"R0"}\n{"run_id":"R1"}\n' > .factory/local/history/runs.jsonl
-echo '{"run_id":"R1"}' > .factory/local/runs/R1/run.json
-echo "OLD RULE" > .factory/local/prompts/feature-implement.md
-echo "# decisions" > .factory/local/decisions.md
-echo me__demo > .factory/local/hub-id; echo "$W/skills" > .factory/local/skills-dir
-printf '/.factory/\n' >> "$(git rev-parse --git-common-dir)/info/exclude"
-git worktree add -q .factory/local/worktrees/feat-5 -b factory/feat-5
-mkdir -p "$FACTORY_HUB_DIR/repos/me__demo"; echo '{}' > "$FACTORY_HUB_DIR/repos/me__demo/meta.json"; echo '{}' > "$FACTORY_HUB_DIR/repos/me__demo/runs.jsonl"
-printf 'old\n<!-- installed by factory-template -->\n' > "$W/skills/factory-new/SKILL.md"; echo mine > "$W/skills/mine/SKILL.md"
-check "init without --migrate refuses and says how" '! "${B}factory-init" > "$W/m0.log" 2>&1 && grep -q "factory init --migrate" "$W/m0.log"'
-check "the runner refuses until it is set up" '! FAKE_SCENARIO=good "${B}factory-run" --dry-run 1 >/dev/null 2>&1'
-DRYM="$("${B}factory-init" --migrate --dry-run 2>&1)"
-check "--dry-run shows the plan and changes nothing" 'grep -q "old kit .*old-installs/me__demo" <<<"$DRYM" && grep -q "worktree .*feat-5" <<<"$DRYM" && [ -d .factory/local ] && [ ! -f "$ST/config.conf" ]'
-mkdir -p .factory/local/active; echo '{}' > .factory/local/active/3.json
-check "refuses while an issue is marked as running" '! "${B}factory-init" --migrate >/dev/null 2>&1 && [ -d .factory/local ]'
-rm -rf .factory/local/active
-"${B}factory-init" --migrate > "$W/migrate.log" 2>&1; MRC=$?
-check "migration succeeds" '[ "$MRC" = 0 ] && grep -q "migrated: 2 run(s)" "$W/migrate.log"'
-check "config, history, runs, overrides and decisions are in the hub" 'grep -q "^MAX_REVIEW=7" "$ST/config.conf" && [ "$(wc -l < "$ST/history/runs.jsonl" | tr -d " ")" = 2 ] && [ -f "$ST/runs/R1/run.json" ] && grep -q "OLD RULE" "$ST/prompts/feature-implement.md" && [ -f "$ST/decisions.md" ]'
-check "the old hub export is set aside" '[ -f "$FACTORY_HUB_DIR/repos/me__demo.v0-export/meta.json" ] && [ -d "$ST/history" ]'
-check "the kept worktree moved under WORKTREE_ROOT, git knows it" '[ -d "$WTD/feat-5" ] && git worktree list | grep -q "$WTD/feat-5"'
-check "the repository is clean: no .factory, no exclude line" '[ ! -e .factory ] && ! grep -qx "/.factory/" "$(git rev-parse --git-common-dir)/info/exclude" && [ -z "$(git status --porcelain)" ]'
-check "the old kit is kept in the hub, out of the repository" '[ -f "$FACTORY_HUB_DIR/old-installs/me__demo/local/config.conf" ]'
-check "marked old skills removed, the user's own kept" '[ ! -e "$W/skills/factory-new" ] && [ -f "$W/skills/mine/SKILL.md" ]'
-check "set up afterwards: terminal command, checkout registered" '[ -x "$FACTORY_HUB_DIR/bin/factory" ] && "${B}factory-status" --check >/dev/null'
-"${B}factory-init" --migrate > "$W/m2.log" 2>&1
-check "running it again is a no-op" 'grep -q "nothing to migrate" "$W/m2.log" && [ "$(wc -l < "$ST/history/runs.jsonl" | tr -d " ")" = 2 ]'
-run good
-check "the factory runs after the migration" '[ "$RC" -eq 0 ] && [ "$(wc -l < "$ST/history/runs.jsonl" | tr -d " ")" = 3 ]'
-check "prune --orphans points at the old kit and the old export" '"${B}factory-history" prune --orphans > "$W/orph.txt" 2>&1; grep -q "old kit .*old-installs/me__demo" "$W/orph.txt" && grep -q "old export" "$W/orph.txt"'
-check "install.sh only says how to install the plugin" 'bash "$KIT_SRC/install.sh" | grep -q "claude plugin install factory@factory-kit"'
 
 echo "== releases: version and changelog"
 if command -v python3 >/dev/null 2>&1; then

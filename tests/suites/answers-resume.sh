@@ -168,6 +168,11 @@ setup; run ask; jq 'map(.body |= sub("Add `mul"; "Add `div"))' "$FAKE_GH_DIR/iss
 check "an invalid issue with saved work: the refusal is next to the state" '[ "$RC" -eq 6 ] && [ "$(labels_of 1)" = "factory:needs-info" ] && [ "$(sed -n 1p "$ST/parked/1/refused")" = "$(basename "$(last_run_dir)")" ] && grep -q "hash mismatch" "$ST/parked/1/refused"'
 setup; run ask-twice; say_on 1 "Half up."; ready_again 1; run ask-twice; ready_again 1; run ask-twice
 check "asked again: the answer to the first question is not enough" 'refused_ok 1 no_answer && [ "$(cat "$FAKE_CLAUDE_DIR/implementer.count")" = 2 ]'
+setup; run ask-twice; say_on 1 "Half up."; ready_again 1; run ask-twice
+jq 'map(if .number == 1 then .comments[1].createdAt = .comments[2].createdAt else . end)' "$FAKE_GH_DIR/issues.json" > "$W/i" && mv "$W/i" "$FAKE_GH_DIR/issues.json"; ready_again 1; run ask-twice
+check "...nor when it was written in the same second as the next question" 'refused_ok 1 no_answer && [ "$(cat "$FAKE_CLAUDE_DIR/implementer.count")" = 2 ]'
+say_on 1 "Round 0.5 up too."; ready_again 1; run ask-twice
+check "...and an answer after that question continues the work" '[ "$RC" -eq 0 ] && [ "$(cat "$FAKE_CLAUDE_DIR/implementer.count")" = 3 ]'
 setup; run api-error; ready_again 1; run good
 check "any other reason: ready alone means continue" '[ "$RC" -eq 0 ]'
 setup; run ask; say_on 1 "Half up."; git worktree remove --force "$WTD/feat-1"; git branch -qD factory/feat-1; ready_again 1; run ask

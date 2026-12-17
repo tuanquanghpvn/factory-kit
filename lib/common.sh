@@ -165,8 +165,7 @@ macos_private_folder() {
 
 # install_hub_command : copy this kit's terminal command to $HUB_DIR/bin/factory, a path
 # that stays the same when the plugin updates (the loop's schedule runs it). Copied again
-# whenever it differs: a copy from an older kit may not find this one (before 2.0.0 it
-# looked only for factory@factory-template) and would run that kit's commands.
+# whenever it differs, so it is never older than the kit.
 install_hub_command() {
   local dst="$HUB_DIR/bin/factory"
   cmp -s "$FACTORY_KIT_DIR/bin/factory" "$dst" 2>/dev/null && return 0
@@ -277,12 +276,11 @@ SHARED_CONFIG_REL=".factory/config.conf"
 SHARED_KEYS="LANGUAGE BASE_BRANCH MAX_REVIEW MAX_CHANGED_LINES MAX_TEST_LINES MAX_DELETED_LINES GENERATED_GLOBS MAX_ROUNDS PROTECTED_GLOBS TEST_FILE_REGEX TEST_FILES_CMD REQUIRED_FAST REQUIRED_FULL GATE_CMD_TYPES GATE_CMD_LINT GATE_CMD_TEST GATE_CMD_BUILD BASELINE_GATES SETUP_CMD SPEC_IN_PR CONTRACT_GLOBS STACKING"
 
 # shared_config_file : the shared settings file of this repository, if there is one.
-# An install from before the plugin also lived in <repo>/.factory: never read that.
 shared_config_file() {
   local root="${FACTORY_REPO:-}" f
   [ -n "$root" ] || return 0
   f="$root/$SHARED_CONFIG_REL"
-  [ -f "$f" ] && [ ! -e "$root/.factory/bin/factory-run" ] && printf '%s\n' "$f"
+  [ -f "$f" ] && printf '%s\n' "$f"
   return 0
 }
 
@@ -1144,12 +1142,6 @@ claude_smoke() {
   printf '%s\n' "$why" | head -c 300; echo
   return 1
 }
-
-# --- Skills copied into ~/.claude/skills by kits before the plugin ----------------
-# The plugin ships its own skills (/factory:new, ...). `factory init --migrate`
-# removes these copies, and only the ones carrying the old installer's marker.
-FACTORY_OLD_SKILLS="factory-new factory-run factory-stats factory-review factory-setup factory-feature factory-bug factory-status factory-kit-review"
-FACTORY_SKILL_MARK="<!-- installed by factory-template -->"
 
 # --- Handed-back work: saved state and questions ------------------------------------
 # shellcheck source=parked.sh
