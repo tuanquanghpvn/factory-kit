@@ -174,4 +174,41 @@ check "a part without entries is left out" '[ "$(findings_md "$S")" = "$(printf 
 check "the schema is strict: every key required, no others" 'jq -e "[.. | objects | select(.type == \"object\")] | length == 2 and all(.[]; .additionalProperties == false and (.required | sort) == (.properties | keys))" "$KIT_SRC/reviewers/findings.schema.json" >/dev/null'
 rm -r "$W"
 
+echo "== reviewers: one process"
+L="$KIT_SRC/lib/limited.pl"; T="$(mktemp -d)"
+rc_of() { cut -d" " -f1 "$T/$1"; }                          # STATUS_FILE
+gone() { [ -s "$T/$1" ] && ! kill -0 "$(cat "$T/$1")" 2>/dev/null; }   # FILE with a pid
+perl "$L" 1 "$T/stubborn" sh -c "trap '' TERM; echo \$\$ > $T/stubborn.child; while :; do sleep 1; done" & STUBBORN=$!   # takes a while
+perl "$L" 5 "$T/s" sh -c 'exit 3'; check "passes the exit code on" '[ "$(rc_of s)" = 3 ] && [ ! -e "$T/s.pid" ]'
+check "the status is two numbers" 'grep -Eqx "3 [0-9]+" "$T/s"'
+perl "$L" 5 "$T/s" sh -c "kill -KILL \$\$"; check "ended by a signal is no success" '[ "$(rc_of s)" = 137 ]'
+perl "$L" 5 "$T/s" "$T/no such command" 2>/dev/null; check "a command that is not there: 127" '[ "$(rc_of s)" = 127 ]'
+perl "$L" 1 "$T/s" sh -c "sleep 60 & echo \$! > $T/child; wait"; check "a timeout ends it and what it started" '[ "$(rc_of s)" = 124 ] && gone child'
+rm "$T/child"; perl "$L" 5 "$T/s" sh -c "sleep 60 >/dev/null & echo \$! > $T/child"; check "what it left running is ended" '[ "$(rc_of s)" = 0 ] && gone child'
+# bash starts a background command with INT ignored, so INT is the harder case.
+for sig in TERM INT; do
+  rm "$T/child"; perl "$L" 60 "$T/s" sh -c "sleep 60 & echo \$! > $T/child; wait" & PERL=$!
+  sleep 1; check "its pid is in a file while it runs ($sig)" '[ "$(cat "$T/s.pid")" = "$PERL" ]'
+  kill -"$sig" "$(cat "$T/s.pid")"; wait "$PERL"
+  check "a stop ends it and what it started ($sig)" '[ "$(rc_of s)" = 143 ] && [ ! -e "$T/s.pid" ] && gone child'
+done
+wait "$STUBBORN"; check "one that ignores the end is killed" '[ "$(rc_of stubborn)" = 124 ] && gone stubborn.child'
+
+# codex_review [NAME=VALUE...] -> RC, OUT : reviewers/codex.sh as the runner calls it.
+codex_review() {
+  OUT="$(env FAKE_CLAUDE_DIR="$T" FACTORY_REVIEW_PROMPT="$T/prompt.md" FACTORY_REVIEW_SCHEMA="$T/schema.json" \
+    FACTORY_REVIEW_OUT="$T/result.json" "$@" /bin/bash "$KIT_SRC/reviewers/codex.sh" 2>&1)"; RC=$?
+}
+printf 'Review this.\nSecond line.\n' > "$T/prompt.md"
+codex_review FACTORY_REVIEW_MODEL=
+check "codex: read-only, no session kept, none of the human's settings, the result by schema" '[ "$RC" -eq 0 ] && [ "$(cat "$T/codex-1.args")" = "exec -s read-only --ephemeral --ignore-user-config --color never --output-schema $T/schema.json -o $T/result.json -" ]'
+check "codex: the prompt comes on standard input, the result goes to the file" 'cmp -s "$T/prompt.md" "$T/codex-1.prompt" && [ "$(findings_read "$T/result.json")" = "[]" ]'
+codex_review FACTORY_REVIEW_MODEL=gpt-x
+check "codex: the model when one is set, before the prompt" 'grep -q -- " -m gpt-x -$" "$T/codex-2.args"'
+codex_review FAKE_CODEX=fail
+check "codex: its failure is passed on" '[ "$RC" -eq 1 ] && [ "$OUT" = "usage limit reached" ]'
+codex_review PATH=/usr/bin:/bin
+check "codex: not installed" '[ "$RC" -eq 1 ] && [ "$OUT" = "codex is not installed" ] && [ "$(cat "$T/codex.count")" = 3 ]'
+rm -r "$T"
+
 finish

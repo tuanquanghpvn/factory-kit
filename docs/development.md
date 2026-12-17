@@ -271,7 +271,7 @@ chosen by `FAKE_SCENARIO`. It covers:
 Also run, before committing:
 
 ```bash
-shellcheck -x -S warning bin/* lib/*.sh install.sh gates.sh prove-test.sh hooks/guard.sh tests/*.sh tests/suites/*.sh tests/fake/*
+shellcheck -x -S warning bin/* lib/*.sh reviewers/*.sh install.sh gates.sh prove-test.sh hooks/guard.sh tests/*.sh tests/suites/*.sh tests/fake/*
 claude plugin validate --strict .
 claude plugin validate --strict .claude-plugin/marketplace.json
 python3 tests/release/release.py check

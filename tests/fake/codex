@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Stand-in for `codex exec ... -o FILE -`. Keeps the prompt and the arguments of each call, and
+# writes $FAKE_CLAUDE_DIR/codex-result-N (else: no findings) to FILE. FAKE_CODEX makes it
+# misbehave: fail, hang, invalid, dirty or commit; FAKE_CODEX_CALL=N: only in call N.
+set -euo pipefail
+D="${FAKE_CLAUDE_DIR:?}"
+n=$(( $(cat "$D/codex.count" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$D/codex.count"
+printf '%s\n' "$*" > "$D/codex-$n.args"
+cat > "$D/codex-$n.prompt"
+out=""
+while [ $# -gt 0 ]; do
+  case "$1" in -o) out="$2"; shift 2 ;; *) shift ;; esac
+done
+mode="${FAKE_CODEX:-}"; [ "${FAKE_CODEX_CALL:-$n}" = "$n" ] || mode=""
+case "$mode" in
+  fail)    echo "usage limit reached"; exit 1 ;;
+  hang)    sleep 300 & echo $! > "$D/codex.child"; wait ;;
+  invalid) echo "Looks good to me." > "$out"; exit 0 ;;
+  dirty)   echo stray > stray.txt ;;
+  commit)  echo stray > stray.txt; git add stray.txt; git commit -q -m "by the reviewer" ;;
+esac
+if [ -e "$D/codex-result-$n" ]; then cat "$D/codex-result-$n"; else echo '{"findings":[]}'; fi > "$out"
