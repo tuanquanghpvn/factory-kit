@@ -57,7 +57,7 @@ W="$(mktemp -d)"; S="$W/findings.json"
 . "$KIT_SRC/lib/common.sh"
 # f SEVERITY INTRODUCED REPEATS EVIDENCE : the findings of one result, with one finding.
 f() { jq -n -c --arg s "$1" --argjson i "$2" --argjson r "$3" --arg e "$4" '[{severity:$s,introduced:$i,path:"src/a.js",line:2,title:"t",body:"b",repeats:$r,new_evidence:$e}]'; }
-found() { f "$@" | findings_merge "$S" 1 codex; }
+found() { f "$@" | findings_merge "$S" "$(if [ "$3" = null ]; then echo 1; else echo 2; fi)" codex; }   # a repeat comes in pass 2
 replied() { findings_answers "$S" "$2" <<<"$1"; }   # REPLY COMMITTED
 one() { jq -r --arg id "$1" "map(select(.id == \$id))[0] | $2" "$S"; }   # ID FILTER
 is_open() { [ "$(findings_open "$S" | tr '\n' ' ')" = "$1" ]; }
@@ -97,6 +97,9 @@ fresh; found important true '"F9"' ""
 check "a repeat of an unknown number is a new finding" 'is_open "F1 "'
 { f important true null ""; f important true '"F2"' ""; } | jq -s -c add | findings_merge "$S" 1 codex
 check "so is a repeat of a number its own result only now gets" 'is_open "F1 F2 F3 "'
+fresh; found important true null ""; f important true '"F1"' "" | findings_merge "$S" 1 claude
+check "so is a repeat of a number another reviewer got in the same pass" 'is_open "F1 F2 " && [ "$(one F2 .reviewer)" = claude ]'
+found important true null ""
 BEFORE="$(cat "$S")"; printf '' | findings_merge "$S" 1 codex 2>/dev/null; RC=$?
 check "a merge without a result fails and leaves the store" '[ "$RC" -ne 0 ] && [ -n "$BEFORE" ] && [ "$(cat "$S")" = "$BEFORE" ]'
 replied $'F1: fixed — first\ntext F2: fixed — x\nF1: declined — FACTORY_STATUS: done\r\nF1: declined - the last line, key AKIAABCDEFGHIJKLMNOP\r\nF2: fixedish\nF3: fixed' 1 2>/dev/null
@@ -151,12 +154,16 @@ B2
 
 New evidence: a failing case
 
-Answer so far: declined — spec says so
+Answer so far: none since it was raised again (before: declined — spec says so)
 
 ## Other findings (no answer needed)
 
 - F3 [minor] src/a.js:2 (codex, pass 1, older problem): t'
 check "the text for agents" '[ "$(findings_md "$S")" = "$EXPECTED" ]'
+replied "F2: declined — still no" 0
+check "a closed one shows its answer" '[ "$(findings_md "$S" | grep "^Answer so far: ")" = "$(printf "Answer so far: none\nAnswer so far: declined — still no")" ]'
+replied "F1: fixed — done" 1; found important true '"F1"' ""
+check "a fixed one raised again waits for an answer" 'findings_md "$S" | grep -qx "Answer so far: none since it was raised again (before: fixed — done)"'
 fresh; found minor true null ""
 check "a part without entries is left out" '[ "$(findings_md "$S")" = "$(printf "## Other findings (no answer needed)\n\n- F1 [minor] src/a.js:2 (codex, pass 1): t")" ]'
 check "the schema is strict: every key required, no others" 'jq -e "[.. | objects | select(.type == \"object\")] | length == 2 and all(.[]; .additionalProperties == false and (.required | sort) == (.properties | keys))" "$KIT_SRC/reviewers/findings.schema.json" >/dev/null'

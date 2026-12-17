@@ -89,12 +89,13 @@ findings_read() {
 stored_findings() { if [ -e "$1" ]; then cat "$1"; else echo '[]'; fi; }
 
 # findings_merge STORE PASS REVIEWER < findings_read : adds what this reviewer found in this
-# pass. A repeat of a stored finding is never a new one: it opens that finding again when the
-# answer was "fixed", or when there is new evidence against the first "declined".
+# pass. A repeat of a finding of an earlier pass is never a new one: it opens that finding again
+# when the answer was "fixed", or when there is new evidence against the first "declined". A
+# number from this pass is one the reviewer cannot know, so that is no repeat.
 findings_merge() {
   { stored_findings "$1"; cat; } | jq -s --argjson pass "$2" --arg reviewer "$3" '
-    .[0] as $stored | reduce .[1][] as $new ($stored;
-      ($stored | map(.id == $new.repeats) | index(true)) as $i
+    reduce .[1][] as $new (.[0];
+      (map(.id == $new.repeats and .pass < $pass) | index(true)) as $i
       | if $i == null then
           ($new.introduced and $new.severity != "minor") as $asked
           | . + [{id: "F\(length + 1)", reviewer: $reviewer, pass: $pass} + ($new | {severity, introduced, path, line, title, body})
@@ -133,7 +134,8 @@ findings_answers() {
 findings_md() {
   stored_findings "$1" | jq -r '
     def place: if .path == "" then "" else " \(.path)\(if .line > 0 then ":\(.line)" else "" end)" end;
-    def answer_text: if .answer == null then "none" else .answer.status + (if .answer.text == "" then "" else " — " + .answer.text end) end;
+    def given: .answer.status + (if .answer.text == "" then "" else " — " + .answer.text end);
+    def answer_text: if .answer == null then "none" elif .open then "none since it was raised again (before: \(given))" else given end;
     (map(select(.asked)) | select(length > 0) | "## Findings to answer",
       (.[] | "### \(.id) [\(.severity)]\(place) (\(.reviewer), pass \(.pass))", .title, .body,
         (select(.evidence != "") | "New evidence: \(.evidence)"), "Answer so far: \(answer_text)")
