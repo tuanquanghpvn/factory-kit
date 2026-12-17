@@ -113,7 +113,7 @@ findings_open() { stored_findings "$1" | jq -r '.[] | select(.open) | .id'; }
 # findings_answers STORE COMMITTED < reply : takes the agent's answers from its reply, lines
 # like "F1: fixed — what" or "F2: declined — why". The last line for a number wins, and a
 # later reply can change an answer. Not an answer: "declined" without a reason, and "fixed"
-# when COMMITTED is 0 (this turn made no commit), for an open or a declined finding.
+# when COMMITTED is 0 (no commit since the last pass), for an open or a declined finding.
 findings_answers() {
   local answers answer
   answers="$(jq -Rrs -c '[split("\n")[] | rtrimstr("\r") | capture("^(?<id>F[0-9]+): (?<status>fixed|declined)(?<text> .*)?$")]

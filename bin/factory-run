@@ -2206,20 +2206,19 @@ while [ "$ROUND" -le "$ROUND_LIMIT" ]; do
       render_prompt prompts/revise.md "$RUN_DIR/$ROLE-$ROUND.prompt.md" "${PV[@]}" "ROUND=$ROUND" \
         "FEEDBACK=$FEEDBACK" "INPUTS=$INPUTS" "GATE_NOTE= until it reads \`status=GREEN\`" "FINAL_LINES=$FINAL_IMPLEMENT" ;;
   esac
-  HEAD_BEFORE="$(git -C "$WT" rev-parse HEAD)"
   agent_turn "$ROLE" "$RUN_DIR/$ROLE-$ROUND.prompt.md" "$RUN_DIR/$ROLE-$ROUND.json"
   IMPL_LINE="$(last_line_matching 'FACTORY_IMPLEMENT:' "$RESULT")"
   log "  ${IMPL_LINE:-no FACTORY_IMPLEMENT line}"
   IMPL_STATUS="$(printf '%s' "$IMPL_LINE" | sed -n 's/.*status=\([a-z_]*\).*/\1/p')"
-  # In a later turn the fix can be in an earlier commit.
+  # Nothing is fixed while HEAD is what the reviewers read last, however often the agent says so.
   COMMITTED=1
-  if [ "$TURN" = findings ] && [ "$(git -C "$WT" rev-parse HEAD)" = "$HEAD_BEFORE" ]; then COMMITTED=0; fi
+  if [ "$(git -C "$WT" rev-parse HEAD)" = "$REVIEWED_SHA" ]; then COMMITTED=0; fi
   take_answers "$COMMITTED"
   case "$IMPL_LINE" in *status=blocked*) stop_build "$IMPL_LINE" ;; esac
   IMPL_SUMMARY="$HANDBACK_SUMMARY"
 
   step "8.$ROUND deterministic checks"
-  if [ "$COMMITTED" -eq 0 ] && [ -z "$(git -C "$WT" status --porcelain)" ]; then
+  if [ "$TURN" = findings ] && [ "$COMMITTED" -eq 0 ] && [ -z "$(git -C "$WT" status --porcelain)" ]; then
     log "  nothing changed: the checks of this commit stand"
     CHECK_RESULT=pass; CHECK_CATS=""; CHECK_REPORT=""
   else

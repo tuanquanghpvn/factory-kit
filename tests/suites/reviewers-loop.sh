@@ -41,6 +41,9 @@ rv; f important true null "" | result 1; touch "$C/findings-nocommit-1"; says_in
 check "fixed without a commit is no answer: fed back" 'accepted && [ "$(rjq ".rounds[1].categories | join(\" \")")" = findings_unanswered ] && grep -q "Missing: F1\." "$C/implementer-3.prompt" && grep -q "\"fixed\" needs a commit" "$C/implementer-3.prompt"'
 check "the next reply can answer it, and that costs a round" '[ "$(answers)" = "F1 declined not a defect" ] && [ "$(rjq .rounds_to_accept)" = 2 ]'
 
+rv; f important true null "" | result 1; touch "$C/findings-nocommit-1" "$C/extra-commit-4"; says_in reply-extra-3 "F1: fixed — done"; says_in reply-extra-4 "F1: fixed — with a commit"; go good
+check "fixed twice without a commit: still no answer, until there is one" 'accepted && [ "$(rjq ".rounds | map(.categories | join(\" \")) | join(\",\")")" = ",findings_unanswered,findings_unanswered," ] && [ "$(answers)" = "F1 fixed with a commit" ] && [ "$(calls codex) $(calls implementer)" = "2 4" ]'
+
 rv; { f important true null ""; f important true null ""; } | result 1; says_in findings-reply-1 "F1: fixed — done"; says_in reply-extra-3 "F2: fixed — in the same commit"; go good
 check "a finding without a line: fed back with its number" 'accepted && [ "$(rjq ".rounds[1].categories | join(\" \")")" = findings_unanswered ] && grep -q "Missing: F2\." "$C/implementer-3.prompt" && grep -q "Answer so far: none" "$C/implementer-3.prompt" && [ "$(answers)" = "F1 fixed done; F2 fixed in the same commit" ]'
 
@@ -62,7 +65,7 @@ check "MAX_ROUNDS=1: an answer does not use it up" 'accepted && [ "$(calls codex
 rv; echo 'MAX_ROUNDS=1' >> "$ST/config.conf"; f important true null "" | result 1; says_in findings-reply-1 "I looked at it."; go good
 check "MAX_ROUNDS=1, never answered: handed back, so it always ends" '[ "$RC" -eq 6 ] && [ "$(rjq .reason_category)" = rounds_exhausted ] && [ "$(calls implementer)" = 2 ] && grep -q "Not accepted after 2 round" <<<"$(rjq .reason)"'
 
-rv; f important true null "" | result 1; says_in findings-reply-1 "F1: declined — the spec asks for it"; touch "$C/findings-nocommit-1"; says_in reply-extra-3 "F1: fixed — now done"; go reject-once
+rv; f important true null "" | result 1; says_in findings-reply-1 "F1: declined — the spec asks for it"; touch "$C/findings-nocommit-1"; says_in reply-extra-3 "F1: fixed — now done"; touch "$C/extra-commit-3"; go reject-once
 check "rejected by the verifier, then fixed: the latest answer counts" 'accepted && [ "$(answers)" = "F1 fixed now done" ] && grep -qx "Answer so far: fixed — now done" "$C/verifier-2.findings" && grep -q "A new line for a finding" "$C/implementer-3.prompt"'
 check "its rounds" '[ "$(rjq "[.rounds_to_accept, (.rounds | map(.turn) | join(\",\"))] | join(\" \")")" = "2 build,findings,build" ]'
 

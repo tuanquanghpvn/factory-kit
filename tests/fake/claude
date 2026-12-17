@@ -351,5 +351,9 @@ FACTORY_VERIFY: verdict=rejected"
     [ "$SC" != verifier-dirty ] || echo stray > stray.txt ;;
 esac
 
-case "$role" in implementer|fixer) reply="$(with_extra "$reply")" ;; esac
+case "$role" in implementer|fixer)
+  # extra-commit-N: one more commit in call N of this role.
+  [ ! -e "$D/extra-commit-$n" ] || { echo "// extra $n" >> src/math.js; commit "extra $n"; }
+  reply="$(with_extra "$reply")" ;;
+esac
 reply_json "$reply"
