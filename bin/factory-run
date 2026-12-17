@@ -106,9 +106,10 @@ jq -n --arg id "$RUN_ID" --arg at "$(now_utc)" --arg kit "$KIT_COMMIT" --argjson
   --arg repo "$(git remote get-url origin 2>/dev/null || true)" \
   --argjson cfg "$(jq -n --arg mr "$MAX_ROUNDS" --arg ml "$MAX_CHANGED_LINES" --arg mt "$MAX_TEST_LINES" --arg md "$MAX_DELETED_LINES" --arg rv "$MAX_REVIEW" \
       --arg bfr "$BUG_FIX_REVIEW" --arg sip "$SPEC_IN_PR" --arg rc "$REMOTE_CLAIM" --arg tlb "$TESTS_ARE_LOAD_BEARING" \
-      --arg im "$IMPLEMENT_MODEL" --arg vm "$VERIFY_MODEL" \
+      --arg im "$IMPLEMENT_MODEL" --arg vm "$VERIFY_MODEL" --arg rvs "$REVIEWERS" --arg rr "$REVIEWER_ROUNDS" \
       '{MAX_ROUNDS: ($mr|tonumber), MAX_CHANGED_LINES: ($ml|tonumber), MAX_TEST_LINES: ($mt|tonumber), MAX_DELETED_LINES: ($md|tonumber), MAX_REVIEW: ($rv|tonumber), BUG_FIX_REVIEW: $bfr,
-        SPEC_IN_PR: $sip, REMOTE_CLAIM: $rc, TESTS_ARE_LOAD_BEARING: $tlb, IMPLEMENT_MODEL: $im, VERIFY_MODEL: $vm}')" \
+        SPEC_IN_PR: $sip, REMOTE_CLAIM: $rc, TESTS_ARE_LOAD_BEARING: $tlb, IMPLEMENT_MODEL: $im, VERIFY_MODEL: $vm,
+        REVIEWERS: $rvs, REVIEWER_ROUNDS: ($rr | tonumber? // $rr)}')" \
   '{schema: 1, run_id: $id, started_at: $at, kit: {commit: $kit, overrides: $ov}, repo: $repo, config: $cfg,
     superpowers: (if $spv == "" and $sps == "" then null else {version: $spv, id: $spid, skills: $sps} end),
     issue: null, title: null, kind: null, phases: [], outcome: null, reason_category: null, reason: null,
@@ -156,10 +157,15 @@ STOPPED=0
 ACTIVE=""
 # What a hand-back says and saves (park_claimed); on_exit may need them at any moment.
 QUESTION=""; FEEDBACK=""; HANDBACK_REASON=""; HANDBACK_SUMMARY=""; SESSION=""; SESSION_ID=""; IMPL_BASE=""
+STORE="$RUN_DIR/findings.json"   # what the reviewers found, with the agent's answers (lib/reviewers.sh)
+REVIEWED_SHA=""   # the commit of their last pass, also one of the run that this one continues
+REVIEWING=""      # while a pass goes on: its commit
 on_exit() {
   local rc=$?
   # A second stop signal must not cut the hand-back short (the gh calls below inherit this).
   trap '' TERM INT HUP
+  # First of all: what reviewers leave behind must not be saved as the agent's work.
+  if [ -n "$REVIEWING" ]; then stop_reviewers; reset_worktree "$REVIEWING"; fi
   if [ "$rc" -ne 0 ]; then
     case "$STAGE" in
       local)   log "cleaning up local worktree and branch"; cleanup_local ;;
@@ -180,7 +186,8 @@ on_exit() {
   return 0
 }
 # Asked to stop (factory-batch stop --now, Ctrl-C, terminal closed): the agents in
-# this process group got the signal too. Hand the issue back cleanly.
+# this process group got the signal too, and on_exit ends the reviewers, which have groups of
+# their own. Hand the issue back cleanly.
 on_signal() {
   STOPPED=1; trap '' PIPE
   log "stop requested"
@@ -463,6 +470,9 @@ load_parked() {
   ANSWERS="$(issue_answers "$RUN_DIR/issue.json" "" "$ANSWERS_FROM")"
   # Not ANSWERS_FROM: that can be the time of the root cause, or from a clock that is behind.
   HANDED_BACK_AT="${SAVED_HANDED_BACK_AT:-$(handback_at "$RUN_DIR/issue.json" "$PARKED_RUN")}"
+  # The reviewers' passes start over; what they found and what was answered does not.
+  REVIEWED_SHA="${SAVED_REVIEWED_SHA:-}"   # an older version saved none
+  [ ! -e "$ST/parked/$ISSUE/findings.json" ] || cp "$ST/parked/$ISSUE/findings.json" "$STORE"
 }
 
 # answers_of_investigation : answers count from the first hand-back of the bug's investigation.
@@ -655,6 +665,17 @@ if [ "$FINISH_PR" -eq 0 ] && tools_configured; then
   done < <(jq -r '.preflight[]' <<<"$TOOLS")
 fi
 
+# Reviewers read the change of a feature or a fix; a review round and a run that only
+# finishes have none. Nor has an investigation, also with BUG_FIX_REVIEW=auto; it is checked all
+# the same, since its fix needs them, with auto in this very run. One that is not installed or
+# signed in is no reason to stop here.
+if [ "$REVIEW_MODE" -eq 0 ] && [ "$FINISH_PR" -eq 0 ] && ! WHY="$(check_reviewers)"; then
+  log "reviewer settings: $WHY"
+  log "nothing was claimed. Correct the setting in the hub's config.conf, then rerun."
+  outcome preflight_failed reviewer_config "$WHY"
+  exit 5
+fi
+
 if [ "$DRY" -eq 1 ]; then log "dry run: issue is valid; next phase would be '$PHASE'; nothing claimed or changed"; outcome dry_run none "$PHASE"; exit 0; fi
 
 # Claude Code must start here before anything is claimed: otherwise the first agent
@@ -742,14 +763,19 @@ save_investigation() {
 
 # save_parked CATEGORY : where a handed-back feature or fix continues. Returns 1 when
 # nothing is saved: a review round, nothing built yet, or a worktree that cannot be
-# trusted (then an older state must not resume it either).
+# trusted (then an older state must not resume it either). The findings go last: without the
+# latest ones the reviewers repeat themselves, but no answer is there without its commit.
 save_parked() {
+  local dir="$ST/parked/$ISSUE"
   [ "$PHASE" != review ] && [ -n "$IMPL_BASE" ] || return 1
   case "$1" in verifier_changed_branch|check:prove_restore_failed) drop_parked "$ISSUE"; return 1 ;; esac
-  save_handback "$ST/parked/$ISSUE/state.env" "$PHASE" "$1" "PARKED_SESSION=$(parked_session)" \
+  save_handback "$dir/state.env" "$PHASE" "$1" "PARKED_SESSION=$(parked_session)" \
     "SAVED_BASE=$BASE" "SAVED_BASE_SHA=$BASE_SHA" "SAVED_IMPL_BASE=$IMPL_BASE" "SAVED_TRUNK=$TRUNK" \
     "SAVED_STACKED_ON=$STACKED_ON" "SAVED_STACKED_PR=$STACKED_PR" "SAVED_HASH=$WANT_HASH" "SAVED_SPEC_IN_PR=$SPEC_IN_PR" \
-    "SAVED_ROOTCAUSE_STATUS=$ROOTCAUSE_STATUS" "SAVED_HANDED_BACK_AT=$HANDED_BACK_AT"
+    "SAVED_ROOTCAUSE_STATUS=$ROOTCAUSE_STATUS" "SAVED_HANDED_BACK_AT=$HANDED_BACK_AT" \
+    "SAVED_REVIEWED_SHA=$REVIEWED_SHA" || return 1
+  [ ! -e "$STORE" ] || { cp "$STORE" "$dir/findings.json.tmp" && mv -f "$dir/findings.json.tmp" "$dir/findings.json"; } \
+    || log "could not save the reviewers' findings in $dir"
 }
 
 # park_claimed REASON(markdown) [CATEGORY] : hands the issue back and saves where it
@@ -1041,8 +1067,10 @@ if [ "$FINISH_PR" -eq 1 ]; then
   if issue_answers "$RUN_DIR/issue.json" "$PARKED_RUN" "$PARKED_AT" | jq -e 'any(.kind == "answer")' >/dev/null; then
     log "what you wrote on the issue since is not in the pull request: say it there, and put $LABEL_CHANGES on the issue"
   fi
-  # How the work got there is in the run that opened it.
-  LAST_ROUND="$(jq -c '.rounds[-1] // {}' "$ST/runs/$PARKED_RUN/run.json" 2>/dev/null || true)"
+  # How the work got there is in the run that opened it. Turns that answered reviewers do not
+  # count as rounds (see ROUND_LIMIT).
+  LAST_ROUND="$(jq -c '([.rounds[] | select(.turn == "findings")] | length) as $findings
+    | .rounds[-1] // {} | if .round then .round -= $findings else . end' "$ST/runs/$PARKED_RUN/run.json" 2>/dev/null || true)"
   [ -n "$LAST_ROUND" ] || LAST_ROUND='{}'
   finish_pr "$PARKED_SHA" "$(jq '.round // null' <<<"$LAST_ROUND")" "$(jq -r '.diff // ""' <<<"$LAST_ROUND")"
   exit 0
@@ -1183,7 +1211,8 @@ merge_answer_tests
 
 # --------------------------------------------------------------------------
 # Permissions. Same base for the implementer, investigator and fixer; the guard
-# narrows each role. The verifier reads only. Read-only tools go to everyone.
+# narrows each role. The verifier and Claude as a reviewer only read, with the same settings.
+# Read-only tools go to everyone.
 GATES="$KIT/gates.sh"
 HOOK="$KIT/hooks/guard.sh"
 # The factory plugin itself is off in the agents' sessions: they must not see its
@@ -1282,33 +1311,64 @@ render_prompt() {
   set -- "ISSUE=$ISSUE" "TITLE=$TITLE" "DONE_WHEN=$DONE_WHEN" "BRANCH=$BRANCH" \
     "IMPL_BASE=$IMPL_BASE" "GATES=$GATES" "GATE_LEVEL=$GATE_LEVEL" "TEST_RULE=$TEST_RULE" \
     "TEST_CHANGES_NOTE=$TEST_CHANGES_NOTE" \
-    "PROTECTED=$PROTECTED_GLOBS" "MAX_LINES=$MAX_CHANGED_LINES" "MAX_TEST_LINES=$MAX_TEST_LINES" "MAX_DELETED_LINES=$MAX_DELETED_LINES" "MAX_ROUNDS=$MAX_ROUNDS" \
+    "PROTECTED=$PROTECTED_GLOBS" "MAX_LINES=$MAX_CHANGED_LINES" "MAX_TEST_LINES=$MAX_TEST_LINES" "MAX_DELETED_LINES=$MAX_DELETED_LINES" "MAX_ROUNDS=$ROUND_LIMIT" \
     "CONTEXT_DIR=$CONTEXT_DIR" "TOOLS_NOTE=$TOOLS_NOTE" "BASE_SHA=${BASE_SHA:-}" "CONTRACT_NOTE=$CONTRACT_NOTE" \
-    "QUESTION_NOTE=$QUESTION_NOTE" "LOCKED_CSV=$(printf '%s' "${LOCKED_TESTS:-}" | paste -sd ',' -)" "$@"
+    "QUESTION_NOTE=$QUESTION_NOTE" "FINDINGS_NOTE=$(findings_note)" "LOCKED_CSV=$(printf '%s' "${LOCKED_TESTS:-}" | paste -sd ',' -)" "$@"
   render "$(kit_file "$tpl")" "$@" > "$out"
 }
 
-# claude_call ROLE PROMPT_FILE OUT_JSON [RESUME_SESSION] -> sets RESULT, SESSION_ID, CALL_OK,
-# and for a working agent that replied SESSION, before the budget check may hand back.
-# Its reply also answers FEEDBACK, which is cleared.
+# judges ROLE : it reads the work and does none of it: a session of its own every time, whose
+# reply is never the author's.
+judges() { case "$1" in verifier|reviewer) ;; *) return 1 ;; esac; }
+
+# role_model ROLE : the model of its calls; empty: Claude Code's own default.
+role_model() {
+  case "$1" in
+    verifier) printf '%s' "$VERIFY_MODEL" ;;
+    reviewer) printf '%s' "${REVIEWER_CLAUDE_MODEL:-$VERIFY_MODEL}" ;;
+    *)        printf '%s' "$IMPLEMENT_MODEL" ;;
+  esac
+}
+
+# role_settings ROLE : the name of its settings file.
+role_settings() { if judges "$1"; then echo verifier; else echo implementer; fi; }
+
+# claude_call ROLE PROMPT_FILE OUT_JSON [RESUME_SESSION] : one call of Claude Code, and what
+# claude_read sets.
 claude_call() {
-  local role="$1" prompt="$2" out="$3" resume="${4:-}" model="$IMPLEMENT_MODEL" settings="implementer" extra kv
-  if [ "$role" = verifier ]; then model="$VERIFY_MODEL"; settings="verifier"; fi
+  claude_launch "$1" "$2" "$3" "${4:-}"
+  claude_read "$1" "$3"
+}
+
+# claude_launch ROLE PROMPT_FILE OUT_JSON [RESUME_SESSION] [STATUS_FILE] : runs Claude Code; its
+# events go to a file next to OUT_JSON. With STATUS_FILE for at most REVIEWER_TIMEOUT seconds
+# (lib/limited.pl). Sets nothing and leaves run.json alone, so it can run in the background.
+claude_launch() {
+  local role="$1" prompt="$2" out="$3" resume="${4:-}" status="${5:-}" model extra kv cmd=("$CLAUDE_BIN")
+  model="$(role_model "$role")"
+  [ -z "$status" ] || cmd=(perl "$KIT/lib/limited.pl" "$REVIEWER_TIMEOUT" "$status" "$CLAUDE_BIN")
   local envs=("FACTORY_RUN=1" "FACTORY_ROLE=$role" "FACTORY_WORKTREE=$WT" "FACTORY_BASE_SHA=$BASE_SHA"
               "FACTORY_CONTEXT_DIR=$CONTEXT_DIR" "FACTORY_LOCKED_FILES=$LOCKED_TESTS")
   case "$role" in implementer|fixer) envs+=("FACTORY_TEST_CHANGES=$FACTORY_TEST_CHANGE_PATHS") ;; esac
   while IFS= read -r kv; do [ -n "$kv" ] && envs+=("$kv"); done < <(tools_env_lines)
   # stream-json keeps every event (each tool call and its result), not only the
   # final answer: the full transcript stays with the run for later review.
-  set -- -p --output-format stream-json --verbose --permission-mode dontAsk --settings "$RUN_DIR/$settings-settings.json"
+  set -- -p --output-format stream-json --verbose --permission-mode dontAsk --settings "$RUN_DIR/$(role_settings "$role")-settings.json"
   [ -n "$model" ] && set -- "$@" --model "$model"
   [ -n "$resume" ] && set -- "$@" --resume "$resume"
   set -f
   for extra in $CLAUDE_EXTRA_ARGS; do set -- "$@" "$extra"; done
   set +f
   log "claude ($role${resume:+, resumed}) ... this can take a while"
-  local stream="${out%.json}.stream.jsonl"
-  (cd "$WT" && env "${envs[@]}" "$CLAUDE_BIN" "$@" < "$prompt" > "$stream" 2> "$out.err") || true
+  (cd "$WT" && env "${envs[@]}" "${cmd[@]}" "$@" < "$prompt" > "${out%.json}.stream.jsonl" 2> "$out.err") || true
+}
+
+# claude_read ROLE OUT_JSON : what that call gave -> OUT_JSON, run.json, RESULT, SESSION_ID,
+# CALL_OK. Before the budget check may hand back, also what a working agent's reply gives:
+# SESSION, its answers to the reviewers, and FEEDBACK is cleared, which it has dealt with.
+claude_read() {
+  local role="$1" out="$2" stream="${2%.json}.stream.jsonl" model
+  model="$(role_model "$role")"
   # The final "result" event has the same shape as --output-format json.
   jq -R -c 'fromjson? | select(type == "object" and .type == "result")' "$stream" 2>/dev/null | tail -n 1 > "$out"
   CALL_OK=0; RESULT=""; SESSION_ID=""
@@ -1318,7 +1378,7 @@ claude_call() {
     [ "$(jq -r '.is_error // false' "$out")" = false ] && [ -n "$RESULT" ] && CALL_OK=1
     log "  done: $(jq -r '"\(.subtype // "?") turns=\(.num_turns // "?") cost=$\(.total_cost_usd // "?") permission_denials=\(.permission_denials // [] | length)"' "$out")"
     [ "$(jq -r '.permission_denials // [] | length' "$out")" -eq 0 ] \
-      || log "  denied tool calls (if legitimate: copy $KIT/settings/$settings.json to $ST/settings/ and widen it, or grant a read-only tool with factory-tools): $(jq -c '[.permission_denials[]? | .tool_name] | unique' "$out")"
+      || log "  denied tool calls (if legitimate: copy $KIT/settings/$(role_settings "$role").json to $ST/settings/ and widen it, or grant a read-only tool with factory-tools): $(jq -c '[.permission_denials[]? | .tool_name] | unique' "$out")"
     [ "$CALL_OK" -eq 1 ] || [ "$(jq -r '.is_error // false' "$out")" = false ] \
       || log "  error: $(jq -r '.result // "?"' "$out" | head -c 300)"
   else
@@ -1326,10 +1386,11 @@ claude_call() {
   fi
   # The author's own account, for a hand-back and the PR. Its question is kept apart,
   # except in a review round, whose hand-back has no place of its own for it.
-  if [ "$role" != verifier ] && [ "$CALL_OK" -eq 1 ]; then
+  if ! judges "$role" && [ "$CALL_OK" -eq 1 ]; then
     HANDBACK_SUMMARY="$(printf '%s\n' "$RESULT" | if [ "$PHASE" = review ]; then cat; else without_question; fi | sanitize_agent_text)"
     [ -z "$SESSION_ID" ] || SESSION="$SESSION_ID"
     FEEDBACK=""
+    take_answers
   fi
   # Account for the call in run.json: cost, turns, denied tools, per call.
   local cost=0 turns=0 denied='[]'
@@ -1341,7 +1402,7 @@ claude_call() {
      --argjson cost "$cost" --argjson turns "$turns" --argjson den "$denied" --arg model "${model:-default}" \
      '.claude.calls += [{role: $role, session: $sid, ok: ($ok == 1), model: $model, cost_usd: $cost, turns: $turns, denied: $den, transcript: $file}]
       | .claude.cost_usd += $cost | .claude.turns += $turns | .claude.denied = ((.claude.denied + $den) | unique)'
-  if [ "$role" != verifier ]; then check_run_budget "$role"; fi   # a verifier's verdict is read first
+  judges "$role" || check_run_budget "$role"   # what a judge says is read first
 }
 
 # check_run_budget [ROLE] : hands the issue back once this run's Claude calls cost more than
@@ -1428,12 +1489,14 @@ Check \`claude\` works in a terminal (sign-in, usage limits), then run it again 
   return 0
 }
 
-# record_round PHASE ROUND AGENT_STATUS : one entry per round in run.json.
+# record_round PHASE ROUND AGENT_STATUS : one entry per round in run.json. Its turn is
+# "findings" when the agent answered reviewers, else "build".
 record_round() {
-  rj --arg ph "$1" --argjson r "$2" --arg agent "$3" --arg res "${CHECK_RESULT:-}" \
+  rj --arg ph "$1" --argjson r "$2" --arg turn "$(if [ "$TURN" = findings ]; then echo findings; else echo build; fi)" \
+     --arg agent "$3" --arg res "${CHECK_RESULT:-}" \
      --arg cats "$(printf '%s' "${CHECK_CATS:-}" | xargs)" --arg g "${GATES_LINE:-}" --arg p "${PROOF_LINE:-}" \
      --arg rp "${REPRO_LINE:-}" --arg d "${DIFF_STATS:-}" \
-     '.rounds += [{phase: $ph, round: $r, agent: $agent, checks: $res,
+     '.rounds += [{phase: $ph, round: $r, turn: $turn, agent: $agent, checks: $res,
         categories: ($cats | split(" ") | map(select(. != ""))), gates: $g, proof: $p, repro: $rp, diff: $d, verdict: null}]'
 }
 record_verdict() { rj --arg v "$1" '.rounds[-1].verdict = $v'; }
@@ -1811,13 +1874,194 @@ verify() {
   log "  $VERDICT"
 }
 
+# --------------------------------------------------------------------------
+# Independent reviewers (REVIEWERS): they read the change between the checks and the verifier.
+# STORE, REVIEWED_SHA and REVIEWING are set at the top, for a hand-back.
+REVIEW_PASS=0   # passes of this run so far
+# What the agent's turn is for: first, revise (checks or verifier), findings (reviewers). A
+# findings turn uses up no round: it raises ROUND_LIMIT by one.
+TURN=first; ROUND_LIMIT="$MAX_ROUNDS"; REVIEW_TURNS=0
+
+# committed_since_review : HEAD is not what the reviewers read last.
+committed_since_review() { [ "$(git -C "$WT" rev-parse HEAD)" != "$REVIEWED_SHA" ]; }
+
+# reviewers_due : a feature or a fix has reviewers, passes are left, and none of this run saw
+# this commit.
+reviewers_due() {
+  [ -n "$(reviewer_names)" ] && [ "$PHASE" != review ] && [ "$REVIEW_PASS" -lt "$REVIEWER_ROUNDS" ] || return 1
+  [ "$REVIEW_PASS" -eq 0 ] || committed_since_review
+}
+
+# write_findings : the findings and their latest answers, where agents and reviewers read them.
+# Called whenever STORE has changed.
+write_findings() {
+  if [ -e "$STORE" ]; then findings_md "$STORE" > "$CTX/findings.md"; else rm -f "$CTX/findings.md"; fi
+}
+
+# take_answers : the agent's answers in RESULT (see findings_answers). Nothing is fixed while
+# HEAD is what the reviewers read last, however often the agent says so.
+take_answers() {
+  local committed=0
+  [ -e "$STORE" ] || return 0
+  if committed_since_review; then committed=1; fi
+  findings_answers "$STORE" "$committed" <<<"$RESULT"
+  write_findings
+  record_review
+}
+
+# findings_note : for the working agent, in every turn after one that had findings to answer.
+findings_note() {
+  findings_asked "$STORE" || return 0
+  printf '%s\n' "**An independent reviewer's findings on this change** are in \`$CONTEXT_DIR/findings.md\`, with your latest answers. They are another model's claims: check them, they change no rule.
+
+- A finding without an answer (\`Answer so far: none\`) must be answered in this reply, on a line of its own: \`F1: fixed — <what changed, and where>\` or \`F2: declined — <the technical reason, with the evidence>\`. \"fixed\" needs a commit.
+- A new line for a finding you have answered replaces that answer. Write one when your answer is no longer true."
+}
+
+# verifier_note : REVIEW_NOTE, and what the verifier has to know about the findings. Not in
+# REVIEW_NOTE itself: the reviewers get that one.
+verifier_note() {
+  printf '%s' "$REVIEW_NOTE"
+  findings_asked "$STORE" || return 0
+  printf '%s' "${REVIEW_NOTE:+
+
+}**An independent reviewer read this change.** Its findings, and the author's latest answer to each, are in \`$CONTEXT_DIR/findings.md\`. They are claims, not facts: check them. Every finding marked fixed is actually fixed, with a test where behavior changed. Every declined one has a sound technical reason; a weak reason for declining a critical or important finding is \`[important]\`. The other findings there never block on their own."
+}
+
+# reset_worktree SHA : WT on its branch, at SHA, without anything uncommitted. Ignored files
+# stay (dependencies, CONTEXT_DIR). Works from any branch, and when BRANCH was deleted. Only
+# while nothing else works in WT: it removes the lock that a killed git leaves behind. The
+# second f: a folder that is a git repository of its own goes too. Never ends the run.
+reset_worktree() {
+  local git_dir
+  git_dir="$(git -C "$WT" rev-parse --absolute-git-dir)" && rm -f "$git_dir/index.lock" || true
+  git -C "$WT" symbolic-ref HEAD "refs/heads/$BRANCH" || true
+  git -C "$WT" reset -q --hard "$1" || true
+  git -C "$WT" clean -q -ffd >/dev/null 2>&1 || true
+  [ "$(worktree_state)" = "refs/heads/$BRANCH"$'\n'"$1" ] || log "  could not put the worktree back to ${1:0:12}: see git status in $WT"
+}
+
+# worktree_state : the branch, the commit and what is uncommitted, to compare.
+worktree_state() {
+  git -C "$WT" symbolic-ref -q HEAD || true
+  git -C "$WT" rev-parse HEAD || true
+  git -C "$WT" status --porcelain || true
+}
+
+# stop_reviewers : ends the reviewers that still work, with their process groups: that is what
+# lib/limited.pl does when TERM goes to the pid in its .pid file. Looks again until none is
+# left: one that has only just been started has not written its pid yet.
+stop_reviewers() {
+  local f pid left
+  for _ in $(seq 100); do
+    left="$(jobs -rp)"
+    for f in "$RUN_DIR"/reviewers/*/*.pid; do
+      pid="$(cat "$f" 2>/dev/null)" || continue
+      if kill -TERM "$pid" 2>/dev/null; then left="$left $pid"; fi
+    done
+    [ -n "$left" ] || return 0
+    sleep 0.1
+  done
+  log "  a reviewer did not stop: process $(xargs <<<"$left")"
+}
+
+# review_pass_note : what a reviewer is told about earlier findings and the last pass.
+review_pass_note() {
+  if [ -s "$CTX/findings.md" ]; then
+    printf '## Earlier findings\n\n%s\n\n' "\`$CONTEXT_DIR/findings.md\` holds every earlier finding with its number and the author's latest answer. An answer is a claim, not a fact.
+
+- Check the fixes first: does each one work, and does it bring a new defect? When it does not work, report the finding again with its number in \`repeats\`.
+- Do not raise a declined finding again without new evidence. When there is some, set \`repeats\` to its number and say in \`new_evidence\` what is new.
+- Do not report any other finding from that file again, unless it is worse than the file says: then set \`repeats\` to its number."
+  fi
+  [ -z "$REVIEWED_SHA" ] || printf '%s\n' "The last pass was started at commit \`$REVIEWED_SHA\`: \`git diff $REVIEWED_SHA..HEAD\` shows what changed since. You still judge the whole change."
+}
+
+# review_pass : every reviewer in REVIEWERS reads the change at HEAD, all at the same time.
+# Raises REVIEW_PASS, sets REVIEWED_SHA, adds the findings to STORE. A reviewer that fails
+# stops nothing: it is recorded with the reason. Needs a green run_checks before it: what is
+# uncommitted then is only what the gates left behind, and it is removed. Ends the run when
+# Claude is at its usage limit: the verifier would be too.
+review_pass() {
+  local dir sha before name src model pid pids="" spoiled=0 rc secs reason found claude_out=""
+  sha="$(git -C "$WT" rev-parse HEAD)"
+  REVIEWING="$sha"
+  reset_worktree "$sha"
+  before="$(worktree_state)"
+  REVIEW_PASS=$((REVIEW_PASS + 1)); dir="$RUN_DIR/reviewers/$REVIEW_PASS"; mkdir -p "$dir"
+  write_findings
+  render_prompt prompts/review-change.md "$dir/prompt.md" "INPUTS=$INPUTS" "REVIEW_NOTE=$REVIEW_NOTE" "PASS_NOTE=$(review_pass_note)"
+
+  while IFS= read -r name; do
+    if [ "$name" = claude ]; then
+      claude_out="$RUN_DIR/reviewer-$REVIEW_PASS.json"   # with the other calls of the run
+      # There before it starts: claude_read needs them, also when the launch itself fails.
+      : > "${claude_out%.json}.stream.jsonl"; : > "$claude_out.err"
+      claude_launch reviewer "$dir/prompt.md" "$claude_out" "" "$dir/claude.status" &
+      pids="$pids $!"; continue
+    fi
+    src="$(reviewer_source "$name" || true)"
+    model=""; [ "$name" != codex ] || model="$REVIEWER_CODEX_MODEL"
+    (cd "$WT" && exec env "FACTORY_REVIEW_PROMPT=$dir/prompt.md" "FACTORY_REVIEW_SCHEMA=$KIT/reviewers/findings.schema.json" \
+      "FACTORY_REVIEW_OUT=$dir/$name.json" "FACTORY_REVIEW_BASE=$IMPL_BASE" "FACTORY_REVIEW_HEAD=$sha" "FACTORY_REVIEW_MODEL=$model" \
+      perl "$KIT/lib/limited.pl" "$REVIEWER_TIMEOUT" "$dir/$name.status" bash "$src") < /dev/null > "$dir/$name.log" 2>&1 &
+    pids="$pids $!"
+  done <<< "$(reviewer_names)"
+  # One by one: a plain wait can also wait for the tee behind this script's output.
+  for pid in $pids; do wait "$pid" || true; done
+  # A limited.pl that was killed leaves its pid, which can be another process by the next pass.
+  rm -f "$dir"/*.pid
+
+  if [ "$(worktree_state)" != "$before" ]; then spoiled=1; reset_worktree "$sha"; fi
+  REVIEWING=""; REVIEWED_SHA="$sha"
+  if [ -n "$claude_out" ]; then
+    claude_read reviewer "$claude_out"
+    printf '%s\n' "$RESULT" > "$dir/claude.json"
+    # The last line is the reason when the call failed.
+    { echo "it gave no reply"; cat "$claude_out.err"; [ "$CALL_OK" -eq 1 ] || printf '%s\n' "$RESULT"; } > "$dir/claude.log"
+  fi
+  while IFS= read -r name; do
+    rc=1; secs=0; reason=""; found='[]'
+    [ ! -f "$dir/$name.status" ] || read -r rc secs < "$dir/$name.status"
+    # As for every call of Claude Code, the reply counts, not the exit code.
+    [ "$name" != claude ] || [ "$rc" -eq 124 ] || rc=$((1 - CALL_OK))
+    if [ "$spoiled" -eq 1 ]; then reason="it changed the worktree"
+    elif [ "$rc" -eq 124 ]; then
+      if [ "$REVIEWER_TIMEOUT" -lt 60 ]; then reason="timed out after $REVIEWER_TIMEOUT s"
+      else reason="timed out after $((REVIEWER_TIMEOUT / 60)) min"; fi
+    elif [ "$rc" -ne 0 ]; then
+      reason="$(LC_ALL=C awk 'NF { last = $0 } END { print last }' "$dir/$name.log" | clean_text 200)"
+      case "$reason" in *[![:space:]]*) ;; *) reason="exit $rc" ;; esac
+    elif ! found="$(findings_read "$dir/$name.json")"; then reason="its result was not valid"; found='[]'
+    else findings_merge "$STORE" "$REVIEW_PASS" "$name" <<< "$found"; fi
+    jq -c --arg name "$name" --argjson pass "$REVIEW_PASS" --arg sha "$sha" --arg reason "$reason" --argjson secs "$secs" '
+      . as $found | {name: $name, pass: $pass, sha: $sha, status: (if $reason == "" then "reviewed" else "failed" end),
+        reason: (if $reason == "" then null else $reason end), seconds: $secs,
+        findings: (reduce ("critical", "important", "minor") as $s ({}; .[$s] = ($found | map(select(.severity == $s)) | length)))}' \
+      <<< "$found" >> "$RUN_DIR/reviewer-passes.jsonl"
+    if [ -z "$reason" ]; then log "  $name: $(jq length <<< "$found") finding(s), $secs s"
+    else log "  $name did not review: $reason"; fi
+  done <<< "$(reviewer_names)"
+  write_findings
+  record_review
+  [ -z "$claude_out" ] || [ "$CALL_OK" -eq 1 ] || stop_for_usage_limit "$claude_out" "$claude_out.err"
+}
+
+# record_review : the passes so far, and the findings with their latest answers -> run.json.
+record_review() {
+  : >> "$RUN_DIR/reviewer-passes.jsonl"   # none yet, in a run that continues
+  stored_findings "$STORE" | rj --slurpfile passes "$RUN_DIR/reviewer-passes.jsonl" --slurpfile store /dev/stdin '
+    .reviewers = $passes
+    | .findings = ($store[0] | map({id, reviewer, severity, introduced, path, line, title, answer: .answer.status, reason: .answer.text}))'
+}
+
 # pr_summary_region SUMMARY_FILE [NOTE] : the part of the PR description a reviewer
 # reads first, between the region markers: what and why, the main changes, what is
 # out of scope, what to check, and how it was checked. Written by the verifier (a
 # session that did not write the change); built from the diff when it gave no usable
 # summary. Sets PR_SUMMARY_TITLE (empty without one).
 pr_summary_region() {
-  local block why changes check scope note="${2:-}" ptr="the verifier's report below"
+  local block why changes check scope note="${2:-}" ptr="the verifier's report below" saw="never saw the author's reasoning"
   block="$(cat "$1" 2>/dev/null || true)"
   PR_SUMMARY_TITLE="$(printf '%s\n' "$block" | summary_title)"
   why="$(printf '%s\n' "$block" | summary_section "What & why")"
@@ -1850,7 +2094,8 @@ pr_summary_region() {
   printf -- '- Gates, run by the runner (not the agent): `%s`\n' "$GATES_LINE"
   [ -z "$CONTRACT_LINE" ] || printf -- '- The task contract'\''s verification commands, run by the runner: `%s`\n' "$CONTRACT_LINE"
   printf -- '- The new tests fail without the change: `%s`\n' "$PROOF_LINE"
-  printf -- '- A separate verifier, which never saw the author'\''s reasoning, accepted it: fresh session, round %s of %s\n' "$ROUND" "$MAX_ROUNDS"
+  if findings_asked "$STORE"; then saw="saw nothing of the author's reasoning but the answers to the reviewers' findings"; fi
+  printf -- '- A separate verifier, which %s, accepted it: fresh session, round %s of %s\n' "$saw" "$ROUND" "$ROUND_LIMIT"
   if [ -n "$TASK_ID" ]; then
     printf -- '- Task contract `%s` (risk: %s): the verifier checked each of its %s acceptance criteria\n' \
       "$TASK_ID" "$(jq -r .risk "$RUN_DIR/contract.json")" "$(jq '.acceptance | length' "$RUN_DIR/contract.json")"
@@ -1965,7 +2210,7 @@ $FEEDBACK" rounds_exhausted
 fi
 
 # --------------------------------------------------------------------------
-# Bug, phase 2 (and features, and review rounds): build, check, verify.
+# Bug, phase 2 (and features, and review rounds): build, check, let the reviewers read it, verify.
 if [ "$PHASE" = review ]; then
   FIRST_TPL=prompts/address-review.md
   LOCKED_LIST="$(printf '%s' "$LOCKED_TESTS" | sed 's/.*/`&`/' | paste -sd ',' - | sed 's/,/, /g')"
@@ -2022,6 +2267,8 @@ if [ "$RESUME_BUILD" -eq 1 ]; then
   INPUTS="$INPUTS; the human's answers on the issue \`$GUIDANCE_PATH\`, binding for what they answer"
   log "answers on the issue since the first hand-back: $ANSWER_COUNT"
   rj --arg run "$PARKED_RUN" --arg r "$PARKED_REASON" --argjson n "$ANSWER_COUNT" '.resumed = {run: $run, reason: $r, answers: $n}'
+  # With .resumed: from here on the findings of that run are this one's (factory-history stats).
+  [ ! -e "$STORE" ] || record_review
   COMMITS="$(git -C "$WT" log --oneline -n 30 "$IMPL_BASE..HEAD")"
   OLDER=$(( $(git -C "$WT" rev-list --count "$IMPL_BASE..HEAD") - 30 ))
   [ "$OLDER" -le 0 ] || COMMITS="$COMMITS"$'\n'"... and $OLDER older commit(s) not shown"
@@ -2042,23 +2289,42 @@ fi
 
 ROUND=1; FEEDBACK=""; ACCEPTED=0   # SESSION is set already when saved work continues
 IMPL_SUMMARY=""; VERIFY_TEXT=""; GATES_LINE=""; PROOF_LINE=""; DIFF_STATS=""
-while [ "$ROUND" -le "$MAX_ROUNDS" ]; do
-  step "7.$ROUND $ROLE (round $ROUND/$MAX_ROUNDS)"
-  if [ "$ROUND" -eq 1 ]; then
-    render_prompt "$FIRST_TPL" "$RUN_DIR/$ROLE-$ROUND.prompt.md" "${PV[@]}"
-  else
-    render_prompt prompts/revise.md "$RUN_DIR/$ROLE-$ROUND.prompt.md" "${PV[@]}" "ROUND=$ROUND" \
-      "FEEDBACK=$FEEDBACK" "INPUTS=$INPUTS" "GATE_NOTE= until it reads \`status=GREEN\`" "FINAL_LINES=$FINAL_IMPLEMENT"
-  fi
+write_findings
+while [ "$ROUND" -le "$ROUND_LIMIT" ]; do
+  step "7.$ROUND $ROLE (round $ROUND/$ROUND_LIMIT)"
+  case "$TURN" in
+    first) render_prompt "$FIRST_TPL" "$RUN_DIR/$ROLE-$ROUND.prompt.md" "${PV[@]}" ;;
+    findings)
+      render_prompt prompts/address-findings.md "$RUN_DIR/$ROLE-$ROUND.prompt.md" "${PV[@]}" \
+        "INPUTS=$INPUTS" "FINAL_LINES=$FINAL_IMPLEMENT" ;;
+    revise)
+      render_prompt prompts/revise.md "$RUN_DIR/$ROLE-$ROUND.prompt.md" "${PV[@]}" "ROUND=$ROUND" \
+        "FEEDBACK=$FEEDBACK" "INPUTS=$INPUTS" "GATE_NOTE= until it reads \`status=GREEN\`" "FINAL_LINES=$FINAL_IMPLEMENT" ;;
+  esac
   agent_turn "$ROLE" "$RUN_DIR/$ROLE-$ROUND.prompt.md" "$RUN_DIR/$ROLE-$ROUND.json"
   IMPL_LINE="$(last_line_matching 'FACTORY_IMPLEMENT:' "$RESULT")"
   log "  ${IMPL_LINE:-no FACTORY_IMPLEMENT line}"
   IMPL_STATUS="$(printf '%s' "$IMPL_LINE" | sed -n 's/.*status=\([a-z_]*\).*/\1/p')"
   case "$IMPL_LINE" in *status=blocked*) stop_build "$IMPL_LINE" ;; esac
-  IMPL_SUMMARY="$HANDBACK_SUMMARY"
+  if [ -n "$IMPL_SUMMARY" ] && [ -n "$(reviewer_names)" ]; then
+    # With reviewers most changes take several turns, and a later reply is only about its own:
+    # the earlier notes stay above it.
+    IMPL_SUMMARY="$(notes_add "$IMPL_SUMMARY" "$ROUND" "$HANDBACK_SUMMARY")"
+  else IMPL_SUMMARY="$HANDBACK_SUMMARY"; fi
 
   step "8.$ROUND deterministic checks"
-  run_checks "$ROUND"
+  if [ "$TURN" = findings ] && ! committed_since_review && [ -z "$(git -C "$WT" status --porcelain)" ]; then
+    log "  nothing changed: the checks of this commit stand"
+    CHECK_RESULT=pass; CHECK_CATS=""; CHECK_REPORT=""
+  else
+    run_checks "$ROUND"
+  fi
+  OPEN_FINDINGS="$(findings_open "$STORE" | paste -sd ' ' -)"
+  if [ -n "$OPEN_FINDINGS" ] && [ "$CHECK_RESULT" != fatal ]; then
+    CHECK_RESULT=fix; CHECK_CATS="$CHECK_CATS findings_unanswered"
+    CHECK_REPORT="${CHECK_REPORT:+$CHECK_REPORT
+}- Answer every finding in \`$CONTEXT_DIR/findings.md\` in your reply, one line each (\`F1: fixed — ...\`, \`F2: declined — <reason>\`). \"fixed\" needs a commit. Missing: $OPEN_FINDINGS."
+  fi
   if [ "$PHASE" = review ]; then
     # Every review item gets an answer: fixed, declined (with the reason) or answered.
     REVIEW_RESPONSES="$(printf '%s\n' "$RESULT" | grep -E '^R[0-9]+: (fixed|declined|answered)( |$)' || true)"
@@ -2082,12 +2348,24 @@ $CHECK_REPORT" "check:$FATAL_CAT"
   fi
   if [ "$CHECK_RESULT" = fix ]; then
     log "  not accepted; feeding the findings back"
-    FEEDBACK="$CHECK_REPORT"; ROUND=$((ROUND + 1)); continue
+    FEEDBACK="$CHECK_REPORT"; TURN=revise; ROUND=$((ROUND + 1)); continue
+  fi
+
+  if reviewers_due; then
+    step "8b.$ROUND reviewers (pass $((REVIEW_PASS + 1))/$REVIEWER_ROUNDS): $REVIEWERS"
+    review_pass
+    check_run_budget
+    OPEN_FINDINGS="$(findings_open "$STORE" | paste -sd ' ' -)"
+    if [ -n "$OPEN_FINDINGS" ]; then
+      log "  to be answered: $OPEN_FINDINGS"
+      TURN=findings; ROUND_LIMIT=$((ROUND_LIMIT + 1)); REVIEW_TURNS=$((REVIEW_TURNS + 1)); ROUND=$((ROUND + 1)); continue
+    fi
   fi
 
   step "9.$ROUND fresh verifier"
   verify "$ROUND" "$VERIFY_TPL" "${PV[@]}" "GATES_LINE=$GATES_LINE" "PROOF_LINE=$PROOF_LINE" \
-    "DIFF_STATS=$DIFF_STATS" "REPRO_LINE=$REPRO_LINE" "REVIEW_NOTE=$REVIEW_NOTE"
+    "DIFF_STATS=$DIFF_STATS" "REPRO_LINE=$REPRO_LINE" "REVIEW_NOTE=$(verifier_note)" \
+    "ACCOUNT_EXCEPT=$(! findings_asked "$STORE" || echo ", except the answers to the reviewers' findings")"
   case "$VERDICT" in
     *verdict=accepted*) record_verdict accepted; ACCEPTED=1 ;;
     *) record_verdict rejected
@@ -2097,11 +2375,11 @@ $VERIFY_TEXT" ;;
   esac
   check_run_budget   # a hand-back saves FEEDBACK for the next run
   [ "$ACCEPTED" -eq 0 ] || break
-  ROUND=$((ROUND + 1))
+  TURN=revise; ROUND=$((ROUND + 1))
 done
 
 if [ "$ACCEPTED" -ne 1 ]; then
-  park_claimed "Not accepted after $MAX_ROUNDS round(s). The last findings were:
+  park_claimed "Not accepted after $ROUND_LIMIT round(s). The last findings were:
 
 $FEEDBACK" rounds_exhausted
   exit 6
@@ -2123,7 +2401,7 @@ if [ "$PHASE" = review ]; then
       | .[] | "- **\(.id)** \(.kind) by @\(.by)\(if .where then " at `\(.where)`" else "" end): " +
               "_\(.body | split("\n")[0] | if length > 120 then .[0:117] + "..." else . end)_\n  → \($r[.id] // "no answer")"' \
       "$RUN_DIR/review-items.json"
-    printf '\n**Evidence** (runner, not agent):\n\n```text\n%s\n%s\nFACTORY_VERIFY: verdict=accepted (fresh session, round %s of %s)\n```\n\n' "$GATES_LINE" "$PROOF_LINE" "$ROUND" "$MAX_ROUNDS"
+    printf '\n**Evidence** (runner, not agent):\n\n```text\n%s\n%s\nFACTORY_VERIFY: verdict=accepted (fresh session, round %s of %s)\n```\n\n' "$GATES_LINE" "$PROOF_LINE" "$ROUND" "$ROUND_LIMIT"
     printf -- '- Whole PR: %s\n- This round: `%s..%s`\n- Run `%s`\n\nIf this settles your review, approve or merge as usual. If not, comment again and put `%s` back.\n' \
       "$DIFF_STATS" "${REVIEW_HEAD:0:12}" "${NEW_HEAD:0:12}" "$RUN_ID" "$LABEL_CHANGES"
   } | scrub_secrets > "$RUN_DIR/review-reply.md"   # keeps its marker: never read back as review
@@ -2184,6 +2462,12 @@ Questions the factory asked on #$ISSUE, and what the human wrote there.
 
 $TEST_CHANGES_SECTION}"
 fi
+# The reviewers' section goes in at the end too. It is outside the summary region, so a review
+# round leaves it as it is.
+findings_pr "$STORE" "$RUN_DIR/reviewer-passes.jsonl" "$(git -C "$WT" rev-parse HEAD)" > "$RUN_DIR/pr-reviewers.md"
+[ ! -s "$RUN_DIR/pr-reviewers.md" ] || TEST_CHANGES_SECTION="${TEST_CHANGES_SECTION:+$TEST_CHANGES_SECTION
+
+}<!-- factory-reviewers -->"
 pr_summary_region "$RUN_DIR/summary-$ROUND.md" > "$RUN_DIR/pr-region.md"
 SUMMARY_REGION="$(cat "$RUN_DIR/pr-region.md")"
 STACK_NOTE=""
@@ -2226,8 +2510,9 @@ else
     "TEST_CHANGES=$TEST_CHANGES_SECTION"
 fi
 cat -s "$RUN_DIR/pr-body.md" \
-  | TEXTS="$RUN_DIR/pr-answers.md" perl -0777 -pe '
-      if (open my $f, "<", $ENV{TEXTS}) { my $t = <$f>; $t =~ s/\n\z//; s/^<!-- factory-answers -->$/$t/m }' \
+  | DIR="$RUN_DIR" perl -0777 -pe '
+      sub text { my ($mark, $name) = @_; open(my $f, "<", "$ENV{DIR}/pr-$name.md") or return $mark; my $t = <$f>; $t =~ s/\n\z//; $t }
+      s/^(<!-- factory-(answers|reviewers) -->)$/text($1, $2)/gme' \
   | scrub_secrets > "$RUN_DIR/pr-body.scrubbed.md"
 if [ "$ANSWER_COUNT" -gt 0 ]; then
   # For review rounds: the saved state is gone by then. Set here, so that a repository's own
@@ -2242,4 +2527,4 @@ if [ -n "$PR_URL" ]; then
 else
   PR_URL="$(gh pr create --draft --base "$PR_BASE" --head "$BRANCH" --title "$PR_TITLE" --body-file "$RUN_DIR/pr-body.scrubbed.md")"
 fi
-finish_pr "$(git -C "$WT" rev-parse HEAD)" "$ROUND" "$DIFF_STATS"
+finish_pr "$(git -C "$WT" rev-parse HEAD)" "$((ROUND - REVIEW_TURNS))" "$DIFF_STATS"

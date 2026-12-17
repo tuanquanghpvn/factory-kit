@@ -42,6 +42,7 @@ Answer in this order, leaving out what is empty:
    and time on it, then the queue. The steps: 3 worktree, 4 claim, 5 and 6 bug
    investigation and its checks, 7 implementer or fixer, 8 deterministic checks, 9 fresh
    verifier, 10 draft PR; the number after the dot is the round (`8.2` = checks, round 2).
+   `8b` is the independent reviewers, when the repository has some.
 3. **The loop:** on or off in this repository; if on, paused or not (and why), its last
    check here and what it started, and the Claude cost of the last 24 hours against
    `MAX_COST_PER_DAY`. If `.schedule.failing` is set, say first and plainly that the loop

@@ -19,7 +19,7 @@ the test suite.
 
 ```bash
 bash tests/run.sh
-shellcheck -x -S warning bin/* lib/*.sh install.sh gates.sh prove-test.sh hooks/guard.sh tests/*.sh tests/suites/*.sh tests/fake/*
+shellcheck -x -S warning bin/* lib/*.sh reviewers/*.sh install.sh gates.sh prove-test.sh hooks/guard.sh tests/*.sh tests/suites/*.sh tests/fake/*
 claude plugin validate --strict .
 python3 tests/release/release.py check
 python3 tests/docs/check-links.py

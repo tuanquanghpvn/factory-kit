@@ -209,3 +209,30 @@ add_pr() { # number author fork(true|false) body [label] : a PR on refs/pull/N/h
            reviews: [], comments: [], review_comments: [], commits: [{oid: $sha}], createdAt: "2030-01-01T00:00:00Z", mergedAt: null, closedAt: null}]' \
     "$P" > "$P.tmp" && mv "$P.tmp" "$P"
 }
+
+# Reviewers (tests/suites/reviewers*.sh).
+# f SEVERITY INTRODUCED REPEATS EVIDENCE : the findings of one result, with one finding.
+f() { jq -n -c --arg s "$1" --argjson i "$2" --argjson r "$3" --arg e "$4" '[{severity:$s,introduced:$i,path:"src/a.js",line:2,title:"t",body:"b",repeats:$r,new_evidence:$e}]'; }
+# rv : a world with Codex as reviewer. C: where the fakes keep what they got.
+rv() { setup; C="$FAKE_CLAUDE_DIR"; echo 'REVIEWERS="codex"' >> "$ST/config.conf"; }
+result() { jq -s -c '{findings: add}' > "$C/codex-result-$1"; }   # CALL < findings of f
+# with_claude REVIEWERS : a world with these reviewers.
+with_claude() { rv; echo "REVIEWERS=\"$1\"" >> "$ST/config.conf"; }
+claude_result() { jq -c '{findings: .}' > "$C/review-result-$1"; }   # CALL < findings of f
+says_in() { printf '%s\n' "$2" > "$C/$1"; }                       # FILE TEXT : for the fake claude
+go() { run "$@"; RJ="$(last_run_dir)/run.json"; }
+calls() { cat "$C/$1.count" 2>/dev/null || echo 0; }              # ROLE or codex
+rjq() { jq -r "$1" "$RJ"; }
+answers() { rjq '[.findings[] | "\(.id) \(.answer) \(.reason)"] | join("; ")'; }
+accepted() { [ "$RC" -eq 0 ] && [ "$(rjq .outcome)" = pr_opened ]; }
+reviewed() { rjq '.reviewers | map("\(.name) \(.status) \(.reason)") | join("; ")'; }
+# unfinished_run : run good, which ends right after it opened the pull request.
+unfinished_run() {
+  local P="$PATH"; mkdir "$W/bin"
+  cat > "$W/bin/gh" <<SH
+#!/usr/bin/env bash
+case "\$*" in "issue edit "*"--add-label factory:awaiting-review"*) exit 1 ;; esac
+exec "$HERE/fake/gh" "\$@"
+SH
+  chmod +x "$W/bin/gh"; PATH="$W/bin:$PATH"; run good; PATH="$P"
+}

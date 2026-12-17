@@ -6,6 +6,8 @@ to the human.
 
 {{FEEDBACK}}
 
+{{FINDINGS_NOTE}}
+
 ## What to do
 
 Fix exactly what is named above, nothing else. You are in the same worktree on branch

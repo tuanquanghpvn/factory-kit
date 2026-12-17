@@ -223,6 +223,7 @@ load_config() {
   SPEC_IN_PR=true; REMOTE_CLAIM=true; CONTEXT_DIR=".factory-context"
   SUPERPOWERS_SCRIPT_DIRS=""
   CLAUDE_BIN="claude"; IMPLEMENT_MODEL=""; VERIFY_MODEL=""; CLAUDE_EXTRA_ARGS=""
+  REVIEWERS=""; REVIEWER_ROUNDS=3; REVIEWER_TIMEOUT=1800; REVIEWER_CODEX_MODEL=""; REVIEWER_CLAUDE_MODEL=""
   USE_CAFFEINATE=true; NOTIFY=true
   RUN_RETENTION_DAYS=90
   MAX_TEST_LINES=800; MAX_DELETED_LINES=2000; GENERATED_GLOBS="**/__snapshots__/** **/*.snap"
@@ -1153,3 +1154,7 @@ FACTORY_SKILL_MARK="<!-- installed by factory-template -->"
 # --- Handed-back work: saved state and questions ------------------------------------
 # shellcheck source=parked.sh
 . "$FACTORY_KIT_DIR/lib/parked.sh"
+
+# --- Independent reviewers ------------------------------------------------------------
+# shellcheck source=reviewers.sh
+. "$FACTORY_KIT_DIR/lib/reviewers.sh"

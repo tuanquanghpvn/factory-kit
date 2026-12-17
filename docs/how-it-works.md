@@ -1,21 +1,56 @@
 # How it works
 
-How work starts, what an issue looks like, the issue lifecycle, the feature flow, the
-two-phase bug flow, and the loop of work, checks and verification that both flows share.
+The factory turns an approved GitHub issue into a draft pull request, checks its own work on
+the way, and stops whenever a decision is yours. This page starts with the basics and then
+goes through each part in detail. Prefer pictures? Open [guide.html](guide.html) in a browser.
 
 ## Contents
 
+- [The basics](#the-basics)
+- [Words used in these pages](#words-used-in-these-pages)
 - [Starting work: `/factory:new`](#starting-work-factorynew)
-- [The issue: templates](#the-issue-templates)
 - [Issue lifecycle (labels)](#issue-lifecycle-labels)
 - [Feature flow](#feature-flow)
 - [Bug flow: investigate, then fix](#bug-flow-investigate-then-fix)
 - [The work, check, verify loop](#the-work-check-verify-loop)
-- [Task contracts](#task-contracts)
-- [The pull request description](#the-pull-request-description)
-- [Existing tests that may change](#existing-tests-that-may-change)
-- [Review loop: you request changes on the PR](#review-loop-you-request-changes-on-the-pr)
 - [How the superpowers workflow maps onto the factory](#how-the-superpowers-workflow-maps-onto-the-factory)
+
+On pages of their own: [issues and task contracts](issues.md), [independent
+reviewers](reviewers.md), [pull requests](pull-requests.md).
+
+## The basics
+
+1. **You describe the work** with `/factory:new` and approve the GitHub issue it writes.
+2. **A run takes the issue**, because you typed `/factory:run 12` or because the
+   [loop](running.md#the-loop-working-by-itself) is on. It makes a separate copy of your code
+   (a git worktree), so your own files are never touched.
+3. **Claude writes the code** and commits it there.
+4. **Scripts check it:** types, lint, tests, and whether the new tests really fail without the
+   change. Anything red goes back to Claude.
+5. **Others read it:** [independent reviewers](reviewers.md), if you turned them on, and then
+   always a verifier, a fresh Claude session that did not write the change.
+6. **You get a draft pull request.** You review it, ask for changes or merge it. The factory
+   never merges.
+
+For a **bug**, one stop comes before step 3: the factory finds the cause, proves it with a
+failing test, and waits for you to approve it.
+
+When it cannot go on, it saves the work and asks you a question. You
+[answer](running.md#when-an-issue-needs-you-answering), and the same work continues.
+
+## Words used in these pages
+
+| Word | Means |
+|---|---|
+| **Runner** | The script that does all of this (`factory run`). It decides what happens next; the agents only do the step they are given |
+| **Agent** | A Claude session with one job: implementer (writes a feature), investigator (finds a bug's cause), fixer (fixes it) |
+| **Gates** | Your project's own checks: types, lint, tests, build. Green means all passed |
+| **Verifier** | A fresh Claude session that reads the finished change and accepts or rejects it. Always on |
+| **Reviewer** | Codex, another Claude session or your own script that looks for problems before the verifier does. Optional |
+| **Round** | One turn of writing and checking. A run has at most `MAX_ROUNDS` (3) |
+| **Hand-back** | The run stops and the issue comes back to you with a question, its work saved |
+| **Hub** | `~/.factory-hub`, the folder on your machine with settings, logs and history |
+| **Worktree** | A separate working copy of the repository, one per issue |
 
 ## Starting work: `/factory:new`
 
@@ -42,37 +77,12 @@ flowchart TD
   usual, but nothing is implemented in your session: the choice goes into the issue and
   the factory implements on the machine that builds. With approved spec and plan paths
   already in hand, `/factory:new <spec> <plan>` skips straight to sizing. Each issue then
-  gets a [task contract](#task-contracts); the parts of a split depend on each other and
+  gets a [task contract](issues.md#task-contracts); the parts of a split depend on each other and
   are all queued, to be built as [stacked PRs](running.md#dependent-tasks-and-stacked-pull-requests).
 - **Bug:** the session only gathers evidence (read the errors, pin down reproduction,
   check recent changes). It adds no instrumentation, tests no hypothesis and fixes
   nothing: the factory investigates with a fresh context and a failing regression test,
   and stops for you to approve the root cause.
-
-## The issue: templates
-
-Factory issues look the same every time, because the scripts fill in templates that are
-part of the kit:
-
-| Template | Used for |
-|---|---|
-| `templates/issue-feature.md` | Feature issues: summary (done when, gate, execution, base branch), the [task contract](#task-contracts) if any, the spec and plan in collapsed sections, the [tests that may change](#existing-tests-that-may-change) if any, what happens next |
-| `templates/issue-bug.md` | Bug issues: summary (done when, gate, origin), the bug report, the tests that may change if any, what happens next |
-| `templates/bug-report.md` | The bug report `/factory:new` fills in: Expected behavior, Actual behavior, Steps to reproduce (required), Evidence, Scope, Notes |
-
-The templates decide the layout; the parts the runner reads do not come from them. The
-placeholders `{{HANDOFF}}` (the machine-readable block with the content hash), `{{SPEC}}`
-and `{{PLAN}}` or `{{BUG_REPORT}}` (the documents between their markers) must each appear
-once on a line of their own, and a template may not contain a factory marker of its own.
-Every other placeholder (`{{DONE_WHEN}}`, `{{GATE}}`, ...) is optional; a template without
-`{{TESTS}}` gets the tests section at the end of the issue when there is one, and one
-without `{{CONTRACT}}` gets the task contract there too. To change the
-layout for one repository, see [per-repository
-overrides](configuration.md#per-repository-overrides).
-
-In the bug report template, a section whose guidance comment starts with `required:` must
-be filled in, or `factory-bug` refuses the report. The guidance comments are dropped when
-the report goes into the issue.
 
 ## Issue lifecycle (labels)
 
@@ -167,6 +177,7 @@ sequenceDiagram
         R->>I: implement the plan (later rounds: feedback, same session)
         I->>G: commit in the worktree (cannot push)
         R->>R: deterministic checks
+        Note over R,I: with REVIEWERS set: independent reviewers read the change,<br/>the implementer fixes or declines what they find
         R->>V: fresh read-only session, without the implementer's story
         V-->>R: accepted or rejected
     end
@@ -324,7 +335,9 @@ flowchart TD
     C5 -->|RED| FIX
     C5 -->|GREEN| C6{"prove-test:<br/>do the tests fail<br/>without the change?"}
     C6 -->|"no, still pass"| FIX
-    C6 -->|yes| VER["Fresh verifier<br/>feature or bug checklist"]
+    C6 -->|yes| REV["Independent reviewers<br/>only with REVIEWERS set"]
+    REV -->|"findings to answer<br/>(costs no round)"| IMP
+    REV -->|"nothing to answer, or off"| VER["Fresh verifier<br/>feature or bug checklist"]
     VER -->|rejected| FIX
     VER -->|accepted| PR(["Draft PR"])
     FIX["Record the findings<br/>as feedback"] --> MORE{"Rounds left?"}
@@ -356,7 +369,7 @@ changed the branch, the worktree cannot be read), nothing is saved and the comme
 | Clean worktree with commits | Everything judged must be in a commit |
 | `PROTECTED_GLOBS` | Auth, migrations, CI, the factory's config are never changed unattended |
 | `MAX_CHANGED_LINES` (code), `MAX_TEST_LINES` (tests), `MAX_DELETED_LINES` (files deleted whole) | Nobody reviews a 2,000-line diff well. In files that are added or changed, code and tests are counted apart, added plus removed lines. A file deleted whole counts only toward `MAX_DELETED_LINES`: checking that nothing still uses it is the gates' job, so removals are not held to the code limit. Lockfiles, binary files and snapshots are not counted, and a renamed file counts only its edited lines |
-| No edits to existing or locked tests | Agents like to change assertions to match wrong code. The only exceptions are the files the approved issue lists under [Tests that may change](#existing-tests-that-may-change) |
+| No edits to existing or locked tests | Agents like to change assertions to match wrong code. The only exceptions are the files the approved issue lists under [Tests that may change](issues.md#existing-tests-that-may-change) |
 | Features add a test | `done_when` must be proven by a test |
 | `gates.sh` | Types, lint, tests, build; its `FACTORY_GATES:` line is the verdict nobody argues with |
 | `prove-test.sh` | Reverts every non-test file and runs the new tests: they **must fail** |
@@ -364,190 +377,6 @@ changed the branch, the worktree cannot be read), nothing is saved and the comme
 
 The implementer, fixer, investigator and verifier are **separate `claude` processes**, not
 subagents of one session.
-
-## Task contracts
-
-A task contract is a short, checkable agreement about one issue: what it delivers, what it
-must not do, how to tell that it is done, and how risky it is. `/factory:new` writes one
-per issue with you, after the plan, in a plan document of the repository
-(`docs/plans/<workstream>.md`, `CONTRACT_GLOBS`). The format is
-[software-factory's](https://github.com/PaddyMc/software-factory), so a plan works in
-either factory:
-
-```yaml
-- id: export-t01
-  goal: "CSV export of the reports table"
-  spec_refs: ["docs/specs/export.md#csv"]
-  depends_on: []
-  non_goals: ["Excel export"]
-  acceptance:
-    - "GET /reports.csv returns text/csv with a header row"
-  verification: ["npm test -- test/export.test.ts"]
-  risk: low
-```
-
-Eight keys are required; `scope`, `invariants` and `edge_cases` are optional; any other key
-is reported and ignored. `factory plan validate` checks them: the keys, unique ids,
-dependencies that exist and do not loop, no placeholder (`TODO`, `<NAME>`), and no
-verification command that reaches outside the worktree (`gh`, `git push`, `curl`, `ssh`,
-`sudo`...). The YAML read is a small safe subset (strings, lists, `>` and `|` blocks);
-anything else is an error with its line.
-
-`factory-feature --contract docs/plans/x.md#x-t01` puts the contract in the issue, pinned
-by the same hash as the spec and plan, and records `task_id` and `depends_on` in the
-handoff block. Without `--done-when`, the acceptance criteria are `done_when`. The factory
-builds from the issue, so the plan document can be committed (and reviewed by the team)
-on its own schedule.
-
-What a contract changes in a run:
-
-| Key | Used by |
-|---|---|
-| `goal`, `acceptance`, `non_goals`, `scope`, `invariants`, `edge_cases` | The implementer and the verifier, as binding input. The verifier checks each acceptance criterion by number; an unmet one rejects, and work in a non-goal is a scope finding |
-| `verification` | The runner: after green gates, it runs each command in the worktree itself and needs exit 0 (`CONTRACT_VERIFY:`). A failing command is fed back like red gates |
-| `non_goals` | The PR's **Out of scope** |
-| `risk`, the whole contract | The PR's **How it was checked**, and the contract folded in the PR |
-| `depends_on` | The order of work: the issue waits until the tasks it depends on have a pull request, and builds on top of an open one ([stacked PRs](running.md#dependent-tasks-and-stacked-pull-requests)) |
-
-## The pull request description
-
-A draft PR is written for the person who reviews it, in the order they need it. What a
-change does and why comes first; the runner's machine-readable evidence comes last,
-folded.
-
-| Section | Written by | What it holds |
-|---|---|---|
-| Title | the verifier (the issue's title when it gave none), with `feat:` or `fix:` | What the change does, at most 72 characters |
-| `Closes #N` | the runner | Closes the issue on merge (and `Fixes #original` for a bug) |
-| **What & why** | the verifier | What changes for a user or maintainer, and the problem it solves |
-| **Changes** | the verifier | At most five bullets, each naming its main files |
-| **Out of scope** | the runner, from the task contract or the spec | The contract's `non_goals`; without a contract, the spec's `Non-goals` (or `Out of scope`) section |
-| **What to check** | the verifier | What a human should look at before merging: open decisions, risky code with `file:line`, `[minor]` findings, follow-ups, the plan's "Review Focus" items |
-| **How it was checked** | the runner | The gates line, the test proof, the verifier's verdict and round, `done_when`, the diff size; for a bug, the reproduction |
-| Root cause (bugs) | the investigator, approved by you | As posted on the issue |
-| **Answered during the run** | the runner | Only when you answered something while it was built: each question and your words |
-| Folded: evidence, the verifier's report, the implementer's notes | the runner, the verifier, the author | The raw `FACTORY_*` lines and run id, every finding, and the author's own account |
-
-The summary comes from the verifier because it did not write the change and never saw the
-author's reasoning. An accepting verifier ends its reply with a block between
-`FACTORY_SUMMARY: begin` and `FACTORY_SUMMARY: end`; the runner takes the last complete
-one, caps each section, and scrubs it like everything it posts. When the verifier gives no
-usable summary, the runner builds one from the diff (the files with the most changed
-lines) and the verifier's `[minor]` findings, and says so under it.
-
-The top part sits between `<!-- factory-summary:begin -->` and
-`<!-- factory-summary:end -->`. When the factory [addresses your review](#review-loop-you-request-changes-on-the-pr),
-it rebuilds that part for the whole PR as it is then, and keeps the rest of the
-description (with any edits you made outside the markers). Edits inside the markers are
-replaced. A PR opened by an older factory, without the markers, keeps its description and
-only gets the comment.
-
-The factory does not use the repository's own pull request template: every factory PR has
-this shape, so a reviewer knows where to look.
-
-## Existing tests that may change
-
-With `TESTS_ARE_LOAD_BEARING=true` (the default) a run may add tests but never modify,
-rename or delete an existing test file, because agents like to change assertions to match
-wrong code. Some approved work has to change tests, though: deleting an unused API means
-deleting its tests, and changing a default means changing the expected value. For those,
-the issue lists the files, and you approve the list with the spec or bug report:
-
-```markdown
-## Tests that may change
-
-<!-- factory-tests:begin -->
-- `src/api/legacy.test.ts`: delete, covers only the removed legacy API
-- `test/config.test.ts`: the expected default page size goes from 10 to 20
-<!-- factory-tests:end -->
-```
-
-- **`/factory:new` proposes the list.** While drafting the handoff fields it searches for
-  the tests that pin what the plan removes or changes, and suggests one entry per file
-  with the reason, which says how far the change may go. It passes them to
-  `factory-feature` / `factory-bug` as `--test-change "<path>: <reason>"`, which refuses a
-  path that is not an existing test file on the base branch.
-- **The content hash covers the list.** Editing it on GitHub afterwards makes the runner
-  refuse the issue, like an edit to the spec.
-- **Only those files open up, only for the stages that change code.** The hook lets the
-  implementer and the fixer edit them, and the checks accept their modification, rename or
-  deletion. Every other existing test stays locked. The investigator never gets the list,
-  and a bug's regression test stays locked during the fix.
-- **The agents are told the reasons.** The implementer may change each file only as far as
-  its reason requires. The verifier checks each changed file against its reason: weakening
-  or deleting checks of behavior that still exists is an `[important]` finding.
-- **The PR shows what changed.** "Existing tests changed (approved in #N)" lists each file
-  with modified, deleted or renamed, and the reason. `run.json` keeps the list
-  (`tests_may_change`) and the changes (`tests_changed`).
-
-Without such a list, an agent that finds that an existing test has to change stops and
-asks, with the line ready to copy. Your [answer](running.md#when-an-issue-needs-you-answering)
-can allow that file for the implementer and the fixer, with the same checks. Or change the
-tests first by hand (a small commit on the base branch), and the factory does the rest.
-
-## Review loop: you request changes on the PR
-
-A draft PR is where you review. When it is not right yet, the factory can address your
-comments instead of you fixing them by hand.
-
-```mermaid
-sequenceDiagram
-    actor U as You
-    participant GH as GitHub
-    participant R as Runner
-    participant A as Agent (receiving-code-review)
-    participant V as Verifier
-
-    U->>GH: you and other reviewers comment on the PR
-    U->>GH: label the issue factory:changes-requested (factory-batch review N)
-    U->>R: /factory:run (goes before new work)
-    R->>GH: who applied the label? (must be in ALLOWED_AUTHORS)
-    R->>GH: reviewers' comments since the last handover
-    R->>R: worktree at the PR's head on origin (keeps commits you pushed)
-    loop up to MAX_ROUNDS
-        R->>A: the review, numbered R1..Rn
-        A-->>R: commits + one answer per item: fixed, declined, answered
-        R->>R: every item answered? checks on the whole PR
-        R->>V: fresh review, told about the comments and the answers
-        V-->>R: accepted or rejected
-    end
-    R->>GH: push to the same branch (no force)
-    R->>GH: one comment answering each item, with evidence
-    R->>GH: issue -> awaiting-review
-```
-
-1. **You review** on GitHub: a review, inline comments or plain comments on the PR.
-2. **You start it**: `/factory:run` "address the comments on 57" (the PR's number or the
-   issue's), or `factory batch review 57`, or add `factory:changes-requested`
-   to the issue on GitHub. Whoever applies the label must be in `ALLOWED_AUTHORS`; the
-   runner checks the label history. Other reviewers can comment, but only you decide when
-   their review is complete.
-3. **The runner picks it before new work**, and `MAX_REVIEW` does not hold it back. It
-   finds the open PR of the issue's branch and collects the comments written after the
-   factory last handed the PR over: by default **every reviewer's**
-   (`REVIEW_COMMENTS_FROM=everyone`). On a public repository, where anyone can comment,
-   it takes collaborators' comments only. Bots' comments count only with
-   `REVIEW_BOTS=true`. With nothing to address, it puts the label back to
-   `awaiting-review` and says why.
-4. **It starts from the PR as it is on origin**, including commits you pushed yourself.
-   The PR body carries a hidden marker with the commit where the change started, so the
-   size limits and the "don't edit existing tests" rule apply to the whole PR, as for the
-   first run. A bug's regression test stays locked.
-5. **The agent uses `superpowers:receiving-code-review`**: it checks each comment against
-   the code, fixes it with a failing test first when behavior changes, or declines it with
-   the technical reason. It must not agree performatively, nor go beyond what the comments
-   ask. Every item needs an answer; a missing one costs a round
-   (`review_items_unanswered`).
-6. **The usual checks run on the whole PR, then a fresh verifier**, told about the comments
-   and given the one-line answers so it can judge what was declined. A weak reason for not
-   doing what you asked is an important finding.
-7. **The runner pushes to the same branch** (never forced; if someone pushed meanwhile it
-   hands the issue back), posts one comment on the PR answering each item with the
-   evidence, rebuilds the top of the [PR description](#the-pull-request-description) for
-   the whole PR, and the issue goes back to `factory:awaiting-review`.
-
-If you still are not satisfied, comment again and put the label back: the next run only
-sees comments written after this handover.
 
 ## How the superpowers workflow maps onto the factory
 
@@ -563,4 +392,3 @@ sees comments written after this handover.
 | `receiving-code-review` | The review loop above |
 | `finishing-a-development-branch` | The runner: push, draft PR, worktree cleanup. Merging is yours |
 | `systematic-debugging` | Phase 1 evidence in `/factory:new`, with you; the rest in the two-phase bug flow |
-

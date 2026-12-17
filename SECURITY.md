@@ -31,11 +31,14 @@ Ways to make the factory do what its guarantees say it does not, for example:
   reaching the network, writing outside its worktree, editing protected paths or locked
   tests;
 - running a spec or plan other than the one approved (the hash pin);
+- an independent reviewer turned on by a file in the served repository, or one that changes the
+  code, the branch or GitHub;
 - secrets reaching GitHub past the scrubber in a way the patterns should have caught;
 - the factory writing into the served repository or its `.git`.
 
 ## Out of scope
 
-Weaknesses in Claude Code, superpowers, GitHub or the tools the agents run, unless the
-factory makes them worse; and what the docs already list as a limit (for example, the
+Weaknesses in Claude Code, superpowers, Codex, GitHub or the tools the agents run, unless the
+factory makes them worse; what a reviewer script of your own does, since it runs with your
+rights; and what the docs already list as a limit (for example, the
 scrubber works by patterns and is a safety net, not a guarantee).

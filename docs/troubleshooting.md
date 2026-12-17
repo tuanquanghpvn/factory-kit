@@ -7,6 +7,7 @@
 - [Denied tool calls](#denied-tool-calls)
 - [Claude Code did not start](#claude-code-did-not-start)
 - [The run refused to start](#the-run-refused-to-start)
+- [A reviewer did not review](#a-reviewer-did-not-review)
 - [Creating the issue was refused](#creating-the-issue-was-refused)
 - [Not set up, or registered at another checkout](#not-set-up-or-registered-at-another-checkout)
 - [The factory commands are missing in Claude Code](#the-factory-commands-are-missing-in-claude-code)
@@ -126,6 +127,7 @@ To skip this check, set `CLAUDE_PREFLIGHT=false`.
 | `cannot continue` (exit 6) | Saved work that cannot go on: [the reasons](#run-it-again) |
 | Setup left files behind (exit 5) | Commit the lockfile, ignore build output |
 | Preflight failed (exit 5) | A read-only tool's login expired, for example `aws sso login` |
+| `reviewer settings: ...` (exit 5) | A name in `REVIEWERS` has no script, is given twice or is not a valid name, or a number is wrong. Correct it in the hub's `config.conf`; `factory status --paths` shows where each reviewer comes from |
 | Already claimed (exit 4) | Another run or machine holds the issue. A lock left by a run that was killed is taken over by the next run that continues saved work, once that process and everything it started are gone. For an issue without saved work, or a lock that does not say whose it is (from an older version), `factory release N` removes it, with the work |
 | Waits for the tasks it depends on (exit 8) | Its task contract depends on a task without a pull request yet, closed, or merged into another factory branch. Nothing was claimed; it runs once that PR opens ([stacked PRs](running.md#dependent-tasks-and-stacked-pull-requests)) |
 | The task contract is not valid | `factory plan validate` on the plan names the problem; fix it, then create the issue again |
@@ -134,6 +136,20 @@ To skip this check, set `CLAUDE_PREFLIGHT=false`.
 | No open pull request | The PR was merged or closed; nothing to revise |
 | No review comments to address | Comment on the PR first; only comments after the last handover count, from the reviewers `REVIEW_COMMENTS_FROM` allows. The label goes back to `awaiting-review` |
 | A pull request the factory did not open | The number given is a PR whose branch is not `factory/feat-N` or `factory/fix-N` |
+
+## A reviewer did not review
+
+The PR's **Reviewers** section says why, and so does the run's log. The run went on without it.
+
+| Reason | What to do |
+|---|---|
+| `codex is not installed`, or a sign-in error | Install Codex, or run `codex login`, on the machine that builds. When only the loop does not find it, run `factory loop start` again in a shell that does: the loop keeps that shell's `PATH` |
+| A usage limit | Wait for it to reset. No run waits for Codex |
+| `timed out after 30 min` | Raise `REVIEWER_TIMEOUT`, or split work into smaller issues |
+| `its result was not valid` | The reviewer did not answer in [the format asked for](reviewers.md#a-reviewer-of-your-own): see `reviewers/<pass>/<name>.json` in the run folder |
+| `it changed the worktree` | Some reviewer of that pass left files or a commit. With a script of your own, write scratch files elsewhere |
+
+What the reviewer printed is in `runs/<run-id>/reviewers/<pass>/<name>.log`.
 
 ## Creating the issue was refused
 

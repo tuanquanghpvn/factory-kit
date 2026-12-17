@@ -549,7 +549,7 @@ __worker)
       wlog "done #$n: exit $rc, $(tail -n 1 "$B/results.jsonl" | jq -r '"\(.outcome) \(.reason_category // "")"')"
       case "$rc" in
         3) queue_edit queue_halt_exit3 "too many decisions waiting for you (MAX_REVIEW=$MAX_REVIEW)" || true ;;
-        5) queue_edit queue_halt "#$n: setup, base branch gates or tool preflight failed; every issue would fail the same way" ;;
+        5) queue_edit queue_halt "#$n: setup, base branch gates, tool preflight or a reviewer setting failed; every issue would fail the same way" ;;
         7) queue_edit queue_halt "Claude usage limit reached (#$n); the loop starts again after it resets" ;;
       esac
     done

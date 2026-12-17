@@ -70,7 +70,9 @@ in any later session, or `/factory:run` to answer.
 Progress is `/factory:status` ("how is it going?", "what is 12 doing?"): the runner's step
 for each issue, 3 worktree, 4 claim, 5 and 6 bug investigation and its checks, 7
 implementer or fixer, 8 deterministic checks, 9 fresh verifier, 10 draft PR. The number
-after the dot is the round (`8.2` = checks, round 2).
+after the dot is the round (`8.2` = checks, round 2). With
+[independent reviewers](reviewers.md), `8b.2 reviewers (pass 1/3)`
+comes between checks and verifier.
 
 ## From a terminal: `factory loop`, `factory batch` and `factory run`
 
@@ -118,8 +120,8 @@ checkout.
   again: an approved root cause, an answered question, a PR to revise.
 - **It stops starting new issues** when the decisions waiting for you (draft PRs, root
   causes, open questions) reach `MAX_REVIEW`, counting the runs in flight, so parallel runs
-  can't overshoot. It stops altogether when the base branch is red or setup fails, since
-  every issue would fail the same way.
+  can't overshoot. It stops altogether when the base branch is red, setup fails or a reviewer
+  setting is wrong, since every issue would fail the same way.
 - **It checks Claude Code once** when it starts: if Claude Code doesn't start, nothing is
   started or claimed and the reason is shown.
 - **Tasks that depend on others wait.** An issue whose task contract depends on a task
@@ -342,6 +344,9 @@ body). It counts toward the daily budget.
 - The figures are what Claude Code reports. With a subscription they are what the same use
   would cost on the API, not a bill: still the right measure of how much of the plan the
   factory takes.
+- **[Independent reviewers](reviewers.md) make a run cost more**:
+  each pass is one more call per reviewer, and answering findings one more turn of the agent.
+  Claude's share counts in both budgets. What Codex uses does not: look at your OpenAI account.
 
 **A Claude usage limit** is not a problem with the issue, and nothing is asked. When Claude
 Code reports one:

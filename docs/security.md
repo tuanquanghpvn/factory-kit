@@ -12,10 +12,11 @@ where the limits are.
    fails.
 2. **Deterministic checks after every round**, run by the runner, not the agent: protected
    paths, diff size, no edits to existing or locked tests (beyond the files the approved
-   issue lists, [hash-pinned](how-it-works.md#existing-tests-that-may-change), or an
+   issue lists, [hash-pinned](issues.md#existing-tests-that-may-change), or an
    [answer](#who-can-make-the-factory-work) of yours allows), gates, and
    `prove-test.sh`. A
-   fresh verifier session reviews the diff without the author's story.
+   fresh verifier session reviews the diff without the author's story. [Independent
+   reviewers](#independent-reviewers) are an addition to both, never a replacement.
    ([How it works](how-it-works.md#the-work-check-verify-loop))
 3. **Unattended permission mode with an allowlist** (`dontAsk`). Agents can edit files,
    commit, run the package manager, tests and read-only git commands. They cannot
@@ -136,6 +137,29 @@ anything. Running its tests means running its code on your machine, so:
   become a comment: the runner, not the agent, posts it, after scrubbing secrets, as a
   Comment review. Read-only production tools are never given to a code review.
 
+## Independent reviewers
+
+[Reviewers](reviewers.md) are off until you name them, and:
+
+- **Only you can turn one on, on your machine.** `REVIEWERS` counts only in the hub. In the
+  repository's `.factory/config.conf` it is ignored with a note, so no commit can start a
+  program on your machine or send code to another company.
+- **`codex` sends your code to OpenAI**: the task, the change and whatever else it reads to
+  judge it, under your own Codex account. It runs in Codex's read-only sandbox, without your
+  Codex settings, so the MCP servers you set up there (which may reach production) are not
+  available to it. Servers that the repository itself names (`.codex/config.toml`) are not
+  started either, as long as you have not marked the repository as trusted in Codex. The
+  sandbox stops writing, not reading: Codex can read files outside the worktree.
+- **`claude`** has the verifier's settings: it cannot edit, commit or push. It also gets the
+  [read-only tools](read-only-tools.md) you granted, like every session.
+- **A script of your own runs with your rights**, like a gate command. Nothing holds it back
+  but its time limit, and you decide where it sends the code.
+- **A reviewer changes nothing.** When the branch or the worktree is not as before, the runner
+  puts them back and uses no finding of that pass.
+- **What a reviewer writes is text about untrusted code.** It is scrubbed of secrets, the agent
+  is told that it changes no rule, and the runner checks the result as strictly as ever. In the
+  PR, HTML, images, links and mentions in it do not work.
+
 ## The loop
 
 The loop runs work without anyone at the machine, so it adds nothing that a run does not
@@ -158,6 +182,8 @@ user, with your `PATH`; `factory loop stop` stops it, `factory loop stop --all` 
   credentials and a private repository.
 - With read-only tools configured, the runner refuses to start on a public repository
   unless `ALLOW_TOOLS_ON_PUBLIC_REPO=true`.
+- With a `codex` reviewer, code goes to OpenAI. With your own, wherever your script sends it
+  ([reviewers](#independent-reviewers)). Nothing of this is scrubbed first.
 - Notifications carry titles and links only, never a question.
 - Logs, transcripts and the hub stay on your machine. `factory history share` writes a
   copy only when you ask, numbers and categories only unless you add `--with-text`.
@@ -170,4 +196,6 @@ user, with your `PATH`; `factory loop stop` stops it, `factory loop stop --all` 
 - Text in issues, comments and logs is treated as data, and the prompts say so, but prompt
   instructions are not a security boundary. The author checks are.
 - Each bug takes at least three Claude sessions (investigate, fix, verify), all on your
-  Claude plan's usage. Background sessions in parallel use it proportionally faster.
+  Claude plan's usage. Reviewers add to that, and `MAX_COST_PER_RUN` does not see what Codex
+  uses, nor a Claude reviewer stopped at its time limit. Background sessions in parallel use
+  the plan proportionally faster.
