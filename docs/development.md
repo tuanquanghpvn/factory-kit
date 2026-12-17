@@ -74,7 +74,8 @@ factory-kit/
   tests/docs/                link, anchor and Mermaid checks for the documentation
   tests/release/release.py   version and changelog checks, release notes
   docs/                      this documentation; guide.html is the visual guide, one file
-                             without outside resources: keep it in step with the pages
+                             without outside resources: keep it in step with the pages.
+                             index.html and .nojekyll are for GitHub Pages
   .github/workflows/         test, secrets, release (CI and CD)
   CHANGELOG.md               releases
   CONTRIBUTING.md, SECURITY.md, LICENSE (MIT)
