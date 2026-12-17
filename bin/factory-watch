@@ -6,7 +6,7 @@
 #   factory watch status [--json]  who runs the loop, pause, budget, the last check per repository
 #   factory watch pause [MINUTES]  start nothing new (until `resume`, or for MINUTES)
 #   factory watch resume           start again
-#   factory watch tick             one check
+#   factory watch tick [KEY]       one check, of every repository where the loop is on, or of KEY
 #
 # Each check, for every repository on this machine where the loop is on: code reviews requested
 # with the factory:review-requested label (by someone in ALLOWED_AUTHORS), then the issues the
@@ -17,7 +17,7 @@
 # (Claude cost in the last 24 hours, every repository), or while paused. A Claude usage
 # limit pauses it until the limit resets.
 #
-# `factory loop run` makes the checks, from a Claude session or a terminal.
+# `factory loop run` makes the checks of its repository, from a Claude session or a terminal.
 # State: ~/.factory-hub/watch/ (watch.log, last-tick.json, paused-until, runner).
 
 set -euo pipefail
@@ -111,18 +111,18 @@ status)
   watched="[]"
   while IFS="$(printf '\t')" read -r key co; do
     w=false; ! loops_in "$key" || w=true
-    watched="$(jq -c --arg k "$key" --arg c "$co" --argjson w "$w" --argjson a "$(active_in "$HUB_DIR/repos/$key")" \
-      '. + [{key: $k, checkout: $c, watched: $w, active: $a}]' <<<"$watched")"
+    r='null'
+    if pid="$(loop_runner "$HUB_DIR/repos/$key")"; then
+      r="$(jq -R -s -c --argjson pid "$pid" 'split("\n") | {pid: $pid, since: .[0], interval: (.[1] | tonumber? // null), folder: .[2]}' "$HUB_DIR/repos/$key/loop-runner/info" 2>/dev/null)" || r='null'
+    fi
+    watched="$(jq -c --arg k "$key" --arg c "$co" --argjson w "$w" --argjson r "$r" --argjson a "$(active_in "$HUB_DIR/repos/$key")" \
+      '. + [{key: $k, checkout: $c, watched: $w, runner: $r, active: $a}]' <<<"$watched")"
   done < <(hub_repos)
   last='null'; [ -f "$WD/last-tick.json" ] && last="$(cat "$WD/last-tick.json")"
-  runner='null'
-  if pid="$(loop_runner)"; then
-    runner="$(jq -R -s -c --argjson pid "$pid" 'split("\n") | {pid: $pid, since: .[0], interval: (.[1] | tonumber? // null), folder: .[2]}' "$WD/runner/info" 2>/dev/null)" || runner='null'
-  fi
-  S="$(jq -n --argjson runner "$runner" --argjson pu "$pu" --arg reason "$reason" \
+  S="$(jq -n --arg here "$FACTORY_REPO_KEY" --argjson pu "$pu" --arg reason "$reason" \
         --argjson spent "$spent" --arg day "$MAX_COST_PER_DAY" --arg run "$MAX_COST_PER_RUN" --argjson max "$WATCH_MAX_ACTIVE" \
         --argjson repos "$watched" --argjson last "$last" \
-        '{runner: $runner, paused_until: (if $pu > 0 then ($pu | todate) else null end),
+        '{here: (if $here == "" then null else $here end), paused_until: (if $pu > 0 then ($pu | todate) else null end),
           pause_reason: (if $reason == "" then null else $reason end),
           budget: {spent_last_24h: $spent, max_per_day: (if $day == "" then null else ($day | tonumber) end),
                    max_per_run: (if $run == "" then null else ($run | tonumber) end)},
@@ -130,29 +130,37 @@ status)
   if [ "$JSON" -eq 1 ]; then printf '%s\n' "$S"; exit 0; fi
   jq -r '
     (.repositories | map(select(.watched)) | length) as $on
-    | "Loop: " + (if .runner then "running, a check every \(.runner.interval) s (pid \(.runner.pid), since \(.runner.since), in \(.runner.folder))"
-                elif $on > 0 then "NOT RUNNING" else "off" end)
+    | "Loop: " + (if $on > 0 then "on in \($on) repositor\(if $on == 1 then "y" else "ies" end)" else "off" end)
     + (if .paused_until then "  PAUSED until " + .paused_until + (if .pause_reason then " (" + .pause_reason + ")" else "" end) else "" end),
-    (if .runner == null and $on > 0 then "  It is on in \($on) repositor\(if $on == 1 then "y" else "ies" end), but nothing makes the checks: the session that did is closed.\n  To fix: /factory:loop start in Claude Code, or factory loop run in a terminal." else empty end),
     "Budget: $\(.budget.spent_last_24h * 100 | round / 100) in the last 24 h" + (if .budget.max_per_day then " of $\(.budget.max_per_day)" else " (no daily limit)" end)
       + (if .budget.max_per_run then ", $\(.budget.max_per_run) per run" else "" end),
     "Repositories (at most \(.max_active) running at once):",
-    (.repositories[] | "  \(.key)  " + (if .watched then "watched" else "not watched" end) + (if .active > 0 then ", \(.active) running" else "" end)),
+    (.repositories[] | "  \(.key)  " + (if .watched then "on" else "off" end) + (if .active > 0 then ", \(.active) running" else "" end)
+      + (if .runner then ", a check every \(.runner.interval) s (pid \(.runner.pid), in \(.runner.folder))"
+         elif .watched then "\n    NOT RUNNING: nothing makes its checks, the session that did is closed. /factory:loop start there, or factory loop run" else "" end)),
     (if .last_check then "Last check: \(.last_check.at)" + (if .last_check.skipped then "  (" + .last_check.skipped + ")" else "" end),
-       (.last_check.repos[]? | "  \(.key): \(.state)" + (if (.started // []) | length > 0 then "  started: " + (.started | join(", ")) else "" end))
+       (.last_check.repos[]? | "  \(.key): \(.state)" + (if .at then " (\(.at))" else "" end) + (if (.started // []) | length > 0 then "  started: " + (.started | join(", ")) else "" end))
      else "Last check: never" end)' <<<"$S" ;;
 
 # ---------------------------------------------------------------------------
 tick)
+  ONLY="${1:-}"   # one repository; empty: every one
   LOCK="$WD/tick.lock"
-  if ! mkdir "$LOCK" 2>/dev/null; then
-    if [ -f "$LOCK/pid" ] && pid_running "$(cat "$LOCK/pid")"; then exit 0; fi
-    rm -rf "$LOCK"; mkdir "$LOCK"
-  fi
+  # One check at a time on this machine: two would both see a free slot. Each repository has its
+  # own session, so another check waits its turn instead of being skipped.
+  for _ in $(seq 1 600); do
+    mkdir "$LOCK" 2>/dev/null && break
+    if [ -f "$LOCK/pid" ] && pid_running "$(cat "$LOCK/pid")"; then sleep 0.5; else rm -rf "$LOCK"; fi
+  done
+  [ -d "$LOCK" ] && [ ! -f "$LOCK/pid" ] || exit 0
   echo "$$" > "$LOCK/pid"
   trap 'rm -rf "$LOCK"' EXIT
-  record() { # skipped-reason repos-json
-    jq -n --arg at "$(now)" --arg s "$1" --argjson r "$2" '{at: $at, skipped: (if $s == "" then null else $s end), repos: $r}' > "$WD/last-tick.json"
+  record() { # skipped-reason repos-json : the repositories checked now replace their entries
+    local old; old="$(jq -c '.repos // []' "$WD/last-tick.json" 2>/dev/null)" || old='[]'
+    [ -n "$old" ] || old='[]'
+    jq -n --arg at "$(now)" --arg s "$1" --argjson r "$2" --argjson old "$old" \
+      '{at: $at, skipped: (if $s == "" then null else $s end),
+        repos: (($r | map(.key)) as $now | ($old | map(select(.key as $k | $now | index($k) | not))) + $r)}' > "$WD/last-tick.json"
   }
   pu="$(paused_until)"
   if [ "$pu" -gt "$(date +%s)" ] 2>/dev/null; then record "paused: $(sed -n 2p "$WD/paused-until")" '[]'; exit 0; fi
@@ -172,6 +180,7 @@ tick)
   slots=$((WATCH_MAX_ACTIVE - active)); [ "$slots" -ge 0 ] || slots=0
   results="[]"
   while IFS="$(printf '\t')" read -r key co; do
+    [ -z "$ONLY" ] || [ "$key" = "$ONLY" ] || continue
     if ! ls "$co" > /dev/null 2>&1; then
       why="cannot read $co"
       [ "$(uname -s)" != Darwin ] || why="$why (macOS: allow the app that runs the loop in System Settings, Privacy & Security, Files and Folders)"
@@ -181,7 +190,7 @@ tick)
       line="$(cd "$co" && FACTORY_REPO="$co" WATCH_SLOTS="$slots" "$SELF" __repo 2>> "$WD/watch.log" | tail -n 1)" || line=""
     fi
     jq -e . >/dev/null 2>&1 <<<"$line" || line="$(jq -n -c --arg k "$key" '{key: $k, state: "error (see watch.log)", slots_left: null}')"
-    results="$(jq -c --argjson l "$line" '. + [$l | del(.slots_left)]' <<<"$results")"
+    results="$(jq -c --argjson l "$line" --arg at "$(now)" '. + [$l | del(.slots_left) | .at = $at]' <<<"$results")"
     left="$(jq -r '.slots_left // empty' <<<"$line")"; [ -z "$left" ] || slots="$left"
     started="$(jq -r '(.started // []) | join(", ")' <<<"$line")"
     [ -z "$started" ] || wlog "$key: started $started"

@@ -1,6 +1,6 @@
 ---
 name: loop
-description: Lets the factory work by itself in this repository, or stops it - with the loop on, one open Claude session on the machine that builds checks GitHub every few minutes for every repository where the loop is on, and runs the ready issues (in dependency order, as stacked PRs), the review changes and the requested code reviews, moves stacked PRs after a merge, and holds back while too many PRs wait for the human, past a budget or at a Claude usage limit. Sets budgets and phone notifications on start, then asks the human in this session what a handed-back issue needs, whichever repository it is in. Use when the human types /factory:loop start or /factory:loop stop, or asks the factory to keep working by itself, to run everything, or to stop.
+description: Lets the factory work by itself in this repository, or stops it - with the loop on, this Claude session checks GitHub every few minutes and runs the ready issues (in dependency order, as stacked PRs), the review changes and the requested code reviews, moves stacked PRs after a merge, and holds back while too many PRs wait for the human, past a budget or at a Claude usage limit. Sets budgets and phone notifications on start, then asks the human in this session what a handed-back issue needs. Use when the human types /factory:loop start or /factory:loop stop, or asks the factory to keep working by itself, to run everything, or to stop.
 argument-hint: "start | stop"
 disable-model-invocation: true
 allowed-tools: Bash(factory-loop *) Bash(factory-status) Bash(factory-status *) Bash(factory-history stats *) Bash(factory-batch status *) Bash(factory-batch questions *) Bash(factory-batch answer *) Read
@@ -26,25 +26,24 @@ here, and stop.
 
 ## Start
 
-One session runs the loop for every repository of this machine. Two scripts in its
-background do the work: `factory-loop run` makes the checks, `factory-loop wait` returns when
-an issue needs the human. You have nothing to do in between.
+This session runs the loop of this repository; another repository has its own session. Two
+scripts in its background do the work: `factory-loop run` makes the checks,
+`factory-loop wait` returns when an issue needs the human. You have nothing to do in between.
 
-1. `factory-loop status --json`. On here already and `.runner` is set? Say so, with where it
-   runs (`.runner.folder`) and its last check, and stop. On here but `.runner` is null (the
-   session that ran it was closed): say so in one line and go on with step 4; no need to ask
-   again.
+1. `factory-loop status --json`, and in `.repositories` the entry whose `key` is `.here`. On
+   (`watched`) and its `runner` is set? Say so, with where it runs (`runner.folder`, pid) and
+   the last check, and stop. On but `runner` is null (the session that ran it was closed): say so
+   in one line and go on with step 4; no need to ask again.
 2. Explain in three or four lines what it will do, then ask before starting:
-   - now, and every few minutes (default 5), in every repository where the loop is on: name
-     them (`.repositories`, those `watched`, and this one). Code reviews the human requested
-     with `factory:review-requested`, stacked PRs moved onto what they build on after a merge,
+   - now, and every few minutes (default 5): code reviews the human requested with
+     `factory:review-requested`, stacked PRs moved onto what they build on after a merge,
      then the review changes (`factory:changes-requested`) and the ready issues
      (`factory:ready-to-implement`), in dependency order;
    - it starts no new work while the decisions waiting for the human reach `MAX_REVIEW`
      (they review and answer first; review changes and answered issues still run), and
      nothing at all while `WATCH_MAX_ACTIVE` jobs already run on this machine
-     (default 1), past the daily budget, or while paused; a Claude usage limit pauses it
-     until the limit resets;
+     (default 1, every repository together), past the daily budget, or while paused; a
+     Claude usage limit pauses it until the limit resets;
    - it works while this session is open. Closing it ends the checks; issues that run finish;
    - it never merges.
 3. **The first time on this machine, budgets and notifications** (skip what is set):
@@ -62,38 +61,36 @@ an issue needs the human. You have nothing to do in between.
    - All three go in the hub's `config.conf` (`factory-status --paths` prints where): edit
      it only with the values the human agrees to.
 4. On a yes: `factory-loop start`. If it says that the loop runs already, another session
-   looks after this repository too and asks its questions: say where, and stop here.
+   (named there) looks after this repository: say so, and stop here.
 5. `factory-loop run` as a **background** command (run_in_background; `--interval 600` for
    every 10 minutes). If it returns at once with `runs already`, as in step 4.
-6. Report in two lines: on, for which repositories, what the first check started
-   (`factory-loop status` after a few seconds); that this session must stay open, asks when an
-   issue needs an answer, and that `/factory:status` shows progress. Another repository
-   joins with `/factory:loop start` there. If the last check says `cannot read`, give the fix
-   it names.
+6. Report in two lines: on, what the first check started (`factory-loop status` after a few
+   seconds); that this session must stay open, asks when an issue needs an answer, and that
+   `/factory:status` shows progress. Another repository loops with `/factory:loop start` in a
+   session there. If the last check says `cannot read`, give the fix it names.
 7. Keep listening, below.
 
-When `factory-loop run` ends by itself: `off in every repository` means that the loop was
+When `factory-loop run` ends by itself: `off in` this repository means that the loop was
 stopped. Anything else: say so with its last lines, and run it again once.
 
 ## Keep listening
 
 While the loop is on, an issue can stop with a question for the human. Run
 `factory-loop wait --json` as a **background** command (run_in_background). It returns the
-questions of every repository where the loop is on, or `[]` when it is off everywhere. On a
-question:
+questions, or `[]` when the loop is off here. On a question:
 
-1. Show repository (`repo`), issue, question, options, what is built so far (`summary`,
-   `commits`), and `refused` (why it did not continue; the question is then the one before
-   that, maybe answered already) if set. Ask about all of them in one message.
+1. Show issue, question, options, what is built so far (`summary`, `commits`), and `refused`
+   (why it did not continue; the question is then the one before that, maybe answered
+   already) if set. Ask about all of them in one message.
    An empty `question`: the hand-back comment on the issue (`url`) has the details.
 2. **Never answer for the human.** Explain or read the code when they ask. Any wording
    that is not theirs needs their yes.
-3. Send their exact words through a quoted heredoc, with the question's `repo`. If a line of
-   them is `ANSWER`, use another end word that is no line of the text, at both ends. Add
+3. Send their exact words through a quoted heredoc. If a line of them is `ANSWER`, use
+   another end word that is no line of the text, at both ends. Add
    `--test-change "PATH: REASON"` only when they agreed to that existing test changing.
 
    ```bash
-   factory-batch answer 12 --repo owner__repo --file - <<'ANSWER'
+   factory-batch answer 12 --file - <<'ANSWER'
    Semicolon, like the old export.
    ANSWER
    ```

@@ -9,19 +9,17 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 ### Breaking
 
 - **The loop runs in a Claude session, not on a schedule.** The LaunchAgent on macOS and the cron
-  line elsewhere are gone, so the loop works while a session (or `factory loop run` in a
-  terminal) is open. After updating, run `/factory:loop start` once: it removes the old
-  schedule; a cron line you remove yourself, with `crontab -e`.
+  line elsewhere are gone. The session that ran `/factory:loop start` makes the checks of its
+  repository while it is open (or `factory loop run` in a terminal); another repository has a
+  session of its own. After updating, run `/factory:loop start` once in each repository: it
+  removes the old schedule; a cron line you remove yourself, with `crontab -e`.
 - `factory loop start` only turns the loop on in a repository; `factory loop run` makes the
-  checks, and takes `--interval`. `factory loop status --json` has `runner` instead of
-  `schedule`, and no `macos_blocked`.
+  checks, and takes `--interval`. In `factory loop status --json` each repository has its
+  `runner`, `here` names this one, and `schedule` and `macos_blocked` are gone.
 
 ### Added
 
-- **One session looks after every repository.** `/factory:loop start` in a second repository adds
-  it to the session that runs already. That session asks the questions of all of them, and
-  sends your answer to the right one (`factory loop wait`, `factory batch answer N --repo
-  owner__repo`).
+- `factory loop wait --json`: the questions as JSON, for the session that listens.
 
 ### Fixed
 

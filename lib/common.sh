@@ -1111,10 +1111,10 @@ loops_in() {
     [ "$WATCH" = true ] ) >/dev/null 2>&1
 }
 
-# The one session or terminal of this machine that runs the loop (factory loop run) is named in
-# $HUB_DIR/watch/runner/: pid, and info (since when, seconds between checks, its folder).
-loop_runner() { # its pid, or 1 when none runs
-  local p; p="$(cat "$HUB_DIR/watch/runner/pid" 2>/dev/null)" && [ -n "$p" ] && pid_running "$p" && printf '%s\n' "$p"
+# The session or terminal that runs the loop of a repository (factory loop run) is named in
+# <data>/loop-runner/: pid, and info (since when, seconds between checks, its folder).
+loop_runner() { # DATA : its pid, or 1 when none runs
+  local p; p="$(cat "$1/loop-runner/pid" 2>/dev/null)" && [ -n "$p" ] && pid_running "$p" && printf '%s\n' "$p"
 }
 
 # spent_last_day : US dollars of Claude calls by runs and code reviews that started in the

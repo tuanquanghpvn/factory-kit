@@ -240,9 +240,9 @@ version it uses on its first line.
 - **`cannot read` a checkout:** on macOS, the app that runs the loop (your terminal) may not
   open that folder. Allow it in System Settings, Privacy & Security, Files and Folders, and
   open the app again. If the checkout has moved, run `factory init --relink` in the new place.
-- **`NOT RUNNING`**: the loop is on, but the session or terminal that made the checks is
-  closed. `/factory:loop start` in Claude Code, or `factory loop run` in a terminal, starts it
-  again for every repository.
+- **`NOT RUNNING`**: the loop is on in that repository, but the session or terminal that made
+  its checks is closed. `/factory:loop start` in Claude Code there, or `factory loop run` in a
+  terminal, starts it again.
 - **No check for a long time** though it runs: the machine slept (the missed check comes when it
   wakes), or a check fails: `~/.factory-hub/watch/watch.log` says why.
 
