@@ -152,39 +152,41 @@ setup; run ask-then-broken; R1="$(basename "$(last_run_dir)")"; say_on 1 "Half u
 check "a resumed run hands back and cannot save where it stopped: who has seen the run before is told, with the reason" '[ "$RC" -eq 6 ] && (. "$ST/parked/1/state.env"; [ "$PARKED_RUN" = "$R1" ]) && "${B}factory-batch" questions --json --seen "$R1" | jq -e --arg r "$R2" ".[0] | .run_id == \$r and (.refused | test(\"rounding mode undecided\") and test(\"could not be saved\"))" >/dev/null'
 unset FACTORY_BATCH_POLL
 
-echo "== loop: one session runs it for every repository"
+echo "== loop: each session runs the loop of its repository"
 setup; export FACTORY_BATCH_POLL=0.3 FAKE_SCENARIO=good
 until_so() { local i; for i in $(seq 1 120); do eval "$1" && return 0; sleep 0.5; done; return 1; }
-OUT="$("${B}factory-loop" run 2>&1)"; RC=$?; check "run: refused while the loop is on nowhere" '[ "$RC" -ne 0 ] && grep -q "on in no repository" <<<"$OUT"'
+entry() { jq -c --arg k "$1" '.repos[]? | select(.key == $k)' "$FACTORY_HUB_DIR/watch/last-tick.json" 2>/dev/null; }
+OUT="$("${B}factory-loop" run 2>&1)"; RC=$?; check "run: refused while the loop is off here" '[ "$RC" -ne 0 ] && grep -q "off in me__demo" <<<"$OUT"'
 mkdir -p "$FACTORY_HUB_DIR/watch"; echo 9999999999 > "$FACTORY_HUB_DIR/watch/paused-until"
 "${B}factory-loop" start > "$W/ls.txt" 2>&1; RC=$?
-check "start: on here, a pause is lifted, and it says that nothing makes the checks yet" '[ "$RC" -eq 0 ] && grep -qx "WATCH=true" "$ST/config.conf" && [ ! -e "$FACTORY_HUB_DIR/watch/paused-until" ] && grep -q "factory loop run" "$W/ls.txt" && [ ! -e "$FACTORY_HUB_DIR/watch/last-tick.json" ]'
+check "start: on here, a pause is lifted, and it says that nothing makes the checks yet" '[ "$RC" -eq 0 ] && grep -qx "WATCH=true" "$ST/config.conf" && [ ! -e "$FACTORY_HUB_DIR/watch/paused-until" ] && grep -q "factory loop run here" "$W/ls.txt" && [ ! -e "$FACTORY_HUB_DIR/watch/last-tick.json" ]'
 "${B}factory-loop" run > "$W/lr.txt" 2>&1 & LR=$!
-check "run: the first check is now, and builds the ready issue" 'until_so "[ \"\$(labels_of 1)\" = factory:awaiting-review ]" && grep -q "me__demo: started batch" "$W/lr.txt"'
+check "run: the first check is now, and builds the ready issue" 'until_so "[ \"\$(labels_of 1)\" = factory:awaiting-review ]" && grep -q "started batch" "$W/lr.txt"'
 "${B}factory-loop" status --json > "$W/lst.json"; "${B}factory-loop" status > "$W/lst.txt" 2>&1
-check "status: who runs it" 'jq -e --argjson p "$LR" ".runner.pid == \$p and .runner.interval == 300 and (.runner.folder | endswith(\"/repo\"))" "$W/lst.json" >/dev/null && grep -q "^Loop: running, a check every 300 s (pid $LR" "$W/lst.txt"'
-OUT="$("${B}factory-loop" run 2>&1)"; RC=$?
-check "a second session does not run it too" '[ "$RC" -eq 0 ] && grep -q "runs already (pid $LR" <<<"$OUT"'
+check "status: who runs it" 'jq -e --argjson p "$LR" ".repositories[] | select(.key == \"me__demo\") | .runner.pid == \$p and .runner.interval == 300 and (.runner.folder | endswith(\"/repo\"))" "$W/lst.json" >/dev/null && grep -q "me__demo  on.*, a check every 300 s (pid $LR" "$W/lst.txt"'
+OUT="$("${B}factory-loop" run 2>&1)"; RC=$?; S2="$("${B}factory-loop" start 2>&1)"
+check "a second session here does not run it too" '[ "$RC" -eq 0 ] && grep -q "runs already in me__demo (pid $LR" <<<"$OUT" && grep -q "runs already (pid $LR" <<<"$S2"'
 "${B}factory-batch" wait --timeout 60 >/dev/null 2>&1
-# A second repository of this machine. It shares the fake GitHub, so it has nothing of its own to build.
+# A second repository of this machine, with a GitHub of its own.
 git init -q --bare "$W/remote/me/other.git"; git clone -q "$W/repo" "$W/other" 2>/dev/null; git -C "$W/other" remote set-url origin "$W/remote/me/other.git"
-(cd "$W/other" && git push -q origin main && "${B}factory-init" >/dev/null 2>&1; "${B}factory-loop" start > "$W/ls2.txt" 2>&1)
-check "start in another repository: the session that runs the loop checks it now" 'grep -q "runs already (pid $LR" "$W/ls2.txt" && until_so "jq -e \".repos | map(select(.key == \\\"me__other\\\" and .state != \\\"not watched\\\")) | length == 1\" \"$FACTORY_HUB_DIR/watch/last-tick.json\" >/dev/null 2>&1"'
+mkdir -p "$W/gh2"; echo '[]' > "$W/gh2/issues.json"
+other() { (cd "$W/other" && FAKE_GH_DIR="$W/gh2" "$@"); }
+other git push -q origin main; other "${B}factory-init" >/dev/null 2>&1; other "${B}factory-loop" start > "$W/ls2.txt" 2>&1; sleep 2
+check "start in another repository: that one has no session yet, and the first session does not check it" 'grep -q "nothing makes its checks yet" "$W/ls2.txt" && [ -z "$(entry me__other)" ] && "${B}factory-loop" status | grep -A1 "me__other  on" | grep -q "NOT RUNNING"'
+other "${B}factory-loop" run > "$W/lr2.txt" 2>&1 & LR2=$!
+check "its own session checks it" 'until_so "[ -n \"\$(entry me__other)\" ]" && kill -0 "$LR2"'
 N2="$(new_feature two)"; rm -f "$FAKE_CLAUDE_DIR/implementer.count"; run ask "$N2"   # it asks at its first call
-OUT="$(cd "$W/other" && "${B}factory-loop" wait --timeout 60 2>&1)"; J="$(cd "$W/other" && "${B}factory-loop" wait --json --timeout 60 2>/dev/null)"
-check "wait hears the question of another repository, and says which" 'grep -q "^me__demo #$N2  two" <<<"$OUT" && grep -q "answer $N2 --repo me__demo " <<<"$OUT" && jq -e --argjson n "$N2" ".[0] | .repo == \"me__demo\" and .issue == \$n and (.question | test(\"half up\"))" <<<"$J" >/dev/null'
-(cd "$W/other" && printf 'Half up.' > here.md && "${B}factory-batch" answer "$N2" --repo me__nowhere "x" > "$W/no.txt" 2>&1; "${B}factory-batch" answer "$N2" --repo me__demo --file here.md > "$W/yes.txt" 2>&1)
-"${B}factory-batch" wait --timeout 60 >/dev/null 2>&1
-check "answer --repo: that repository's issue continues; an unknown one is refused" 'grep -q "me__nowhere is not set up" "$W/no.txt" && [ "$(labels_of "$N2")" = factory:awaiting-review ] && grep -q "^Half up\." "$(last_run_dir)/guidance.md"'
-"${B}factory-loop" stop > "$W/lsp.txt" 2>&1; sleep 1
-check "stop: off here, and it goes on for the other repository" 'grep -qx "WATCH=false" "$ST/config.conf" && grep -q "nothing new starts" "$W/lsp.txt" && kill -0 "$LR" 2>/dev/null'
-"${B}factory-loop" wait > "$W/lw.txt" 2>&1 & LW=$!
-"${B}factory-loop" stop --all > "$W/lsa.txt" 2>&1; wait "$LR"; RC=$?; wait "$LW"
-check "stop --all: off everywhere, so run and wait end" '[ "$RC" -eq 0 ] && grep -q "off in every repository" "$W/lr.txt" && grep -q "off in every repository" "$W/lw.txt" && [ ! -e "$FACTORY_HUB_DIR/watch/runner" ] && grep -q "factory loop resume" "$W/lsa.txt"'
+OUT="$("${B}factory-loop" wait --timeout 60 2>&1)"; J="$("${B}factory-loop" wait --json --timeout 60 2>/dev/null)"; O2="$(other "${B}factory-loop" wait --json --timeout 2 2>/dev/null)"
+check "wait hears the questions of its own repository only" 'grep -q "^#$N2  two" <<<"$OUT" && jq -e --argjson n "$N2" ".[0] | .issue == \$n and (.question | test(\"half up\"))" <<<"$J" >/dev/null && [ "$O2" = "[]" ]'
+"${B}factory-loop" stop > "$W/lsp.txt" 2>&1; wait "$LR"; RC=$?
+check "stop: the session of this repository ends, the other goes on" '[ "$RC" -eq 0 ] && grep -q "off in me__demo" "$W/lr.txt" && grep -q "nothing new starts" "$W/lsp.txt" && kill -0 "$LR2"'
+other "${B}factory-loop" wait > "$W/lw.txt" 2>&1 & LW=$!
+"${B}factory-loop" stop --all > "$W/lsa.txt" 2>&1; wait "$LR2"; RC=$?; wait "$LW"
+check "stop --all: off everywhere, so every session ends" '[ "$RC" -eq 0 ] && grep -q "off in me__other" "$W/lr2.txt" && grep -q "off in me__other" "$W/lw.txt" && grep -q "factory loop resume" "$W/lsa.txt"'
 "${B}factory-loop" start >/dev/null 2>&1; gh issue edit 1 --remove-label factory:awaiting-review --add-label factory:ready-to-implement
 N3="$(new_feature three)"; FAKE_SLEEP=60 "${B}factory-loop" run >/dev/null 2>&1 & LR=$!
 until_running 1 7; kill "$LR"; wait "$LR" 2>/dev/null; "${B}factory-loop" status --json > "$W/lst.json"
-check "the session closes: the checks end, the issue that runs does not" 'jq -e ".runner == null" "$W/lst.json" >/dev/null && [ "$(batch_status | jq ".running | length")" = 1 ]'
+check "the session closes: the checks end, the issue that runs does not" 'jq -e ".repositories[0].runner == null" "$W/lst.json" >/dev/null && [ ! -e "$ST/loop-runner" ] && [ "$(batch_status | jq ".running | length")" = 1 ]'
 agents_go; "${B}factory-batch" wait --timeout 120 >/dev/null 2>&1
 check "...and it ends as a pull request" '[ "$(labels_of "$N3")" = factory:awaiting-review ]'
 unset FACTORY_BATCH_POLL

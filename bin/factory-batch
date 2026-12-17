@@ -15,13 +15,12 @@
 #   factory-batch review N ...        you reviewed these PRs: label their issues
 #                                     factory:changes-requested and run them (in the
 #                                     running batch, or a new one)
-#   factory-batch answer N [--repo KEY] [TEXT | --file PATH | --file -] [--test-change "PATH: REASON"]...
+#   factory-batch answer N [TEXT | --file PATH | --file -] [--test-change "PATH: REASON"]...
 #                                     issue N was handed back to you: posts your words on it
 #                                     as they are, puts its label back and runs it next (in
 #                                     the running batch, or a new one). --file - reads
 #                                     standard input; --test-change allows an existing test
-#                                     to change (repeatable, also without a text); --repo: an issue
-#                                     of another repository of this machine (owner__repo)
+#                                     to change (repeatable, also without a text)
 # N is an issue number, or the number of the factory's PR for it.
 #   factory-batch status [--json]     running (issue, step, time), queued, finished
 #   factory-batch questions [--json] [--seen RUN_ID]...
@@ -204,22 +203,8 @@ review)
 
 # ---------------------------------------------------------------------------
 answer)
-  REST=(); OTHER=""
-  while [ $# -gt 0 ]; do
-    case "$1" in
-      --repo) OTHER="${2:-}"; [ -n "$OTHER" ] || die "--repo needs a repository (owner__repo)"; shift 2 ;;
-      *) REST+=("$1"); shift ;;
-    esac
-  done
-  set -- ${REST[@]+"${REST[@]}"}
-  if [ -n "$OTHER" ] && [ "$OTHER" != "$FACTORY_REPO_KEY" ]; then
-    CO="$(hub_repos | awk -F '\t' -v k="$OTHER" '$1 == k { print $2 }')"
-    [ -n "$CO" ] || die "$OTHER is not set up on this machine: nothing was posted"
-    cd "$CALLED_FROM"
-    exec env FACTORY_REPO="$CO" "$KIT/bin/factory-batch" answer "$@"
-  fi
   N="${1:-}"
-  case "$N" in ''|*[!0-9]*) die "usage: factory-batch answer N [--repo KEY] [TEXT | --file PATH | --file -] [--test-change \"PATH: REASON\"]..." ;; esac
+  case "$N" in ''|*[!0-9]*) die "usage: factory-batch answer N [TEXT | --file PATH | --file -] [--test-change \"PATH: REASON\"]..." ;; esac
   shift
   HOW=""; TEXT=""; FROM=""; TEST_CHANGES=()
   while [ $# -gt 0 ]; do
