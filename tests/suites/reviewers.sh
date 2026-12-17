@@ -93,6 +93,11 @@ check "after the second decline it stays closed" 'is_open "" && [ "$(one F1 "[.d
 replied "F1: fixed — now done" 1
 check "a declined one can be fixed later" '[ "$(one F1 ".answer|[.status,.text]|join(\" \")")" = "fixed now done" ]'
 
+# A continued run keeps the store and counts its passes from 1 again.
+fresh; found important true null ""; replied "F1: declined — spec says so" 0
+f important true '"F1"' "" | findings_merge "$S" 1 codex
+check "pass 1 of a continued run: a repeat of a declined one is not asked again" 'is_open "" && [ "$(jq length "$S")" = 1 ]'
+
 fresh; found important true '"F9"' ""
 check "a repeat of an unknown number is a new finding" 'is_open "F1 "'
 { f important true null ""; f important true '"F2"' ""; } | jq -s -c add | findings_merge "$S" 1 codex

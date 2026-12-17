@@ -89,13 +89,14 @@ findings_read() {
 stored_findings() { if [ -e "$1" ]; then cat "$1"; else echo '[]'; fi; }
 
 # findings_merge STORE PASS REVIEWER < findings_read : adds what this reviewer found in this
-# pass. A repeat of a finding of an earlier pass is never a new one: it opens that finding again
-# when the answer was "fixed", or when there is new evidence against the first "declined". A
-# number from this pass is one the reviewer cannot know, so that is no repeat.
+# pass. A repeat of an earlier finding is never a new one: it opens that finding again when the
+# answer was "fixed", or when there is new evidence against the first "declined". A number first
+# given in this pass is one the reviewer cannot know, so that is no repeat. It has no answer yet;
+# one with an answer comes from the run that this one continues, whose passes also began at 1.
 findings_merge() {
   { stored_findings "$1"; cat; } | jq -s --argjson pass "$2" --arg reviewer "$3" '
     reduce .[1][] as $new (.[0];
-      (map(.id == $new.repeats and .pass < $pass) | index(true)) as $i
+      (map(.id == $new.repeats and (.pass != $pass or .answer != null)) | index(true)) as $i
       | if $i == null then
           ($new.introduced and $new.severity != "minor") as $asked
           | . + [{id: "F\(length + 1)", reviewer: $reviewer, pass: $pass} + ($new | {severity, introduced, path, line, title, body})
