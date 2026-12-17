@@ -62,7 +62,7 @@ factory-kit/
                              issue, what waits and what can continue (sourced by common.sh)
   lib/reviewers.sh           independent reviewers: their settings, the findings with their
                              answers, their texts for agents and the PR (sourced by common.sh)
-  lib/limited.pl             runs one command with a time limit and stops all it started
+  lib/limited.pl             runs one command with a time limit and stops its process group
                              (macOS has no timeout)
   lib/contracts.mjs          task contracts: a safe YAML subset, validation (node, no deps)
   lib/migrate.sh             moving an install from before the plugin
@@ -73,7 +73,8 @@ factory-kit/
   tests/fake/                stand-ins for gh, claude and codex
   tests/docs/                link, anchor and Mermaid checks for the documentation
   tests/release/release.py   version and changelog checks, release notes
-  docs/                      this documentation
+  docs/                      this documentation; guide.html is the visual guide, one file
+                             without outside resources: keep it in step with the pages
   .github/workflows/         test, secrets, release (CI and CD)
   CHANGELOG.md               releases
   CONTRIBUTING.md, SECURITY.md, LICENSE (MIT)

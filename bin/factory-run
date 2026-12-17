@@ -1948,7 +1948,7 @@ worktree_state() {
   git -C "$WT" status --porcelain || true
 }
 
-# stop_reviewers : ends the reviewers that still work, with everything they started: that is what
+# stop_reviewers : ends the reviewers that still work, with their process groups: that is what
 # lib/limited.pl does when TERM goes to the pid in its .pid file. Looks again until none is
 # left: one that has only just been started has not written its pid yet.
 stop_reviewers() {

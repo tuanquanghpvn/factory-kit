@@ -12,7 +12,7 @@ where the limits are.
    fails.
 2. **Deterministic checks after every round**, run by the runner, not the agent: protected
    paths, diff size, no edits to existing or locked tests (beyond the files the approved
-   issue lists, [hash-pinned](how-it-works.md#existing-tests-that-may-change), or an
+   issue lists, [hash-pinned](issues.md#existing-tests-that-may-change), or an
    [answer](#who-can-make-the-factory-work) of yours allows), gates, and
    `prove-test.sh`. A
    fresh verifier session reviews the diff without the author's story. [Independent
@@ -139,7 +139,7 @@ anything. Running its tests means running its code on your machine, so:
 
 ## Independent reviewers
 
-[Reviewers](how-it-works.md#independent-reviewers) are off until you name them, and:
+[Reviewers](reviewers.md) are off until you name them, and:
 
 - **Only you can turn one on, on your machine.** `REVIEWERS` counts only in the hub. In the
   repository's `.factory/config.conf` it is ignored with a note, so no commit can start a

@@ -99,7 +99,7 @@ constraints.
 
 | File | Contents | Used for |
 |---|---|---|
-| `run.json` | Kit version (commit, `-dirty` if you edited the kit), the superpowers version and copy it used, the overrides in use, key settings, issue, kind, phases, **outcome and reason category**, every round (check failures by category, gates, prove-test, repro, diff, verifier verdict), every Claude call (role, session, model, cost, turns, denied tools), PR, head commit, timing. With [independent reviewers](how-it-works.md#independent-reviewers), `reviewers`: one entry per reviewer and pass (commit, reviewed or failed and why, seconds, findings by severity), and `findings`: each with its reviewer, severity, place, answer and reason. For a hand-back whose work was saved, the `question`; for a run that continues such work, `resumed`: the run it continues, why that one stopped, and how many answers there were. `back_to_human` is true when the run put the issue in `factory:needs-info` | Statistics, comparing kit versions |
+| `run.json` | Kit version (commit, `-dirty` if you edited the kit), the superpowers version and copy it used, the overrides in use, key settings, issue, kind, phases, **outcome and reason category**, every round (check failures by category, gates, prove-test, repro, diff, verifier verdict), every Claude call (role, session, model, cost, turns, denied tools), PR, head commit, timing. With [independent reviewers](reviewers.md), `reviewers`: one entry per reviewer and pass (commit, reviewed or failed and why, seconds, findings by severity), and `findings`: each with its reviewer, severity, place, answer and reason. For a hand-back whose work was saved, the `question`; for a run that continues such work, `resumed`: the run it continues, why that one stopped, and how many answers there were. `back_to_human` is true when the run put the issue in `factory:needs-info` | Statistics, comparing kit versions |
 | `*.stream.jsonl.gz` | The full transcript of each Claude session (`--output-format stream-json`): everything the agent said, every tool call and result | Seeing where an agent went wrong |
 | `checks-N.md`, `gates-N.log`, `prove-N.log`, `verify-*` | Output of the deterministic checks and the verifier | Debugging one round |
 | `findings.json`, `reviewers/N/` | Only with independent reviewers: every finding with its answers; for each pass the prompt, and each reviewer's result and output | Seeing what a reviewer said, or why it failed |
@@ -153,7 +153,7 @@ again, so syncing after every run stays fast. It records:
 - **Root causes:** approved (a fix run followed), rejected (issue closed or moved to
   `needs-info`), or still pending, with your comments made after it was posted.
 
-**Is an [independent reviewer](how-it-works.md#independent-reviewers) worth it here?** `stats`
+**Is an [independent reviewer](reviewers.md) worth it here?** `stats`
 has a line for each: passes, how many failed, minutes, and findings fixed and declined. Many
 declined findings and few fixed ones are a sign that it is not. The minutes are there for
 every reviewer, the cost only for `claude` (with the run's other calls): the factory does not

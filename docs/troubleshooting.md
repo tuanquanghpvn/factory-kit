@@ -146,7 +146,7 @@ The PR's **Reviewers** section says why, and so does the run's log. The run went
 | `codex is not installed`, or a sign-in error | Install Codex, or run `codex login`, on the machine that builds. When only the loop does not find it, run `factory loop start` again in a shell that does: the loop keeps that shell's `PATH` |
 | A usage limit | Wait for it to reset. No run waits for Codex |
 | `timed out after 30 min` | Raise `REVIEWER_TIMEOUT`, or split work into smaller issues |
-| `its result was not valid` | The reviewer did not answer in [the format asked for](how-it-works.md#a-reviewer-of-your-own): see `reviewers/<pass>/<name>.json` in the run folder |
+| `its result was not valid` | The reviewer did not answer in [the format asked for](reviewers.md#a-reviewer-of-your-own): see `reviewers/<pass>/<name>.json` in the run folder |
 | `it changed the worktree` | Some reviewer of that pass left files or a commit. With a script of your own, write scratch files elsewhere |
 
 What the reviewer printed is in `runs/<run-id>/reviewers/<pass>/<name>.log`.

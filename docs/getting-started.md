@@ -1,5 +1,7 @@
 # Getting started
 
+New to the idea? Open the visual [guide](guide.html) in a browser first.
+
 Install the factory plugin, set a repository up, make it trust your test setup, and run a
 first issue. Every step has a command to check the result. Coming from an install in
 `<repo>/.factory`: read [migrating.md](migrating.md) first; `/factory:init` does the move.

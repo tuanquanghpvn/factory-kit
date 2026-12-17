@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>factory-kit: a visual guide</title>
+<style>
+:root{--bg:#fbfcfb;--ink:#17211d;--soft:#4c5a54;--line:#d5ddd9;--panel:#f0f4f2;
+--you:#fde9a9;--you-l:#a86505;--ai:#cfe3fd;--ai-l:#2359b5;--sc:#e1e6e4;--sc-l:#56635d;--link:#1d4fae}
+@media (prefers-color-scheme:dark){:root{--bg:#121816;--ink:#e6ece9;--soft:#a9b6b0;--line:#33403b;--panel:#1b2421;
+--you:#4d3a0c;--you-l:#e0ae49;--ai:#173457;--ai-l:#7fb0f5;--sc:#2b3532;--sc-l:#93a29b;--link:#8fb8f8}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1040px;margin:0 auto;padding:48px 20px 80px}
+h1{font-size:clamp(30px,5vw,44px);line-height:1.12;letter-spacing:-.02em;margin:0 0 14px;max-width:18em;text-wrap:balance}
+h2{font-size:26px;line-height:1.25;margin:72px 0 8px;letter-spacing:-.01em}
+h3{font-size:18px;margin:0 0 4px}
+p{max-width:68ch;margin:10px 0}a{color:var(--link)}
+.lead{font-size:20px;color:var(--soft)}
+code,pre{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.88em}
+code{background:var(--panel);padding:1px 5px;border-radius:4px}
+pre{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px;overflow-x:auto;line-height:1.7}
+.key{display:flex;flex-wrap:wrap;gap:8px;margin:20px 0 0;padding:0;list-style:none}
+.key li,.who{border-radius:99px;padding:2px 12px;font-size:15px;border-width:1.5px;border-style:solid}
+.you{background:var(--you);border-color:var(--you-l)}.ai{background:var(--ai);border-color:var(--ai-l)}.sc{background:var(--sc);border-color:var(--sc-l)}
+nav{margin-top:28px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:10px 0;display:flex;flex-wrap:wrap;gap:4px 20px;font-size:16px}
+.path{list-style:none;counter-reset:s;margin:22px 0 0;padding:0;display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.path li{counter-increment:s;border-width:1.5px;border-style:solid;border-radius:12px;padding:14px 16px 16px}
+.path h3::before{content:counter(s) ". "}
+.path p{margin:4px 0 0;font-size:16px;line-height:1.5}
+.path small{font-size:14px;color:var(--soft)}
+.scroll{overflow-x:auto;margin:18px 0}
+svg{display:block;min-width:820px;width:100%;height:auto}
+svg text{fill:var(--ink);font:14px system-ui,sans-serif;text-anchor:middle}
+svg .nt{font-weight:650;font-size:16px}
+svg .n rect{stroke-width:1.75}
+svg .n.you rect{fill:var(--you);stroke:var(--you-l)}svg .n.ai rect{fill:var(--ai);stroke:var(--ai-l)}svg .n.sc rect{fill:var(--sc);stroke:var(--sc-l)}
+svg .opt rect{stroke-dasharray:7 5}
+svg .e{fill:none;stroke:var(--soft);stroke-width:1.75}svg .lab{fill:var(--soft)}
+table{border-collapse:collapse;width:100%;font-size:16px}table.wide{min-width:600px}
+th,td{text-align:left;vertical-align:top;padding:9px 14px 9px 0;border-bottom:1px solid var(--line)}
+th{font-size:15px;color:var(--soft);font-weight:600}
+.loop{border:1.5px solid var(--ai-l);border-radius:12px;padding:10px 14px 14px;margin-top:10px}
+.loop>span{color:var(--soft)}
+.views{display:grid;grid-template-columns:repeat(3,1fr);gap:28px;margin-top:18px}.views p{margin:4px 0 0}
+dl{display:grid;grid-template-columns:max-content 1fr;gap:8px 24px;margin:18px 0}dt{font-weight:650}dd{margin:0;max-width:62ch}
+@media (max-width:760px){.path,.views{grid-template-columns:1fr}dl{grid-template-columns:1fr;gap:2px}dd{margin-bottom:12px}h2{margin-top:56px}}
+</style>
+</head>
+<body>
+<main>
+<h1>You describe the work. You review the result.</h1>
+<p class="lead">In between, factory-kit has Claude write the code on your own machine, checks it with scripts and a second Claude, and opens a draft pull request. It never merges.</p>
+<ul class="key" aria-label="Who does what: the colors on this page"><li class="you">You</li><li class="ai">AI</li><li class="sc">A script: the same answer every time</li></ul>
+<nav aria-label="On this page"><a href="#path">The path of an issue</a><a href="#build">Build and check</a><a href="#example">An example</a><a href="#bug">Bugs</a><a href="#yours">Your decisions</a><a href="#fit">Fit it to a project</a><a href="#ideas">The ideas behind it</a><a href="#words">Words</a><a href="#try">Try it</a></nav>
+
+<h2 id="path">The path of one issue</h2>
+<ol class="path">
+<li class="you"><h3>You describe it</h3><p>Type <code>/factory:new</code> and one sentence. Claude plans it with you and you approve the GitHub issue.</p></li>
+<li class="sc"><h3>A run takes it</h3><p>Because you typed <code>/factory:run 12</code>, or by itself when the loop is on. It works in a separate copy of your code.</p></li>
+<li class="ai"><h3>Claude writes the code</h3><p>With tests. It cannot push, merge or touch protected files.</p></li>
+<li class="sc"><h3>Scripts check it</h3><p>Types, lint, tests, size limits. They also prove that the new tests fail without the change.</p></li>
+<li class="ai"><h3>Fresh eyes read it</h3><p>Reviewers such as Codex, if you turned them on. Then always a verifier: a new Claude session that did not write the change.</p></li>
+<li class="you"><h3>You review the pull request</h3><p>Merge it, or comment and let the factory work on your comments.</p></li>
+</ol>
+
+<h2 id="build">How it builds and checks</h2>
+<p>Steps 3 to 5 repeat until everything is accepted. Each time, Claude gets exactly what was wrong.</p>
+<div class="scroll"><svg viewBox="0 0 1000 330" role="img" aria-labelledby="bt bd"><title id="bt">The build and check loop</title><desc id="bd">Claude writes code, then scripts check it, then optional reviewers read it, then the verifier judges it, then a draft pull request opens. Red checks, findings and rejections go back to Claude.</desc>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--soft)"/></marker></defs>
+<g class="n ai"><rect x="10" y="130" width="160" height="84" rx="10"/><text x="90" y="166" class="nt">Claude</text><text x="90" y="190">writes code</text></g><g class="n sc"><rect x="220" y="130" width="160" height="84" rx="10"/><text x="300" y="158" class="nt">Checks</text><text x="300" y="180">types, lint, tests,</text><text x="300" y="199">test proof</text></g><g class="n ai opt"><rect x="430" y="130" width="160" height="84" rx="10"/><text x="510" y="158" class="nt">Reviewers</text><text x="510" y="180">Codex, Claude, a script</text><text x="510" y="199">(optional)</text></g><g class="n ai"><rect x="640" y="130" width="160" height="84" rx="10"/><text x="720" y="166" class="nt">Verifier</text><text x="720" y="190">accepts or rejects</text></g><g class="n you"><rect x="850" y="130" width="140" height="84" rx="10"/><text x="920" y="166" class="nt">Draft PR</text><text x="920" y="190">yours to review</text></g>
+<path class="e" marker-end="url(#a)" d="M170 172H217"/><path class="e" marker-end="url(#a)" d="M380 172H427"/><path class="e" marker-end="url(#a)" d="M590 172H637"/><path class="e" marker-end="url(#a)" d="M800 172H847"/>
+<path class="e" marker-end="url(#a)" d="M510 130V62Q510 50 498 50H102Q90 50 90 62V127"/><text class="lab" x="300" y="38">findings: Claude fixes each one, or declines it with a reason</text>
+<path class="e" marker-end="url(#a)" d="M300 214V242Q300 254 288 254H132Q120 254 120 242V217"/><text class="lab" x="210" y="246">red</text>
+<path class="e" marker-end="url(#a)" d="M720 214V288Q720 300 708 300H72Q60 300 60 288V217"/><text class="lab" x="480" y="292">rejected: the reasons go back to Claude</text>
+</svg></div>
+<p>It cannot go on forever: at most 3 rounds of writing and checking, and at most 3 passes of the reviewers (you can change both). If the work is not accepted by then, <b>it comes back to you with a question</b>. The code is kept, you answer, and the same work continues.</p>
+
+<h2 id="example">An example</h2>
+<p>A made-up issue: “Show the total price in the cart”. Codex is turned on as reviewer.</p>
+<div class="scroll"><table><tr><th>Who</th><th>What happens</th></tr>
+<tr><td><span class="who ai">Claude</span></td><td>Writes the total and a test for it.</td></tr>
+<tr><td><span class="who sc">Checks</span></td><td>One test is red. Claude gets its output and fixes it. Now everything is green.</td></tr>
+<tr><td><span class="who ai">Codex</span></td><td>F1: the total is wrong when a discount is used. F2: the list should be sorted by name.</td></tr>
+<tr><td><span class="who ai">Claude</span></td><td>F1: fixed, with a commit. F2: declined, because the approved plan asks for the order in which things were added.</td></tr>
+<tr><td><span class="who sc">Checks</span></td><td>Green again.</td></tr>
+<tr><td><span class="who ai">Codex</span></td><td>Reads the change again: nothing new.</td></tr>
+<tr><td><span class="who ai">Verifier</span></td><td>Reads the change and judges both answers. Accepted.</td></tr>
+<tr><td><span class="who you">You</span></td><td>Get a draft pull request that says what changed, what to look at, and that F2 was declined and why.</td></tr></table></div>
+<p>An answer has to hold up: “fixed” counts only with a new commit, and “declined” only with a reason.</p>
+
+<h2 id="bug">A bug has one more stop</h2>
+<p>You cannot plan a fix before you know the cause. So the factory finds it first, and you approve it.</p>
+<ol class="path">
+<li class="ai"><h3>Claude investigates</h3><p>It writes a test that shows the bug and a report on the cause. It may not change the product’s code yet.</p></li>
+<li class="you"><h3>You approve the cause</h3><p>Read it on the issue. Comment if you want to steer the fix.</p></li>
+<li class="ai"><h3>Claude fixes it</h3><p>The test from step 1 is locked. From here it is the same as for a feature.</p></li>
+</ol>
+
+<h2 id="yours">What stays your decision</h2>
+<div class="scroll"><table><tr><th>You decide</th><th>Where</th></tr>
+<tr><td>What gets built</td><td>In <code>/factory:new</code>. If the approved text is edited afterwards, the factory refuses the issue</td></tr>
+<tr><td>Whether a bug’s cause is right</td><td>On the GitHub issue</td></tr>
+<tr><td>What to do when Claude is stuck</td><td>In Claude Code, in a terminal or on GitHub</td></tr>
+<tr><td>Whether the result is good enough</td><td>On the pull request. Only you merge</td></tr></table></div>
+<p>When 8 of these decisions wait for you, the factory starts nothing new. You can change that number.</p>
+
+<h2 id="fit">Fit it to a project</h2>
+<p>The path stays the same everywhere. What happens on it is up to each project.</p>
+<div class="scroll"><table class="wide"><tr><th>You want to</th><th>Set</th><th>Where</th></tr>
+<tr><td>Use your own checks</td><td><code>GATE_CMD_TEST="pnpm vitest run"</code> and others</td><td>Repository</td></tr>
+<tr><td>Protect more files</td><td><code>PROTECTED_GLOBS</code></td><td>Repository</td></tr>
+<tr><td>Allow more rounds</td><td><code>MAX_ROUNDS</code></td><td>Repository</td></tr>
+<tr><td>Have Codex review (your code goes to OpenAI)</td><td><code>REVIEWERS="codex"</code></td><td>Your machine</td></tr>
+<tr><td>Have a second Claude review, or both</td><td><code>REVIEWERS="claude"</code> or <code>"codex claude"</code></td><td>Your machine</td></tr>
+<tr><td>Limit the cost of one run, in US dollars</td><td><code>MAX_COST_PER_RUN</code> (does not count Codex)</td><td>Your machine</td></tr>
+<tr><td>Tell Claude your conventions</td><td>your own <code>prompts/feature-implement.md</code></td><td>Your machine</td></tr></table></div>
+<p><b>Repository</b> is <code>.factory/config.conf</code>, shared with your team. <b>Your machine</b> is the project’s folder in <code>~/.factory-hub/repos/</code>: its <code>config.conf</code>, and <code>prompts/</code> beside it.</p>
+
+<h2 id="ideas">The ideas behind it: harness, loop, graph</h2>
+<p>These are not three separate parts. They are three questions you can ask about every step.</p>
+<div class="views">
+<div><h3>Harness</h3><p>What does Claude get, and what may it do? A separate copy of the code, a list of allowed commands, a guard that blocks protected files, and a log of everything.</p></div>
+<div><h3>Loop</h3><p>What repeats, and when does it stop? Claude works, something independent judges it, and what was wrong goes back, up to a limit.</p></div>
+<div><h3>Graph</h3><p>Where can work go next? The path of an issue, with the points where a script or you open the gate.</p></div>
+</div>
+<p style="margin-top:28px">There are loops inside loops. The further out, the slower they turn:</p>
+<div class="loop"><b>Improve</b> <span>The history of runs shows what to change: <code>/factory:improve</code></span>
+<div class="loop"><b>Start by itself</b> <span>Every few minutes, look for work that is ready: <code>/factory:loop</code></span>
+<div class="loop"><b>Continue later</b> <span>Work that stopped goes on with your answer</span>
+<div class="loop"><b>Review</b> <span>Reviewers, the verifier and you judge the change</span>
+<div class="loop"><b>Check</b> <span>Scripts judge the code: green or red</span>
+<div class="loop"><b>Claude</b> <span>Read, edit, run, look at the result, again</span></div></div></div></div></div></div>
+
+<h2 id="words">Words you will meet</h2>
+<dl>
+<dt>Gates</dt><dd>Your project’s own checks: types, lint, tests, build.</dd>
+<dt>Verifier</dt><dd>A fresh Claude session that accepts or rejects the finished change. Always on.</dd>
+<dt>Reviewer</dt><dd>Someone who looks for problems before the verifier does: Codex, another Claude or your own script. Optional.</dd>
+<dt>Round</dt><dd>One turn of writing and checking.</dd>
+<dt>Hand-back</dt><dd>The factory stops, saves the work and asks you something.</dd>
+<dt>Worktree</dt><dd>The separate copy of your code in which one issue is built.</dd>
+<dt>Hub</dt><dd>The folder <code>~/.factory-hub</code> on your machine: settings, logs, history.</dd>
+</dl>
+
+<h2 id="try">Try it</h2>
+<p>In a terminal, once per machine:</p>
+<pre>claude plugin marketplace add tuanquanghpvn/factory-kit
+claude plugin install factory@factory-kit</pre>
+<p>Then in Claude Code, in your project’s folder:</p>
+<pre>/factory:init                              set the project up
+/factory:new add formatBytes with tests    plan it, approve the issue
+/factory:run 12                            build issue 12
+/factory:status                            what runs, and what needs you</pre>
+<p>Next: <a href="https://github.com/tuanquanghpvn/factory-kit/blob/main/docs/getting-started.md">Getting started</a>, <a href="https://github.com/tuanquanghpvn/factory-kit/blob/main/docs/workflow.md">Everyday work</a>, <a href="https://github.com/tuanquanghpvn/factory-kit/blob/main/docs/reviewers.md">Independent reviewers</a>, <a href="https://github.com/tuanquanghpvn/factory-kit/blob/main/docs/configuration.md">all settings</a>.</p>
+</main>
+</body>
+</html>
