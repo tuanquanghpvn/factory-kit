@@ -45,11 +45,9 @@ Answer in this order, leaving out what is empty:
    `8b` is the independent reviewers, when the repository has some.
 3. **The loop:** on or off in this repository; if on, paused or not (and why), its last
    check here and what it started, and the Claude cost of the last 24 hours against
-   `MAX_COST_PER_DAY`. If `.schedule.failing` is set, say first and plainly that the loop
-   is on but not running: no check since `no_check_since`, with `last_line` from its log,
-   and that `/factory:loop start` here installs it again. A repository whose last check
-   says `blocked by macOS`, or with a `macos_blocked` entry: the schedule cannot read it;
-   give the fix from that entry.
+   `MAX_COST_PER_DAY`. On here but `.runner` is null: say first and plainly that nothing
+   makes the checks, since the session that did is closed, and that `/factory:loop start`
+   runs it again. A last check that says `cannot read`: give the fix it names.
 4. **Stacked PRs and waiting issues**, when there are any: `factory-restack --dry-run`
    lists stacked PRs whose base moved or merged (the loop moves them; the human merges
    from the bottom of a stack up). A ready issue that never starts may wait for a task it

@@ -165,8 +165,8 @@ anything. Running its tests means running its code on your machine, so:
 The loop runs work without anyone at the machine, so it adds nothing that a run does not
 already allow: the same `ALLOWED_AUTHORS` checks on issues, labels and approvals, the same
 back-pressure, and limits of its own (`WATCH_MAX_ACTIVE`, `MAX_COST_PER_DAY`, a pause at a
-Claude usage limit). It is installed only by you (`factory loop start`) and runs as your
-user, with your `PATH`; `factory loop stop` stops it, `factory loop stop --all` (or
+Claude usage limit). It runs only in a session or terminal that you keep open, as your
+user; `factory loop stop` stops it, `factory loop stop --all` (or
 `factory stop`) stops and pauses it everywhere on the machine.
 
 ## What leaves your machine

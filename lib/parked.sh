@@ -179,12 +179,12 @@ def question_lines($command):
   (if .question | test("\\S") then
      (if .refused then "      what it asked before that (you may have answered it already):" else "      it asks:" end), (.question | quoted)
    else "      what it needs from you is in the hand-back comment on the issue" end),
-  "      answer: \($command) \(.issue) \"your answer\"";
+  "      answer: \($command) \(.issue)\(if .repo then " --repo \(.repo)" else "" end) \"your answer\"";
 '
 # questions_text < array of questions_json : the same as text.
 questions_text() {
   jq -r --arg c "$(fcmd factory-batch) answer" "$JQ_QUESTION"'
-    .[] | "#\(.issue)  \(.title | gsub("\\s+"; " "))  (\(.reason_category), run \(.run_id))", "      \(.url)", question_lines($c), ""'
+    .[] | "\(if .repo then .repo + " " else "" end)#\(.issue)  \(.title | gsub("\\s+"; " "))  (\(.reason_category), run \(.run_id))", "      \(.url)", question_lines($c), ""'
 }
 
 # look_for_questions SEEN [now] : sets QUESTIONS to questions_json; 0 when it has one. For

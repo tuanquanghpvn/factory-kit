@@ -142,29 +142,8 @@ factory_state_dir() { printf '%s\n' "$FACTORY_STATE_DIR"; }
 # How to tell the user to run a factory command: through the terminal command.
 fcmd() { printf 'factory %s' "${1#factory-}"; }
 
-# macos_private_folder PATH : the folder PATH is in, when macOS closes it to background
-# jobs such as the loop's LaunchAgent: Documents, Desktop, Downloads, iCloud Drive, cloud
-# storage, other disks. A job there gets no prompt, only "Operation not permitted" (TCC).
-macos_private_folder() {
-  local p="$1" h name d
-  h="$(cd "${HOME:-/nonexistent}" 2>/dev/null && pwd -P)" || return 1
-  for name in Documents Desktop Downloads "Library/Mobile Documents" Library/CloudStorage; do
-    d="$(cd "$h/$name" 2>/dev/null && pwd -P)" || d="$h/$name"
-    case "$p/" in
-      "$d/"*)
-        case "$name" in
-          "Library/Mobile Documents") echo "iCloud Drive" ;;
-          *) printf '%s/%s\n' '~' "$name" ;;   # as the human reads it
-        esac
-        return 0 ;;
-    esac
-  done
-  case "$p/" in /Volumes/*) echo "/Volumes (another disk)"; return 0 ;; esac
-  return 1
-}
-
 # install_hub_command : copy this kit's terminal command to $HUB_DIR/bin/factory, a path
-# that stays the same when the plugin updates (the loop's schedule runs it). Copied again
+# that stays the same when the plugin updates. Copied again
 # whenever it differs, so it is never older than the kit.
 install_hub_command() {
   local dst="$HUB_DIR/bin/factory"
@@ -1110,6 +1089,32 @@ usage_limit_reset() {
 watch_pause() {
   mkdir -p "$HUB_DIR/watch"
   printf '%s\n%s\n' "$1" "$2" > "$HUB_DIR/watch/paused-until"
+}
+
+# hub_repos : the repositories set up on this machine, "key<TAB>checkout" one per line.
+hub_repos() {
+  local d co
+  for d in "$HUB_DIR"/repos/*/; do
+    [ -f "$d/checkout" ] || continue
+    co="$(cat "$d/checkout")"; [ -d "$co/.git" ] || [ -f "$co/.git" ] || continue
+    printf '%s\t%s\n' "$(basename "$d")" "$co"
+  done
+}
+
+# loops_in KEY : whether the loop is on in that repository, as its config says now.
+loops_in() {
+  ( WATCH=false
+    for f in "$HUB_DIR/config.conf" "$HUB_DIR/repos/$1/config.conf"; do
+      # shellcheck source=/dev/null
+      [ ! -f "$f" ] || . "$f"
+    done
+    [ "$WATCH" = true ] ) >/dev/null 2>&1
+}
+
+# The one session or terminal of this machine that runs the loop (factory loop run) is named in
+# $HUB_DIR/watch/runner/: pid, and info (since when, seconds between checks, its folder).
+loop_runner() { # its pid, or 1 when none runs
+  local p; p="$(cat "$HUB_DIR/watch/runner/pid" 2>/dev/null)" && [ -n "$p" ] && pid_running "$p" && printf '%s\n' "$p"
 }
 
 # spent_last_day : US dollars of Claude calls by runs and code reviews that started in the

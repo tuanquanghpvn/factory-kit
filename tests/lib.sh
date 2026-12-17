@@ -33,6 +33,7 @@ setup() {
   W="$(mktemp -d)"
   export FAKE_GH_DIR="$W/gh" FAKE_CLAUDE_DIR="$W/claude"
   export FACTORY_HUB_DIR="${HUB_OVERRIDE:-$W/hub}"   # never the real ~/.factory-hub
+  export FACTORY_LAUNCH_AGENTS_DIR="$W/agents" FACTORY_LAUNCHCTL=true   # nor the real LaunchAgents
   mkdir -p "$FAKE_GH_DIR" "$FAKE_CLAUDE_DIR"; echo '[]' > "$FAKE_GH_DIR/issues.json"
   export PATH="$HERE/fake:$PATH0"   # from PATH0: a PATH that grows with every world slows each command
   # A superpowers plugin laid out like Claude Code's plugin cache.

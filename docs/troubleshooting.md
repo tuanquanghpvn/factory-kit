@@ -142,7 +142,7 @@ The PR's **Reviewers** section says why, and so does the run's log. The run went
 
 | Reason | What to do |
 |---|---|
-| `codex is not installed`, or a sign-in error | Install Codex, or run `codex login`, on the machine that builds. When only the loop does not find it, run `factory loop start` again in a shell that does: the loop keeps that shell's `PATH` |
+| `codex is not installed`, or a sign-in error | Install Codex, or run `codex login`, on the machine that builds. When only the loop does not find it, close the session that runs the loop and start it again from a shell that does: the loop has that session's `PATH` |
 | A usage limit | Wait for it to reset. No run waits for Codex |
 | `timed out after 30 min` | Raise `REVIEWER_TIMEOUT`, or split work into smaller issues |
 | `its result was not valid` | The reviewer did not answer in [the format asked for](configuration.md#a-reviewer-of-your-own): see `reviewers/<pass>/<name>.json` in the run folder |
@@ -237,24 +237,14 @@ version it uses on its first line.
 - **`idle` with ready issues**: they wait for a task they depend on (no pull request for it
   yet), or another run or machine holds them (their branch is on origin and nothing is
   saved here, or they are locked). `factory run N` says which one.
-- **`blocked by macOS`**, or `not inside a git repository` in `watch.log` though the
-  checkout is fine from a terminal: the checkout (or `WORKTREE_ROOT`) is in `~/Documents`,
-  `~/Desktop`, `~/Downloads`, iCloud Drive, a cloud storage folder or another disk. macOS
-  closes these to background jobs like the schedule and shows no prompt; the refusal is
-  in the system log (`kTCCServiceSystemPolicyDocumentsFolder`, "prompting is 'Deny'").
-  Move the checkout out, for example `mv ~/Documents/<repo> ~/code/`, then in the new
-  place `factory init --relink` and `factory loop start`; for `WORKTREE_ROOT`, set it in
-  the hub's `config.conf` to a folder outside. Full Disk Access for the program the
-  schedule runs also works, but opens every folder to it.
-- **No check for a long time** (`NOT RUNNING` in `factory loop status`, after three
-  intervals without a check): the schedule runs nothing, or its checks fail. Its last
-  line is shown. `factory: unknown command: watch` there means the schedule ran a
-  terminal command from an older kit: `factory loop start` copies this kit's again (with
-  4.0.0 itself: `/factory:init`). On macOS,
-  `launchctl print gui/$(id -u)/com.factory-kit.watch` shows the LaunchAgent, and
-  `~/.factory-hub/watch/launchd.log` its output. `command not found` there means `claude`,
-  `gh` or `node` moved since `factory loop start`: run it again from a terminal where they
-  work. A Mac that sleeps runs the missed check when it wakes.
+- **`cannot read` a checkout:** on macOS, the app that runs the loop (your terminal) may not
+  open that folder. Allow it in System Settings, Privacy & Security, Files and Folders, and
+  open the app again. If the checkout has moved, run `factory init --relink` in the new place.
+- **`NOT RUNNING`**: the loop is on, but the session or terminal that made the checks is
+  closed. `/factory:loop start` in Claude Code, or `factory loop run` in a terminal, starts it
+  again for every repository.
+- **No check for a long time** though it runs: the machine slept (the missed check comes when it
+  wakes), or a check fails: `~/.factory-hub/watch/watch.log` says why.
 
 ## A stacked PR was not moved
 
