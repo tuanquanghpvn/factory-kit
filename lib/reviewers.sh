@@ -1,6 +1,6 @@
 # shellcheck shell=bash
-# Independent reviewers: which ones a repository uses and where each comes from. Sourced at
-# the end of common.sh, never executed. Bash 3.2 compatible, like common.sh.
+# Independent reviewers: which ones a repository uses, where each comes from, and what they
+# found. Sourced at the end of common.sh, never executed. Bash 3.2 compatible, like common.sh.
 
 # reviewer_names : the names in REVIEWERS, one per line, as written (a * stays a *).
 reviewer_names() { awk '{ for (i = 1; i <= NF; i++) print $i }' <<<"$REVIEWERS"; }
@@ -44,4 +44,100 @@ reviewers_json() {
   reviewer_names | while IFS= read -r name; do
     jq -n --arg n "$name" --arg s "$(reviewer_source "$name" || true)" '{name: $n, source: (if $s == "" then null else $s end)}'
   done | jq -s -c .
+}
+
+# --- Findings --------------------------------------------------------------------------
+# The store is one JSON file per run; a missing file is an empty store. An array of
+#   {id, reviewer, pass, severity, introduced, path, line, title, body, evidence,
+#    asked, open, declines, answer}
+# asked: the agent has to answer it. open: an answer is due. answer: the latest one,
+# {status: "fixed"|"declined", text}, or null. Findings are never removed, so F1, F2, ...
+# run on over the whole run.
+
+# clean_text MAX < text : what another model wrote, as it is stored: scrubbed, sanitized,
+# without control characters, at most MAX characters. Scrubbed before the cut, so that no half
+# of a secret is left; cut before sanitize_agent_text, which drops a line that is too long.
+clean_text() {
+  LC_ALL=C tr -d '\000-\010\013-\037\177' | scrub_secrets | jq -Rrs --argjson max "$1" '.[:$max]' \
+    | sanitize_agent_text 2>/dev/null
+}
+
+# findings_read FILE : the findings in a reviewer's result (reviewers/findings.schema.json),
+# as one compact array with clean texts; the first 50. The result is plain JSON, or a reply
+# whose last fenced json block holds it. 1 when it does not follow the schema.
+findings_read() {
+  local json finding key
+  [ -f "$1" ] || return 1
+  if jq -e . "$1" >/dev/null 2>&1; then json="$(cat "$1")"
+  else json="$(awk '/^```json[[:space:]]*$/ { b = ""; f = 1; next } f && /^```[[:space:]]*$/ { last = b; f = 0; next } f { b = b $0 "\n" } END { printf "%s", last }' "$1")"
+  fi
+  jq -e -s 'def text: type == "string";
+    length == 1 and (.[0] | type == "object" and keys == ["findings"]) and (.[0].findings | type == "array" and all(.[];
+      type == "object" and keys == ["body", "introduced", "line", "new_evidence", "path", "repeats", "severity", "title"]
+      and (.severity | IN("critical", "important", "minor")) and (.introduced | type == "boolean")
+      and (.line | type == "number" and . == floor) and (.repeats | . == null or text)
+      and (.path | text) and (.title | text) and (.body | text) and (.new_evidence | text)))' <<<"$json" >/dev/null 2>&1 || return 1
+  # One text at a time, so the JSON stays valid. Title and path are one line.
+  jq -c '.findings[:50][] | (.title, .path) |= ([splits("\\s+")] | map(select(. != "")) | join(" "))' <<<"$json" | while IFS= read -r finding; do
+    for key in title:200 path:4000 body:4000 new_evidence:4000; do
+      finding="$(jq -c --arg k "${key%:*}" --arg v "$(jq -r --arg k "${key%:*}" '.[$k]' <<<"$finding" | clean_text "${key#*:}")" '.[$k] = $v' <<<"$finding")"
+    done
+    printf '%s\n' "$finding"
+  done | jq -s -c .
+}
+
+stored_findings() { if [ -e "$1" ]; then cat "$1"; else echo '[]'; fi; }
+
+# findings_merge STORE PASS REVIEWER < findings_read : adds what this reviewer found in this
+# pass. A repeat of a stored finding is never a new one: it opens that finding again when the
+# answer was "fixed", or when there is new evidence against the first "declined".
+findings_merge() {
+  { stored_findings "$1"; cat; } | jq -s --argjson pass "$2" --arg reviewer "$3" '
+    .[0] as $stored | reduce .[1][] as $new ($stored;
+      ($stored | map(.id == $new.repeats) | index(true)) as $i
+      | if $i == null then
+          ($new.introduced and $new.severity != "minor") as $asked
+          | . + [{id: "F\(length + 1)", reviewer: $reviewer, pass: $pass} + ($new | {severity, introduced, path, line, title, body})
+                 + {evidence: $new.new_evidence, asked: $asked, open: $asked, declines: 0, answer: null}]
+        elif .[$i].answer.status == "fixed" then .[$i] += {open: true, body: $new.body, evidence: $new.new_evidence}
+        elif .[$i].answer.status == "declined" and ($new.new_evidence | test("\\S")) and .[$i].declines < 2 then
+          .[$i] += {open: true, evidence: $new.new_evidence}
+        else . end)' > "$1.tmp" && mv "$1.tmp" "$1"
+}
+
+# findings_open STORE : the numbers of the findings that wait for an answer, one per line.
+findings_open() { stored_findings "$1" | jq -r '.[] | select(.open) | .id'; }
+
+# findings_answers STORE COMMITTED < reply : takes the agent's answers from its reply, lines
+# like "F1: fixed — what" or "F2: declined — why". The last line for a number wins, and a
+# later reply can change an answer. Not an answer: "declined" without a reason, and "fixed"
+# for an open finding when COMMITTED is 0 (this turn made no commit).
+findings_answers() {
+  local answers answer
+  answers="$(jq -Rrs -c '[split("\n")[] | rtrimstr("\r") | capture("^(?<id>F[0-9]+): (?<status>fixed|declined)(?<text> .*)?$")]
+      | group_by(.id)[] | last | .text |= ((. // "") | sub("^\\s*(—|–|-+)?\\s*"; ""))' \
+    | while IFS= read -r answer; do
+        jq -c --arg t "$(jq -r .text <<<"$answer" | clean_text 500)" '.text = $t' <<<"$answer"
+      done)"
+  [ -n "$answers" ] && [ -e "$1" ] || return 0
+  { stored_findings "$1"; printf '%s\n' "$answers"; } | jq -s --argjson committed "$2" '
+    reduce .[1:][] as $a (.[0]; map(
+      if .id != $a.id or (.asked | not) then .
+      elif $a.status == "fixed" and .open and $committed == 0 then .
+      elif $a.status == "declined" and $a.text == "" then .
+      else (if $a.status == "declined" and .open then .declines += 1 else . end)
+        | .open = false | .answer = ($a | {status, text}) end))' > "$1.tmp" && mv "$1.tmp" "$1"
+}
+
+# findings_md STORE : the findings as Markdown, for agents, reviewers and the verifier.
+findings_md() {
+  stored_findings "$1" | jq -r '
+    def place: if .path == "" then "" else " \(.path)\(if .line > 0 then ":\(.line)" else "" end)" end;
+    def answer_text: if .answer == null then "none" else .answer.status + (if .answer.text == "" then "" else " — " + .answer.text end) end;
+    (map(select(.asked)) | select(length > 0) | "## Findings to answer",
+      (.[] | "### \(.id) [\(.severity)]\(place) (\(.reviewer), pass \(.pass))", .title, .body,
+        (select(.evidence != "") | "New evidence: \(.evidence)"), "Answer so far: \(answer_text)")
+      | ., ""),
+    (map(select(.asked | not)) | select(length > 0) | "## Other findings (no answer needed)", "",
+      (.[] | "- \(.id) [\(.severity)]\(place) (\(.reviewer), pass \(.pass)\(if .introduced then "" else ", older problem" end)): \(.title)"))'
 }

@@ -1,0 +1,25 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["findings"],
+  "properties": {
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["severity", "introduced", "path", "line", "title", "body", "repeats", "new_evidence"],
+        "properties": {
+          "severity": { "type": "string", "enum": ["critical", "important", "minor"] },
+          "introduced": { "type": "boolean" },
+          "path": { "type": "string" },
+          "line": { "type": "integer" },
+          "title": { "type": "string" },
+          "body": { "type": "string" },
+          "repeats": { "type": ["string", "null"] },
+          "new_evidence": { "type": "string" }
+        }
+      }
+    }
+  }
+}
