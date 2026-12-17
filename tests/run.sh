@@ -6,7 +6,7 @@
 #                                       every two cores)
 #   bash tests/run.sh --shard 2/4       the second of four parts of about the same length, as in CI
 #   bash tests/run.sh --list            the names only (also with --shard)
-# Each suite starts with "# weight: N", the seconds it takes on CI's macOS runner; the parts
+# Each suite starts with "# weight: N", about the seconds it takes; CI's parts
 # and the order come from it.
 set -uo pipefail
 
