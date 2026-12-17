@@ -10,33 +10,27 @@ Claude check it, and you get a draft pull request to review.**
 factory-kit is a Claude Code plugin. It has no server of its own: the queue is your GitHub
 issues, and every issue is built in a separate copy of your code.
 
-```mermaid
-flowchart LR
-    A["<b>You</b><br/>describe the work,<br/>approve the issue"]:::you --> B["<b>Claude</b><br/>writes the code"]:::ai
-    B --> C["<b>Scripts</b><br/>types, lint, tests"]:::script
-    C -->|red| B
-    C -->|green| D["<b>Fresh eyes</b><br/>reviewers (optional)<br/>and a verifier"]:::ai
-    D -->|problems| B
-    D -->|accepted| E["<b>You</b><br/>review the draft PR<br/>and merge"]:::you
-    classDef you fill:#fde68a,stroke:#b45309,color:#111
-    classDef ai fill:#bfdbfe,stroke:#1d4ed8,color:#111
-    classDef script fill:#e5e7eb,stroke:#4b5563,color:#111
-```
+**[Open the visual guide](https://tuanquanghpvn.github.io/factory-kit/guide.html)**: the whole idea on one page, with pictures. Start there if this is
+new to you.
 
-- **It does not take the agent's word for it.** Scripts run your checks, and prove that new
-  tests fail without the change.
-- **It stops for your decisions.** For a bug, it first finds the cause and waits for your
-  approval. When it is stuck, it asks, and continues with your answer.
-- **You can add a second opinion.** Let Codex, another Claude or your own script
-  [review every change](docs/reviewers.md). Off by default, chosen per project.
-- **Merging is always yours.** The factory never merges.
+## How it works
 
-New to all this? Download this repository and open **[docs/guide.html](docs/guide.html)** in a
-browser: the whole idea on one page, with pictures. (GitHub shows only its source.)
+1. **You describe the work** with `/factory:new` and approve the GitHub issue it writes.
+2. **Claude writes the code**, in its own copy of your project.
+3. **Scripts check it:** types, lint, tests, and whether the new tests really fail without the change.
+4. **Fresh eyes read it:** [reviewers](docs/configuration.md#independent-reviewers) such as Codex if
+   you turned them on, then always a verifier, a Claude session that did not write the change.
+5. **You review the draft pull request** and merge it, or ask for changes.
+
+Whatever fails goes back to Claude, at most 3 rounds. When Claude is stuck it asks you, and
+continues with your answer. For a bug it first finds the cause and waits for your approval.
+
+The [guide](https://tuanquanghpvn.github.io/factory-kit/guide.html) draws all of this: the graph, the loops and the harness.
 
 ## Quick start
 
-You need macOS or Linux, `git`, `jq`, `node`, `gh` (signed in) and Claude Code (signed in).
+You need macOS or Linux, `git`, `jq`, `node`, `perl`, `gh` (signed in) and Claude Code (signed
+in).
 
 **1. Install the plugin**, once per machine, in a terminal:
 
@@ -55,7 +49,14 @@ anything:
 /factory:init
 ```
 
-**3. Build something small:**
+**3. Make the checks green.** The factory trusts only your project's own checks, so they must pass
+on your main branch first. `/factory:init` helps with that; `factory gates full` must end with
+`status=GREEN`. Commit the lockfile, and keep build output in `.gitignore`.
+
+**4. Protect your main branch** on GitHub (Settings → Rules): require a pull request and block
+force pushes. No rule of the factory is as strong.
+
+**5. Build something small:**
 
 ```text
 /factory:new add formatBytes with tests      plan it together, approve the issue
@@ -63,9 +64,10 @@ anything:
 /factory:status                              what runs, and what needs you
 ```
 
-Then review the draft pull request on GitHub. The long version, with a check after every step:
-[Getting started](docs/getting-started.md). Installed before 4.0? See
-[Migrating](docs/migrating.md).
+Then review the draft pull request on GitHub.
+
+**Update** with `claude plugin update factory@factory-kit`, then `/reload-plugins`. Your settings and
+history stay: they live in `~/.factory-hub`, not in the plugin.
 
 ## Commands
 
@@ -113,38 +115,16 @@ Secrets are scrubbed from what it posts to GitHub, and you can
 [limit what it spends](docs/running.md#budgets-and-claude-usage-limits). How this works, and
 its limits: [Security](docs/security.md).
 
-## Documentation
+## Look things up
 
-**Start here**
-
-| Read | To learn |
+| Page | When you need it |
 |---|---|
-| [Visual guide](docs/guide.html) | The whole idea on one page. Open it in a browser |
-| [Getting started](docs/getting-started.md) | Install, set a project up, first run, several machines, updates |
-| [Everyday work](docs/workflow.md) | A feature, a bug and a large feature, step by step |
-
-**Use it**
-
-| Read | To learn |
-|---|---|
-| [Running the factory](docs/running.md) | Runs, the loop, answering questions, stacked pull requests, budgets, stopping |
-| [Independent reviewers](docs/reviewers.md) | Codex, Claude or your own script as a second opinion |
-| [Configuration](docs/configuration.md) | Every setting, where data lives, changes for one project, teams |
-| [Read-only tools](docs/read-only-tools.md) | Let agents read Sentry, logs and metrics while they debug |
-| [Troubleshooting](docs/troubleshooting.md) | When an issue comes back or something does not start |
-
-**Understand it**
-
-| Read | To learn |
-|---|---|
-| [How it works](docs/how-it-works.md) | The basics and the words, then labels, the feature and bug flows, the checks |
-| [Issues and task contracts](docs/issues.md) | What an issue holds, how "done" is made checkable, tests that may change |
-| [Pull requests](docs/pull-requests.md) | What a factory pull request tells you, and how your comments are handled |
-| [History and improvement](docs/history-and-improvement.md) | The numbers, the logs, and improving from them |
+| [Configuration](docs/configuration.md) | Every setting, reviewers, read-only access to Sentry or logs, where data lives |
+| [Running](docs/running.md) | Labels, answering questions, the loop, stacked pull requests, budgets, stopping |
+| [Troubleshooting](docs/troubleshooting.md) | An issue came back, or something does not start |
 | [Security](docs/security.md) | The layers of protection and their limits |
 
-**Work on it:** [Development](docs/development.md), [Migrating](docs/migrating.md),
-[Changelog](CHANGELOG.md).
+Working on the kit itself: [Contributing](CONTRIBUTING.md), [Changelog](CHANGELOG.md).
 
 ## Contributing and security
 

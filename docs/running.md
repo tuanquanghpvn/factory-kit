@@ -1,19 +1,19 @@
 # Running the factory
 
-On the machine that builds, the factory runs issues in two ways: the ones you name, once,
-with `/factory:run 12 14`, or everything that is ready, by itself, with
-`/factory:loop start` until `/factory:loop stop`. Either way the work happens in
-background processes detached from any session, so you can keep working or close the
-session. What runs now and what needs you is `/factory:status`; the numbers over time are
-`/factory:improve` ([History and improvement](history-and-improvement.md)). Reviewing a
-pull request is [`/factory:code-review`](#code-review-factorycode-review).
+Name the issues to build, once, with `/factory:run 12 14`, or let the factory take whatever is
+ready with `/factory:loop start`. Either way the work runs in the background, apart from any
+session: keep working, or close it. `/factory:status` shows what runs and what needs you.
 
 ## Contents
 
+- [Labels](#labels)
+- [Issues and task contracts](#issues-and-task-contracts)
 - [From a Claude session: `/factory:run`](#from-a-claude-session-factoryrun)
 - [From a terminal: `factory loop`, `factory batch` and `factory run`](#from-a-terminal-factory-loop-factory-batch-and-factory-run)
 - [How a batch behaves](#how-a-batch-behaves)
 - [When an issue needs you: answering](#when-an-issue-needs-you-answering)
+- [Approving the cause of a bug](#approving-the-cause-of-a-bug)
+- [Asking for changes on a pull request](#asking-for-changes-on-a-pull-request)
 - [The loop: working by itself](#the-loop-working-by-itself)
 - [Dependent tasks and stacked pull requests](#dependent-tasks-and-stacked-pull-requests)
 - [Code review: `/factory:code-review`](#code-review-factorycode-review)
@@ -21,36 +21,78 @@ pull request is [`/factory:code-review`](#code-review-factorycode-review).
 - [Notifications](#notifications)
 - [Stopping](#stopping)
 - [Starting from inside a Claude session](#starting-from-inside-a-claude-session)
+- [History and improving](#history-and-improving)
+- [Several machines](#several-machines)
+
+## Labels
+
+An issue has exactly one state label at a time, plus `factory:feature` or `factory:bug`. You can
+steer the factory with them from GitHub, even on a phone: with the [loop](#the-loop-working-by-itself)
+on, the machine that builds picks them up by itself.
+
+| Label | Means | Set by |
+|---|---|---|
+| `factory:ready-to-implement` | Allowed to run: its next phase, or on from where it stopped | `/factory:new`, you, `factory batch answer`, or the runner at a usage limit |
+| `factory:in-progress` | A run holds this issue | the runner |
+| `factory:fix-review` | Bug: root cause posted, waiting for your approval | the runner, after the investigation |
+| `factory:awaiting-review` | Draft PR open, your turn | the runner, on success |
+| `factory:changes-requested` | You reviewed the PR; the factory addresses your comments | you (or `/factory:run`, when you ask) |
+| `factory:needs-info` | Handed back to you, with a comment saying why and what it needs from you. [Answer](#when-an-issue-needs-you-answering), and the same work continues | the runner, when it stops or cannot continue |
+| `factory:verified` (on the PR) | Passed the deterministic checks and the verifier | the runner |
+| `factory:review-requested` (on any PR) | Review this PR ([code review](#code-review-factorycode-review)); removed once the review is posted | you, or anyone in `ALLOWED_AUTHORS` |
+
+- **What waits for you holds back new work.** Draft PRs, root causes and open questions count; at
+  `MAX_REVIEW` (8) nothing new starts. Changes you asked for and issues you answered still run.
+- **An answer continues the work, a release starts over** ([answering](#when-an-issue-needs-you-answering)).
+- **The issue closes when you merge**, because the PR says `Closes #N`.
+
+## Issues and task contracts
+
+`/factory:new` writes the issue with you. A hash pins the approved text: an issue edited afterwards
+is refused, so change the plan and create it again.
+
+**The task contract** is the checkable part, in a plan document of the repository
+(`docs/plans/<workstream>.md`). The format is
+[software-factory's](https://github.com/PaddyMc/software-factory):
+
+```yaml
+- id: export-t01
+  goal: "CSV export of the reports table"
+  spec_refs: ["docs/specs/export.md#csv"]
+  depends_on: []
+  non_goals: ["Excel export"]
+  acceptance:
+    - "GET /reports.csv returns text/csv with a header row"
+  verification: ["npm test -- test/export.test.ts"]
+  risk: low
+```
+
+These eight keys are required; `scope`, `invariants` and `edge_cases` are optional.
+`factory plan validate` checks them, and refuses a verification command that reaches outside the
+worktree (`gh`, `git push`, `curl`, `ssh`, `sudo`...). In a run:
+
+- the agent and the verifier are bound by the goal, the acceptance criteria and the non-goals;
+- the runner runs each `verification` command itself, after green gates, and needs exit 0;
+- `depends_on` decides the order ([stacked pull requests](#dependent-tasks-and-stacked-pull-requests)).
+
+**Existing tests that may change.** A run may add tests, never change, rename or delete an existing
+one, because agents like to change assertions to match wrong code. Where the work must change some,
+the issue lists them with the reason, and you approve that list with the rest:
+
+```markdown
+- `src/api/legacy.test.ts`: delete, covers only the removed legacy API
+- `test/config.test.ts`: the expected default page size goes from 10 to 20
+```
+
+Only those files open up, only for the agent that writes the code, and only as far as the reason
+goes; the verifier checks that, and the PR lists them. Without such a line the agent stops and asks,
+and your [answer](#when-an-issue-needs-you-answering) can allow it.
+
+**The templates** (`templates/issue-feature.md`, `issue-bug.md`, `bug-report.md`) decide the layout,
+and a repository can [override](configuration.md#per-repository-overrides) them. `{{HANDOFF}}`,
+`{{SPEC}}` and `{{PLAN}}`, or `{{BUG_REPORT}}`, must each stay once on a line of their own.
 
 ## From a Claude session: `/factory:run`
-
-```mermaid
-sequenceDiagram
-    actor U as You
-    participant C as Claude session<br/>(/factory:run)
-    participant B as factory-batch<br/>(background)
-    participant R as factory-run<br/>(one worktree per issue)
-    participant G as GitHub
-
-    U->>C: /factory:run 12 14
-    C->>R: --dry-run each issue (hash, author, label)
-    C->>B: factory-batch start 12 14
-    B-->>C: batch id, returns at once
-    C->>B: factory-batch wait --question (background command)
-    loop each issue, or K in parallel
-        B->>R: factory-run N
-        R->>G: claim, branch, draft PR or root cause
-        R-->>B: result (run.json)
-    end
-    opt an issue needs you
-        B-->>C: its question (wait returns, the batch works on)
-        C-->>U: asks you
-        U->>C: your answer
-        C->>B: factory-batch answer N: comment, label, next in the queue
-    end
-    B-->>C: batch done (wait returns)
-    C-->>U: PRs to review, root causes to approve, issues handed back
-```
 
 The session checks the issues, starts the batch, [asks you](#when-an-issue-needs-you-answering)
 when an issue needs you, and summarizes the results when the batch ends. If you close the
@@ -71,7 +113,7 @@ Progress is `/factory:status` ("how is it going?", "what is 12 doing?"): the run
 for each issue, 3 worktree, 4 claim, 5 and 6 bug investigation and its checks, 7
 implementer or fixer, 8 deterministic checks, 9 fresh verifier, 10 draft PR. The number
 after the dot is the round (`8.2` = checks, round 2). With
-[independent reviewers](reviewers.md), `8b.2 reviewers (pass 1/3)`
+[independent reviewers](configuration.md#independent-reviewers), `8b.2 reviewers (pass 1/3)`
 comes between checks and verifier.
 
 ## From a terminal: `factory loop`, `factory batch` and `factory run`
@@ -197,6 +239,40 @@ off here. Both take `--seen RUN_ID` (repeatable) for questions you know already,
 `--timeout S`. They see a new question within seconds; one whose label arrived late on
 GitHub, within about a minute.
 
+## Approving the cause of a bug
+
+A bug has two phases with a stop between them. First the factory writes a regression test that
+fails on the code as it is, finds the cause, and posts it on the issue (`factory:fix-review`). It
+changes no product code in this phase. Then it waits for you:
+
+- **Approve:** put `factory:ready-to-implement` back. Someone in `ALLOWED_AUTHORS` must do it,
+  after the cause was posted.
+- **Steer the fix:** comment on the issue first. Comments by `ALLOWED_AUTHORS` reach the fixer and
+  rank above the report.
+- **Reject:** close the issue, or `factory release N --to info`.
+
+The fix then runs with the regression test locked. `BUG_FIX_REVIEW=auto` skips the stop for every
+bug; the PR then says that no human reviewed the cause. A bug that cannot be reproduced comes back
+to you with what was tried and what is missing.
+
+## Asking for changes on a pull request
+
+1. **Review on GitHub:** a review, inline comments or plain comments on the PR.
+2. **Start it:** "address the comments on 57" to `/factory:run`, `factory batch review 57`, or the
+   label `factory:changes-requested` on the issue. Only someone in `ALLOWED_AUTHORS` can.
+3. **The factory works on every comment** written since it last handed the PR over: it fixes it, or
+   declines it with a reason. The checks and a fresh verifier then look at the whole PR.
+4. **It pushes to the same branch**, never by force, answers each comment on the PR and brings the
+   description up to date. Commits you pushed yourself stay.
+
+By default every reviewer's comments count; on a public repository only collaborators'.
+`REVIEW_COMMENTS_FROM` and `REVIEW_BOTS` change that. Not happy yet? Comment again and put the label
+back.
+
+The PR's description says what changed and why, what to check before you merge, and how it was
+checked. The part between the `factory-summary` markers is rewritten each time; your edits outside
+them stay.
+
 ## The loop: working by itself
 
 `/factory:loop start` (or `factory loop start` in a repository) lets the machine that
@@ -206,18 +282,6 @@ and review what comes back. `/factory:loop stop` (or `factory loop stop`) stops 
 repository: what runs now finishes, or with `--now` is stopped and handed back. On its
 first start on a machine, `/factory:loop` offers [budgets](#budgets-and-claude-usage-limits)
 and [phone notifications](#notifications).
-
-```mermaid
-flowchart LR
-    T["every 5 min<br/>factory loop tick"] --> P{"paused, or over<br/>MAX_COST_PER_DAY?"}
-    P -->|yes| Z["start nothing"]
-    P -->|no| R["each repository that loops"]
-    R --> CR["PRs labeled factory:review-requested<br/>by ALLOWED_AUTHORS: code review"]
-    R --> RS["stacked PRs whose base moved or merged:<br/>factory restack"]
-    RS --> Q{"review changes or answered issues,<br/>or new ready issues not waiting for a dependency<br/>and decisions waiting < MAX_REVIEW?<br/>free slot (WATCH_MAX_ACTIVE)?"}
-    Q -->|yes| B["factory batch start --all"]
-    Q -->|no| W["wait for the next check"]
-```
 
 - **A schedule, not a daemon.** On macOS a LaunchAgent
   (`~/Library/LaunchAgents/com.factory-kit.watch.plist`) runs `factory loop tick` every
@@ -344,7 +408,7 @@ body). It counts toward the daily budget.
 - The figures are what Claude Code reports. With a subscription they are what the same use
   would cost on the API, not a bill: still the right measure of how much of the plan the
   factory takes.
-- **[Independent reviewers](reviewers.md) make a run cost more**:
+- **[Independent reviewers](configuration.md#independent-reviewers) make a run cost more**:
   each pass is one more call per reviewer, and answering findings one more turn of the agent.
   Claude's share counts in both budgets. What Codex uses does not: look at your OpenAI account.
 
@@ -411,3 +475,42 @@ If that ever stops working (for example a new marker in a future Claude Code ver
 Claude Code check before the claim catches it: nothing is claimed and the reason is shown.
 Then start the batch from a terminal with `factory batch start ...`, and
 keep using the Claude session for everything else: `/factory:status` only reads files.
+
+## History and improving
+
+Every run writes its logs, the full transcript of each Claude session and a `run.json` into the
+[hub](configuration.md#where-everything-lives), and `factory history` reads them:
+
+```bash
+factory history list --last 20   # one line per run: outcome, reason, rounds, cost
+factory history show <run-id>    # run.json and the files of that run
+factory history stats            # the report; --since 2026-11-01, --json, --hub (every repository)
+factory history sync             # what happened on GitHub since; every run does it (AUTO_SYNC)
+factory history share DIR        # a copy to send: numbers only, or --with-text
+factory history prune --orphans  # data and worktrees nothing uses any more (it only lists them)
+```
+
+To read a transcript:
+
+```bash
+gzip -dc ~/.factory-hub/repos/<owner__repo>/runs/<run-id>/implementer-1.stream.jsonl.gz \
+  | jq -c 'select(.type == "assistant") | .message.content[]'
+```
+
+After `RUN_RETENTION_DAYS` (90) an old run keeps only its `run.json`.
+
+**`/factory:improve`**, about once a month or after 10 to 20 issues, looks for what costs you most
+time: reverted or reworked PRs, rejected causes, hand-backs, expensive rounds, denied tools. It
+proposes each change with the runs behind it, applies only what you approve, and writes it in
+`decisions.md` so that the next time it can check whether it worked. `/factory:improve kit` does the
+same for the kit itself, from what several repositories have in common.
+
+## Several machines
+
+Plan on one machine and build on another: GitHub is the only link, since the issue carries the
+whole spec and plan. Install the plugin and run `/factory:init` on both.
+
+- With different GitHub accounts, list both in `ALLOWED_AUTHORS` on the machine that builds.
+- Each machine has its own hub, so grant read-only tools where the factory runs. Gates and limits in
+  `.factory/config.conf` come with the repository; pull before the first run.
+- `/factory:loop start` on the machine that builds: labeling an issue is then all it takes.

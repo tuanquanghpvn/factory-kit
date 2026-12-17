@@ -35,8 +35,7 @@ factory history show <run-id>        # run.json and the run's files
 
 The run folder `~/.factory-hub/repos/<owner__repo>/runs/<run-id>/` has the prompts, the
 transcript of each Claude call, the gates and prove-test logs, the regression test result, the feedback
-between rounds, and for bugs the guidance taken from your comments. The reason categories
-are listed in [history-and-improvement.md](history-and-improvement.md#what-each-run-records).
+between rounds, and for bugs the guidance taken from your comments.
 
 Common reasons. "Continue" means: `/factory:run` or `factory batch answer N "..."`, or a
 comment on the issue (where one is needed) and then `factory:ready-to-implement` put back.
@@ -100,7 +99,7 @@ Then `/factory:run 42`.
 
 A log line `denied tool calls` means an agent needed a command it is not allowed to run.
 For read access to a production system, use `/factory:init`
-([read-only tools](read-only-tools.md)). For an ordinary working command (a build tool,
+([read-only tools](configuration.md#read-only-tools)). For an ordinary working command (a build tool,
 for example), copy the kit's `settings/implementer.json` (`factory status --paths` prints
 the kit) to `settings/` in the repository's data folder and widen it there. `/factory:improve` points these out from the history.
 
@@ -146,7 +145,7 @@ The PR's **Reviewers** section says why, and so does the run's log. The run went
 | `codex is not installed`, or a sign-in error | Install Codex, or run `codex login`, on the machine that builds. When only the loop does not find it, run `factory loop start` again in a shell that does: the loop keeps that shell's `PATH` |
 | A usage limit | Wait for it to reset. No run waits for Codex |
 | `timed out after 30 min` | Raise `REVIEWER_TIMEOUT`, or split work into smaller issues |
-| `its result was not valid` | The reviewer did not answer in [the format asked for](reviewers.md#a-reviewer-of-your-own): see `reviewers/<pass>/<name>.json` in the run folder |
+| `its result was not valid` | The reviewer did not answer in [the format asked for](configuration.md#a-reviewer-of-your-own): see `reviewers/<pass>/<name>.json` in the run folder |
 | `it changed the worktree` | Some reviewer of that pass left files or a commit. With a script of your own, write scratch files elsewhere |
 
 What the reviewer printed is in `runs/<run-id>/reviewers/<pass>/<name>.log`.
@@ -172,7 +171,6 @@ What the reviewer printed is in `runs/<run-id>/reviewers/<pass>/<name>.log`.
 | `... is registered at <path>` | Another clone of the same repository is set up on this machine. Work from that one, or run `factory init --relink` here to move the registration (the other clone then stops working with the factory). Linked worktrees of the registered checkout always work |
 | `has no usable 'origin' remote` | The factory names a repository's data after its `origin` remote (`owner__repo`): add it with `git remote add origin ...` |
 | `not inside a git repository` | Run the command from inside a checkout |
-| `an install from before the plugin is in <repo>/.factory` | Run `/factory:init`, which moves it ([migrating.md](migrating.md)) |
 
 ## The factory commands are missing in Claude Code
 
@@ -184,8 +182,6 @@ What the reviewer printed is in `runs/<run-id>/reviewers/<pass>/<name>.log`.
   start a new one.
 - `/plugin` opens Claude Code's plugin panel; its **Errors** tab names anything that failed
   to load.
-- Commands from before the plugin (`/factory-new`, ...) are gone after the
-  [migration](migrating.md); the plugin's are `/factory:new`, `/factory:run`, ...
 
 ## The terminal command cannot find the plugin
 
@@ -196,9 +192,6 @@ plugin:
   `~/.claude/plugins/installed_plugins.json` (or under `CLAUDE_CONFIG_DIR`). If you moved
   Claude Code's folder, set `CLAUDE_CONFIG_DIR` in the shell too.
 - For a development clone, point it there: `FACTORY_KIT_DIR=~/src/factory-kit factory ...`.
-- After the move to `factory@factory-kit` (2.0.0): the copy in `~/.factory-hub/bin` from
-  1.x looks only for the old install id. Run `/factory:init` once in Claude Code to
-  refresh it ([migrating](migrating.md#from-factory-template-to-factory-kit-200)).
 - `factory` itself is missing: `/factory:init` (or `factory init`) copies it to
   `~/.factory-hub/bin`; add that folder to `PATH` in your shell profile.
 

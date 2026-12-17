@@ -622,7 +622,9 @@ if [ "$RESUME_BUILD" -eq 1 ]; then
     || refuse_resume "The approved content is not the one this work was built from. To build the new one, start over: \`$(fcmd factory-release) $ISSUE --to ready\`." content_changed
   case "$PARKED_REASON" in agent_blocked*)
     # It would only ask again. An answer from before its last question does not count.
-    issue_answers "$RUN_DIR/issue.json" "$PARKED_RUN" "$PARKED_AT" | jq -e 'any(.kind == "answer")' >/dev/null \
+    # Nor does one that GitHub's times, in whole seconds, put together with that question.
+    issue_answers "$RUN_DIR/issue.json" "$PARKED_RUN" "$PARKED_AT" \
+      | jq -e '.[(map(.kind == "question") | rindex(true)) // 0:] | any(.kind == "answer")' >/dev/null \
       || refuse_resume "The agent stopped with a question, and nobody in \`ALLOWED_AUTHORS\` has answered it since.$LEFT_OUT Answer in a comment on this issue, then put \`$LABEL_READY\` back. To start over: \`$(fcmd factory-release) $ISSUE --to ready\`." no_answer ;;
   esac
 fi
@@ -1221,7 +1223,7 @@ HOOK="$KIT/hooks/guard.sh"
 # development copy loaded with `claude --plugin-dir`.
 for role in implementer verifier; do
   render "$(kit_file "settings/$role.json")" "GATES=$GATES" "HOOK=$HOOK" \
-    | jq '.enabledPlugins = ((.enabledPlugins // {}) + {"factory@factory-kit": false, "factory@factory-template": false, "factory@inline": false})' \
+    | jq '.enabledPlugins = ((.enabledPlugins // {}) + {"factory@factory-kit": false, "factory@inline": false})' \
     > "$RUN_DIR/$role-settings.json"
   jq empty "$RUN_DIR/$role-settings.json" || die "could not render $role settings"
 done
