@@ -8,10 +8,12 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 
 ### Breaking
 
-- **Moving an install from before the plugin** (0.x, a `.factory` folder with the kit in each
-  repository): `factory init --migrate`, `install.sh`, and the install id from before 2.0.0
-  (`factory@factory-template`). Who still has one updates to 4.1.0 first.
-- `--yes` of `factory history prune --orphans`: it only deleted exports of those old installs.
+- **An install from before the plugin can no longer be moved** (0.x, a `.factory` folder with the
+  kit in each repository). Gone are `factory init --migrate`, `install.sh`,
+  and the install id from before 2.0.0 (`factory@factory-template`). Who still has one updates to
+  4.1.0 first.
+- `factory history prune --orphans` has no `--yes` any more: it only deleted exports of those old
+  installs.
 
 ### Added
 

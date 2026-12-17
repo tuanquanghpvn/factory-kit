@@ -73,7 +73,7 @@ setup; run ask-dirty; say_on 1 "Half up."; ready_again 1; run ask-dirty
 check "uncommitted changes survive" '[ "$RC" -eq 0 ] && [ -e "$FAKE_CLAUDE_DIR/draft-seen" ]'
 setup; run ask-dirty; git worktree remove --force "$WTD/feat-1"; say_on 1 "Half up."; ready_again 1; run ask-dirty
 check "a deleted worktree is made again; the log and the prompt say what was lost" '[ "$RC" -eq 0 ] && grep -q "uncommitted changes are lost" <<<"$OUT" && grep -q "uncommitted changes are lost" "$FAKE_CLAUDE_DIR/implementer-2.prompt"'
-setup; run ask-twice; F1="$(. "$ST/parked/1/state.env"; echo "$FIRST_AT")"; say_on 1 "Half up."; ready_again 1; run ask-twice
+setup; run ask-twice; F1="$(. "$ST/parked/1/state.env"; echo "$FIRST_AT")"; next_second; say_on 1 "Half up."; ready_again 1; run ask-twice
 check "stopped twice: the first hand-back's time is kept" '[ "$RC" -eq 6 ] && (. "$ST/parked/1/state.env"; [ "$FIRST_AT" = "$F1" ] && [ "$PARKED_AT" != "$F1" ])'
 say_on 1 "Yes, for negatives too."; ready_again 1; run ask-twice
 check "the second resume has both answers" '[ "$RC" -eq 0 ] && grep -q "Half up\." "$(last_run_dir)/guidance.md" && grep -q "negatives too" "$(last_run_dir)/guidance.md"'
