@@ -4,6 +4,30 @@ All notable changes, newest first. Versions follow [semver](https://semver.org/)
 version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 `factory--v<version>`.
 
+## Unreleased
+
+### Breaking
+
+- **The loop runs in a Claude session, not on a schedule.** The LaunchAgent on macOS and the cron
+  line elsewhere are gone, so the loop works while a session (or `factory loop run` in a
+  terminal) is open. After updating, run `/factory:loop start` once: it removes the old
+  schedule; a cron line you remove yourself, with `crontab -e`.
+- `factory loop start` only turns the loop on in a repository; `factory loop run` makes the
+  checks, and takes `--interval`. `factory loop status --json` has `runner` instead of
+  `schedule`, and no `macos_blocked`.
+
+### Added
+
+- **One session looks after every repository.** `/factory:loop start` in a second repository adds
+  it to the session that runs already. That session asks the questions of all of them, and
+  sends your answer to the right one (`factory loop wait`, `factory batch answer N --repo
+  owner__repo`).
+
+### Fixed
+
+- The loop works for a checkout in Documents, Desktop or Downloads on macOS, which a schedule may
+  not read.
+
 ## 5.0.0 - 2026-12-17
 
 ### Breaking

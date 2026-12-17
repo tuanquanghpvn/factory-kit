@@ -119,10 +119,11 @@ comes between checks and verifier.
 ## From a terminal: `factory loop`, `factory batch` and `factory run`
 
 ```bash
-factory loop start                    # work by itself in this repository (what is ready runs now)
+factory loop start                    # the loop is on in this repository
+factory loop run                      # make the checks, for every repository where it is on
 factory loop stop [--now] [--all]     # stop here (running issues finish, or --now); --all: everywhere
-factory loop status                   # on or off, paused, the last check
-factory loop wait                     # block until an issue needs you, or the loop is off here
+factory loop status                   # on or off, who runs it, paused, the last check
+factory loop wait                     # block until an issue needs you, in any of them
 
 factory batch start --all             # one pass: every ready issue, one at a time, then it stops
 factory batch start 12 14 --parallel 2
@@ -234,8 +235,9 @@ only does what was left, the labels and the cleanup, without an agent. What you 
 issue by then is not in that PR: ask for it there, and put `factory:changes-requested` on the issue.
 
 To hear about questions in a script or another session: `factory batch wait --question`
-returns when one waits or the batch ends, `factory loop wait` when one waits or the loop is
-off here. Both take `--seen RUN_ID` (repeatable) for questions you know already, and
+returns when one waits or the batch ends, `factory loop wait` when one waits in a
+repository where the loop is on, or it is off everywhere (`factory batch answer 12 --repo
+owner__repo` answers there). Both take `--seen RUN_ID` (repeatable) for questions you know already, and
 `--timeout S`. They see a new question within seconds; one whose label arrived late on
 GitHub, within about a minute.
 
@@ -275,30 +277,25 @@ them stay.
 
 ## The loop: working by itself
 
-`/factory:loop start` (or `factory loop start` in a repository) lets the machine that
-builds work without anyone starting each run: it runs what is ready right away, then
-checks every few minutes. You label issues and PRs from anywhere, GitHub's app included,
-and review what comes back. `/factory:loop stop` (or `factory loop stop`) stops it in this
-repository: what runs now finishes, or with `--now` is stopped and handed back. On its
-first start on a machine, `/factory:loop` offers [budgets](#budgets-and-claude-usage-limits)
-and [phone notifications](#notifications).
+`/factory:loop start` lets one open Claude session work without anyone starting each run: it
+runs what is ready right away, then checks every few minutes. You label issues and PRs from
+anywhere, GitHub's app included, and review what comes back. `/factory:loop stop` stops it in
+this repository: what runs now finishes, or is stopped and handed back. On its first start on
+a machine, `/factory:loop` offers [budgets](#budgets-and-claude-usage-limits) and
+[phone notifications](#notifications).
 
-- **A schedule, not a daemon.** On macOS a LaunchAgent
-  (`~/Library/LaunchAgents/com.factory-kit.watch.plist`) runs `factory loop tick` every
-  `WATCH_INTERVAL` seconds (300); a check that finds nothing to do takes a few seconds.
-  Elsewhere `factory loop start` prints a cron line to add. The schedule calls the
-  terminal command in `~/.factory-hub/bin/`, so a plugin update does not break it, with
-  the `PATH` of the shell that turned it on: run `factory loop start` again if `claude`,
-  `gh` or `node` move.
-- **On macOS, keep the checkout out of Documents, Desktop, Downloads and iCloud Drive.**
-  macOS closes those folders (and cloud storage folders and other disks) to background
-  jobs without asking: a terminal can read the checkout, the schedule cannot.
-  `factory loop start` warns, and the last check says `blocked by macOS`
+- **One session for every repository.** Turn the loop on in each repository with
+  `/factory:loop start` there (`WATCH=true` in its config). The first session that does makes
+  the checks for all of them; in another repository the command only adds that repository.
+- **The session must stay open.** Closing it, or the machine sleeping, ends or delays the
+  checks; issues that run finish and open their PRs. `/factory:loop start` in any of the
+  repositories starts it again. No check needs Claude: a script in the session's background
+  makes them, every `WATCH_INTERVAL` seconds (300), and one without work takes a few seconds.
+- **Without Claude Code open:** `factory loop start` in each repository, then
+  `factory loop run` in a terminal that stays open. Questions then wait on their issues.
+- **On macOS** the session reads what its app may read. For a checkout in Documents, Desktop or
+  Downloads, allow the terminal app when macOS asks
   ([troubleshooting](troubleshooting.md#the-loop-does-not-start-anything)).
-- **Per repository.** Only repositories where the loop was started are touched (`WATCH=true`
-  in their config, set by `factory loop start`). `factory loop stop` stops it in one; the
-  schedule goes with the last one. `factory loop stop --all` stops every repository and
-  every run on the machine.
 - **What it does, in order:** code reviews requested with the
   `factory:review-requested` label (applied by someone in `ALLOWED_AUTHORS`); when no batch
   runs, [`factory restack`](#dependent-tasks-and-stacked-pull-requests) for stacked PRs
@@ -306,16 +303,15 @@ and [phone notifications](#notifications).
   work that is ready again, then new ready issues whose dependencies allow it. Everything a
   batch does applies, back-pressure included. A ready issue that another machine has
   claimed (its branch is on origin, and nothing is saved here) is left alone.
-- **Questions:** the session that ran `/factory:loop start` keeps listening and
-  [asks you](#when-an-issue-needs-you-answering) when an issue stops. Closing it changes
-  nothing for the loop: questions wait on their issues, and an answer on GitHub is picked
-  up at the next check.
+- **Questions:** the session [asks you](#when-an-issue-needs-you-answering) when an issue
+  stops, in whichever of the repositories, and sends your answer there. An answer on GitHub
+  is picked up at the next check.
 - **What holds it back:** `MAX_REVIEW` (it waits for you to review and answer; review
   changes and answered issues still run), `WATCH_MAX_ACTIVE`
   batches and reviews already running on this machine (1 by default, all repositories
   together), `MAX_COST_PER_DAY`, a Claude usage limit, and `factory loop pause`.
 - **Where to look:** `/factory:status` shows the loop, or `factory loop status`
-  (`--json`): the schedule, a pause and its reason, the cost of the last 24 hours, and
+  (`--json`): where it runs, a pause and its reason, the cost of the last 24 hours, and
   the last check per repository. Its log is `~/.factory-hub/watch/watch.log`.
 
 ## Dependent tasks and stacked pull requests

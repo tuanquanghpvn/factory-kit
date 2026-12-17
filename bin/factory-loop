@@ -1,25 +1,31 @@
 #!/usr/bin/env bash
 # factory-loop - let the factory work by itself in this repository, or stop it.
 #
-#   factory loop start [--interval S]   loop in this repository: start what is ready now,
-#                                       then check every S seconds (default WATCH_INTERVAL)
-#   factory loop stop [--now] [--all]   stop looping here; what runs finishes (--now: stopped
+#   factory loop start                  the loop is on in this repository
+#   factory loop run [--interval S]     make the checks, of every repository where the loop is on:
+#                                       now, then every S seconds (default WATCH_INTERVAL), until
+#                                       it is off everywhere. Once per machine; it needs this
+#                                       terminal or session open
+#   factory loop stop [--now] [--all]   off here; what runs finishes (--now: stopped
 #                                       and handed back). --all: every repository, every run
-#   factory loop status [--json]        on or off, paused, the last check, cost of the day
-#   factory loop wait [--timeout S] [--seen RUN_ID]...
+#   factory loop status [--json]        on or off, who runs it, paused, the last check, cost of the day
+#   factory loop wait [--json] [--timeout S] [--seen RUN_ID]...
 #                                       block until an issue waits for your answer (other than
-#                                       the runs you name), or until the loop is off here
+#                                       the runs you name) in a repository where the loop is on,
+#                                       or until it is off everywhere
 #   factory loop pause [MINUTES]        start nothing new for a while (every repository)
 #   factory loop resume
 #
-# Each check, in every repository that loops: code reviews requested with the
+# /factory:loop start in a Claude session does the first two and `wait`: one session looks after
+# every repository. Closing it ends the checks; issues that run finish.
+#
+# Each check, in every repository where the loop is on: code reviews requested with the
 # factory:review-requested label, stacked PRs moved onto what they build on (restack), then
 # a batch: review changes first, then saved work that is ready again, then new ready issues
 # whose dependencies allow it. It starts nothing new while the decisions waiting for you
 # reach MAX_REVIEW, and nothing while WATCH_MAX_ACTIVE jobs run on this machine, past
 # MAX_COST_PER_DAY, or while paused; a Claude usage limit pauses it until the limit resets.
-#
-# The schedule is the watch (factory-watch): a LaunchAgent on macOS, a cron line elsewhere.
+# One check is factory-watch tick.
 
 set -euo pipefail
 SELF="$0"
@@ -31,19 +37,67 @@ KIT="$(cd "$(dirname "$SELF")/.." && pwd)"
 # shellcheck source=../lib/common.sh
 . "$KIT/lib/common.sh"
 load_config
+WD="$HUB_DIR/watch"
+POLL="${FACTORY_BATCH_POLL:-15}"
+
+# One check. After an update of the plugin this kit's folder can be gone while the loop still
+# runs: the terminal command finds the new one.
+check_all() {
+  if [ -x "$KIT/bin/factory-watch" ]; then "$KIT/bin/factory-watch" tick; else "$HUB_DIR/bin/factory" watch tick; fi
+}
+loops_somewhere() {
+  local key co
+  while IFS="$(printf '\t')" read -r key co; do loops_in "$key" && return 0; done < <(hub_repos)
+  return 1
+}
+# Through with_lock: of two that start at once, one runs the loop.
+claim_runner() { # SECONDS
+  ! loop_runner >/dev/null || return 1
+  rm -rf "$WD/runner"; mkdir -p "$WD/runner"
+  printf '%s\n%s\n%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" "$PWD" > "$WD/runner/info"
+  echo "$$" > "$WD/runner/pid"
+}
 
 cmd="${1:-status}"; [ $# -gt 0 ] && shift
 case "$cmd" in
   start)
     main_root >/dev/null || exit 1
     require_setup
-    "$KIT/bin/factory-watch" on "$@"
+    [ $# -eq 0 ] || die "unknown argument: $1 (how often it checks: $(fcmd factory-loop) run --interval S)"
+    "$KIT/bin/factory-watch" on
     # Starting is a decision: it lifts a pause (factory loop stop --all, factory stop, pause).
-    [ ! -f "$HUB_DIR/watch/paused-until" ] || "$KIT/bin/factory-watch" resume
-    # The first check now, detached: what is ready starts without waiting for the schedule.
-    mkdir -p "$HUB_DIR/watch"
-    (detach "$KIT/bin/factory-watch" tick >> "$HUB_DIR/watch/watch.log" 2>&1 < /dev/null &)
-    echo "loop: on in $FACTORY_REPO_KEY; the first check runs now (factory loop status shows it)" ;;
+    [ ! -f "$WD/paused-until" ] || "$KIT/bin/factory-watch" resume
+    if loop_runner >/dev/null; then
+      : > "$WD/check-now"
+      echo "loop: on in $FACTORY_REPO_KEY; it runs already (pid $(loop_runner), in $(sed -n 3p "$WD/runner/info")) and checks here now"
+    else
+      echo "loop: on in $FACTORY_REPO_KEY; nothing makes the checks yet: $(fcmd factory-loop) run (/factory:loop start in Claude Code does both)"
+    fi ;;
+  run)
+    INTERVAL="$WATCH_INTERVAL"
+    while [ $# -gt 0 ]; do
+      case "$1" in --interval) INTERVAL="${2:-}"; shift; [ $# -eq 0 ] || shift ;; *) die "unknown argument: $1" ;; esac
+    done
+    case "$INTERVAL" in ''|*[!0-9]*) die "--interval needs seconds" ;; esac
+    [ "$INTERVAL" -ge 60 ] || die "--interval: at least 60 seconds"
+    loops_somewhere || die "the loop is on in no repository: $(fcmd factory-loop) start in one first"
+    mkdir -p "$WD"
+    with_lock "$WD/runner.lock" claim_runner "$INTERVAL" \
+      || { echo "loop: runs already (pid $(loop_runner), in $(sed -n 3p "$WD/runner/info")); it looks after every repository where the loop is on"; exit 0; }
+    trap 'rm -rf "$WD/runner"' EXIT
+    trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM
+    install_hub_command
+    echo "loop: a check every $INTERVAL s, until this ends (log: $WD/watch.log)"
+    next=0
+    while loops_somewhere; do
+      if [ -e "$WD/check-now" ] || [ "$(date +%s)" -ge "$next" ]; then
+        rm -f "$WD/check-now"; next=$(( $(date +%s) + INTERVAL ))
+        check_all >> "$WD/watch.log" 2>&1 || true
+        jq -r '.at as $at | .repos[]? | select((.started // []) | length > 0) | "\($at) \(.key): started \(.started | join(", "))"' "$WD/last-tick.json" 2>/dev/null || true
+      fi
+      sleep "$POLL"
+    done
+    echo "loop: off in every repository" ;;
   stop)
     NOW=""; ALL=0
     while [ $# -gt 0 ]; do
@@ -63,35 +117,55 @@ case "$cmd" in
       else echo "loop: off in $FACTORY_REPO_KEY; what runs now finishes, nothing new starts"; fi
     fi ;;
   wait)
-    TIMEOUT=0; SEEN=""
+    TIMEOUT=0; SEEN=""; AS_JSON=0
     while [ $# -gt 0 ]; do
       case "$1" in
+        --json) AS_JSON=1; shift ;;
         --timeout) TIMEOUT="${2:-}"; case "$TIMEOUT" in ''|*[!0-9]*) die "--timeout needs seconds" ;; esac; shift 2 ;;
         --seen) [ -n "${2:-}" ] || die "--seen needs a run id"; SEEN="$SEEN $2"; shift 2 ;;
         *) die "unknown argument: $1" ;;
       esac
     done
-    ROOT="$(main_root)" || exit 1
-    cd "$ROOT"
+    main_root >/dev/null || exit 1
     require_setup
     require_cmd gh jq
-    loops_here() { (FACTORY_QUIET_CONFIG=1 load_config; [ "$WATCH" = true ]); }   # as the config says now
+    TMP="$(mktemp -d "${TMPDIR:-/tmp}/factory-wait.XXXXXX")"; trap 'rm -rf "$TMP"' EXIT
+    # This repository, and each where the loop is or was on since this started: what still runs
+    # there can ask too.
+    COVERED="$FACTORY_REPO_KEY"
+    look() { # [now] : sets ALL to the questions of every covered repository, each with its "repo"
+      local key co q; ALL="[]"
+      while IFS="$(printf '\t')" read -r key co; do
+        word_in_list "$key" "$COVERED" || { loops_in "$key" && COVERED="$COVERED $key"; } || continue
+        q="$(cd "$co" && FACTORY_REPO="$co" FACTORY_QUIET_CONFIG=1 "$SELF" __questions "$TMP/$key" "$SEEN" "${1:-}")" || continue
+        ALL="$(jq -c --argjson q "$q" --arg k "$key" '. + ($q | map(. + {repo: $k}))' <<<"$ALL")"
+      done < <(hub_repos)
+      [ "$ALL" != "[]" ]
+    }
+    end() { # TEXT : no question
+      if [ "$AS_JSON" -eq 1 ]; then echo "[]"; log "$1"; else echo "$1"; fi
+      exit 0
+    }
     start_s="$(date +%s)"
     while :; do
-      on=1; loops_here || on=0   # before the look: a question that came just before the end is told
-      if look_for_questions "$SEEN" "$([ "$on" -eq 1 ] || echo now)"; then
-        questions_text <<<"$QUESTIONS"
-        exec "$KIT/bin/factory-batch" status
+      on=1; now=""; loops_somewhere || { on=0; now=now; }   # before the look: a question that came just before the end is told
+      if look "$now"; then
+        if [ "$AS_JSON" -eq 1 ]; then jq . <<<"$ALL"; else questions_text <<<"$ALL"; fi
+        exit 0
       fi
-      [ "$on" -eq 1 ] || { echo "loop: off in $FACTORY_REPO_KEY"; exit 0; }
-      if [ "$TIMEOUT" -gt 0 ] && [ $(( $(date +%s) - start_s )) -ge "$TIMEOUT" ]; then
-        echo "(still on after ${TIMEOUT}s)"; exit 0
-      fi
-      sleep "${FACTORY_BATCH_POLL:-15}"
+      [ "$on" -eq 1 ] || end "loop: off in every repository"
+      if [ "$TIMEOUT" -gt 0 ] && [ $(( $(date +%s) - start_s )) -ge "$TIMEOUT" ]; then end "(still on after ${TIMEOUT}s)"; fi
+      sleep "$POLL"
     done ;;
+  __questions) # STATE SEEN [now] : one look in this repository, for wait; STATE keeps what it knows between two
+    # shellcheck source=/dev/null
+    [ ! -f "$1" ] || . "$1"
+    look_for_questions "$2" "${3:-}" || true
+    save_env "$1" NOTHING_FOR="$NOTHING_FOR" NOTHING_AT="$NOTHING_AT" QUESTIONS_UNREAD="$QUESTIONS_UNREAD"
+    printf '%s\n' "$QUESTIONS" ;;
   status) exec "$KIT/bin/factory-watch" status "$@" ;;
   pause|resume) exec "$KIT/bin/factory-watch" "$cmd" "$@" ;;
-  tick) exec "$KIT/bin/factory-watch" tick ;;   # what the schedule runs
-  -h|--help|help) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//' ;;
-  *) die "unknown command: $cmd (start, stop, status, wait, pause, resume)" ;;
+  tick) exec "$KIT/bin/factory-watch" tick ;;   # one check
+  -h|--help|help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *) die "unknown command: $cmd (start, run, stop, status, wait, pause, resume)" ;;
 esac
