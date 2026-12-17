@@ -105,6 +105,10 @@ mkdir -p "$ST/prompts"; { echo "House rules apply."; cat "$KIT_SRC/prompts/pr-bo
 check "no pass left for the last fixes: the section says so, in a data folder's own template too" 'accepted && in_pr "House rules apply." && in_pr "- \`codex\`: 1 pass, 1 finding fixed. Last saw \`$(rjq ".reviewers[0].sha[:12]")\`." && in_pr "$UNSEEN"'
 check "rejected after that: the notes of every turn are there" 'notes | tr "\n" " " | grep -q "A ruling\..*Round 2.*F1: fixed.*Round 3.*The overflow case\."'
 
+rv; f important true null "" | result 1; says_in reply-extra-1 "$(for i in $(seq 197); do printf '%0100d\n' "$i"; done)"
+says_in findings-reply-1 "F1: fixed — $(printf '%0400d' 7)"; go good
+check "notes over their limit: the last reply is there, and it says that older text was cut" 'accepted && notes > "$W/notes" && grep -q "^F1: fixed — 0*7$" "$W/notes" && grep -q "^_(The beginning of these notes was cut" "$W/notes" && grep -q "^0*197$" "$W/notes"'
+
 rv; f critical true null "" | jq -c '.[0] as $f | [range(50) | $f | .body = "x" * 4000] | .[0].body = "a </details><!-- factory-summary:end --> b"' | result 1; go good
 check "50 long findings: a whole description below GitHub's limit" 'accepted && [ "$(pr_body | wc -m)" -lt 65536 ] && [ "$(pr_body | grep -o "factory-summary:end -->" | wc -l | tr -d " ")" = 2 ] && [ "$(pr_body | grep -c "<!-- factory-summary:end -->")" = 1 ] && [ "$(pr_body | grep -o "<details>" | wc -l)" = "$(pr_body | grep -o "</details>" | wc -l)" ] && pr_body | grep -q "<!-- factory-pr:v1 impl_base=" && in_pr "- ... and 20 more in the run'"'"'s logs"'
 

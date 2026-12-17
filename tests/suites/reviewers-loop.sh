@@ -52,6 +52,10 @@ rv; { f important true null ""; f important true null ""; } | result 1; says_in 
 f important true '"F1"' "a failing case" | result 2; go good
 check "declined, repeated with evidence: asked once more" 'accepted && [ "$(calls codex) $(calls implementer)" = "3 3" ] && [ "$(head -n 1 "$C/implementer-3.prompt")" = "$ADDRESS" ] && [ "$(answers)" = "F1 fixed done; F2 fixed done" ]'
 
+rv; { f important true null ""; f minor true null ""; } | result 1; f critical true '"F2"' "" | jq -c '.[0].body = "It loses data."' | result 2; go good
+check "a minor one that turns out critical: the agent is asked for it" 'accepted && [ "$(calls codex) $(calls implementer)" = "3 3" ] && [ "$(head -n 1 "$C/implementer-3.prompt")" = "$ADDRESS" ] && grep -q "to be answered: F2$" <<<"$OUT" && [ "$(answers)" = "F1 fixed done; F2 fixed done" ] && [ "$(rjq ".findings[1].severity")" = critical ] && grep -qx "> It loses data\." "$C/codex-3.findings"'
+check "a reviewer is told when to repeat such a one" 'grep -q "unless it is worse than the file says" "$C/codex-2.prompt"'
+
 rv; echo 'REVIEWER_ROUNDS=1' >> "$ST/config.conf"; f important true null "" | result 1; go good
 check "the last pass is used up: the verifier follows the fix" 'accepted && [ "$(calls codex) $(calls implementer) $(calls verifier)" = "1 2 1" ]'
 rv; echo 'MAX_ROUNDS=1' >> "$ST/config.conf"; f important true null "" | result 1; go good
@@ -99,6 +103,9 @@ else echo '{"findings": []}' > "$FACTORY_REVIEW_OUT"; fi
 SH
 FAKE_CODEX=fail go good
 check "one of two fails: the findings of the other count" 'accepted && [ "$(rjq ".findings | map(\"\(.id) \(.reviewer) \(.answer)\") | join(\"; \")")" = "F1 own fixed" ] && [ "$(rjq ".reviewers | map(\"\(.pass) \(.name) \(.status)\") | join(\"; \")")" = "1 codex failed; 1 own reviewed; 2 codex failed; 2 own reviewed" ]'
+
+rv; mkdir "$ST/reviewers"; echo 'kill -KILL "$PPID"' > "$ST/reviewers/codex.sh"; go good
+check "its time limit is killed: failed, and no pid is left that a later stop could signal" 'accepted && [ "$(reviewed)" = "codex failed exit 1" ] && [ -d "$(last_run_dir)/reviewers/1" ] && [ -z "$(ls "$(last_run_dir)"/reviewers/*/*.pid 2>/dev/null)" ]'
 
 rv; echo 'GATE_CMD_LINT="touch junk.txt"' >> "$ST/config.conf"
 N="$("${B}factory-feature" --spec docs/superpowers/specs/2026-12-12-mul-design.md --plan docs/superpowers/plans/2026-12-12-mul.md --title "No test" --done-when ok --no-test 2>/dev/null)"

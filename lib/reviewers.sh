@@ -85,7 +85,7 @@ findings_read() {
       and (.path | text) and (.title | text) and (.body | text) and (.new_evidence | text)))' <<<"$json" >/dev/null 2>&1 || return 1
   # One text at a time, so the JSON stays valid. Title and path are one line.
   jq -c '.findings[:50][] | (.title, .path) |= ([splits("\\s+")] | map(select(. != "")) | join(" "))' <<<"$json" | while IFS= read -r finding; do
-    for key in title:200 path:4000 body:4000 new_evidence:4000; do
+    for key in title:200 path:300 body:4000 new_evidence:4000; do
       finding="$(jq -c --arg k "${key%:*}" --arg v "$(jq -r --arg k "${key%:*}" '.[$k]' <<<"$finding" | clean_text "${key#*:}")" '.[$k] = $v' <<<"$finding")"
     done
     printf '%s\n' "$finding"
@@ -96,17 +96,20 @@ stored_findings() { if [ -e "$1" ]; then cat "$1"; else echo '[]'; fi; }
 
 # findings_merge STORE PASS REVIEWER < findings_read : adds what this reviewer found in this
 # pass. A repeat of an earlier finding is never a new one: it opens that finding again when the
-# answer was "fixed", or when there is new evidence against the first "declined". A number first
-# given in this pass is one the reviewer cannot know, so that is no repeat. It has no answer yet;
-# one with an answer comes from the run that this one continues, whose passes also began at 1.
+# answer was "fixed", or when there is new evidence against the first "declined". One that needed
+# no answer (minor, or older than the change) becomes what the new report says, when that needs
+# one. A number first given in this pass is one the reviewer cannot know, so that is no repeat. It
+# has no answer yet; one with an answer comes from the run that this one continues, whose passes
+# also began at 1.
 findings_merge() {
   { stored_findings "$1"; cat; } | jq -s --argjson pass "$2" --arg reviewer "$3" '
     reduce .[1][] as $new (.[0];
-      (map(.id == $new.repeats and (.pass != $pass or .answer != null)) | index(true)) as $i
+      ($new.introduced and $new.severity != "minor") as $asked
+      | ($new | {severity, introduced, path, line, title, body, evidence: .new_evidence, asked: $asked, open: $asked}) as $report
+      | (map(.id == $new.repeats and (.pass != $pass or .answer != null)) | index(true)) as $i
       | if $i == null then
-          ($new.introduced and $new.severity != "minor") as $asked
-          | . + [{id: "F\(length + 1)", reviewer: $reviewer, pass: $pass} + ($new | {severity, introduced, path, line, title, body})
-                 + {evidence: $new.new_evidence, asked: $asked, open: $asked, declines: 0, answer: null}]
+          . + [{id: "F\(length + 1)", reviewer: $reviewer, pass: $pass} + $report + {declines: 0, answer: null}]
+        elif $asked and (.[$i].asked | not) then .[$i] += $report
         elif .[$i].answer.status == "fixed" then .[$i] += {open: true, body: $new.body, evidence: $new.new_evidence}
         elif .[$i].answer.status == "declined" and ($new.new_evidence | test("\\S")) and .[$i].declines < 2 then
           .[$i] += {open: true, evidence: $new.new_evidence}
@@ -117,12 +120,13 @@ findings_merge() {
 findings_open() { stored_findings "$1" | jq -r '.[] | select(.open) | .id'; }
 
 # findings_answers STORE COMMITTED < reply : takes the agent's answers from its reply, lines
-# like "F1: fixed — what" or "F2: declined — why". The last line for a number wins, and a
-# later reply can change an answer. Not an answer: "declined" without a reason, and "fixed"
-# when COMMITTED is 0 (no commit since the last pass), for an open or a declined finding.
+# like "F1: fixed — what" or "F2: declined — why", also as items of a list ("- " or "* "). The
+# last line for a number wins, and a later reply can change an answer. Not an answer: "declined"
+# without a reason, and "fixed" when COMMITTED is 0 (no commit since the last pass), for an open
+# or a declined finding.
 findings_answers() {
   local answers answer
-  answers="$(jq -Rrs -c '[split("\n")[] | rtrimstr("\r") | capture("^(?<id>F[0-9]+): (?<status>fixed|declined)(?<text> .*)?$")]
+  answers="$(jq -Rrs -c '[split("\n")[] | rtrimstr("\r") | capture("^([-*] )?(?<id>F[0-9]+): (?<status>fixed|declined)(?<text> .*)?$")]
       | group_by(.id)[] | last | .text |= ((. // "") | sub("^\\s*(—|–|-+)?\\s*"; ""))' \
     | while IFS= read -r answer; do
         jq -c --arg t "$(jq -r .text <<<"$answer" | clean_text 500)" '.text = $t' <<<"$answer"
@@ -156,16 +160,34 @@ findings_md() {
       (.[] | "- \(.id) [\(.severity)]\(place) (\(.reviewer), pass \(.pass)\(if .introduced then "" else ", older problem" end)): \(.title)"))'
 }
 
+# notes_add OLDER ROUND REPLY : the implementer's notes of several turns, with those of REPLY
+# below the OLDER ones. At most about 20000 characters, as one reply (sanitize_agent_text): the
+# older text loses its beginning, never half of a code block, whose end would open a new one.
+notes_add() {
+  printf '%s\n' "$1" | NEWEST="**Round $2:**"$'\n\n'"$3" awk '
+    { line[NR] = $0; size += length($0) + 1 }
+    END {
+      max = 20000 - length(ENVIRON["NEWEST"]); i = 1
+      if (size > max) print "_(The beginning of these notes was cut: they were too long.)_\n"
+      while (i <= NR && (size > max || fence)) {
+        if (line[i] ~ /^ *(```|~~~)/) fence = !fence
+        size -= length(line[i++]) + 1
+      }
+      for (; i <= NR; i++) print line[i]
+      print "\n" ENVIRON["NEWEST"]
+    }'
+}
+
 # findings_pr STORE PASSES HEAD : the section "Reviewers" of the pull request with HEAD, or
 # nothing without passes and findings. PASSES: a JSON line for each reviewer and pass of this run
 # (review_pass); the store can also hold findings of the run that this one continues. What the
 # reviewers and the agent wrote is one line each, without HTML, images or links, and mentions
-# nobody and no issue ("fixes #12" would close it). At most 30 findings in a list, and about
-# 20000 characters in all, since GitHub limits a description.
+# nobody and no issue ("fixes #12" would close it), also not as an HTML entity ("&#64;name"). At
+# most 30 findings in a list, and about 20000 characters in all, since GitHub limits a description.
 findings_pr() {
   { stored_findings "$1"; [ ! -e "$2" ] || cat "$2"; } | jq -s -r --arg head "$3" '
     def line($max): gsub("\\s+"; " ") | sub("^ "; "") | sub(" $"; "") | if length > $max then .[:$max - 3] + "..." else . end
-      | gsub("<"; "&lt;") | gsub("(?<a>[@#]|gh-|://)(?=\\w)|(?<b>!)(?=\\[)|(?<c>\\])(?=\\()|(?<d>www)(?=\\.)"; (.a // .b // .c // .d) + "\u200b"; "i");
+      | gsub("&"; "&amp;") | gsub("<"; "&lt;") | gsub("(?<a>[@#]|gh-|://)(?=\\w)|(?<b>!)(?=\\[)|(?<c>\\])(?=\\()|(?<d>www)(?=\\.)"; (.a // .b // .c // .d) + "\u200b"; "i");
     # sentence: without its full stop, since the text goes on after it; several become one sign.
     def sentence($max): line($max) | sub("\\.\\.+$"; "…") | sub("\\.$"; "");
     def place: if .path == "" then "" else " `\(.path | gsub("`"; "") | line(200))\(if .line > 0 then ":\(.line)" else "" end)`" end;

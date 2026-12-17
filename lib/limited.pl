@@ -1,5 +1,6 @@
 # limited.pl SECONDS STATUS_FILE COMMAND [ARG...] : runs COMMAND in a process group of its own,
-# for at most SECONDS, and leaves nothing it started running. macOS has no timeout(1).
+# for at most SECONDS, and ends that whole group with it. Only a child that made a session or a
+# group of its own (setsid) can go on. macOS has no timeout(1).
 # While it runs its own pid is in STATUS_FILE.pid: TERM, INT or HUP to that pid stops the
 # command too. At the end STATUS_FILE holds "RC SECONDS_TAKEN": RC is the command's own
 # (128 + N when signal N ended it), 124 after the time limit, 143 when stopped.
@@ -34,7 +35,7 @@ if (!$pid) {
 }
 setpgrp($pid, $pid);   # on both sides: no race
 
-# end_group : TERM to the command and everything it started, then KILL to what is left after 5 s.
+# end_group : TERM to the command and the rest of its group, then KILL to what is left after 5 s.
 sub end_group {
   for my $signal (qw(TERM KILL)) {
     kill $signal => -$pid;

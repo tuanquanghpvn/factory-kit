@@ -1972,7 +1972,7 @@ review_pass_note() {
 
 - Check the fixes first: does each one work, and does it bring a new defect? When it does not work, report the finding again with its number in \`repeats\`.
 - Do not raise a declined finding again without new evidence. When there is some, set \`repeats\` to its number and say in \`new_evidence\` what is new.
-- Do not report any other finding from that file again."
+- Do not report any other finding from that file again, unless it is worse than the file says: then set \`repeats\` to its number."
   fi
   [ -z "$REVIEWED_SHA" ] || printf '%s\n' "The last pass was started at commit \`$REVIEWED_SHA\`: \`git diff $REVIEWED_SHA..HEAD\` shows what changed since. You still judge the whole change."
 }
@@ -2009,6 +2009,8 @@ review_pass() {
   done <<< "$(reviewer_names)"
   # One by one: a plain wait can also wait for the tee behind this script's output.
   for pid in $pids; do wait "$pid" || true; done
+  # A limited.pl that was killed leaves its pid, which can be another process by the next pass.
+  rm -f "$dir"/*.pid
 
   if [ "$(worktree_state)" != "$before" ]; then spoiled=1; reset_worktree "$sha"; fi
   REVIEWING=""; REVIEWED_SHA="$sha"
@@ -2306,8 +2308,8 @@ while [ "$ROUND" -le "$ROUND_LIMIT" ]; do
   case "$IMPL_LINE" in *status=blocked*) stop_build "$IMPL_LINE" ;; esac
   if [ -n "$IMPL_SUMMARY" ] && [ -n "$(reviewer_names)" ]; then
     # With reviewers most changes take several turns, and a later reply is only about its own:
-    # the earlier notes stay above it. As long as one reply at most (sanitize_agent_text).
-    IMPL_SUMMARY="$(printf '%s\n\n**Round %s:**\n\n%s\n' "$IMPL_SUMMARY" "$ROUND" "$HANDBACK_SUMMARY" | sanitize_agent_text)"
+    # the earlier notes stay above it.
+    IMPL_SUMMARY="$(notes_add "$IMPL_SUMMARY" "$ROUND" "$HANDBACK_SUMMARY")"
   else IMPL_SUMMARY="$HANDBACK_SUMMARY"; fi
 
   step "8.$ROUND deterministic checks"
