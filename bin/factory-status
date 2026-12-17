@@ -22,10 +22,11 @@ case "${1:-}" in
       --argjson spall "$(superpowers_installed_ids | jq -R . | jq -s -c .)" --arg dep "$SP_DEPENDENCY" \
       --arg key "$FACTORY_REPO_KEY" --arg hub "$HUB_DIR" --arg data "$FACTORY_STATE_DIR" \
       --arg worktrees "$FACTORY_WORKTREES" --arg set_up "$([ -n "$FACTORY_STATE_DIR" ] && [ -f "$FACTORY_STATE_DIR/config.conf" ] && echo true || echo false)" \
+      --argjson reviewers "$(reviewers_json)" \
       '{kit: $kit, version: $version, repo: $repo, key: $key, hub: $hub, data: $data, worktrees: $worktrees,
         docs: {specs: ($data + "/docs/specs"), plans: ($data + "/docs/plans"), bugs: ($data + "/docs/bugs")},
         superpowers: {found: ($sps != ""), version: $spv, id: $spid, skills: $sps, dependency: $dep, installed: $spall},
-        set_up: ($set_up == "true")}'
+        reviewers: $reviewers, set_up: ($set_up == "true")}'
     exit 0 ;;
   --check)
     main_root >/dev/null 2>"${TMPDIR:-/tmp}/factory-check.$$" || { sed 's/^\[factory\] error: //' "${TMPDIR:-/tmp}/factory-check.$$"; rm -f "${TMPDIR:-/tmp}/factory-check.$$"; exit 3; }

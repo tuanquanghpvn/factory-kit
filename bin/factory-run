@@ -106,9 +106,10 @@ jq -n --arg id "$RUN_ID" --arg at "$(now_utc)" --arg kit "$KIT_COMMIT" --argjson
   --arg repo "$(git remote get-url origin 2>/dev/null || true)" \
   --argjson cfg "$(jq -n --arg mr "$MAX_ROUNDS" --arg ml "$MAX_CHANGED_LINES" --arg mt "$MAX_TEST_LINES" --arg md "$MAX_DELETED_LINES" --arg rv "$MAX_REVIEW" \
       --arg bfr "$BUG_FIX_REVIEW" --arg sip "$SPEC_IN_PR" --arg rc "$REMOTE_CLAIM" --arg tlb "$TESTS_ARE_LOAD_BEARING" \
-      --arg im "$IMPLEMENT_MODEL" --arg vm "$VERIFY_MODEL" \
+      --arg im "$IMPLEMENT_MODEL" --arg vm "$VERIFY_MODEL" --arg rvs "$REVIEWERS" --arg rr "$REVIEWER_ROUNDS" \
       '{MAX_ROUNDS: ($mr|tonumber), MAX_CHANGED_LINES: ($ml|tonumber), MAX_TEST_LINES: ($mt|tonumber), MAX_DELETED_LINES: ($md|tonumber), MAX_REVIEW: ($rv|tonumber), BUG_FIX_REVIEW: $bfr,
-        SPEC_IN_PR: $sip, REMOTE_CLAIM: $rc, TESTS_ARE_LOAD_BEARING: $tlb, IMPLEMENT_MODEL: $im, VERIFY_MODEL: $vm}')" \
+        SPEC_IN_PR: $sip, REMOTE_CLAIM: $rc, TESTS_ARE_LOAD_BEARING: $tlb, IMPLEMENT_MODEL: $im, VERIFY_MODEL: $vm,
+        REVIEWERS: $rvs, REVIEWER_ROUNDS: ($rr | tonumber? // $rr)}')" \
   '{schema: 1, run_id: $id, started_at: $at, kit: {commit: $kit, overrides: $ov}, repo: $repo, config: $cfg,
     superpowers: (if $spv == "" and $sps == "" then null else {version: $spv, id: $spid, skills: $sps} end),
     issue: null, title: null, kind: null, phases: [], outcome: null, reason_category: null, reason: null,
@@ -653,6 +654,15 @@ if [ "$FINISH_PR" -eq 0 ] && tools_configured; then
     if tools_run_preflight "$c" > "$RUN_DIR/preflight.log" 2>&1; then log "preflight ok: $c"
     else tail -n 5 "$RUN_DIR/preflight.log"; log "preflight failed: $c (sign in again, then rerun)"; outcome preflight_failed preflight "$c"; exit 5; fi
   done < <(jq -r '.preflight[]' <<<"$TOOLS")
+fi
+
+# Reviewers read the change of a feature or a fix; a review round and a run that only
+# finishes have none. One that is not installed or signed in is no reason to stop here.
+if [ "$REVIEW_MODE" -eq 0 ] && [ "$FINISH_PR" -eq 0 ] && ! WHY="$(check_reviewers)"; then
+  log "reviewer settings: $WHY"
+  log "nothing was claimed. Correct the setting in the hub's config.conf, then rerun."
+  outcome preflight_failed reviewer_config "$WHY"
+  exit 5
 fi
 
 if [ "$DRY" -eq 1 ]; then log "dry run: issue is valid; next phase would be '$PHASE'; nothing claimed or changed"; outcome dry_run none "$PHASE"; exit 0; fi
