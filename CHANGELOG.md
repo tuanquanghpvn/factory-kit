@@ -34,9 +34,9 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 
 ### Changed
 
-- The documentation is much shorter: the README explains the whole idea with three diagrams, a
-  [visual guide](https://tuanquanghpvn.github.io/factory-kit/) shows it on one page, and four
-  pages are left to look things up. What contributors need is in `CONTRIBUTING.md`.
+- The documentation is much shorter: a short README, a
+  [visual guide](https://tuanquanghpvn.github.io/factory-kit/guide.html) with the whole idea on one
+  page, and four pages to look things up. What contributors need is in `CONTRIBUTING.md`.
 - A batch that stops because every issue would fail the same way names the reviewer settings
   as a possible cause too.
 

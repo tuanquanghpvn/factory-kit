@@ -10,109 +10,22 @@ Claude check it, and you get a draft pull request to review.**
 factory-kit is a Claude Code plugin. It has no server of its own: the queue is your GitHub
 issues, and every issue is built in a separate copy of your code.
 
-## The guide
-
-**[Open the visual guide](https://tuanquanghpvn.github.io/factory-kit/)**: the whole idea on one
-page, from the first sentence to the merge. It starts from zero. The three diagrams below are its
-heart.
+**[Open the visual guide](https://tuanquanghpvn.github.io/factory-kit/guide.html)**: the whole idea on one page, with pictures. Start there if this is
+new to you.
 
 ## How it works
 
-You approve the task, Claude builds it, scripts and fresh eyes check it, and you decide. Yellow is
-you, blue is an AI, gray is a script. The **bold line** in a box says which idea it belongs to, and
-a box with pointed sides is a decision.
+1. **You describe the work** with `/factory:new` and approve the GitHub issue it writes.
+2. **Claude writes the code**, in its own copy of your project.
+3. **Scripts check it:** types, lint, tests, and whether the new tests really fail without the change.
+4. **Fresh eyes read it:** [reviewers](docs/configuration.md#independent-reviewers) such as Codex if
+   you turned them on, then always a verifier, a Claude session that did not write the change.
+5. **You review the draft pull request** and merge it, or ask for changes.
 
-### Graph: the path of one issue
+Whatever fails goes back to Claude, at most 3 rounds. When Claude is stuck it asks you, and
+continues with your answer. For a bug it first finds the cause and waits for your approval.
 
-Where can the work go next? It stops at every yellow box until you decide.
-
-```mermaid
-flowchart TD
-    NEW["<b>GRAPH · gate</b><br/>You approve the task<br/>/factory:new"]:::you --> ISS["<b>HARNESS · task</b><br/>GitHub issue, locked by a hash"]:::sc
-    ISS --> TRG["<b>L4 · trigger</b><br/>The loop looks every 5 minutes,<br/>or you type /factory:run"]:::sc
-    TRG --> DEP{{"<b>GRAPH · condition</b><br/>Do the issues it depends<br/>on have a pull request?"}}:::sc
-    DEP -->|"no: look again later"| TRG
-    DEP -->|yes| WT["<b>HARNESS · workplace</b><br/>Own copy of the code,<br/>your checks are green on it"]:::sc
-    WT -->|bug| INV["<b>L0 + L1 · investigate</b><br/>Claude finds the cause, scripts<br/>check that its test fails"]:::ai
-    INV --> APP{{"<b>GRAPH · gate</b><br/>You approve<br/>the cause?"}}:::you
-    APP -->|yes| BUILD
-    WT -->|feature| BUILD["<b>L0 + L1 + L2 · build</b><br/>Write, check, review:<br/>see the Loop diagram"]:::ai
-    BUILD -->|accepted| PR["<b>GRAPH · result</b><br/>Draft pull request"]:::sc
-    PR --> HR{{"<b>L2 · review</b><br/>You review it"}}:::you
-    HR -->|"changes, please"| BUILD
-    HR -->|good| MERGE["<b>GRAPH · gate</b><br/>You merge"]:::you
-    INV -->|stuck| PARK["<b>L3 · session</b><br/>Comes back to you with a<br/>question, the work is saved"]:::you
-    BUILD -->|stuck| PARK
-    PARK -->|"you answer: the same work continues"| TRG
-    MERGE -.->|"history of runs"| IMPV["<b>L5 · improvement</b><br/>/factory:improve proposes,<br/>you approve"]:::you
-    classDef you fill:#fde68a,stroke:#b45309,color:#111
-    classDef ai fill:#bfdbfe,stroke:#1d4ed8,color:#111
-    classDef sc fill:#e5e7eb,stroke:#4b5563,color:#111
-    classDef opt fill:#bfdbfe,stroke:#1d4ed8,color:#111,stroke-dasharray:5 4
-```
-
-### Loop: what repeats, and when it stops
-
-| Loop | What turns |
-|---|---|
-| **L0 · agent** | Claude reads, edits, runs, looks at the result, again |
-| **L1 · verify** | Scripts judge the code: green or red |
-| **L2 · review** | Reviewers, the verifier and you judge the change |
-| **L3 · session** | Work that stopped goes on with your answer |
-| **L4 · trigger** | Every few minutes, look for work that is ready: `/factory:loop` |
-| **L5 · improvement** | The history of runs shows what to change: `/factory:improve` |
-
-L1 and L2 are what happens inside the "build" box above:
-
-```mermaid
-flowchart TD
-    IMP["<b>L0 · agent loop</b><br/>Claude writes code and commits it"]:::ai --> C1
-    subgraph S1["L1 · VERIFY LOOP"]
-        C1{{"<b>L1</b><br/>Committed? Protected files,<br/>size and old tests respected?"}}:::sc -->|yes| G{{"<b>L1</b><br/>Gates: types, lint, tests.<br/>Then the contract's commands"}}:::sc
-        G -->|green| PT{{"<b>L1</b><br/>Test proof: do the new tests<br/>fail without the change?"}}:::sc
-    end
-    subgraph S2["L2 · REVIEW LOOP"]
-        RV{{"<b>L2 · reviewers, optional</b><br/>Codex, Claude or your script:<br/>something new that matters?"}}:::opt -->|yes| EV["<b>L2</b><br/>Claude weighs each finding:<br/>fix it, or decline with a reason"]:::ai
-        RV -->|"no, off, or all passes used"| VER{{"<b>L2 · verifier</b><br/>A fresh Claude session:<br/>accepted?"}}:::ai
-    end
-    PT -->|yes| RV
-    EV -->|"checked and read again"| C1
-    VER -->|yes| OUT(["<b>Draft pull request</b>"]):::sc
-    C1 -->|no| FB["<b>L1 + L2 · feedback</b><br/>Collects exactly what was wrong"]:::sc
-    G -->|red| FB
-    PT -->|no| FB
-    VER -->|no| FB
-    FB --> RND{{"<b>L1 + L2 · stop condition</b><br/>Rounds left? At most 3"}}:::sc
-    RND -->|yes| IMP
-    RND -->|no| PARK(["<b>L3</b> · Back to you with a question"]):::you
-    C1 -->|"protected file, or too large"| PARK
-    classDef you fill:#fde68a,stroke:#b45309,color:#111
-    classDef ai fill:#bfdbfe,stroke:#1d4ed8,color:#111
-    classDef sc fill:#e5e7eb,stroke:#4b5563,color:#111
-    classDef opt fill:#bfdbfe,stroke:#1d4ed8,color:#111,stroke-dasharray:5 4
-```
-
-The reviewers are optional and off by default: let Codex, another Claude or your own script
-[read every change](docs/configuration.md#independent-reviewers). The verifier is always on.
-
-### Harness: what surrounds every Claude session
-
-```mermaid
-flowchart TD
-    subgraph H["HARNESS: around every Claude session"]
-        IN["<b>Input</b><br/>The approved task, and what<br/>was wrong in the last round"]:::sc --> A(["<b>L0 · Claude</b><br/>read, edit, run, look, again"]):::ai
-        W["<b>Workplace</b><br/>Its own copy<br/>of the code"]:::sc --> A
-        P["<b>Permissions</b><br/>A list of allowed<br/>commands"]:::sc --> A
-        GD["<b>Guard</b><br/>Blocks protected files<br/>and locked tests"]:::sc --> A
-        A --> T["<b>Camera</b><br/>Logs, transcript, cost"]:::sc
-    end
-    A --> CM["<b>Output</b><br/>A commit"]:::sc
-    CM --> J{{"<b>L1, L2 · judges</b><br/>Outside the session:<br/>Claude never judges itself"}}:::sc
-    classDef you fill:#fde68a,stroke:#b45309,color:#111
-    classDef ai fill:#bfdbfe,stroke:#1d4ed8,color:#111
-    classDef sc fill:#e5e7eb,stroke:#4b5563,color:#111
-    classDef opt fill:#bfdbfe,stroke:#1d4ed8,color:#111,stroke-dasharray:5 4
-```
+The [guide](https://tuanquanghpvn.github.io/factory-kit/guide.html) draws all of this: the graph, the loops and the harness.
 
 ## Quick start
 

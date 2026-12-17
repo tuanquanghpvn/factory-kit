@@ -33,13 +33,13 @@ The repository is the plugin, and its own marketplace.
 | `reviewers/` | The reviewer `codex`, and the format of a reviewer's result |
 | `skills/` | The `/factory:*` commands: a short `SKILL.md`, and files it reads when needed |
 | `tests/` | `run.sh`, one file per subject in `suites/`, stand-ins for `gh`, `claude` and `codex` in `fake/` |
-| `docs/` | `guide.html`, published as the [online guide](https://tuanquanghpvn.github.io/factory-kit/), and four pages to look things up |
+| `docs/` | `guide.html`, published as the [online guide](https://tuanquanghpvn.github.io/factory-kit/guide.html), and four pages to look things up |
 
 Nothing is ever written inside the plugin, since an update replaces it. Data goes to the
 [hub](docs/configuration.md#where-everything-lives).
 
 The diagrams in `guide.html` are ready-made SVG, so the page needs no script and nothing from
-outside. The Mermaid source is next to each, and the README has the same three: change both.
+outside. The Mermaid source is next to each: change both.
 
 ## Tests
 
