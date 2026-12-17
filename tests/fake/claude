@@ -23,6 +23,7 @@ role="${FACTORY_ROLE:?}"
 n=$(( $(cat "$D/$role.count" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$D/$role.count"
 cat > "$D/$role-$n.prompt"
 printf '%s\n' "$*" > "$D/$role-$n.args"
+echo $$ > "$D/$role-$n.pid"
 env | grep -E '^(AWS_PROFILE|FACTORY_ROLE|FACTORY_LOCKED_FILES|CLAUDECODE|CLAUDE_CODE_ENTRYPOINT)=' > "$D/$role-$n.env" || true
 # FAKE_NO_RESUME: a saved session that does not open any more.
 case " $* " in *" --resume "*)

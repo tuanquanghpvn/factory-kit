@@ -5,9 +5,6 @@
 . "$(dirname "$0")/../lib.sh"
 
 echo "== reviewers: claude"
-# with_claude REVIEWERS : a world with these reviewers.
-with_claude() { rv; echo "REVIEWERS=\"$1\"" >> "$ST/config.conf"; }
-claude_result() { jq -c '{findings: .}' > "$C/review-result-$1"; }   # CALL < findings of f
 saved() { (. "$ST/parked/1/state.env"; [ "$PARKED_REASON" = "$1" ] && [ "$PARKED_SESSION" = sess-fake ]) && grep -q "^Changed src/math\.js" "$ST/parked/1/summary.md"; }   # CATEGORY : with the author's own session and summary
 
 with_claude claude; f important true null "" | claude_result 1; go good
