@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The reviewer step in factory-kit: overview</title>
+<style>
+:root{color-scheme:light}*{box-sizing:border-box}
+body{font:16px/1.6 system-ui,sans-serif;color:#1f2937;background:#fff;max-width:1120px;margin:0 auto;padding:32px 20px 64px}
+h1{font-size:30px;line-height:1.25;margin:0 0 8px}h2{font-size:21px;margin:44px 0 10px}p{margin:8px 0;max-width:75ch}
+.lead{font-size:18px}.note{border:2px dashed #15803d;border-radius:8px;padding:8px 14px;display:inline-block;margin-top:8px}
+code,pre{font-family:ui-monospace,Menlo,monospace;font-size:14px}code{background:#f3f4f6;padding:1px 5px;border-radius:4px}
+pre{background:#f3f4f6;padding:8px 10px;border-radius:6px;margin:0 0 8px;overflow-x:auto}
+.scroll{overflow-x:auto}svg{display:block;width:100%;min-width:900px}
+svg rect{stroke-width:1.5}.ai rect{fill:#dbeafe;stroke:#2563eb}.sc rect{fill:#e5e7eb;stroke:#6b7280}.me rect{fill:#fde68a;stroke:#b45309}
+.new rect{stroke:#15803d;stroke-width:3;stroke-dasharray:7 4}
+svg text{text-anchor:middle;fill:#1f2937;font-family:system-ui,sans-serif}.t{font-weight:700;font-size:16px}.s,.l text{font-size:13px}
+.e path{fill:none;stroke:#4b5563;stroke-width:1.6;marker-end:url(#ah)}
+.key span{display:inline-block;padding:1px 10px;border-radius:5px;margin:0 8px 6px 0;font-size:14px;border:1.5px solid}
+.k1{background:#dbeafe;border-color:#2563eb!important}.k2{background:#e5e7eb;border-color:#6b7280!important}.k3{background:#fde68a;border-color:#b45309!important}.k4{border:2px dashed #15803d!important}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px}.grid>div{border:1px solid #d1d5db;border-radius:8px;padding:12px}.grid p{margin:0;font-size:15px}
+table{border-collapse:collapse;width:100%}th,td{text-align:left;vertical-align:top;padding:9px 12px 9px 0;border-bottom:1px solid #e5e7eb}th{font-size:14px}
+</style></head><body>
+<h1>The reviewer step in factory-kit</h1>
+<p class="lead">When Claude has written the code, an independent reviewer reads it. Claude weighs every finding, fixes it or declines it with a reason, and the change is reviewed again until nothing new turns up.</p>
+<p class="note"><b>Status:</b> the design was approved on 2026-12-17; nothing is built yet.</p>
+
+<h2>The flow</h2>
+<p class="key"><span class="k1">AI</span><span class="k2">Script</span><span class="k3">You</span><span class="k4">New part</span></p>
+<div class="scroll"><svg viewBox="0 0 1120 330" role="img" aria-label="Flow: Claude writes code, checks, reviewer, verifier, draft PR, you review">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#4b5563"/></marker></defs>
+<g class="ai"><rect x="10" y="110" width="150" height="84" rx="10"/><text x="85" y="146" class="t">1. Claude</text><text x="85" y="168" class="s">writes the code</text></g>
+<g class="sc"><rect x="200" y="110" width="150" height="84" rx="10"/><text x="275" y="146" class="t">2. Checks</text><text x="275" y="168" class="s">types, lint, test, build</text></g>
+<g class="ai new"><rect x="390" y="110" width="170" height="84" rx="10"/><text x="475" y="140" class="t">3. Reviewer</text><text x="475" y="160" class="s">codex, claude,</text><text x="475" y="177" class="s">or empty</text></g>
+<g class="ai"><rect x="600" y="110" width="150" height="84" rx="10"/><text x="675" y="146" class="t">4. Verifier</text><text x="675" y="168" class="s">another Claude session</text></g>
+<g class="sc"><rect x="790" y="110" width="130" height="84" rx="10"/><text x="855" y="146" class="t">5. Draft PR</text><text x="855" y="168" class="s">with the findings</text></g>
+<g class="me"><rect x="960" y="110" width="150" height="84" rx="10"/><text x="1035" y="146" class="t">6. You</text><text x="1035" y="168" class="s">review and merge</text></g>
+<g class="e"><path d="M160 152H198"/><path d="M350 152H388"/><path d="M560 152H598"/><path d="M750 152H788"/><path d="M920 152H958"/>
+<path d="M275 110V62H85V108"/><path d="M475 194V242H105V196"/><path d="M675 194V296H65V196"/></g>
+<g class="l"><text x="180" y="52">red: fix it</text><text x="290" y="234">new findings: fix or decline, then check and review again</text><text x="370" y="288">rejected: fix it</text></g></svg></div>
+<p>The reviewer always sits in the same place. The checks and the verifier always run, whether or not a project uses a reviewer.</p>
+
+<h2>Each project picks its reviewer</h2>
+<p>One line in <code>~/.factory-hub/repos/&lt;project&gt;/config.conf</code> on your machine:</p>
+<div class="grid">
+<div><pre>REVIEWERS=""</pre><p>The default. Step 3 is skipped.</p></div>
+<div><pre>REVIEWERS="codex"</pre><p>Codex reviews. The code is sent to OpenAI.</p></div>
+<div><pre>REVIEWERS="claude"</pre><p>Another Claude session reviews.</p></div>
+<div><pre>REVIEWERS="codex claude"</pre><p>Both review at the same time.</p></div>
+</div>
+<p>To use another tool, put a script <code>reviewers/&lt;name&gt;.sh</code> in that project's folder and write its name in the line above.</p>
+
+<h2>An example run</h2>
+<p>Made up for illustration, not a real run. F1, F2… are finding numbers.</p>
+<div class="scroll"><table><tr><th>Pass</th><th>The reviewer finds</th><th>Claude does</th></tr>
+<tr><td>1</td><td>F1: the total can go below zero<br>F2: the sort order looks wrong<br>F3: an unclear variable name (minor)</td><td>F1: fixed<br>F2: declined, the task asks for that order<br>F3: needs no answer, only listed in the PR</td></tr>
+<tr><td>2</td><td>F4: the fix for F1 broke discount codes</td><td>F4: fixed</td></tr>
+<tr><td>3</td><td>Nothing new</td><td>Nothing to do. The verifier is next, and also judges the reason for declining F2.</td></tr></table></div>
+
+<h2>When the loop ends</h2>
+<ul><li>The reviewer finds nothing new that matters.</li><li>Claude declined every finding, so the code did not change. The verifier judges the reasons.</li><li>All 3 passes are used (you can change the number). The PR says so if the last fixes were not reviewed again.</li></ul>
+<p>Only critical or important problems caused by this change keep the loop going. Minor and older problems are listed in the PR.</p>
+
+<h2>Three views of the same step</h2>
+<div class="scroll"><table><tr><th>View</th><th>Question</th><th>Answer</th></tr>
+<tr><td><b>Graph</b></td><td>Where does it sit?</td><td>After the checks, before the verifier.</td></tr>
+<tr><td><b>Loop</b></td><td>When does it repeat, when does it stop?</td><td>It repeats after every fix, for at most 3 passes.</td></tr>
+<tr><td><b>Harness</b></td><td>What does it know, what may it do?</td><td>It gets the task, the code change, and earlier findings with their answers. It only reports and does not edit code. Each pass may take up to 30 minutes.</td></tr></table></div>
+
+<h2>When something goes wrong</h2>
+<div class="scroll"><table><tr><th>What happens</th><th>What the factory does</th></tr>
+<tr><td>Codex is not installed, not signed in, out of quota or too slow</td><td>Goes on. The PR says that Codex did not review, and why.</td></tr>
+<tr><td>A reviewer changes the code</td><td>Puts the code back and ignores the results of that pass.</td></tr>
+<tr><td>A reviewer name is misspelled</td><td>Stops before taking the issue, which stays ready.</td></tr>
+<tr><td>Someone turns a reviewer on from a file in the repository</td><td>Nothing. It can only be turned on from your machine.</td></tr></table></div>
+<p>Full details: <a href="2026-12-17-reviewers-design.md">the design document</a>.</p>
+</body></html>
