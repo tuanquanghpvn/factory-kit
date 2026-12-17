@@ -63,7 +63,7 @@ for machine settings such as `WORKTREE_ROOT`, in `~/.factory-hub/config.conf`.
 | `WATCH` | `false` | The loop works in this repository: it runs its ready issues and requested code reviews by itself. Set by `factory loop start` / `stop` ([the loop](running.md#the-loop-working-by-itself)) |
 | `WATCH_MAX_ACTIVE` | 1 | Batches and code reviews the loop lets run at once on this machine, every repository together; a machine setting |
 | `WATCH_INTERVAL` | 300 | Seconds between the loop's checks, when it is turned on |
-| `MAX_COST_PER_RUN` | empty (no limit) | US dollars of Claude cost after which a run is handed back (`budget_exceeded`). What a `codex` reviewer uses is not counted |
+| `MAX_COST_PER_RUN` | empty (no limit) | US dollars of Claude cost after which a run is handed back (`budget_exceeded`). What a `codex` reviewer uses is not counted, nor a `claude` reviewer that was stopped at `REVIEWER_TIMEOUT` |
 | `MAX_COST_PER_DAY` | empty (no limit) | The loop starts nothing new while the last 24 hours cost more, every repository on this machine; a machine setting ([budgets](running.md#budgets-and-claude-usage-limits)) |
 | `NOTIFY_WEBHOOK` | empty | Also post notifications to an ntfy topic URL or a Slack incoming webhook, for a phone; a machine setting |
 | `CODE_REVIEW_RUN_CODE` | `allowed` | `allowed`: a code review installs and runs the gates of a PR by someone in `ALLOWED_AUTHORS` from a branch of this repository, and only reads every other PR. `never`: every review only reads |

@@ -180,7 +180,9 @@ findings are the exception: without them it repeats itself.
    "fixed" says the fix does not work, and needs an answer like a new one. Only a finding of
    an earlier pass can be repeated: a number first given in the same pass is a wrong guess,
    and what carries it is a new finding.
-5. `minor` and older findings need none. They go to the PR.
+5. `minor` and older findings need none. They go to the PR. When a repeat of one is `critical` or
+   `important` and `introduced`, that finding takes over the new report, under its number and
+   first reviewer, and needs an answer.
 
 ### The agent's answer
 
@@ -257,7 +259,7 @@ the run stops as it does today for the verifier (`stop_for_usage_limit`).
   answers findings is not counted as a round.
 
 `MAX_COST_PER_RUN` covers Claude only. What Codex costs is not known to the factory; its time
-is recorded.
+is recorded. The same holds for a `claude` reviewer stopped at its timeout, which reports no cost.
 
 ### A hand-back in the middle
 

@@ -21,12 +21,16 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
     `REVIEWER_CODEX_MODEL`, `REVIEWER_CLAUDE_MODEL`
     ([configuration](docs/configuration.md#settings)).
   - It costs one more call per reviewer and pass, and one more turn of the agent when there is
-    something to answer. What Codex uses does not count in `MAX_COST_PER_RUN`.
+    something to answer. What Codex uses does not count in `MAX_COST_PER_RUN`, nor does a
+    `claude` reviewer that was stopped at `REVIEWER_TIMEOUT`.
   - A reviewer that is missing, signed out or too slow stops nothing. The PR has a section
     **Reviewers**: what each found, what was declined and why, and who did not review.
   - Findings and answers survive a hand-back. `run.json` records them, and
     `factory history stats` shows for each reviewer the passes, minutes, and findings fixed and
     declined.
+  - **If you have prompts of your own:** a `resume.md` without `{{FINDINGS_NOTE}}` still works.
+    But a run that continues with open findings then hears of them only from the checks, which
+    costs one more round. Add the line to save it.
 
 ### Changed
 

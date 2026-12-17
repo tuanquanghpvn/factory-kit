@@ -197,4 +197,5 @@ user, with your `PATH`; `factory loop stop` stops it, `factory loop stop --all` 
   instructions are not a security boundary. The author checks are.
 - Each bug takes at least three Claude sessions (investigate, fix, verify), all on your
   Claude plan's usage. Reviewers add to that, and `MAX_COST_PER_RUN` does not see what Codex
-  uses. Background sessions in parallel use it proportionally faster.
+  uses, nor a Claude reviewer stopped at its time limit. Background sessions in parallel use
+  the plan proportionally faster.

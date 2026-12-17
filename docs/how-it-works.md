@@ -395,7 +395,8 @@ are in [configuration](configuration.md#settings).
 answer is followed by one more turn of the agent. With the default of 3 passes that is up to
 3 more calls per reviewer and 3 more turns in a run, and the time they take. The `claude`
 reviewer and the extra turns count toward `MAX_COST_PER_RUN`. **What Codex uses does not**: it
-goes to your OpenAI account, and the factory knows only how long it took.
+goes to your OpenAI account, and the factory knows only how long it took. Nor does a `claude`
+reviewer that runs into `REVIEWER_TIMEOUT`: it is stopped before it reports its cost.
 
 ```mermaid
 flowchart LR
@@ -433,6 +434,7 @@ Findings are numbered F1, F2, ... over the whole run.
 |---|---|
 | `critical` or `important`, brought by this change | Yes |
 | `minor`, or a problem that was there before | No, it is only listed in the PR |
+| One that needed no answer, reported again as `critical` or `important` and brought by this change | Yes: it keeps its number and takes over the new report |
 | One marked fixed, reported again | Yes: the fix does not work |
 | One that was declined, reported again with new evidence | Once more. After the second decline the verifier decides |
 | One that was declined, reported again without new evidence | No |
@@ -472,7 +474,9 @@ was declined, and has all its passes again.
 
 Not installed, not signed in, out of quota, over `REVIEWER_TIMEOUT` (30 minutes), or a result
 that cannot be read: the run goes on without it, the next pass (if there is one) tries it
-again, and the PR says why, for example "did not review: timed out after 30 min". Two things do stop a run:
+again, and the PR says why, for example "did not review: timed out after 30 min".
+
+Two things do stop a run:
 
 - **A wrong setting**, such as a name without a script: nothing is claimed and the issue stays
   ready (`reviewer_config`).
@@ -521,7 +525,8 @@ first 50 findings count.
   reviewer. Write scratch files elsewhere.
 - What it prints goes to `runs/<run-id>/reviewers/<pass>/<name>.log`. When it exits with
   another code, the last line is the reason shown in the PR.
-- At the time limit, and when it ends, everything it started is stopped too.
+- At the time limit, and when it ends, what it started is stopped too, except a process that
+  made a session of its own (`setsid`): end such a one yourself.
 
 ## Task contracts
 
