@@ -4,7 +4,14 @@ All notable changes, newest first. Versions follow [semver](https://semver.org/)
 version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 `factory--v<version>`.
 
-## Unreleased
+## 5.0.0 - 2026-12-17
+
+### Breaking
+
+- **Moving an install from before the plugin** (0.x, a `.factory` folder with the kit in each
+  repository): `factory init --migrate`, `install.sh`, and the install id from before 2.0.0
+  (`factory@factory-template`). Who still has one updates to 4.1.0 first.
+- `--yes` of `factory history prune --orphans`: it only deleted exports of those old installs.
 
 ### Added
 
@@ -45,13 +52,6 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 - A feature or fix that asked a second question could continue without an answer to it, when the
   answer to the first one had been written in the same second.
 - `factory batch status` could fail when a run ended at that very moment.
-
-### Removed
-
-- **Moving an install from before the plugin** (0.x, a `.factory` folder with the kit in each
-  repository): `factory init --migrate`, `install.sh`, and the install id from before 2.0.0
-  (`factory@factory-template`). Who still has one updates to 4.1.0 first.
-- `--yes` of `factory history prune --orphans`: it only deleted exports of those old installs.
 
 ## 4.1.0 - 2026-12-16
 
