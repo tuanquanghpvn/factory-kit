@@ -1300,27 +1300,58 @@ render_prompt() {
   render "$(kit_file "$tpl")" "$@" > "$out"
 }
 
-# claude_call ROLE PROMPT_FILE OUT_JSON [RESUME_SESSION] -> sets RESULT, SESSION_ID, CALL_OK,
-# and for a working agent that replied SESSION, before the budget check may hand back.
-# Its reply also answers FEEDBACK, which is cleared.
+# judges ROLE : it reads the work and does none of it: a session of its own every time, whose
+# reply is never the author's.
+judges() { case "$1" in verifier|reviewer) ;; *) return 1 ;; esac; }
+
+# role_model ROLE : the model of its calls; empty: Claude Code's own default.
+role_model() {
+  case "$1" in
+    verifier) printf '%s' "$VERIFY_MODEL" ;;
+    reviewer) printf '%s' "${REVIEWER_CLAUDE_MODEL:-$VERIFY_MODEL}" ;;
+    *)        printf '%s' "$IMPLEMENT_MODEL" ;;
+  esac
+}
+
+# role_settings ROLE : the name of its settings file.
+role_settings() { if judges "$1"; then echo verifier; else echo implementer; fi; }
+
+# claude_call ROLE PROMPT_FILE OUT_JSON [RESUME_SESSION] : one call of Claude Code, and what
+# claude_read sets.
 claude_call() {
-  local role="$1" prompt="$2" out="$3" resume="${4:-}" model="$IMPLEMENT_MODEL" settings="implementer" extra kv
-  if [ "$role" = verifier ]; then model="$VERIFY_MODEL"; settings="verifier"; fi
+  claude_launch "$1" "$2" "$3" "${4:-}"
+  claude_read "$1" "$3"
+}
+
+# claude_launch ROLE PROMPT_FILE OUT_JSON [RESUME_SESSION] [STATUS_FILE] : runs Claude Code; its
+# events go to a file next to OUT_JSON. With STATUS_FILE for at most REVIEWER_TIMEOUT seconds
+# (lib/limited.pl). Sets nothing and leaves run.json alone, so it can run in the background.
+claude_launch() {
+  local role="$1" prompt="$2" out="$3" resume="${4:-}" status="${5:-}" model extra kv cmd=("$CLAUDE_BIN")
+  model="$(role_model "$role")"
+  [ -z "$status" ] || cmd=(perl "$KIT/lib/limited.pl" "$REVIEWER_TIMEOUT" "$status" "$CLAUDE_BIN")
   local envs=("FACTORY_RUN=1" "FACTORY_ROLE=$role" "FACTORY_WORKTREE=$WT" "FACTORY_BASE_SHA=$BASE_SHA"
               "FACTORY_CONTEXT_DIR=$CONTEXT_DIR" "FACTORY_LOCKED_FILES=$LOCKED_TESTS")
   case "$role" in implementer|fixer) envs+=("FACTORY_TEST_CHANGES=$FACTORY_TEST_CHANGE_PATHS") ;; esac
   while IFS= read -r kv; do [ -n "$kv" ] && envs+=("$kv"); done < <(tools_env_lines)
   # stream-json keeps every event (each tool call and its result), not only the
   # final answer: the full transcript stays with the run for later review.
-  set -- -p --output-format stream-json --verbose --permission-mode dontAsk --settings "$RUN_DIR/$settings-settings.json"
+  set -- -p --output-format stream-json --verbose --permission-mode dontAsk --settings "$RUN_DIR/$(role_settings "$role")-settings.json"
   [ -n "$model" ] && set -- "$@" --model "$model"
   [ -n "$resume" ] && set -- "$@" --resume "$resume"
   set -f
   for extra in $CLAUDE_EXTRA_ARGS; do set -- "$@" "$extra"; done
   set +f
   log "claude ($role${resume:+, resumed}) ... this can take a while"
-  local stream="${out%.json}.stream.jsonl"
-  (cd "$WT" && env "${envs[@]}" "$CLAUDE_BIN" "$@" < "$prompt" > "$stream" 2> "$out.err") || true
+  (cd "$WT" && env "${envs[@]}" "${cmd[@]}" "$@" < "$prompt" > "${out%.json}.stream.jsonl" 2> "$out.err") || true
+}
+
+# claude_read ROLE OUT_JSON : what that call gave -> OUT_JSON, run.json, RESULT, SESSION_ID,
+# CALL_OK, and for a working agent that replied SESSION, before the budget check may hand back.
+# Its reply also answers FEEDBACK, which is cleared.
+claude_read() {
+  local role="$1" out="$2" stream="${2%.json}.stream.jsonl" model
+  model="$(role_model "$role")"
   # The final "result" event has the same shape as --output-format json.
   jq -R -c 'fromjson? | select(type == "object" and .type == "result")' "$stream" 2>/dev/null | tail -n 1 > "$out"
   CALL_OK=0; RESULT=""; SESSION_ID=""
@@ -1330,7 +1361,7 @@ claude_call() {
     [ "$(jq -r '.is_error // false' "$out")" = false ] && [ -n "$RESULT" ] && CALL_OK=1
     log "  done: $(jq -r '"\(.subtype // "?") turns=\(.num_turns // "?") cost=$\(.total_cost_usd // "?") permission_denials=\(.permission_denials // [] | length)"' "$out")"
     [ "$(jq -r '.permission_denials // [] | length' "$out")" -eq 0 ] \
-      || log "  denied tool calls (if legitimate: copy $KIT/settings/$settings.json to $ST/settings/ and widen it, or grant a read-only tool with factory-tools): $(jq -c '[.permission_denials[]? | .tool_name] | unique' "$out")"
+      || log "  denied tool calls (if legitimate: copy $KIT/settings/$(role_settings "$role").json to $ST/settings/ and widen it, or grant a read-only tool with factory-tools): $(jq -c '[.permission_denials[]? | .tool_name] | unique' "$out")"
     [ "$CALL_OK" -eq 1 ] || [ "$(jq -r '.is_error // false' "$out")" = false ] \
       || log "  error: $(jq -r '.result // "?"' "$out" | head -c 300)"
   else
@@ -1338,7 +1369,7 @@ claude_call() {
   fi
   # The author's own account, for a hand-back and the PR. Its question is kept apart,
   # except in a review round, whose hand-back has no place of its own for it.
-  if [ "$role" != verifier ] && [ "$CALL_OK" -eq 1 ]; then
+  if ! judges "$role" && [ "$CALL_OK" -eq 1 ]; then
     HANDBACK_SUMMARY="$(printf '%s\n' "$RESULT" | if [ "$PHASE" = review ]; then cat; else without_question; fi | sanitize_agent_text)"
     [ -z "$SESSION_ID" ] || SESSION="$SESSION_ID"
     FEEDBACK=""
@@ -1353,7 +1384,7 @@ claude_call() {
      --argjson cost "$cost" --argjson turns "$turns" --argjson den "$denied" --arg model "${model:-default}" \
      '.claude.calls += [{role: $role, session: $sid, ok: ($ok == 1), model: $model, cost_usd: $cost, turns: $turns, denied: $den, transcript: $file}]
       | .claude.cost_usd += $cost | .claude.turns += $turns | .claude.denied = ((.claude.denied + $den) | unique)'
-  if [ "$role" != verifier ]; then check_run_budget "$role"; fi   # a verifier's verdict is read first
+  judges "$role" || check_run_budget "$role"   # what a judge says is read first
 }
 
 # check_run_budget [ROLE] : hands the issue back once this run's Claude calls cost more than
@@ -1907,9 +1938,10 @@ review_pass_note() {
 # review_pass : every reviewer in REVIEWERS reads the change at HEAD, all at the same time.
 # Raises REVIEW_PASS, sets REVIEWED_SHA, adds the findings to STORE. A reviewer that fails
 # stops nothing: it is recorded with the reason. Needs a green run_checks before it: what is
-# uncommitted then is only what the gates left behind, and it is removed.
+# uncommitted then is only what the gates left behind, and it is removed. Ends the run when
+# Claude is at its usage limit: the verifier would be too.
 review_pass() {
-  local dir sha before name src model pid pids="" spoiled=0 rc secs reason found
+  local dir sha before name src model pid pids="" spoiled=0 rc secs reason found claude_out=""
   sha="$(git -C "$WT" rev-parse HEAD)"
   reset_worktree "$sha"
   before="$(worktree_state)"
@@ -1919,7 +1951,11 @@ review_pass() {
   REVIEWED_SHA="$sha"
 
   while IFS= read -r name; do
-    [ "$name" != claude ] || continue
+    if [ "$name" = claude ]; then
+      claude_out="$RUN_DIR/reviewer-$REVIEW_PASS.json"   # with the other calls of the run
+      claude_launch reviewer "$dir/prompt.md" "$claude_out" "" "$dir/claude.status" &
+      pids="$pids $!"; continue
+    fi
     src="$(reviewer_source "$name" || true)"
     model=""; [ "$name" != codex ] || model="$REVIEWER_CODEX_MODEL"
     (cd "$WT" && exec env "FACTORY_REVIEW_PROMPT=$dir/prompt.md" "FACTORY_REVIEW_SCHEMA=$KIT/reviewers/findings.schema.json" \
@@ -1931,11 +1967,18 @@ review_pass() {
   for pid in $pids; do wait "$pid" || true; done
 
   if [ "$(worktree_state)" != "$before" ]; then spoiled=1; reset_worktree "$sha"; fi
+  if [ -n "$claude_out" ]; then
+    claude_read reviewer "$claude_out"
+    printf '%s\n' "$RESULT" > "$dir/claude.json"
+    # The last line is the reason when the call failed.
+    { echo "it gave no reply"; cat "$claude_out.err"; [ "$CALL_OK" -eq 1 ] || printf '%s\n' "$RESULT"; } > "$dir/claude.log"
+  fi
   while IFS= read -r name; do
     rc=1; secs=0; reason=""; found='[]'
     [ ! -f "$dir/$name.status" ] || read -r rc secs < "$dir/$name.status"
-    if [ "$name" = claude ]; then reason="not available yet"
-    elif [ "$spoiled" -eq 1 ]; then reason="it changed the worktree"
+    # As for every call of Claude Code, the reply counts, not the exit code.
+    [ "$name" != claude ] || [ "$rc" -eq 124 ] || rc=$((1 - CALL_OK))
+    if [ "$spoiled" -eq 1 ]; then reason="it changed the worktree"
     elif [ "$rc" -eq 124 ]; then
       if [ "$REVIEWER_TIMEOUT" -lt 60 ]; then reason="timed out after $REVIEWER_TIMEOUT s"
       else reason="timed out after $((REVIEWER_TIMEOUT / 60)) min"; fi
@@ -1954,6 +1997,7 @@ review_pass() {
   done <<< "$(reviewer_names)"
   write_findings
   record_review
+  [ -z "$claude_out" ] || [ "$CALL_OK" -eq 1 ] || stop_for_usage_limit "$claude_out" "$claude_out.err"
 }
 
 # record_review : the passes so far, and the findings with their latest answers -> run.json.

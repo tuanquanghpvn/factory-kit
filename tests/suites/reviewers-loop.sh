@@ -1,19 +1,10 @@
 #!/usr/bin/env bash
-# weight: 200
+# weight: 220
 # shellcheck disable=SC2034,SC2154
 # shellcheck source=../lib.sh
 . "$(dirname "$0")/../lib.sh"
 
 echo "== reviewers: the loop"
-# rv : a world with Codex as reviewer. C: where the fakes keep what they got.
-rv() { setup; C="$FAKE_CLAUDE_DIR"; echo 'REVIEWERS="codex"' >> "$ST/config.conf"; }
-result() { jq -s -c '{findings: add}' > "$C/codex-result-$1"; }   # CALL < findings of f
-says_in() { printf '%s\n' "$2" > "$C/$1"; }                       # FILE TEXT : for the fake claude
-go() { run "$@"; RJ="$(last_run_dir)/run.json"; }
-calls() { cat "$C/$1.count" 2>/dev/null || echo 0; }              # ROLE or codex
-rjq() { jq -r "$1" "$RJ"; }
-answers() { rjq '[.findings[] | "\(.id) \(.answer) \(.reason)"] | join("; ")'; }
-accepted() { [ "$RC" -eq 0 ] && [ "$(rjq .outcome)" = pr_opened ]; }
 ADDRESS='An independent reviewer read your change on GitHub issue #1 "Add mul".'
 NOTE='\*\*An independent reviewer read this change\.\*\*'
 
@@ -43,6 +34,9 @@ check "the next reply can answer it, and that costs a round" '[ "$(answers)" = "
 
 rv; f important true null "" | result 1; touch "$C/findings-nocommit-1" "$C/extra-commit-4"; says_in reply-extra-3 "F1: fixed — done"; says_in reply-extra-4 "F1: fixed — with a commit"; go good
 check "fixed twice without a commit: still no answer, until there is one" 'accepted && [ "$(rjq ".rounds | map(.categories | join(\" \")) | join(\",\")")" = ",findings_unanswered,findings_unanswered," ] && [ "$(answers)" = "F1 fixed with a commit" ] && [ "$(calls codex) $(calls implementer)" = "2 4" ]'
+
+rv; f important true null "" | result 1; says_in findings-reply-1 "F1: declined — the spec asks for it"; touch "$C/findings-nocommit-1" "$C/findings-dirty-1"; go good
+check "all declined, but an edit is not committed: the checks run and say so" 'accepted && [ "$(rjq ".rounds | map(.categories | join(\" \")) | join(\",\")")" = ",dirty_tree," ] && grep -q "Uncommitted changes remain" "$C/implementer-3.prompt"'
 
 rv; { f important true null ""; f important true null ""; } | result 1; says_in findings-reply-1 "F1: fixed — done"; says_in reply-extra-3 "F2: fixed — in the same commit"; go good
 check "a finding without a line: fed back with its number" 'accepted && [ "$(rjq ".rounds[1].categories | join(\" \")")" = findings_unanswered ] && grep -q "Missing: F2\." "$C/implementer-3.prompt" && grep -q "Answer so far: none" "$C/implementer-3.prompt" && [ "$(answers)" = "F1 fixed done; F2 fixed in the same commit" ]'
@@ -77,7 +71,6 @@ rv; f important true null "" | result 1; unfinished_run; ready_again 1; go good
 check "a run that only finishes: no reviewer, the same number of rounds" 'accepted && grep -q "its pull request is open already" <<<"$OUT" && [ "$(calls codex)" = 2 ] && [ "$(rjq .rounds_to_accept)" = 1 ]'
 
 echo "== reviewers: a reviewer that fails"
-reviewed() { rjq '.reviewers | map("\(.name) \(.status) \(.reason)") | join("; ")'; }
 # next_run MODE : a new issue in the same world, with a Codex that behaves like this.
 next_run() { local n; n="$(new_feature "Another $1")"; FAKE_CODEX="$1" go good "$n"; }
 rv; FAKE_CODEX=fail go good
