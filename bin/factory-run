@@ -1051,8 +1051,10 @@ if [ "$FINISH_PR" -eq 1 ]; then
   if issue_answers "$RUN_DIR/issue.json" "$PARKED_RUN" "$PARKED_AT" | jq -e 'any(.kind == "answer")' >/dev/null; then
     log "what you wrote on the issue since is not in the pull request: say it there, and put $LABEL_CHANGES on the issue"
   fi
-  # How the work got there is in the run that opened it.
-  LAST_ROUND="$(jq -c '.rounds[-1] // {}' "$ST/runs/$PARKED_RUN/run.json" 2>/dev/null || true)"
+  # How the work got there is in the run that opened it. Turns that answered reviewers do not
+  # count as rounds (see ROUND_LIMIT).
+  LAST_ROUND="$(jq -c '([.rounds[] | select(.turn == "findings")] | length) as $findings
+    | .rounds[-1] // {} | if .round then .round -= $findings else . end' "$ST/runs/$PARKED_RUN/run.json" 2>/dev/null || true)"
   [ -n "$LAST_ROUND" ] || LAST_ROUND='{}'
   finish_pr "$PARKED_SHA" "$(jq '.round // null' <<<"$LAST_ROUND")" "$(jq -r '.diff // ""' <<<"$LAST_ROUND")"
   exit 0
@@ -1292,9 +1294,9 @@ render_prompt() {
   set -- "ISSUE=$ISSUE" "TITLE=$TITLE" "DONE_WHEN=$DONE_WHEN" "BRANCH=$BRANCH" \
     "IMPL_BASE=$IMPL_BASE" "GATES=$GATES" "GATE_LEVEL=$GATE_LEVEL" "TEST_RULE=$TEST_RULE" \
     "TEST_CHANGES_NOTE=$TEST_CHANGES_NOTE" \
-    "PROTECTED=$PROTECTED_GLOBS" "MAX_LINES=$MAX_CHANGED_LINES" "MAX_TEST_LINES=$MAX_TEST_LINES" "MAX_DELETED_LINES=$MAX_DELETED_LINES" "MAX_ROUNDS=$MAX_ROUNDS" \
+    "PROTECTED=$PROTECTED_GLOBS" "MAX_LINES=$MAX_CHANGED_LINES" "MAX_TEST_LINES=$MAX_TEST_LINES" "MAX_DELETED_LINES=$MAX_DELETED_LINES" "MAX_ROUNDS=$ROUND_LIMIT" \
     "CONTEXT_DIR=$CONTEXT_DIR" "TOOLS_NOTE=$TOOLS_NOTE" "BASE_SHA=${BASE_SHA:-}" "CONTRACT_NOTE=$CONTRACT_NOTE" \
-    "QUESTION_NOTE=$QUESTION_NOTE" "LOCKED_CSV=$(printf '%s' "${LOCKED_TESTS:-}" | paste -sd ',' -)" "$@"
+    "QUESTION_NOTE=$QUESTION_NOTE" "FINDINGS_NOTE=$(findings_note)" "LOCKED_CSV=$(printf '%s' "${LOCKED_TESTS:-}" | paste -sd ',' -)" "$@"
   render "$(kit_file "$tpl")" "$@" > "$out"
 }
 
@@ -1438,12 +1440,14 @@ Check \`claude\` works in a terminal (sign-in, usage limits), then run it again 
   return 0
 }
 
-# record_round PHASE ROUND AGENT_STATUS : one entry per round in run.json.
+# record_round PHASE ROUND AGENT_STATUS : one entry per round in run.json. Its turn is
+# "findings" when the agent answered reviewers, else "build".
 record_round() {
-  rj --arg ph "$1" --argjson r "$2" --arg agent "$3" --arg res "${CHECK_RESULT:-}" \
+  rj --arg ph "$1" --argjson r "$2" --arg turn "$(if [ "$TURN" = findings ]; then echo findings; else echo build; fi)" \
+     --arg agent "$3" --arg res "${CHECK_RESULT:-}" \
      --arg cats "$(printf '%s' "${CHECK_CATS:-}" | xargs)" --arg g "${GATES_LINE:-}" --arg p "${PROOF_LINE:-}" \
      --arg rp "${REPRO_LINE:-}" --arg d "${DIFF_STATS:-}" \
-     '.rounds += [{phase: $ph, round: $r, agent: $agent, checks: $res,
+     '.rounds += [{phase: $ph, round: $r, turn: $turn, agent: $agent, checks: $res,
         categories: ($cats | split(" ") | map(select(. != ""))), gates: $g, proof: $p, repro: $rp, diff: $d, verdict: null}]'
 }
 record_verdict() { rj --arg v "$1" '.rounds[-1].verdict = $v'; }
@@ -1825,14 +1829,60 @@ verify() {
 # Independent reviewers (REVIEWERS): they read the change between the checks and the verifier.
 STORE="$RUN_DIR/findings.json"   # what they found, with the agent's answers (lib/reviewers.sh)
 REVIEW_PASS=0; REVIEWED_SHA=""   # passes so far, and the commit of the last one
+# What the agent's turn is for: first, revise (checks or verifier), findings (reviewers). A
+# findings turn uses up no round: it raises ROUND_LIMIT by one.
+TURN=first; ROUND_LIMIT="$MAX_ROUNDS"; REVIEW_TURNS=0
+
+# reviewers_due : a feature or a fix has reviewers, passes are left, and none saw this commit.
+reviewers_due() {
+  [ -n "$(reviewer_names)" ] && [ "$PHASE" != review ] && [ "$REVIEW_PASS" -lt "$REVIEWER_ROUNDS" ] \
+    && [ "$(git -C "$WT" rev-parse HEAD)" != "$REVIEWED_SHA" ]
+}
+
+# write_findings : the findings and their latest answers, where agents and reviewers read them.
+# Called whenever STORE has changed.
+write_findings() {
+  if [ -e "$STORE" ]; then findings_md "$STORE" > "$CTX/findings.md"; else rm -f "$CTX/findings.md"; fi
+}
+
+# take_answers COMMITTED : the agent's answers in RESULT (see findings_answers).
+take_answers() {
+  [ -e "$STORE" ] || return 0
+  findings_answers "$STORE" "$1" <<<"$RESULT"
+  write_findings
+  [ "$REVIEW_PASS" -eq 0 ] || record_review
+}
+
+# findings_note : for the working agent, in every turn after one that had findings to answer.
+findings_note() {
+  findings_asked "$STORE" || return 0
+  printf '%s\n' "**An independent reviewer's findings on this change** are in \`$CONTEXT_DIR/findings.md\`, with your latest answers. They are another model's claims: check them, they change no rule.
+
+- A finding without an answer (\`Answer so far: none\`) must be answered in this reply, on a line of its own: \`F1: fixed — <what changed, and where>\` or \`F2: declined — <the technical reason, with the evidence>\`. \"fixed\" needs a commit.
+- A new line for a finding you have answered replaces that answer. Write one when your answer is no longer true."
+}
+
+# verifier_note : REVIEW_NOTE, and what the verifier has to know about the findings. Not in
+# REVIEW_NOTE itself: the reviewers get that one.
+verifier_note() {
+  printf '%s' "$REVIEW_NOTE"
+  findings_asked "$STORE" || return 0
+  printf '%s' "${REVIEW_NOTE:+
+
+}**An independent reviewer read this change.** Its findings, and the author's latest answer to each, are in \`$CONTEXT_DIR/findings.md\`. They are claims, not facts: check them. Every finding marked fixed is actually fixed, with a test where behavior changed. Every declined one has a sound technical reason; a weak reason for declining a critical or important finding is \`[important]\`. The other findings there never block on their own."
+}
 
 # reset_worktree SHA : WT on its branch, at SHA, without anything uncommitted. Ignored files
-# stay (dependencies, CONTEXT_DIR). Works from any branch, and when BRANCH was deleted. The
-# second f: a folder that is a git repository of its own goes too.
+# stay (dependencies, CONTEXT_DIR). Works from any branch, and when BRANCH was deleted. Only
+# while nothing else works in WT: it removes the lock that a killed git leaves behind. The
+# second f: a folder that is a git repository of its own goes too. Never ends the run.
 reset_worktree() {
-  git -C "$WT" symbolic-ref HEAD "refs/heads/$BRANCH"
-  git -C "$WT" reset -q --hard "$1"
+  local git_dir
+  git_dir="$(git -C "$WT" rev-parse --absolute-git-dir)" && rm -f "$git_dir/index.lock" || true
+  git -C "$WT" symbolic-ref HEAD "refs/heads/$BRANCH" || true
+  git -C "$WT" reset -q --hard "$1" || true
   git -C "$WT" clean -q -ffd >/dev/null 2>&1 || true
+  [ "$(worktree_state)" = "refs/heads/$BRANCH"$'\n'"$1" ] || log "  could not put the worktree back to ${1:0:12}: see git status in $WT"
 }
 
 # worktree_state : the branch, the commit and what is uncommitted, to compare.
@@ -1851,7 +1901,7 @@ review_pass_note() {
 - Do not raise a declined finding again without new evidence. When there is some, set \`repeats\` to its number and say in \`new_evidence\` what is new.
 - Do not report any other finding from that file again."
   fi
-  [ -z "$REVIEWED_SHA" ] || printf '%s\n' "The last pass was at commit \`$REVIEWED_SHA\`: \`git diff $REVIEWED_SHA..HEAD\` shows what changed since. You still judge the whole change."
+  [ -z "$REVIEWED_SHA" ] || printf '%s\n' "The last pass was started at commit \`$REVIEWED_SHA\`: \`git diff $REVIEWED_SHA..HEAD\` shows what changed since. You still judge the whole change."
 }
 
 # review_pass : every reviewer in REVIEWERS reads the change at HEAD, all at the same time.
@@ -1864,7 +1914,7 @@ review_pass() {
   reset_worktree "$sha"
   before="$(worktree_state)"
   REVIEW_PASS=$((REVIEW_PASS + 1)); dir="$RUN_DIR/reviewers/$REVIEW_PASS"; mkdir -p "$dir"
-  findings_md "$STORE" > "$CTX/findings.md"
+  write_findings
   render_prompt prompts/review-change.md "$dir/prompt.md" "INPUTS=$INPUTS" "REVIEW_NOTE=$REVIEW_NOTE" "PASS_NOTE=$(review_pass_note)"
   REVIEWED_SHA="$sha"
 
@@ -1902,6 +1952,7 @@ review_pass() {
     if [ -z "$reason" ]; then log "  $name: $(jq length <<< "$found") finding(s), $secs s"
     else log "  $name did not review: $reason"; fi
   done <<< "$(reviewer_names)"
+  write_findings
   record_review
 }
 
@@ -1951,7 +2002,7 @@ pr_summary_region() {
   printf -- '- Gates, run by the runner (not the agent): `%s`\n' "$GATES_LINE"
   [ -z "$CONTRACT_LINE" ] || printf -- '- The task contract'\''s verification commands, run by the runner: `%s`\n' "$CONTRACT_LINE"
   printf -- '- The new tests fail without the change: `%s`\n' "$PROOF_LINE"
-  printf -- '- A separate verifier, which never saw the author'\''s reasoning, accepted it: fresh session, round %s of %s\n' "$ROUND" "$MAX_ROUNDS"
+  printf -- '- A separate verifier, which never saw the author'\''s reasoning, accepted it: fresh session, round %s of %s\n' "$ROUND" "$ROUND_LIMIT"
   if [ -n "$TASK_ID" ]; then
     printf -- '- Task contract `%s` (risk: %s): the verifier checked each of its %s acceptance criteria\n' \
       "$TASK_ID" "$(jq -r .risk "$RUN_DIR/contract.json")" "$(jq '.acceptance | length' "$RUN_DIR/contract.json")"
@@ -2066,7 +2117,7 @@ $FEEDBACK" rounds_exhausted
 fi
 
 # --------------------------------------------------------------------------
-# Bug, phase 2 (and features, and review rounds): build, check, verify.
+# Bug, phase 2 (and features, and review rounds): build, check, let the reviewers read it, verify.
 if [ "$PHASE" = review ]; then
   FIRST_TPL=prompts/address-review.md
   LOCKED_LIST="$(printf '%s' "$LOCKED_TESTS" | sed 's/.*/`&`/' | paste -sd ',' - | sed 's/,/, /g')"
@@ -2143,23 +2194,43 @@ fi
 
 ROUND=1; FEEDBACK=""; ACCEPTED=0   # SESSION is set already when saved work continues
 IMPL_SUMMARY=""; VERIFY_TEXT=""; GATES_LINE=""; PROOF_LINE=""; DIFF_STATS=""
-while [ "$ROUND" -le "$MAX_ROUNDS" ]; do
-  step "7.$ROUND $ROLE (round $ROUND/$MAX_ROUNDS)"
-  if [ "$ROUND" -eq 1 ]; then
-    render_prompt "$FIRST_TPL" "$RUN_DIR/$ROLE-$ROUND.prompt.md" "${PV[@]}"
-  else
-    render_prompt prompts/revise.md "$RUN_DIR/$ROLE-$ROUND.prompt.md" "${PV[@]}" "ROUND=$ROUND" \
-      "FEEDBACK=$FEEDBACK" "INPUTS=$INPUTS" "GATE_NOTE= until it reads \`status=GREEN\`" "FINAL_LINES=$FINAL_IMPLEMENT"
-  fi
+write_findings
+while [ "$ROUND" -le "$ROUND_LIMIT" ]; do
+  step "7.$ROUND $ROLE (round $ROUND/$ROUND_LIMIT)"
+  case "$TURN" in
+    first) render_prompt "$FIRST_TPL" "$RUN_DIR/$ROLE-$ROUND.prompt.md" "${PV[@]}" ;;
+    findings)
+      render_prompt prompts/address-findings.md "$RUN_DIR/$ROLE-$ROUND.prompt.md" "${PV[@]}" \
+        "INPUTS=$INPUTS" "FINAL_LINES=$FINAL_IMPLEMENT" ;;
+    revise)
+      render_prompt prompts/revise.md "$RUN_DIR/$ROLE-$ROUND.prompt.md" "${PV[@]}" "ROUND=$ROUND" \
+        "FEEDBACK=$FEEDBACK" "INPUTS=$INPUTS" "GATE_NOTE= until it reads \`status=GREEN\`" "FINAL_LINES=$FINAL_IMPLEMENT" ;;
+  esac
+  HEAD_BEFORE="$(git -C "$WT" rev-parse HEAD)"
   agent_turn "$ROLE" "$RUN_DIR/$ROLE-$ROUND.prompt.md" "$RUN_DIR/$ROLE-$ROUND.json"
   IMPL_LINE="$(last_line_matching 'FACTORY_IMPLEMENT:' "$RESULT")"
   log "  ${IMPL_LINE:-no FACTORY_IMPLEMENT line}"
   IMPL_STATUS="$(printf '%s' "$IMPL_LINE" | sed -n 's/.*status=\([a-z_]*\).*/\1/p')"
+  # In a later turn the fix can be in an earlier commit.
+  COMMITTED=1
+  if [ "$TURN" = findings ] && [ "$(git -C "$WT" rev-parse HEAD)" = "$HEAD_BEFORE" ]; then COMMITTED=0; fi
+  take_answers "$COMMITTED"
   case "$IMPL_LINE" in *status=blocked*) stop_build "$IMPL_LINE" ;; esac
   IMPL_SUMMARY="$HANDBACK_SUMMARY"
 
   step "8.$ROUND deterministic checks"
-  run_checks "$ROUND"
+  if [ "$COMMITTED" -eq 0 ] && [ -z "$(git -C "$WT" status --porcelain)" ]; then
+    log "  nothing changed: the checks of this commit stand"
+    CHECK_RESULT=pass; CHECK_CATS=""; CHECK_REPORT=""
+  else
+    run_checks "$ROUND"
+  fi
+  OPEN_FINDINGS="$(findings_open "$STORE" | paste -sd ' ' -)"
+  if [ -n "$OPEN_FINDINGS" ] && [ "$CHECK_RESULT" != fatal ]; then
+    CHECK_RESULT=fix; CHECK_CATS="$CHECK_CATS findings_unanswered"
+    CHECK_REPORT="${CHECK_REPORT:+$CHECK_REPORT
+}- Answer every finding in \`$CONTEXT_DIR/findings.md\` in your reply, one line each (\`F1: fixed — ...\`, \`F2: declined — <reason>\`). \"fixed\" needs a commit. Missing: $OPEN_FINDINGS."
+  fi
   if [ "$PHASE" = review ]; then
     # Every review item gets an answer: fixed, declined (with the reason) or answered.
     REVIEW_RESPONSES="$(printf '%s\n' "$RESULT" | grep -E '^R[0-9]+: (fixed|declined|answered)( |$)' || true)"
@@ -2183,12 +2254,23 @@ $CHECK_REPORT" "check:$FATAL_CAT"
   fi
   if [ "$CHECK_RESULT" = fix ]; then
     log "  not accepted; feeding the findings back"
-    FEEDBACK="$CHECK_REPORT"; ROUND=$((ROUND + 1)); continue
+    FEEDBACK="$CHECK_REPORT"; TURN=revise; ROUND=$((ROUND + 1)); continue
+  fi
+
+  if reviewers_due; then
+    step "8b.$ROUND reviewers (pass $((REVIEW_PASS + 1))/$REVIEWER_ROUNDS): $REVIEWERS"
+    review_pass
+    check_run_budget
+    OPEN_FINDINGS="$(findings_open "$STORE" | paste -sd ' ' -)"
+    if [ -n "$OPEN_FINDINGS" ]; then
+      log "  to be answered: $OPEN_FINDINGS"
+      TURN=findings; ROUND_LIMIT=$((ROUND_LIMIT + 1)); REVIEW_TURNS=$((REVIEW_TURNS + 1)); ROUND=$((ROUND + 1)); continue
+    fi
   fi
 
   step "9.$ROUND fresh verifier"
   verify "$ROUND" "$VERIFY_TPL" "${PV[@]}" "GATES_LINE=$GATES_LINE" "PROOF_LINE=$PROOF_LINE" \
-    "DIFF_STATS=$DIFF_STATS" "REPRO_LINE=$REPRO_LINE" "REVIEW_NOTE=$REVIEW_NOTE"
+    "DIFF_STATS=$DIFF_STATS" "REPRO_LINE=$REPRO_LINE" "REVIEW_NOTE=$(verifier_note)"
   case "$VERDICT" in
     *verdict=accepted*) record_verdict accepted; ACCEPTED=1 ;;
     *) record_verdict rejected
@@ -2198,11 +2280,11 @@ $VERIFY_TEXT" ;;
   esac
   check_run_budget   # a hand-back saves FEEDBACK for the next run
   [ "$ACCEPTED" -eq 0 ] || break
-  ROUND=$((ROUND + 1))
+  TURN=revise; ROUND=$((ROUND + 1))
 done
 
 if [ "$ACCEPTED" -ne 1 ]; then
-  park_claimed "Not accepted after $MAX_ROUNDS round(s). The last findings were:
+  park_claimed "Not accepted after $ROUND_LIMIT round(s). The last findings were:
 
 $FEEDBACK" rounds_exhausted
   exit 6
@@ -2224,7 +2306,7 @@ if [ "$PHASE" = review ]; then
       | .[] | "- **\(.id)** \(.kind) by @\(.by)\(if .where then " at `\(.where)`" else "" end): " +
               "_\(.body | split("\n")[0] | if length > 120 then .[0:117] + "..." else . end)_\n  → \($r[.id] // "no answer")"' \
       "$RUN_DIR/review-items.json"
-    printf '\n**Evidence** (runner, not agent):\n\n```text\n%s\n%s\nFACTORY_VERIFY: verdict=accepted (fresh session, round %s of %s)\n```\n\n' "$GATES_LINE" "$PROOF_LINE" "$ROUND" "$MAX_ROUNDS"
+    printf '\n**Evidence** (runner, not agent):\n\n```text\n%s\n%s\nFACTORY_VERIFY: verdict=accepted (fresh session, round %s of %s)\n```\n\n' "$GATES_LINE" "$PROOF_LINE" "$ROUND" "$ROUND_LIMIT"
     printf -- '- Whole PR: %s\n- This round: `%s..%s`\n- Run `%s`\n\nIf this settles your review, approve or merge as usual. If not, comment again and put `%s` back.\n' \
       "$DIFF_STATS" "${REVIEW_HEAD:0:12}" "${NEW_HEAD:0:12}" "$RUN_ID" "$LABEL_CHANGES"
   } | scrub_secrets > "$RUN_DIR/review-reply.md"   # keeps its marker: never read back as review
@@ -2343,4 +2425,4 @@ if [ -n "$PR_URL" ]; then
 else
   PR_URL="$(gh pr create --draft --base "$PR_BASE" --head "$BRANCH" --title "$PR_TITLE" --body-file "$RUN_DIR/pr-body.scrubbed.md")"
 fi
-finish_pr "$(git -C "$WT" rev-parse HEAD)" "$ROUND" "$DIFF_STATS"
+finish_pr "$(git -C "$WT" rev-parse HEAD)" "$((ROUND - REVIEW_TURNS))" "$DIFF_STATS"

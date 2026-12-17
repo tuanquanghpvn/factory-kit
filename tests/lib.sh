@@ -209,3 +209,17 @@ add_pr() { # number author fork(true|false) body [label] : a PR on refs/pull/N/h
            reviews: [], comments: [], review_comments: [], commits: [{oid: $sha}], createdAt: "2030-01-01T00:00:00Z", mergedAt: null, closedAt: null}]' \
     "$P" > "$P.tmp" && mv "$P.tmp" "$P"
 }
+
+# Reviewers (tests/suites/reviewers*.sh).
+# f SEVERITY INTRODUCED REPEATS EVIDENCE : the findings of one result, with one finding.
+f() { jq -n -c --arg s "$1" --argjson i "$2" --argjson r "$3" --arg e "$4" '[{severity:$s,introduced:$i,path:"src/a.js",line:2,title:"t",body:"b",repeats:$r,new_evidence:$e}]'; }
+# unfinished_run : run good, which ends right after it opened the pull request.
+unfinished_run() {
+  local P="$PATH"; mkdir "$W/bin"
+  cat > "$W/bin/gh" <<SH
+#!/usr/bin/env bash
+case "\$*" in "issue edit "*"--add-label factory:awaiting-review"*) exit 1 ;; esac
+exec "$HERE/fake/gh" "\$@"
+SH
+  chmod +x "$W/bin/gh"; PATH="$W/bin:$PATH"; run good; PATH="$P"
+}

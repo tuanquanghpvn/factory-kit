@@ -189,6 +189,25 @@ if [ "$role" != verifier ] && grep -q -e "asked for changes" -e "answer each as 
   exit 0
 fi
 
+# with_extra REPLY : with the text of reply-extra-N (N: the call of this role) before its last line.
+with_extra() {
+  if [ -e "$D/reply-extra-$n" ]; then printf '%s\n%s\n%s\n' "${1%$'\n'*}" "$(cat "$D/reply-extra-$n")" "${1##*$'\n'}"
+  else printf '%s\n' "$1"; fi
+}
+
+# Findings of an independent reviewer (prompts/address-findings.md), in the K-th such turn: the
+# reply is findings-reply-K, else "fixed" for every finding without an answer. It commits
+# something, unless findings-nocommit-K exists.
+if head -n 1 "$D/$role-$n.prompt" | grep -q '^An independent reviewer read your change on GitHub issue #'; then
+  k=$(( $(cat "$D/findings.count" 2>/dev/null || echo 0) + 1 )); echo "$k" > "$D/findings.count"
+  if [ -e "$D/findings-reply-$k" ]; then reply="$(cat "$D/findings-reply-$k")"
+  else reply="$(awk '/^### F[0-9]+ / { id = $2 } /^Answer so far: none/ { print id ": fixed — done" }' "$CTX/findings.md")"; fi
+  [ -e "$D/findings-nocommit-$k" ] || { echo "// review $k" >> src/math.js; commit "review $k"; }
+  case "$reply" in *FACTORY_IMPLEMENT:*) ;; *) reply="$reply"$'\n'"FACTORY_IMPLEMENT: status=done" ;; esac
+  reply_json "$(with_extra "$reply")"
+  exit 0
+fi
+
 case "$role" in
   implementer)
     case "$SC:$n" in
@@ -290,6 +309,7 @@ FACTORY_IMPLEMENT: status=blocked reason=empty strings undecided" ;;
 ```' ;;
     esac ;;
   verifier)
+    [ ! -f "$CTX/findings.md" ] || cp "$CTX/findings.md" "$D/verifier-$n.findings"
     [ ! -f "$CTX/code-reviewer.md" ] || cp "$CTX/code-reviewer.md" "$D/verifier-$n.checklist"
     # An accepting verifier writes the PR summary (a draft first, then the final one),
     # except in the no-summary scenario.
@@ -331,4 +351,5 @@ FACTORY_VERIFY: verdict=rejected"
     [ "$SC" != verifier-dirty ] || echo stray > stray.txt ;;
 esac
 
+case "$role" in implementer|fixer) reply="$(with_extra "$reply")" ;; esac
 reply_json "$reply"

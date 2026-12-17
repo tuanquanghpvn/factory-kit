@@ -113,7 +113,7 @@ findings_open() { stored_findings "$1" | jq -r '.[] | select(.open) | .id'; }
 # findings_answers STORE COMMITTED < reply : takes the agent's answers from its reply, lines
 # like "F1: fixed — what" or "F2: declined — why". The last line for a number wins, and a
 # later reply can change an answer. Not an answer: "declined" without a reason, and "fixed"
-# for an open finding when COMMITTED is 0 (this turn made no commit).
+# when COMMITTED is 0 (this turn made no commit), for an open or a declined finding.
 findings_answers() {
   local answers answer
   answers="$(jq -Rrs -c '[split("\n")[] | rtrimstr("\r") | capture("^(?<id>F[0-9]+): (?<status>fixed|declined)(?<text> .*)?$")]
@@ -125,21 +125,26 @@ findings_answers() {
   { stored_findings "$1"; printf '%s\n' "$answers"; } | jq -s --argjson committed "$2" '
     reduce .[1:][] as $a (.[0]; map(
       if .id != $a.id or (.asked | not) then .
-      elif $a.status == "fixed" and .open and $committed == 0 then .
+      elif $a.status == "fixed" and $committed == 0 and (.open or .answer.status == "declined") then .
       elif $a.status == "declined" and $a.text == "" then .
       else (if $a.status == "declined" and .open then .declines += 1 else . end)
         | .open = false | .answer = ($a | {status, text}) end))' > "$1.tmp" && mv "$1.tmp" "$1"
 }
 
-# findings_md STORE : the findings as Markdown, for agents, reviewers and the verifier.
+# findings_asked STORE : true when there is a finding that the agent had to answer.
+findings_asked() { stored_findings "$1" | jq -e 'any(.asked)' >/dev/null; }
+
+# findings_md STORE : the findings as Markdown, for agents, reviewers and the verifier. What
+# the reviewer wrote is quoted, so that no line of it passes for one of the kit's own.
 findings_md() {
   stored_findings "$1" | jq -r '
+    def quoted: split("\n") | map(if . == "" then ">" else "> " + . end) | join("\n");
     def place: if .path == "" then "" else " \(.path)\(if .line > 0 then ":\(.line)" else "" end)" end;
     def given: .answer.status + (if .answer.text == "" then "" else " — " + .answer.text end);
     def answer_text: if .answer == null then "none" elif .open then "none since it was raised again (before: \(given))" else given end;
     (map(select(.asked)) | select(length > 0) | "## Findings to answer",
-      (.[] | "### \(.id) [\(.severity)]\(place) (\(.reviewer), pass \(.pass))", .title, .body,
-        (select(.evidence != "") | "New evidence: \(.evidence)"), "Answer so far: \(answer_text)")
+      (.[] | "### \(.id) [\(.severity)]\(place) (\(.reviewer), pass \(.pass))", ("\(.title)\n\n\(.body)" | quoted),
+        (select(.evidence != "") | "New evidence:", (.evidence | quoted)), "Answer so far: \(answer_text)")
       | ., ""),
     (map(select(.asked | not)) | select(length > 0) | "## Other findings (no answer needed)", "",
       (.[] | "- \(.id) [\(.severity)]\(place) (\(.reviewer), pass \(.pass)\(if .introduced then "" else ", older problem" end)): \(.title)"))'

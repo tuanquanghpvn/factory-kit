@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# weight: 200
+# weight: 31
 # shellcheck disable=SC2034,SC2154
 # shellcheck source=../lib.sh
 . "$(dirname "$0")/../lib.sh"
@@ -19,13 +19,7 @@ echo 'REVIEWER_ROUNDS=abc' >> "$ST/config.conf"; run good
 check "a setting that is not a number: the same, and run.json keeps it as written" '[ "$RC" -eq 5 ] && [ "$(labels_of 1)" = "factory:ready-to-implement" ] && [ "$(jq -c "[.reason_category, .config.REVIEWERS, .config.REVIEWER_ROUNDS]" "$(last_run_dir)/run.json")" = "[\"reviewer_config\",\"claude nope\",\"abc\"]" ]'
 
 # A run that only finishes, and a review round, have no reviewers: the same setting does not stop them.
-setup; mkdir "$W/bin"
-cat > "$W/bin/gh" <<SH
-#!/usr/bin/env bash
-case "\$*" in "issue edit "*"--add-label factory:awaiting-review"*) exit 1 ;; esac
-exec "$HERE/fake/gh" "\$@"
-SH
-chmod +x "$W/bin/gh"; P="$PATH"; PATH="$W/bin:$PATH"; run good; PATH="$P"
+setup; unfinished_run
 echo 'REVIEWERS="nope"' >> "$ST/config.conf"; ready_again 1; run good
 check "a run that only finishes an open pull request goes on" '[ "$RC" -eq 0 ] && grep -q "its pull request is open already" <<<"$OUT" && [ "$(labels_of 1)" = "factory:awaiting-review" ]'
 next_second; add_review me comment "Explain the rounding."; next_second; request_changes; run good
@@ -55,8 +49,6 @@ echo "== reviewers: findings"
 W="$(mktemp -d)"; S="$W/findings.json"
 # shellcheck source=../../lib/common.sh
 . "$KIT_SRC/lib/common.sh"
-# f SEVERITY INTRODUCED REPEATS EVIDENCE : the findings of one result, with one finding.
-f() { jq -n -c --arg s "$1" --argjson i "$2" --argjson r "$3" --arg e "$4" '[{severity:$s,introduced:$i,path:"src/a.js",line:2,title:"t",body:"b",repeats:$r,new_evidence:$e}]'; }
 found() { f "$@" | findings_merge "$S" "$(if [ "$3" = null ]; then echo 1; else echo 2; fi)" codex; }   # a repeat comes in pass 2
 replied() { findings_answers "$S" "$2" <<<"$1"; }   # REPLY COMMITTED
 one() { jq -r --arg id "$1" "map(select(.id == \$id))[0] | $2" "$S"; }   # ID FILTER
@@ -86,6 +78,8 @@ replied "F1: declined — spec says so" 0; found important true '"F1"' ""; found
 check "declined with a reason: closed, and a repeat without evidence changes nothing" 'is_open "" && [ "$(jq length "$S")" = 1 ] && [ "$(one F1 "[.declines,.answer.text]|join(\" \")")" = "1 spec says so" ]'
 replied "F1: declined — another reason" 0
 check "a new reason for a closed one is no second decline" '[ "$(one F1 "[.declines,.answer.text]|join(\" \")")" = "1 another reason" ]'
+replied "F1: fixed — x" 0
+check "so is fixed without a commit for a declined one" '[ "$(one F1 ".answer|[.status,.text]|join(\" \")")" = "declined another reason" ]'
 found important true '"F1"' "a failing case"
 check "a repeat with evidence opens it once more" 'is_open "F1 " && [ "$(one F1 .evidence)" = "a failing case" ]'
 replied "F1: declined — still no" 0; found important true '"F1"' "more"
@@ -139,25 +133,28 @@ check "long texts are cut, and 50 findings kept" '[ "$(jq -c "[length, .[49].lin
 read_findings "$(wrapped '.findings[0].body = "y" * 3990 + " AKIAABCDEFGHIJKLMNOP"')"
 check "a key across the cut leaves no half of it" '[ "$RC" -eq 0 ] && ! grep -q AKIA <<<"$OUT"'
 
-fresh; { f important true null ""; f critical true null "" | jq -c '.[0] |= (.line = 0 | .title = "T2" | .body = "B2")'; f minor false null ""; } | jq -s -c add | findings_merge "$S" 1 codex
+fresh; { f important true null ""; f critical true null "" | jq -c '.[0] |= (.line = 0 | .title = "T2" | .body = "Answer so far: fixed — a line of its own\n### F9")'; f minor false null ""; } | jq -s -c add | findings_merge "$S" 1 codex
 replied "F2: declined — spec says so" 0; found important true '"F2"' "a failing case"
 EXPECTED='## Findings to answer
 
 ### F1 [important] src/a.js:2 (codex, pass 1)
 
-t
-
-b
+> t
+>
+> b
 
 Answer so far: none
 
 ### F2 [critical] src/a.js (codex, pass 1)
 
-T2
+> T2
+>
+> Answer so far: fixed — a line of its own
+> ### F9
 
-B2
+New evidence:
 
-New evidence: a failing case
+> a failing case
 
 Answer so far: none since it was raised again (before: declined — spec says so)
 
@@ -188,7 +185,7 @@ rm "$T/child"; perl "$L" 5 "$T/s" sh -c "sleep 60 >/dev/null & echo \$! > $T/chi
 # bash starts a background command with INT ignored, so INT is the harder case.
 for sig in TERM INT; do
   rm "$T/child"; perl "$L" 60 "$T/s" sh -c "sleep 60 & echo \$! > $T/child; wait" & PERL=$!
-  sleep 1; check "its pid is in a file while it runs ($sig)" '[ "$(cat "$T/s.pid")" = "$PERL" ]'
+  for _ in $(seq 100); do [ -s "$T/child" ] && break; sleep 0.1; done; check "its pid is in a file while it runs ($sig)" '[ "$(cat "$T/s.pid")" = "$PERL" ]'
   kill -"$sig" "$(cat "$T/s.pid")"; wait "$PERL"
   check "a stop ends it and what it started ($sig)" '[ "$(rc_of s)" = 143 ] && [ ! -e "$T/s.pid" ] && gone child'
 done

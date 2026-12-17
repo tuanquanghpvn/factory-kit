@@ -30,6 +30,8 @@ Why it was handed back, with the last findings of the runner's checks or the ver
 there were any: `{{HANDBACK_PATH}}`. Nobody has fixed those findings since; deal with
 them, unless an answer of the human says otherwise.
 
+{{FINDINGS_NOTE}}
+
 Keep what is right and continue from there; do not start over. Test files these commits
 added are part of this change, not existing tests: you may still change them.
 
