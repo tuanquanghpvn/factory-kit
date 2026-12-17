@@ -12,7 +12,7 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
   own reads every change of a feature or a bug fix after the checks and before the verifier.
   The agent fixes each finding or declines it with a reason, the change is read again until
   nothing new turns up, and the verifier judges the answers
-  ([how it works](docs/reviewers.md)).
+  ([how it works](docs/configuration.md#independent-reviewers)).
   - Turn it on with `REVIEWERS="codex"` (or `claude`, `codex claude`, the name of your script)
     in the repository's `config.conf` in the hub. `/factory:init` offers it when Codex is
     installed. **With `codex`, your code goes to OpenAI.** A repository's own
@@ -34,12 +34,24 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 
 ### Changed
 
-- The documentation is easier to start with: a shorter README, a visual guide to open in a
-  browser (`docs/guide.html`), and pages of their own for [everyday work](docs/workflow.md),
-  [independent reviewers](docs/reviewers.md), [issues and task contracts](docs/issues.md) and
-  [pull requests](docs/pull-requests.md), which were part of *How it works*.
+- The documentation is much shorter: the README explains the whole idea with three diagrams, a
+  [visual guide](https://tuanquanghpvn.github.io/factory-kit/) shows it on one page, and four
+  pages are left to look things up. What contributors need is in `CONTRIBUTING.md`.
 - A batch that stops because every issue would fail the same way names the reviewer settings
   as a possible cause too.
+
+### Fixed
+
+- A feature or fix that asked a second question could continue without an answer to it, when the
+  answer to the first one had been written in the same second.
+- `factory batch status` could fail when a run ended at that very moment.
+
+### Removed
+
+- **Moving an install from before the plugin** (0.x, a `.factory` folder with the kit in each
+  repository): `factory init --migrate`, `install.sh`, and the install id from before 2.0.0
+  (`factory@factory-template`). Who still has one updates to 4.1.0 first.
+- `--yes` of `factory history prune --orphans`: it only deleted exports of those old installs.
 
 ## 4.1.0 - 2026-12-16
 
@@ -158,7 +170,7 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 ### Breaking
 
 - **Commands that follow what you want to do.** Every action is a verb; the present is
-  `status`; the past is `improve` ([migrating](docs/migrating.md#to-400-init-loop-and-a-status-of-the-present)):
+  `status`; the past is `improve` (migrating):
   - `/factory:setup` is now **`/factory:init`**, which also writes the team's shared files
     when the repository has none (for you to commit) and gets the gates green. Safe to run
     again; `/factory:init tools` for read-only tools.
@@ -181,7 +193,7 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
   verifier get it as binding input (the verifier checks each acceptance criterion), the
   runner runs its verification commands itself after the gates, and the PR shows its
   non-goals and the contract. `factory plan validate|list|show` checks plans; plans written
-  for software-factory validate as they are ([task contracts](docs/issues.md#task-contracts)).
+  for software-factory validate as they are (task contracts).
 - **Shared settings in the repository.** `/factory:init` (`factory init --shared`) writes
   `.factory/config.conf`, `docs/plans/README.md` and a section in `AGENTS.md` for the team
   to commit, so every machine that builds uses the same gates and test layout. The file is
@@ -210,7 +222,7 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
   never saw the author's reasoning, writes the summary and the PR title; without one, the
   runner builds it from the diff and says so. The runner's evidence, the verifier's
   report and the implementer's notes are folded below it
-  ([the pull request description](docs/pull-requests.md#the-pull-request-description)).
+  (the pull request description).
 - **The description follows the review.** After the factory addresses your comments, it
   rebuilds that top part for the whole PR as it is now, instead of only commenting. PRs
   opened by an older factory keep their description.
@@ -223,7 +235,7 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
   answers what runs right now and the log of one issue. `/factory:review` is now
   `/factory:improve` (it improves the factory; it never reviewed pull requests).
   `/factory:run` only runs issues: progress moved to `/factory:status`, stopping to the
-  terminal command `factory stop`. See [migrating](docs/migrating.md#to-300-new-command-names).
+  terminal command `factory stop`. See migrating.
 
 ### Added
 
@@ -259,7 +271,7 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
   `factory@factory-template`). The plugin name, the `/factory:*` commands, the terminal
   command and the data in `~/.factory-hub` do not change. Each machine reinstalls once and
   runs `/factory:setup` to refresh the terminal command
-  ([migrating](docs/migrating.md#from-factory-template-to-factory-kit-200)).
+  (migrating).
 
 ### Changed
 
@@ -295,7 +307,7 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
   bug report, and the content hash pins it. With `TESTS_ARE_LOAD_BEARING=true`, only those
   files open up, only for the implementer and the fixer; every other existing test stays
   locked. The verifier holds each change to its reason, and the PR lists the tests that
-  changed ([how it works](docs/issues.md#existing-tests-that-may-change)).
+  changed (how it works).
   `factory-feature` and `factory-bug` take `--test-change "PATH: REASON"`; issue templates
   take an optional `{{TESTS}}` placeholder.
 
@@ -330,7 +342,7 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 ## 1.0.0 - 2026-12-13
 
 The factory becomes a Claude Code plugin. Moving an existing install:
-[docs/migrating.md](docs/migrating.md).
+docs/migrating.md.
 
 ### Breaking
 
@@ -366,7 +378,7 @@ The factory becomes a Claude Code plugin. Moving an existing install:
   lints the workflows, and scans for committed secrets (gitleaks).
 - Releases are automatic: when `main` carries a version without a tag, the `release`
   workflow runs `claude plugin tag --push` and publishes a GitHub Release with the
-  changelog section ([Releasing](docs/development.md#releasing)).
+  changelog section (Releasing).
 - MIT license, `CONTRIBUTING.md`, `SECURITY.md` (private vulnerability reports), issue and
   pull request templates.
 

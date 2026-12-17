@@ -1,19 +1,19 @@
 # Configuration
 
-Every setting, where the factory keeps its data, what reaches GitHub, and how to adapt
-the factory to one repository.
+Every setting, where the factory keeps its data, and how to fit it to one project.
 
 ## Contents
 
 - [Settings](#settings)
 - [Shared settings](#shared-settings)
 - [Languages](#languages)
+- [Independent reviewers](#independent-reviewers)
+- [A reviewer of your own](#a-reviewer-of-your-own)
+- [Read-only tools](#read-only-tools)
 - [Where everything lives](#where-everything-lives)
 - [What reaches GitHub](#what-reaches-github)
-- [Specs, plans and bug reports](#specs-plans-and-bug-reports)
 - [Per-repository overrides](#per-repository-overrides)
 - [Load order](#load-order)
-- [Team setup](#team-setup)
 - [Permissions for superpowers scripts](#permissions-for-superpowers-scripts)
 
 ## Settings
@@ -34,19 +34,19 @@ for machine settings such as `WORKTREE_ROOT`, in `~/.factory-hub/config.conf`.
 | `BUG_FIX_REVIEW` | `human` | `human`: stop for root cause approval. `auto`: fix right away |
 | `ALLOWED_AUTHORS` | your `gh` account | Who may write and edit issues, approve root causes, steer fixes and [answer](running.md#when-an-issue-needs-you-answering) |
 | `PROTECTED_GLOBS` | `.factory/** .claude/** .github/workflows/** **/migrations/** **/*.sql .env*` | Paths never changed unattended |
-| `TESTS_ARE_LOAD_BEARING` | `true` | A run may add tests, never modify, rename or delete an existing one, except those its issue lists under [Tests that may change](issues.md#existing-tests-that-may-change) or your answer allows. `false` lets the agents change existing tests where the approved input changes the behavior they pin |
+| `TESTS_ARE_LOAD_BEARING` | `true` | A run may add tests, never modify, rename or delete an existing one, except those its issue lists under [Tests that may change](running.md#issues-and-task-contracts) or your answer allows. `false` lets the agents change existing tests where the approved input changes the behavior they pin |
 | `LANGUAGE` | detected | `node`, `go`, `rust` or `python`: picks the defaults of the next four rows ([languages](#languages)) |
 | `TEST_FILE_REGEX` | the language's | Which files are tests (Node: `test/`, `*.test.ts`...; Go: `*_test.go`; Rust: `tests/*.rs`; Python: `test_*.py`, `*_test.py`, `tests/`) |
 | `TEST_FILES_CMD` | the language's | Command that runs a few given test files (Node: `npm test --`) |
 | `REQUIRED_FAST` / `REQUIRED_FULL` | `types lint` / `types lint test` | Gates that must pass (`lint` / `lint test` for Python without mypy) |
 | `GATE_CMD_TYPES`, `_LINT`, `_TEST`, `_BUILD` | the language's (Node: detected from `package.json`) | Override a gate command |
-| `CONTRACT_GLOBS` | `docs/plans/*.md` | The plans that hold [task contracts](issues.md#task-contracts) |
+| `CONTRACT_GLOBS` | `docs/plans/*.md` | The plans that hold [task contracts](running.md#issues-and-task-contracts) |
 | `STACKING` | `true` | A task whose dependency has an open PR builds on top of it ([stacked PRs](running.md#dependent-tasks-and-stacked-pull-requests)); `false`: it waits for the merge |
 | `SPEC_IN_PR` / `REMOTE_CLAIM` | `true` / `true` | See [what reaches GitHub](#what-reaches-github) |
 | `ALLOW_TOOLS_ON_PUBLIC_REPO` | `false` | Allow read-only production tools on a public repository |
 | `FEATURE_BRANCH_PREFIX` / `BUG_BRANCH_PREFIX` | `factory/feat-` / `factory/fix-` | Branch names |
 | `IMPLEMENT_MODEL` / `VERIFY_MODEL` | empty | For example, the strongest model for the verifier |
-| `REVIEWERS` | empty (none) | [Independent reviewers](reviewers.md) that read every change before the verifier: `codex` (your code goes to OpenAI), `claude`, or the name of your own script; several separated by spaces. Only in the hub: the repository's shared settings cannot turn one on |
+| `REVIEWERS` | empty (none) | [Independent reviewers](#independent-reviewers) that read every change before the verifier: `codex` (your code goes to OpenAI), `claude`, or the name of your own script; several separated by spaces. Only in the hub: the repository's shared settings cannot turn one on |
 | `REVIEWER_ROUNDS` | 3 | Reviewer passes per run, at most. Each is one more call per reviewer, and one more turn of the agent when there is something to answer |
 | `REVIEWER_TIMEOUT` | 1800 | Seconds one reviewer may take in one pass; then it is stopped and the run goes on without it |
 | `REVIEWER_CODEX_MODEL` | empty | Model for `codex`; empty: Codex's own default, since your Codex settings are not read |
@@ -117,42 +117,123 @@ no config file sets:
 With `uv.lock` or `poetry.lock`, Python commands run through `uv run` or `poetry run`. A
 repository with both `package.json` and another language is Node unless `LANGUAGE` says
 otherwise. These are starting points: set the commands your CI really runs (`go test -race
-./...`, a clippy ratchet) in `.factory/config.conf`.
+./...`, a clippy ratchet) in `.factory/config.conf`, for example:
+
+```bash
+GATE_CMD_TYPES="pnpm tsc --noEmit"
+GATE_CMD_LINT="pnpm eslint ."
+GATE_CMD_TEST="pnpm vitest run"
+TEST_FILES_CMD="pnpm vitest run"   # must run a few given test files
+# REQUIRED_FAST="types"            # a repository without lint
+# REQUIRED_FULL="types test"
+```
+
+## Independent reviewers
+
+Off by default. Another model, or a script of your own, reads each change after the checks are
+green and before the verifier judges it. One line in the repository's `config.conf` in the hub
+turns it on:
+
+```bash
+REVIEWERS="codex"     # or "claude", or "codex claude", or the name of your own script
+```
+
+| Name | Who reads the change |
+|---|---|
+| `codex` | OpenAI's Codex CLI, installed and signed in on this machine. **Your code goes to OpenAI** |
+| `claude` | A fresh Claude session for every pass, with the verifier's read-only settings |
+| any other name | [Your own script](#a-reviewer-of-your-own), `reviewers/<name>.sh` in the repository's data folder |
+
+- **The agent answers every `critical` or `important` finding this change brought:** it fixes it
+  with a commit, or declines it with a reason. Minor and older problems are only listed in the
+  PR. An open finding costs a round; answering costs none.
+- **The change is read again** until nothing new turns up, the agent declined everything, or
+  `REVIEWER_ROUNDS` passes (3) are used. A declined finding comes back once, and only with new
+  evidence. Then the verifier judges the change and the answers.
+- **Only features and bug fixes are read:** not a bug's investigation, a round on your PR
+  comments, or `/factory:code-review`.
+- **It costs** one more call per reviewer and pass, and one more turn of the agent when there is
+  something to answer. What Codex uses is not in `MAX_COST_PER_RUN`, nor is a `claude` reviewer
+  stopped at `REVIEWER_TIMEOUT`.
+- **A reviewer that fails stops nothing** (not installed, signed out, too slow, no valid
+  result): the PR says why. Two things do stop a run: a wrong setting, before anything is
+  claimed, and a Claude usage limit in the `claude` reviewer.
+
+All of them get the same prompt, `prompts/review-change.md`: the approved task, your answers, the
+commits to compare, and the earlier findings with the agent's answers. `factory history stats`
+shows for each reviewer how many findings were fixed and declined: many declined and few fixed
+are a sign that it is not worth it here.
+
+## A reviewer of your own
+
+Put a script in `~/.factory-hub/repos/<owner__repo>/reviewers/<name>.sh` and its name in
+`REVIEWERS`. A name has small letters, digits and `-` only. `claude` is taken; a script named
+`codex.sh` replaces the kit's. For a command-line tool that reads a prompt and prints its
+answer, this is the whole script:
+
+```bash
+#!/usr/bin/env bash
+set -euo pipefail
+my-model-cli < "$FACTORY_REVIEW_PROMPT" > "$FACTORY_REVIEW_OUT"
+```
+
+It runs with bash in the issue's worktree, without arguments, **with your rights and outside
+any sandbox**, and gets:
+
+| Variable | Holds |
+|---|---|
+| `FACTORY_REVIEW_PROMPT` | File with the complete prompt, which also describes the result |
+| `FACTORY_REVIEW_SCHEMA` | File with the JSON Schema of the result, for tools that can enforce one |
+| `FACTORY_REVIEW_OUT` | File to write the result to |
+| `FACTORY_REVIEW_BASE`, `FACTORY_REVIEW_HEAD` | The two commits; the change is `git diff` between them |
+| `FACTORY_REVIEW_MODEL` | `REVIEWER_CODEX_MODEL` for `codex`, else empty |
+
+It has reviewed when it exits with 0 and the result is valid: the JSON below, alone or in the
+last fenced `json` block of a longer text. Every key is required and no other is allowed; the
+first 50 findings count.
+
+```json
+{"findings": [{"severity": "important", "introduced": true, "path": "src/a.js", "line": 12,
+  "title": "One line", "body": "What is wrong, when, and a fix", "repeats": null, "new_evidence": ""}]}
+```
+
+- `severity` is `critical`, `important` or `minor`. `introduced` is `false` for a problem that
+  is older than this change. `line` is 0 and `path` is `""` when there is none.
+- `repeats` names an earlier finding (`"F3"`) when it is the same one, and `new_evidence` says
+  what is new about it. A problem reported again without its number counts as a new one, so the
+  agent has to answer it again.
+- It must not change the branch or leave files in the worktree, or the pass is void for every
+  reviewer. Write scratch files elsewhere.
+- What it prints goes to `runs/<run-id>/reviewers/<pass>/<name>.log`. When it exits with
+  another code, the last line is the reason shown in the PR.
+- At the time limit, and when it ends, what it started is stopped too, except a process that
+  made a session of its own (`setsid`): end such a one yourself.
+
+## Read-only tools
+
+Finding a cause often means looking at production: Sentry, CloudWatch Logs, metrics. You grant
+that read access **once per repository**, and every session of the factory gets it.
+`/factory:init tools` looks at what you have, proposes read-only items and records what you
+approve in `tools.json` in the data folder. By hand:
+
+```bash
+factory tools add-mcp mcp__sentry__get_issue_details mcp__sentry__search_events
+factory tools add-cli "aws logs filter-log-events" "aws logs tail"
+factory tools set-env AWS_PROFILE=factory-readonly
+factory tools add-preflight "aws sts get-caller-identity"     # fails: the run stops before the claim
+factory tools check && factory tools show                     # also: remove, clear
+```
+
+- **Read-only credentials are the real boundary:** an AWS profile with `ReadOnlyAccess` or
+  narrower, a Sentry token with read scopes only. The list is a second layer: no wildcards for
+  MCP servers, and CLI prefixes refuse `gh`, `git push`, `curl`, `wget`, `rm`, `sudo`, shells
+  and interpreters.
+- **On a public repository** the runner refuses to start with tools configured, unless
+  `ALLOW_TOOLS_ON_PUBLIC_REPO=true`.
+- MCP servers at user scope load by themselves. Those in the project's `.mcp.json` must have been
+  approved once in an interactive Claude Code session in that repository.
 
 ## Where everything lives
-
-```mermaid
-flowchart LR
-    subgraph PLUGIN["The plugin (code, replaced on every update)"]
-        CODE["bin/ lib/ hooks/ prompts/ settings/<br/>templates/ skills/ defaults.conf"]
-    end
-    subgraph HUB["~/.factory-hub  (this machine's data)"]
-        MCFG["config.conf: machine settings"]
-        BIN["bin/factory: terminal command"]
-        WATCHD["watch/: the loop's log, last check, pause"]
-        subgraph RD["repos/&lt;owner__repo&gt;/"]
-            CFG["config.conf, tools.json, checkout"]
-            OVR["prompts/, settings/, templates/ overrides<br/>reviewers/ your own reviewers"]
-            DATA["runs/ logs + transcripts<br/>history/, bugs/, parked/, batch/, reviews/"]
-            DOCS["docs/specs, plans, bugs"]
-        end
-    end
-    subgraph WT["~/factory-worktrees  (WORKTREE_ROOT)"]
-        WTS["&lt;owner__repo&gt;/feat-N, fix-N"]
-    end
-    REPO["Your repository<br/>nothing of the factory"]
-    subgraph REMOTE["GitHub"]
-        I2["Issues + labels<br/>(always: the queue)"]
-        B2["Branch + draft PR<br/>(always: the result)"]
-        C2["Empty claim commit"]
-        D2["Spec + plan in the PR"]
-    end
-    REPO -->|"git worktree add"| WTS
-    DOCS -.->|"content goes in the issue body"| I2
-    WTS -->|"code changes"| B2
-    WTS -.->|"only with REMOTE_CLAIM=true"| C2
-    WTS -.->|"only with SPEC_IN_PR=true, features"| D2
-```
 
 The factory keeps three things apart, and none of them in your repository:
 
@@ -186,7 +267,7 @@ it hides itself without any other ignore rule.
 | Background batches | `batch/` |
 | Specs, plans and bug reports, out of git | `docs/specs`, `docs/plans`, `docs/bugs` |
 | Prompt, permission and template overrides | `prompts/`, `settings/`, `templates/` |
-| Your own [reviewers](reviewers.md#a-reviewer-of-your-own) | `reviewers/<name>.sh` |
+| Your own [reviewers](#a-reviewer-of-your-own) | `reviewers/<name>.sh` |
 
 ## What reaches GitHub
 
@@ -197,8 +278,6 @@ it hides itself without any other ignore rule.
 
 For bugs, the report and the root cause are **never committed**: they live on the issue
 and in the PR body.
-
-## Specs, plans and bug reports
 
 `/factory:new` saves what it writes in the data folder, out of git, and never commits it
 while you plan:
@@ -232,38 +311,18 @@ Overrides survive plugin updates. After an update, compare them with the new kit
 override replaces the whole file, so it does not pick up the kit's improvements.
 
 Start a template override from a copy of the kit's file, so it keeps the placeholders the
-scripts need ([the issue: templates](issues.md#the-issue-templates)); the scripts
+scripts need ([the issue: templates](running.md#issues-and-task-contracts)); the scripts
 refuse a template without them. `/factory:improve` proposes prompt and permission
-overrides when the history shows the agents keep missing the same rule; see [history-and-improvement.md](history-and-improvement.md).
+overrides when the history shows the agents keep missing the same rule; see
+[history and improving](running.md#history-and-improving).
 
 ## Load order
 
-```mermaid
-flowchart LR
-    A["Defaults<br/>in the code"] --> B["defaults.conf<br/>in the plugin"]
-    B --> S[".factory/config.conf<br/>in the repository, shared<br/>(some keys only)"]
-    S --> M["~/.factory-hub/config.conf<br/>this machine"]
-    M --> C["repos/&lt;owner__repo&gt;/config.conf<br/>this repository"]
-    C --> D["Environment<br/>FACTORY_CLAUDE_BIN, FACTORY_WORKTREE_ROOT"]
-    D --> E(["Final value"])
-```
-
-The hub itself moves only with the `FACTORY_HUB_DIR` environment variable: its location
-is needed before any config file can be read. Last, the [language](#languages) fills in
-the test layout and gate settings that are still empty.
-
-## Team setup
-
-Everyone installs the same plugin from the `factory-kit` marketplace; a release is a
-version in `plugin.json` with a tag, so a team stays on one version until each person runs
-`claude plugin update`. To pin a team to a version, see
-[Versions and updates](https://code.claude.com/docs/en/plugins/loading.md#versions-and-updates)
-in the Claude Code documentation. Each person's hub and worktrees stay on their machine.
-
-What the team shares lives in the repository: the [shared settings](#shared-settings)
-(gates, test layout, limits) and the plans with their [task contracts](issues.md#task-contracts)
-in `docs/plans/`. Run `/factory:init` once and commit what it writes; every machine that
-builds then uses the same gates.
+Later ones win: the plugin's `defaults.conf`, the repository's `.factory/config.conf` (some keys
+only), `~/.factory-hub/config.conf` (this machine), `repos/<owner__repo>/config.conf` (this
+repository on this machine), the environment (`FACTORY_CLAUDE_BIN`, `FACTORY_WORKTREE_ROOT`).
+Last, the [language](#languages) fills in the test layout and the gates that are still empty.
+`FACTORY_HUB_DIR` moves the hub; it is only read from the environment.
 
 ## Permissions for superpowers scripts
 

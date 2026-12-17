@@ -8,16 +8,16 @@ where the limits are.
 
 1. **GitHub branch protection and read-only credentials.** Require pull requests on the
    main branch and block force pushes. Production access, if any, uses identities that can
-   only read ([read-only tools](read-only-tools.md)). These hold even if every layer below
+   only read ([read-only tools](configuration.md#read-only-tools)). These hold even if every layer below
    fails.
 2. **Deterministic checks after every round**, run by the runner, not the agent: protected
    paths, diff size, no edits to existing or locked tests (beyond the files the approved
-   issue lists, [hash-pinned](issues.md#existing-tests-that-may-change), or an
+   issue lists, [hash-pinned](running.md#issues-and-task-contracts), or an
    [answer](#who-can-make-the-factory-work) of yours allows), gates, and
    `prove-test.sh`. A
    fresh verifier session reviews the diff without the author's story. [Independent
    reviewers](#independent-reviewers) are an addition to both, never a replacement.
-   ([How it works](how-it-works.md#the-work-check-verify-loop))
+   ([How it works](../README.md#how-it-works))
 3. **Unattended permission mode with an allowlist** (`dontAsk`). Agents can edit files,
    commit, run the package manager, tests and read-only git commands. They cannot
    `git push`, use `gh`, `git merge`, `git rebase`, `git worktree` or `git switch`, run
@@ -139,7 +139,7 @@ anything. Running its tests means running its code on your machine, so:
 
 ## Independent reviewers
 
-[Reviewers](reviewers.md) are off until you name them, and:
+[Reviewers](configuration.md#independent-reviewers) are off until you name them, and:
 
 - **Only you can turn one on, on your machine.** `REVIEWERS` counts only in the hub. In the
   repository's `.factory/config.conf` it is ignored with a note, so no commit can start a
@@ -151,7 +151,7 @@ anything. Running its tests means running its code on your machine, so:
   started either, as long as you have not marked the repository as trusted in Codex. The
   sandbox stops writing, not reading: Codex can read files outside the worktree.
 - **`claude`** has the verifier's settings: it cannot edit, commit or push. It also gets the
-  [read-only tools](read-only-tools.md) you granted, like every session.
+  [read-only tools](configuration.md#read-only-tools) you granted, like every session.
 - **A script of your own runs with your rights**, like a gate command. Nothing holds it back
   but its time limit, and you decide where it sends the code.
 - **A reviewer changes nothing.** When the branch or the worktree is not as before, the runner
