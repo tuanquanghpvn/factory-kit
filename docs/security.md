@@ -149,15 +149,18 @@ keeps the first rule, and is weaker on the other two. Know what you take on:
   that skips permission prompts; use `factory code-review N` in a terminal for those.
 - **Nothing is posted without you.** The skill may prepare, start Codex and discard
   without asking. Posting, and writing the list of chosen findings, are not allowed ahead
-  of time, so Claude Code asks you each time; the script, not the session, posts, as one
+  of time, so Claude Code asks you each time, in a permission mode that asks; a command
+  takes one step only, so a post cannot ride on a step that is allowed. The script, not the session, posts, as one
   Comment review, after scrubbing secrets. The issue's label moves only when you said so.
 - **Codex is opt-in, and sends code to OpenAI.** `CODE_REVIEW_CODEX=true` counts only in
   your own config, never in a repository's shared config. Codex runs in its read-only
   sandbox, without your Codex settings (your MCP servers can reach production). In a
   private repository it reads the whole repository at the PR's commit, also for a PR by
   someone outside `ALLOWED_AUTHORS`: your colleagues wrote it, and a diff alone hides
-  bugs. For a fork, or in a public repository, where anyone can write the files, it gets
-  only the diff. Its findings are data too: the session checks each one against the code.
+  bugs. For a fork, or in a public repository, where anyone can write the files, it is
+  handed only the diff, in a folder away from the copy of the files. Its sandbox stops
+  writes, not reads or commands that only read, so this limits what it is given, not
+  what it could open. Its findings are data too: the session checks each one against the code.
 
 ## Independent reviewers
 

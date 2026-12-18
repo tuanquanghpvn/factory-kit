@@ -384,7 +384,7 @@ prepare ──> Claude: /code-review high ──┐
 4. **You choose.** Every finding is explained: priority, `file:line`, what is wrong, why it
    matters, a fix, who found it. Then you are asked which ones to post, every time.
    Nothing is posted before you answer, and Claude Code asks for permission once more
-   when the post command runs.
+   when the post command runs (in a permission mode that asks).
 5. **Post.** The chosen findings go on the PR as one review of type **Comment**: a summary
    that says they were chosen by you from a review by Claude (and Codex), plus an inline
    comment on each finding whose line is part of the diff. Never Approve or Request
@@ -404,13 +404,17 @@ public repository takes PRs from anyone. So:
 | Anyone else's, or from a fork, or `CODE_REVIEW_RUN_CODE=never` | **Read only:** the PR's files are copied into a folder that is not a repository, and nothing from the PR runs |
 
 **What Codex gets.** In a private repository the whole repository at the PR's commit, so
-that it can find what a diff alone hides. For a fork, or in a public repository, only the
-diff. Either way the code goes to OpenAI, which is why it is off until you turn it on in
+that it can find what a diff alone hides. For a fork, or in a public repository, it is
+handed only the diff, in a folder of its own. That is what it is given, not a wall:
+Codex's read-only sandbox stops it writing, not reading other files on the machine.
+Either way the code goes to OpenAI, which is why it is off until you turn it on in
 your own config; a repository's shared config cannot.
 
 **While it waits for you**, the PR is held for this review for two hours: the loop and
 `factory code-review 57` leave it alone. Starting `/factory:code-review 57` again
-replaces the review that waits.
+replaces the review that waits. A review you neither post nor discard (the session was
+closed) keeps its worktree until the next review of that PR, or
+`factory code-review --discard <review id>`.
 
 **In a terminal, and from GitHub.** `factory code-review 57` is a review by one fresh
 Claude session, with superpowers' `code-reviewer.md` checklist; it prints the review, and

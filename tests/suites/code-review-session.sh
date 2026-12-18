@@ -76,7 +76,7 @@ check "not installed: failed, with that reason" '[ "$CX_RC" -eq 3 ] && grep -q "
 add_pr 312 stranger false ""; prep 312 --prepare; cx "$(pj .review_id)"; N="$(cat "$C/codex.count")"
 check "someone outside ALLOWED_AUTHORS, private repository: Codex gets the whole copy" '[ "$CX_RC" -eq 0 ] && grep -q "/review$" "$C/codex-$N.cwd" && grep -q "code/" "$C/codex-$N.prompt"'
 add_pr 311 me true ""; prep 311 --prepare; cx "$(pj .review_id)"; N="$(cat "$C/codex.count")"
-check "a fork: Codex works in a folder with the diff alone" '[ "$CX_RC" -eq 0 ] && grep -q "/codex-diff$" "$C/codex-$N.cwd" && [ "$(ls "$(cat "$C/codex-$N.cwd")")" = pr.diff ] && grep -q "only the diff" "$C/codex-$N.prompt"'
+check "a fork: Codex works in a folder with the diff alone" '[ "$CX_RC" -eq 0 ] && [ "$(cat "$C/codex-$N.ls")" = pr.diff ] && grep -q "only the diff" "$C/codex-$N.prompt"'
 "${B}factory-code-review" --discard "$(pj .review_id)" >/dev/null 2>&1
 cx "$(pj .review_id)"
 check "a review that was discarded cannot be reviewed" '[ "$CX_RC" -eq 1 ] && [ "$(cat "$C/codex.count")" = "$N" ]'
@@ -127,5 +127,34 @@ echo '{"summary": "", "findings": [{"severity": "minor", "path": "src/math.js", 
 jq 'map(if .number == 323 then .headRefOid = "0000000000000000000000000000000000000000" else . end)' "$FAKE_GH_DIR/prs.json" > "$W/p" && mv "$W/p" "$FAKE_GH_DIR/prs.json"
 post "$ID"
 check "the PR got new commits since it was prepared: nothing posted (exit 6), the review is discarded" '[ "$POST_RC" -eq 6 ] && grep -q "new commits" <<<"$POST_OUT" && [ ! -e "$FAKE_GH_DIR/prs/review-323-1.json" ] && [ ! -e "$ST/reviews/active/323" ] && jq -e ".outcome == \"discarded\"" "$ST/reviews/$ID/review.json" >/dev/null'
+
+echo "== code review in the session: what a review found in this change"
+setup; C="$FAKE_CLAUDE_DIR"
+echo 'CODE_REVIEW_CODEX=true' >> "$ST/config.conf"
+one() { echo '{"summary": "", "findings": [{"severity": "minor", "path": "src/math.js", "line": 2, "body": "name it multiply", "found_by": ["claude"]}]}'; }
+add_pr 330 me false "Closes #1"; gh issue edit 1 --add-label factory:awaiting-review >/dev/null
+prep 330 --prepare; ID="$(pj .review_id)"; one | chosen "$ID"
+# The skill allows "factory-code-review * --prepare", "--codex *" and "--discard *" ahead of time:
+# none of them may carry a post.
+"${B}factory-code-review" --post-review "$ID" --changes-requested --prepare >/dev/null 2>&1; R1=$?
+"${B}factory-code-review" --codex x --post-review "$ID" >/dev/null 2>&1; R2=$?
+"${B}factory-code-review" --discard x --post-review "$ID" >/dev/null 2>&1; R3=$?
+"${B}factory-code-review" 330 --prepare --changes-requested >/dev/null 2>&1; R4=$?
+"${B}factory-code-review" 330 --prepare --post >/dev/null 2>&1; R5=$?
+check "one mode at a time: a post cannot ride on a command that is allowed ahead of time" '[ "$R1$R2$R3$R4$R5" = 11111 ] && [ ! -e "$FAKE_GH_DIR/prs/review-330-1.json" ] && has_label 1 factory:awaiting-review && [ -e "$ST/reviews/active/330/prepared" ]'
+jq 'map(if .number == 330 then .state = "MERGED" else . end)' "$FAKE_GH_DIR/prs.json" > "$W/p" && mv "$W/p" "$FAKE_GH_DIR/prs.json"
+post "$ID" --changes-requested
+check "the PR was merged or closed meanwhile: nothing posted, no label moved (exit 6)" '[ "$POST_RC" -eq 6 ] && grep -q "not open" <<<"$POST_OUT" && [ ! -e "$FAKE_GH_DIR/prs/review-330-1.json" ] && has_label 1 factory:awaiting-review && [ ! -e "$ST/reviews/active/330" ]'
+add_pr 331 me false ""; prep 331 --prepare; A="$(pj .review_id)"; N0="$(cat "$C/codex.count" 2>/dev/null || echo 0)"
+FAKE_CODEX=slow "${B}factory-code-review" --codex "$A" > "$W/cxA.out" 2>&1 & CXPID=$!
+for _ in $(seq 100); do [ -e "$C/codex-$((N0 + 1)).cwd" ] && break; sleep 0.1; done
+git checkout -q pr-331; echo "// more" >> src/math.js; git commit -qam "more (331)"; NEW="$(git rev-parse HEAD)"
+git push -q origin "HEAD:refs/heads/pr-331" "HEAD:refs/pull/331/head"; git checkout -q main
+jq --arg s "$NEW" 'map(if .number == 331 then .headRefOid = $s else . end)' "$FAKE_GH_DIR/prs.json" > "$W/p" && mv "$W/p" "$FAKE_GH_DIR/prs.json"
+prep 331 --prepare; touch "$C/go"; wait "$CXPID"; rm -f "$C/go"
+check "Codex of a review that was replaced leaves the new review's worktree alone" '[ "$(git -C "$WTD/review-pr-331" rev-parse HEAD)" = "$NEW" ] && grep -q "status=failed reason=.*replaced" "$W/cxA.out" && [ "$(pj .head_sha)" = "$NEW" ]'
+"${B}factory-code-review" --discard "$(pj .review_id)" >/dev/null 2>&1; cx "$(pj .review_id)"
+add_pr 332 me true ""; prep 332 --prepare; cx "$(pj .review_id)"; N="$(cat "$C/codex.count")"
+check "a fork: the folder Codex works in is not beside the copy of the PR's files, and is removed" '[ "$CX_RC" -eq 0 ] && ! grep -q "/reviews/" "$C/codex-$N.cwd" && [ "$(cat "$C/codex-$N.ls")" = pr.diff ] && [ ! -e "$(cat "$C/codex-$N.cwd")" ]'
 
 finish

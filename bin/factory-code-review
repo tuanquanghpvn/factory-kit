@@ -52,18 +52,25 @@ unset CLAUDECODE CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_SESSION_ID CLAUDE_CODE_SSE_P
 
 usage() { sed -n '2,24p' "$SELF" | sed 's/^# \{0,1\}//'; }
 PR=""; POST=0; PENDING=0; MODE=review; RID=""; CHANGES=0
+# One step in a command. /factory:code-review may run some steps without asking the human
+# (prepare, Codex, discard) and never the post: a command must not be able to carry both.
+one_mode() { [ "$MODE" = review ] || die "one of --prepare, --codex, --post-review and --discard in a command"; }
 while [ $# -gt 0 ]; do
   case "$1" in
     --post) POST=1; shift ;;
     --pending) PENDING=1; shift ;;
-    --prepare) MODE=prepare; shift ;;
-    --codex|--post-review|--discard) MODE="${1#--}"; RID="${2:-}"; [ -n "$RID" ] || die "$1 needs a review id"; shift 2 ;;
+    --prepare) one_mode; MODE=prepare; shift ;;
+    --codex|--post-review|--discard) one_mode; MODE="${1#--}"; RID="${2:-}"; [ -n "$RID" ] || die "$1 needs a review id"; shift 2 ;;
     --changes-requested) CHANGES=1; shift ;;
     -h|--help) usage; exit 0 ;;
     ''|*[!0-9#]*) die "unknown argument: $1 (see --help)" ;;
     *) PR="${1#\#}"; shift ;;
   esac
 done
+
+[ "$CHANGES" -eq 0 ] || [ "$MODE" = post-review ] || die "--changes-requested goes with --post-review only"
+[ "$MODE" = review ] || [ "$POST$PENDING" = 00 ] || die "--post and --pending do not go with --$MODE"
+[ -z "$RID" ] || [ -z "$PR" ] || die "--$MODE takes a review id, not a pull request number"
 
 ROOT="$(main_root)" || exit 1
 require_setup
@@ -152,7 +159,7 @@ review_post() {
 
 # post_review [--changes-requested] : posts what the human chose in the session (chosen.json).
 post_review() {
-  local chosen="$RD/chosen.json" n now me who needs label=""
+  local chosen="$RD/chosen.json" n now state me who needs label=""
   jq -e 'type == "object" and (.findings | type == "array")' "$chosen" >/dev/null 2>&1 \
     || die "write what the human chose to $chosen first: {\"summary\": \"...\", \"findings\": [{severity, path, line, body, found_by}]}"
   cp "$chosen" "$RD/verdict.json"; normalize_review "$RD/verdict.json"
@@ -160,7 +167,13 @@ post_review() {
   if [ "$n" -eq 0 ]; then
     log "nothing was chosen, so there is nothing to post: discard the review instead (factory code-review --discard $RID)"; exit 1
   fi
-  now="$(gh pr view "$PR" --json headRefOid | jq -r '.headRefOid')" || die "could not read PR #$PR"
+  gh pr view "$PR" --json headRefOid,state > "$RD/pr-now.json" 2>/dev/null || die "could not read PR #$PR"
+  now="$(jq -r '.headRefOid' "$RD/pr-now.json")"; state="$(jq -r '.state' "$RD/pr-now.json")"
+  if [ "$state" != OPEN ]; then
+    discard_review "$RID"
+    log "PR #$PR is not open any more ($state): nothing was posted, and the review is discarded"
+    exit 6
+  fi
   if [ "$now" != "$HEAD_SHA" ]; then
     discard_review "$RID"
     log "the pull request has new commits since this review was prepared (${HEAD_SHA:0:12} then, ${now:0:12} now): nothing was posted, and the review is discarded. Review it again: /factory:code-review $PR"
@@ -229,9 +242,13 @@ codex_end() { # STATUS [REASON] [FINDINGS] [SECONDS]
 }
 wt_state() { (cd "$WT" && git rev-parse HEAD && git status --porcelain) 2>/dev/null; }
 wt_untracked() { (cd "$WT" && git ls-files -o --exclude-standard) 2>/dev/null | sort; }
+# The worktree is named after the pull request, so a newer review of it uses the same folder:
+# only the review that holds the pull request may look at it or put it back.
+review_holds_pr() { [ -f "$ST/reviews/active/$PR/prepared" ] && [ "$(cut -d' ' -f1 < "$ST/reviews/active/$PR/prepared")" = "$RID" ]; }
 codex_review() {
-  local bin cwd diff files_note spec_note rc secs before after untracked f
+  local bin cwd diff files_note spec_note rc secs before after untracked f tmp=""
   [ "$CODE_REVIEW_CODEX" = true ] || codex_end off
+  review_holds_pr || codex_end failed "this review was replaced or discarded"
   bin="${FACTORY_CODEX_BIN:-codex}"
   rm -f "$RD/codex-findings.json" "$RD/codex-out.json" "$RD/codex.status"
   command -v "$bin" >/dev/null 2>&1 || codex_end failed "Codex is not installed ($bin not found)"
@@ -244,7 +261,9 @@ codex_review() {
     files_note="The repository at the pull request's commit is in \`code/\`: read any file there you need to judge the change."
   else
     # A fork, or a repository that is not private: anyone could have written these files.
-    cwd="$RD/codex-diff"; rm -rf "$cwd"; mkdir -p "$cwd"; cp "$RD/pr.diff" "$cwd/pr.diff"; diff="pr.diff"
+    # Its folder is not beside the copy of the files. Codex's sandbox stops writes, not reads.
+    tmp="$(mktemp -d "${TMPDIR:-/tmp}/factory-codex-diff.XXXXXX")"
+    cwd="$tmp"; cp "$RD/pr.diff" "$cwd/pr.diff"; diff="pr.diff"
     files_note="You have only the diff, not the rest of the repository. Where a finding depends on code you cannot see, say so in its body."
     spec_note="No approved spec is given: judge the change by what the diff shows."
   fi
@@ -258,8 +277,10 @@ codex_review() {
   if [ "$TRUSTED" -eq 1 ]; then before="$(wt_state)"; untracked="$(wt_untracked)"; fi
   (cd "$cwd" && perl "$KIT/lib/limited.pl" "$REVIEWER_TIMEOUT" "$RD/codex.status" "$bin" "$@" - < "$RD/codex-prompt.md") \
     > "$RD/codex.log" 2>&1 || true
+  [ -z "$tmp" ] || rm -rf "$tmp"
   rc=1; secs=0
   [ ! -f "$RD/codex.status" ] || read -r rc secs < "$RD/codex.status" || true
+  review_holds_pr || codex_end failed "this review was replaced or discarded while Codex read it" null "$secs"
   # The sandbox is read-only, so this is a second net: the worktree is what Claude reviews too.
   after="$before"; [ "$TRUSTED" -ne 1 ] || after="$(wt_state)"
   if [ "$after" != "$before" ]; then
@@ -291,7 +312,11 @@ if [ -n "$RID" ]; then
   [ "$(jq -r .outcome "$RJ")" = prepared ] || die "review $RID is $(jq -r .outcome "$RJ"): prepare it again (factory code-review N --prepare)"
   # shellcheck source=/dev/null
   . "$RD/prepared.env"
-  if [ "$MODE" = codex ]; then codex_review; else post_review; fi
+  case "$MODE" in
+    codex) codex_review ;;
+    post-review) post_review ;;
+    *) die "--$MODE cannot be used with a review id" ;;
+  esac
 fi
 [ -n "$PR" ] || { usage >&2; die "say which pull request: factory code-review N"; }
 
