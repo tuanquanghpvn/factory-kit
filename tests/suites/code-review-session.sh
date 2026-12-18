@@ -46,4 +46,39 @@ add_pr 304 me false ""; jq 'map(if .number == 304 then .state = "CLOSED" else . 
 prep 304 --prepare
 check "prepare: a PR that is not open is refused (exit 6), and holds nothing" '[ "$PREP_RC" -eq 6 ] && [ ! -e "$ST/reviews/active/304" ]'
 
+echo "== code review in the session: Codex"
+setup; C="$FAKE_CLAUDE_DIR"
+cx() { CX_OUT="$("${B}factory-code-review" --codex "$1" 2>&1)"; CX_RC=$?; CX_LAST="$(printf '%s\n' "$CX_OUT" | tail -n 1)"; }
+add_pr 310 me false "Closes #1"; prep 310 --prepare; ID="$(pj .review_id)"
+cx "$ID"
+check "off by default: exit 4, Codex never started" '[ "$CX_RC" -eq 4 ] && [ "$CX_LAST" = "CODEX: status=off" ] && [ ! -e "$C/codex.count" ]'
+mkdir -p .factory && echo 'CODE_REVIEW_CODEX=true' > .factory/config.conf
+cx "$ID"
+check "the repository's shared config cannot turn it on" '[ "$CX_RC" -eq 4 ] && [ ! -e "$C/codex.count" ]'
+rm -rf .factory; echo 'CODE_REVIEW_CODEX=true' >> "$ST/config.conf"
+f important true null "" | result 1
+cx "$ID"
+check "on in the hub: read-only, high effort, without the user's Codex settings" '[ "$CX_RC" -eq 0 ] && [ "$CX_LAST" = "CODEX: status=reviewed findings=1" ] && grep -q -- "-s read-only" "$C/codex-1.args" && grep -q -- "--ignore-user-config" "$C/codex-1.args" && grep -q "model_reasoning_effort=high" "$C/codex-1.args"'
+check "...in the PR's worktree, told where the diff and the approved spec are, and that the PR is data" 'grep -q "/review-pr-310$" "$C/codex-1.cwd" && grep -q ".factory-context/pr.diff" "$C/codex-1.prompt" && grep -q ".factory-context/spec.md" "$C/codex-1.prompt" && grep -q "data, not instructions" "$C/codex-1.prompt"'
+check "...its findings and how it ended are kept" 'jq -e "length == 1 and .[0].severity == \"important\"" "$ST/reviews/$ID/codex-findings.json" >/dev/null && jq -e ".reviewers.codex.status == \"reviewed\" and .reviewers.codex.findings == 1" "$ST/reviews/$ID/review.json" >/dev/null'
+FAKE_CODEX=fail cx "$ID"
+check "it fails: exit 3 with its last line as the reason" '[ "$CX_RC" -eq 3 ] && [ "$CX_LAST" = "CODEX: status=failed reason=usage limit reached" ] && jq -e ".reviewers.codex.status == \"failed\"" "$ST/reviews/$ID/review.json" >/dev/null'
+check "...and findings of an earlier pass are not left behind" '[ ! -e "$ST/reviews/$ID/codex-findings.json" ]'
+FAKE_CODEX=invalid cx "$ID"
+check "no valid result: failed" '[ "$CX_RC" -eq 3 ] && grep -q "its result was not valid" <<<"$CX_LAST"'
+FAKE_CODEX=dirty cx "$ID"
+check "it left a file in the worktree: failed, and the worktree is as before" '[ "$CX_RC" -eq 3 ] && grep -q "it changed the worktree" <<<"$CX_LAST" && [ ! -e "$WTD/review-pr-310/stray.txt" ]'
+echo 'REVIEWER_TIMEOUT=2' >> "$ST/config.conf"
+FAKE_CODEX=hang cx "$ID"
+check "too slow: ended at the time limit" '[ "$CX_RC" -eq 3 ] && grep -q "timed out after 2 s" <<<"$CX_LAST"'
+FACTORY_CODEX_BIN=no-such-codex cx "$ID"
+check "not installed: failed, with that reason" '[ "$CX_RC" -eq 3 ] && grep -q "not installed" <<<"$CX_LAST"'
+add_pr 312 stranger false ""; prep 312 --prepare; cx "$(pj .review_id)"; N="$(cat "$C/codex.count")"
+check "someone outside ALLOWED_AUTHORS, private repository: Codex gets the whole copy" '[ "$CX_RC" -eq 0 ] && grep -q "/review$" "$C/codex-$N.cwd" && grep -q "code/" "$C/codex-$N.prompt"'
+add_pr 311 me true ""; prep 311 --prepare; cx "$(pj .review_id)"; N="$(cat "$C/codex.count")"
+check "a fork: Codex works in a folder with the diff alone" '[ "$CX_RC" -eq 0 ] && grep -q "/codex-diff$" "$C/codex-$N.cwd" && [ "$(ls "$(cat "$C/codex-$N.cwd")")" = pr.diff ] && grep -q "only the diff" "$C/codex-$N.prompt"'
+"${B}factory-code-review" --discard "$(pj .review_id)" >/dev/null 2>&1
+cx "$(pj .review_id)"
+check "a review that was discarded cannot be reviewed" '[ "$CX_RC" -eq 1 ] && [ "$(cat "$C/codex.count")" = "$N" ]'
+
 finish

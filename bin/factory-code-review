@@ -91,6 +91,74 @@ discard_review() {
   )
 }
 
+# codex_review : Codex reads the prepared pull request, in its read-only sandbox and without
+# the human's own Codex settings (their MCP servers can reach production). It is a second
+# opinion: however it ends, the review in the session goes on. The last line of stdout says how:
+#   CODEX: status=reviewed findings=N   exit 0, the findings are in codex-findings.json
+#   CODEX: status=off                   exit 4, CODE_REVIEW_CODEX is not true in the hub
+#   CODEX: status=failed reason=...     exit 3
+codex_end() { # STATUS [REASON] [FINDINGS] [SECONDS]
+  local reason
+  reason="$(printf '%s' "${2:-}" | tr '\n\r\t' '   ' | cut -c1-200 | scrub_secrets 2>/dev/null)"
+  rj --arg s "$1" --arg r "$reason" --argjson n "${3:-null}" --argjson t "${4:-null}" \
+    '.reviewers.codex = {status: $s, reason: (if $r == "" then null else $r end), seconds: $t, findings: $n}'
+  case "$1" in
+    reviewed) echo "CODEX: status=reviewed findings=$3"; exit 0 ;;
+    off) echo "CODEX: status=off"; exit 4 ;;
+    *) rm -f "$RD/codex-findings.json"; echo "CODEX: status=failed reason=$reason"; exit 3 ;;
+  esac
+}
+wt_state() { (cd "$WT" && git rev-parse HEAD && git status --porcelain) 2>/dev/null; }
+wt_untracked() { (cd "$WT" && git ls-files -o --exclude-standard) 2>/dev/null | sort; }
+codex_review() {
+  local bin cwd diff files_note spec_note rc secs before after untracked f
+  [ "$CODE_REVIEW_CODEX" = true ] || codex_end off
+  bin="${FACTORY_CODEX_BIN:-codex}"
+  rm -f "$RD/codex-findings.json" "$RD/codex-out.json" "$RD/codex.status"
+  command -v "$bin" >/dev/null 2>&1 || codex_end failed "Codex is not installed ($bin not found)"
+  spec_note="$SPEC_NOTE"
+  if [ "$TRUSTED" -eq 1 ]; then
+    cwd="$WT"; diff="${REL}pr.diff"
+    files_note="The current folder is the repository at the pull request's commit: read any file you need to judge the change."
+  elif [ "$CODEX_SCOPE" = files ]; then
+    cwd="$WORK"; diff="pr.diff"
+    files_note="The repository at the pull request's commit is in \`code/\`: read any file there you need to judge the change."
+  else
+    # A fork, or a repository that is not private: anyone could have written these files.
+    cwd="$RD/codex-diff"; rm -rf "$cwd"; mkdir -p "$cwd"; cp "$RD/pr.diff" "$cwd/pr.diff"; diff="pr.diff"
+    files_note="You have only the diff, not the rest of the repository. Where a finding depends on code you cannot see, say so in its body."
+    spec_note="No approved spec is given: judge the change by what the diff shows."
+  fi
+  [ -d "$cwd" ] && [ -f "$cwd/$diff" ] || codex_end failed "the files of this review are gone: prepare it again"
+  render "$(kit_file prompts/code-review-codex.md)" "PR=$PR" "PR_TITLE=$TITLE" "DIFF_PATH=$diff" \
+    "FILES_NOTE=$files_note" "SPEC_NOTE=$spec_note" > "$RD/codex-prompt.md"
+  set -- exec -s read-only --ephemeral --ignore-user-config --skip-git-repo-check --color never \
+    -c model_reasoning_effort=high --output-schema "$KIT/reviewers/findings.schema.json" -o "$RD/codex-out.json"
+  [ -z "$REVIEWER_CODEX_MODEL" ] || set -- "$@" -m "$REVIEWER_CODEX_MODEL"
+  before=""; untracked=""
+  if [ "$TRUSTED" -eq 1 ]; then before="$(wt_state)"; untracked="$(wt_untracked)"; fi
+  (cd "$cwd" && perl "$KIT/lib/limited.pl" "$REVIEWER_TIMEOUT" "$RD/codex.status" "$bin" "$@" - < "$RD/codex-prompt.md") \
+    > "$RD/codex.log" 2>&1 || true
+  rc=1; secs=0
+  [ ! -f "$RD/codex.status" ] || read -r rc secs < "$RD/codex.status" || true
+  # The sandbox is read-only, so this is a second net: the worktree is what Claude reviews too.
+  after="$before"; [ "$TRUSTED" -ne 1 ] || after="$(wt_state)"
+  if [ "$after" != "$before" ]; then
+    (cd "$WT" && git reset -q --hard "$HEAD_SHA") >/dev/null 2>&1 || true
+    comm -13 <(printf '%s\n' "$untracked") <(wt_untracked) | while IFS= read -r f; do
+      [ -z "$f" ] || rm -f "$WT/$f"
+    done
+  fi
+  if [ "$rc" = 124 ]; then
+    if [ "$REVIEWER_TIMEOUT" -ge 60 ]; then codex_end failed "timed out after $((REVIEWER_TIMEOUT / 60)) min" null "$secs"
+    else codex_end failed "timed out after $REVIEWER_TIMEOUT s" null "$secs"; fi
+  fi
+  [ "$rc" = 0 ] || codex_end failed "$(grep -v '^[[:space:]]*$' "$RD/codex.log" | tail -n 1)" null "$secs"
+  [ "$after" = "$before" ] || codex_end failed "it changed the worktree (put back as it was)" null "$secs"
+  findings_read "$RD/codex-out.json" > "$RD/codex-findings.json" 2>/dev/null || codex_end failed "its result was not valid" null "$secs"
+  codex_end reviewed "" "$(jq 'length' "$RD/codex-findings.json")" "$secs"
+}
+
 # ---- a review that was prepared before: discard it ----------------------------------
 if [ -n "$RID" ]; then
   case "$RID" in *[!A-Za-z0-9-]*) die "not a review id: $RID" ;; esac
@@ -101,6 +169,10 @@ if [ -n "$RID" ]; then
     log "review $RID: $(jq -r .outcome "$RJ")"
     exit 0
   fi
+  [ "$(jq -r .outcome "$RJ")" = prepared ] || die "review $RID is $(jq -r .outcome "$RJ"): prepare it again (factory code-review N --prepare)"
+  # shellcheck source=/dev/null
+  . "$RD/prepared.env"
+  [ "$MODE" != codex ] || codex_review
   die "--$MODE is not there yet"
 fi
 [ -n "$PR" ] || { usage >&2; die "say which pull request: factory code-review N"; }
@@ -258,7 +330,7 @@ if [ "$MODE" = prepare ]; then
   FILES="$WORK"; [ "$TRUSTED" -eq 1 ] || FILES="$WORK/code"
   CAN_LABEL=false
   if [ -n "$SPEC_ISSUE" ] && gh_issue_has_label "$RD/issue-more.json" "$LABEL_REVIEW" 2>/dev/null; then CAN_LABEL=true; fi
-  for v in PR HEAD_SHA BASE MB URL NWO TRUSTED WHY_READONLY WT WORK FILES SPEC_ISSUE GATES_LINE DIFF_STATS CODEX_SCOPE TITLE AUTHOR; do
+  for v in PR HEAD_SHA BASE MB URL NWO TRUSTED WHY_READONLY WT WORK CTXD REL FILES SPEC_ISSUE SPEC_NOTE GATES_LINE DIFF_STATS CODEX_SCOPE TITLE AUTHOR; do
     printf '%s=%q\n' "$v" "${!v}"
   done > "$RD/prepared.env"
   SPEC_JSON="$(for f in $SPEC_FILES; do printf '%s\n' "$RD/$f"; done | jq -R -s -c 'split("\n") | map(select(length > 0))')"
