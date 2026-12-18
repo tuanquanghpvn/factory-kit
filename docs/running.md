@@ -361,34 +361,67 @@ issue).
 
 ## Code review: `/factory:code-review`
 
-`/factory:code-review 57` reviews pull request 57, anyone's, the way the verifier reviews
-the factory's own work: a fresh Claude session that did not write it, against the
-approved spec when the PR closes a factory issue (`Closes #12`, with the hash still
-valid), else against the PR description, with superpowers' `code-reviewer.md` checklist.
-It reports a verdict (`looks good`, `needs changes`, `could not judge`) and findings by
-severity with `file:line`.
+`/factory:code-review 57` reviews pull request 57, anyone's, in your Claude session, with
+you:
+
+```
+prepare ──> Claude: /code-review high ──┐
+        └─> Codex, high effort (if on) ─┴─> every finding checked and explained ──> you choose ──> posted
+```
+
+1. **Prepare.** The PR is fetched as it is now: its latest commit, the diff against its
+   base branch, the approved spec when it closes a factory issue (`Closes #12`, with the
+   hash still valid), and what was already said on the PR and on that issue. Nothing is
+   kept from an earlier review.
+2. **Two reviewers, at the same time.** Claude Code's own `/code-review` at high effort,
+   in the session. And Codex at high effort, when you turned it on
+   (`CODE_REVIEW_CODEX=true`): read only, without your own Codex settings. If Codex is
+   not installed, fails, or takes longer than `REVIEWER_TIMEOUT`, the review says why in
+   one line and goes on with Claude alone.
+3. **Assess.** The session opens the code for every finding of both, drops what is wrong,
+   merges the ones that are the same problem, and gives each a priority (`critical`,
+   `important`, `minor`).
+4. **You choose.** Every finding is explained: priority, `file:line`, what is wrong, why it
+   matters, a fix, who found it. Then you are asked which ones to post, every time.
+   Nothing is posted before you answer, and Claude Code asks for permission once more
+   when the post command runs.
+5. **Post.** The chosen findings go on the PR as one review of type **Comment**: a summary
+   that says they were chosen by you from a review by Claude (and Codex), plus an inline
+   comment on each finding whose line is part of the diff. Never Approve or Request
+   changes, never a push to the PR. Text is scrubbed of secrets first. If the PR got new
+   commits while you were reading, nothing is posted and you are told to review again.
+6. **The label.** When the PR closes a factory issue that waits in
+   `factory:awaiting-review`, you are also asked whether to move it to
+   `factory:changes-requested`, which makes the factory address the comments
+   (`/factory:run`, or the loop). It is never moved without that answer.
 
 **Whose code runs.** Running a PR's tests means running its code on your machine, and a
 public repository takes PRs from anyone. So:
 
 | The PR | What happens |
 |---|---|
-| By someone in `ALLOWED_AUTHORS`, from a branch of this repository | Checked out in a worktree (`review-pr-57`), dependencies installed, `gates.sh full` run; the reviewer may run tests. The worktree is removed afterwards |
-| Anyone else's, or from a fork, or `CODE_REVIEW_RUN_CODE=never` | **Read only:** the PR's files are copied into a folder that is not a repository, and the reviewer has no shell at all, only file reading. Nothing from the PR runs |
+| By someone in `ALLOWED_AUTHORS`, from a branch of this repository | Checked out in a worktree (`review-pr-57`), dependencies installed, `gates.sh full` run; the session may run a test there. The worktree is removed when the review is posted or discarded |
+| Anyone else's, or from a fork, or `CODE_REVIEW_RUN_CODE=never` | **Read only:** the PR's files are copied into a folder that is not a repository, and nothing from the PR runs |
 
-**Posting.** Without `--post` the review is only shown (`factory code-review 57`). With
-it (or when you choose to post in `/factory:code-review`), it goes on the PR as one review
-of type **Comment**: a summary with every finding, plus an inline comment on each finding
-whose line is part of the diff. Never Approve or Request changes, never a push to the
-PR. Text is scrubbed of secrets first.
+**What Codex gets.** In a private repository the whole repository at the PR's commit, so
+that it can find what a diff alone hides. For a fork, or in a public repository, only the
+diff. Either way the code goes to OpenAI, which is why it is off until you turn it on in
+your own config; a repository's shared config cannot.
 
-**From GitHub:** add the `factory:review-requested` label to a PR (you, or anyone in
-`ALLOWED_AUTHORS`); the loop reviews it, posts the result and removes the label. To have
-it reviewed again after new commits, add the label again.
+**While it waits for you**, the PR is held for this review for two hours: the loop and
+`factory code-review 57` leave it alone. Starting `/factory:code-review 57` again
+replaces the review that waits.
 
-Each review is recorded in the data folder (`reviews/<id>/`: `review.json` with the
-verdict, findings by severity, mode and cost; the prompt, the transcript, the posted
-body). It counts toward the daily budget.
+**In a terminal, and from GitHub.** `factory code-review 57` is a review by one fresh
+Claude session, with superpowers' `code-reviewer.md` checklist; it prints the review, and
+`--post` posts it without asking. Adding the `factory:review-requested` label to a PR
+(you, or anyone in `ALLOWED_AUTHORS`) makes the loop do the same, post the result and
+remove the label. To have it reviewed again after new commits, add the label again.
+
+Each review is recorded in the data folder (`reviews/<id>/`: `review.json` with the mode,
+how each reviewer ended, what was chosen and posted; the diff, Codex's log and findings,
+the posted body). A review by the loop or the terminal also records its cost and counts
+toward the daily budget; one in your session is part of that session's usage.
 
 ## Budgets and Claude usage limits
 

@@ -6,6 +6,18 @@
 #   factory-code-review --pending    PRs labeled factory:review-requested by someone in
 #                                    ALLOWED_AUTHORS, one number per line (for the watch)
 #
+# For /factory:code-review, where a Claude session reviews with the human and they choose
+# what is posted (a review that is prepared holds its PR and its worktree for two hours):
+#   factory-code-review N --prepare            fetch PR N, its spec and comments, run its gates
+#                                              when it may run; the last line is JSON
+#   factory-code-review --codex ID             Codex reads it too (CODE_REVIEW_CODEX=true);
+#                                              last line "CODEX: status=reviewed|off|failed ..."
+#   factory-code-review --post-review ID [--changes-requested]
+#                                              post the findings in the review's chosen.json;
+#                                              with the flag, the factory issue it closes goes
+#                                              from factory:awaiting-review to changes-requested
+#   factory-code-review --discard ID           end it without posting
+#
 # A fresh Claude session reviews the PR the way the factory's verifier reviews its own
 # work: against the approved spec when the PR closes a factory issue, else against the PR
 # description, with superpowers' code-reviewer checklist when superpowers is installed.
@@ -20,8 +32,9 @@
 # is part of the diff. The factory never approves, requests changes or merges. Text is
 # scrubbed for secrets. The factory:review-requested label is removed afterwards.
 #
-# Exit codes: 0 reviewed, 1 error, 6 cannot review (PR not open, already in review),
-#             7 Claude usage limit reached (the label stays; the watch retries later).
+# Exit codes: 0 reviewed, 1 error, 6 cannot review (PR not open, already in review, new
+#             commits since it was prepared), 7 Claude usage limit reached (the label stays;
+#             the watch retries later). --codex: 3 Codex failed, 4 Codex is off.
 
 set -euo pipefail
 SELF="$0"

@@ -4,6 +4,32 @@ All notable changes, newest first. Versions follow [semver](https://semver.org/)
 version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 `factory--v<version>`.
 
+## Unreleased
+
+### Breaking
+
+- **`/factory:code-review` reviews in your session and always asks before it posts.** It used
+  to start one separate Claude session and post when you had said `post`. Now Claude Code's own
+  `/code-review` at high effort reads the pull request in the session, every finding is checked
+  against the code and explained with its priority, and you choose which ones are posted; the
+  `post` argument is gone. It also asks before it moves a factory issue to
+  `factory:changes-requested`. Because your own session now reads the pull request, see
+  [security](docs/security.md#reviewing-pull-requests-you-did-not-write) before you review a
+  stranger's. `factory code-review N [--post]` in a terminal and the `factory:review-requested`
+  label work as before.
+
+### Added
+
+- `CODE_REVIEW_CODEX=true` (your own config only): Codex reads the pull request beside Claude, at
+  high effort and read only. If it cannot start, fails or is too slow, the review says why and
+  goes on with Claude. It sends code to OpenAI: the whole repository at the pull request's commit
+  when it is private, only the diff for a fork or a public one.
+- A review in the session reads what was already said on the pull request and on its issue, so it
+  does not raise the same thing again.
+- `factory code-review N --prepare`, `--codex ID`, `--post-review ID [--changes-requested]` and
+  `--discard ID`: the steps of that review. A prepared review holds its pull request for two
+  hours; the loop leaves it alone.
+
 ## 6.0.0 - 2026-12-18
 
 ### Breaking
