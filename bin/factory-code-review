@@ -91,6 +91,112 @@ discard_review() {
   )
 }
 
+# normalize_review FILE : {summary, findings} as they may be posted. Severities and lines as the
+# format says, found_by only "claude" and "codex", texts kept to a sane length and scrubbed.
+normalize_review() {
+  # Severities and lines as the format says; text scrubbed and kept to a sane length.
+  jq '.findings |= map(select(type == "object") | {severity: ((.severity // "minor") | ascii_downcase | if IN("critical", "important", "minor") then . else "minor" end),
+         path: ((.path // "") | tostring | sub("^\\./"; "") | sub("^code/"; "")), line: ((.line // 0) | tonumber? // 0), body: ((.body // "") | tostring | .[0:2000]),
+         found_by: ([(.found_by // []) | if type == "array" then .[] else . end | tostring | ascii_downcase | select(IN("claude", "codex"))] | unique)})
+      | .summary = ((.summary // "") | tostring | .[0:4000])' "$1" > "$RD/v.tmp" && mv "$RD/v.tmp" "$1"
+  # Scrub every text that may leave this machine, one value at a time so the JSON stays valid.
+  { jq -r '.summary' "$1" | scrub_secrets > "$RD/summary.txt"
+    jq -c '.findings[]' "$1" | while IFS= read -r c; do
+      jq -c --arg b "$(jq -r .body <<<"$c" | scrub_secrets)" '.body = $b' <<<"$c"
+    done > "$RD/findings.jsonl"; } 2>/dev/null
+  jq --rawfile s "$RD/summary.txt" --slurpfile f "$RD/findings.jsonl" '.summary = ($s | sub("\n$"; "")) | .findings = $f' \
+    "$1" > "$RD/v.tmp" && mv "$RD/v.tmp" "$1"
+}
+
+# diff_lines : the lines GitHub accepts an inline comment on, in diff-lines.tsv.
+diff_lines() {
+  awk '/^\+\+\+ / { p = substr($0, 5); sub(/^b\//, "", p); next }
+       /^@@ / { split($3, a, ","); n = substr(a[1], 2) + 0; next }
+       /^-/ { next }
+       /^[+ ]/ { if (p != "" && p != "/dev/null") print p "\t" n; n++ }' "$RD/pr.diff" > "$RD/diff-lines.tsv"
+}
+
+# review_post : posts review.md with the findings of verdict.json as one COMMENT review, inline
+# where a finding is on a line of the diff. Sets POSTED_URL. 1 when GitHub refused it.
+review_post() {
+  jq -n --arg sha "$HEAD_SHA" --rawfile body "$RD/review.md" --slurpfile v "$RD/verdict.json" --rawfile lines "$RD/diff-lines.tsv" '
+    ($lines | split("\n") | map(select(length > 0))) as $ok
+    | {commit_id: $sha, event: "COMMENT", body: $body,
+       comments: [$v[0].findings[] | select(.line > 0) | select("\(.path)\t\(.line)" as $k | $ok | any(.[]; . == $k))
+                  | {path, line, side: "RIGHT", body: "**[\(.severity)]** \(.body)"}]}' > "$RD/post.json"
+  cp "$RD/post.json" "$RD/post.scrubbed.json"   # its texts were scrubbed above
+  if ! gh api "repos/$NWO/pulls/$PR/reviews" --method POST --input "$RD/post.scrubbed.json" > "$RD/posted.json" 2> "$RD/post.err"; then
+    log "  posting with inline comments failed ($(head -c 200 "$RD/post.err")); posting the review without them"
+    jq '.comments = []' "$RD/post.scrubbed.json" > "$RD/post.plain.json"
+    gh api "repos/$NWO/pulls/$PR/reviews" --method POST --input "$RD/post.plain.json" > "$RD/posted.json" \
+      || return 1
+  fi
+  POSTED_URL="$(jq -r '.html_url // empty' "$RD/posted.json" 2>/dev/null || true)"; [ -n "$POSTED_URL" ] || POSTED_URL="$URL"
+  if jq -e --arg l "$LABEL_CODE_REVIEW" '[.labels[].name] | index($l) != null' "$RD/pr.json" >/dev/null; then
+    gh pr edit "$PR" --remove-label "$LABEL_CODE_REVIEW" >/dev/null 2>&1 || log "  (could not remove $LABEL_CODE_REVIEW)"
+  fi
+}
+
+# post_review [--changes-requested] : posts what the human chose in the session (chosen.json).
+post_review() {
+  local chosen="$RD/chosen.json" n now me who needs label=""
+  jq -e 'type == "object" and (.findings | type == "array")' "$chosen" >/dev/null 2>&1 \
+    || die "write what the human chose to $chosen first: {\"summary\": \"...\", \"findings\": [{severity, path, line, body, found_by}]}"
+  cp "$chosen" "$RD/verdict.json"; normalize_review "$RD/verdict.json"
+  n="$(jq '.findings | length' "$RD/verdict.json")"
+  if [ "$n" -eq 0 ]; then
+    log "nothing was chosen, so there is nothing to post: discard the review instead (factory code-review --discard $RID)"; exit 1
+  fi
+  now="$(gh pr view "$PR" --json headRefOid | jq -r '.headRefOid')" || die "could not read PR #$PR"
+  if [ "$now" != "$HEAD_SHA" ]; then
+    discard_review "$RID"
+    log "the pull request has new commits since this review was prepared (${HEAD_SHA:0:12} then, ${now:0:12} now): nothing was posted, and the review is discarded. Review it again: /factory:code-review $PR"
+    exit 6
+  fi
+  me="$(gh_me 2>/dev/null || true)"; [ -n "$me" ] || me="the human"; [ "$me" = "the human" ] || me="@$me"
+  who="Claude"; [ "$(jq -r '.reviewers.codex.status // ""' "$RJ")" != reviewed ] || who="Claude and Codex"
+  needs="$(jq '[.findings[] | select(.severity != "minor")] | length' "$RD/verdict.json")"
+  {
+    printf '## Factory code review\n\n'
+    [ "$needs" -eq 0 ] || printf '**Needs changes** · '
+    printf '%s · commit `%s`\n\n' "$( [ "$TRUSTED" -eq 1 ] && echo "gates run on this commit" || echo "read only, nothing from this PR was run")" "${HEAD_SHA:0:12}"
+    printf '%s finding%s, chosen by %s from a review by %s.\n\n' "$n" "$( [ "$n" -eq 1 ] || echo s)" "$me" "$who"
+    if [ -n "$(jq -r '.summary' "$RD/verdict.json")" ]; then jq -r '.summary' "$RD/verdict.json"; printf '\n'; fi
+    printf '### Findings (%s)\n\n' "$n"
+    jq -r '.findings | sort_by(if .severity == "critical" then 0 elif .severity == "important" then 1 else 2 end)[]
+           | "- **[\(.severity)]** " + (if .path != "" then "`\(.path)\(if .line > 0 then ":\(.line)" else "" end)` " else "" end) + (.body | gsub("\n"; " "))
+             + (if (.found_by | length) > 0 then " (found by " + (.found_by | map(if . == "claude" then "Claude" else "Codex" end) | join(" and ")) + ")" else "" end)' "$RD/verdict.json"
+    printf '\n---\n<sub>'
+    if [ -n "$SPEC_ISSUE" ]; then printf 'Checked against the approved spec of #%s. ' "$SPEC_ISSUE"
+    else printf 'No approved spec: checked against the PR description. '; fi
+    [ "$TRUSTED" -eq 1 ] && printf '`%s`. ' "$GATES_LINE"
+    [ "$TRUSTED" -eq 0 ] && printf 'Read only because %s. ' "$WHY_READONLY"
+    printf 'Comments only: the factory never approves, requests changes or merges. Review `%s`.</sub>\n' "$RID"
+  } | scrub_secrets > "$RD/review.md"
+  diff_lines
+  review_post || die "could not post the review on PR #$PR: it still waits, so try again"
+  if [ "$CHANGES" -eq 1 ]; then
+    label=unchanged
+    if [ -n "$SPEC_ISSUE" ] && gh issue view "$SPEC_ISSUE" --json labels > "$RD/issue-labels.json" 2>/dev/null \
+       && gh_issue_has_label "$RD/issue-labels.json" "$LABEL_REVIEW" && gh_set_label "$SPEC_ISSUE" "$LABEL_REVIEW" "$LABEL_CHANGES"; then
+      label=changes-requested
+      log "issue #$SPEC_ISSUE: $LABEL_REVIEW -> $LABEL_CHANGES"
+    else
+      log "the label was left as it is: this pull request closes no factory issue in $LABEL_REVIEW"
+    fi
+  fi
+  rj --arg u "$POSTED_URL" --argjson c "$(jq '.comments | length' "$RD/post.scrubbed.json")" --arg l "$label" --slurpfile v "$RD/verdict.json" \
+     --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+    '.outcome = "reviewed" | .posted = true | .posted_url = $u | .inline_comments = $c | .finished_at = $at
+     | .label = (if $l == "" then null else $l end)
+     | .chosen = ($v[0].findings | group_by(.severity) | map({key: .[0].severity, value: length}) | from_entries)'
+  discard_review "$RID"   # its worktree and its hold; the outcome stays
+  notify "Factory: code review posted" "#$PR $TITLE ($n finding$( [ "$n" -eq 1 ] || echo s))" "$POSTED_URL"
+  log "posted: $POSTED_URL"
+  echo "POSTED: $POSTED_URL"
+  exit 0
+}
+
 # codex_review : Codex reads the prepared pull request, in its read-only sandbox and without
 # the human's own Codex settings (their MCP servers can reach production). It is a second
 # opinion: however it ends, the review in the session goes on. The last line of stdout says how:
@@ -159,7 +265,7 @@ codex_review() {
   codex_end reviewed "" "$(jq 'length' "$RD/codex-findings.json")" "$secs"
 }
 
-# ---- a review that was prepared before: discard it ----------------------------------
+# ---- a review that was prepared before: Codex, post, discard ----------------------------------
 if [ -n "$RID" ]; then
   case "$RID" in *[!A-Za-z0-9-]*) die "not a review id: $RID" ;; esac
   RD="$ST/reviews/$RID"; RJ="$RD/review.json"
@@ -172,8 +278,7 @@ if [ -n "$RID" ]; then
   [ "$(jq -r .outcome "$RJ")" = prepared ] || die "review $RID is $(jq -r .outcome "$RJ"): prepare it again (factory code-review N --prepare)"
   # shellcheck source=/dev/null
   . "$RD/prepared.env"
-  [ "$MODE" != codex ] || codex_review
-  die "--$MODE is not there yet"
+  if [ "$MODE" = codex ]; then codex_review; else post_review; fi
 fi
 [ -n "$PR" ] || { usage >&2; die "say which pull request: factory code-review N"; }
 
@@ -400,26 +505,12 @@ if ! jq -e '(.verdict | IN("looks_good", "needs_changes", "cannot_judge")) and (
   log "  the reply had no valid json block: posting it as text"
   jq -n --arg s "$(printf '%s\n' "$RESULT" | sanitize_agent_text)" '{verdict: "cannot_judge", summary: $s, findings: []}' > "$RD/verdict.json"
 fi
-# Severities and lines as the format says; text scrubbed and kept to a sane length.
-jq '.findings |= map(select(type == "object") | {severity: ((.severity // "minor") | ascii_downcase | if IN("critical", "important", "minor") then . else "minor" end),
-       path: ((.path // "") | tostring | sub("^\\./"; "") | sub("^code/"; "")), line: ((.line // 0) | tonumber? // 0), body: ((.body // "") | tostring | .[0:2000])})
-    | .summary = ((.summary // "") | tostring | .[0:4000])' "$RD/verdict.json" > "$RD/v.tmp" && mv "$RD/v.tmp" "$RD/verdict.json"
-# Scrub every text that may leave this machine, one value at a time so the JSON stays valid.
-{ jq -r '.summary' "$RD/verdict.json" | scrub_secrets > "$RD/summary.txt"
-  jq -c '.findings[]' "$RD/verdict.json" | while IFS= read -r c; do
-    jq -c --arg b "$(jq -r .body <<<"$c" | scrub_secrets)" '.body = $b' <<<"$c"
-  done > "$RD/findings.jsonl"; } 2>/dev/null
-jq --rawfile s "$RD/summary.txt" --slurpfile f "$RD/findings.jsonl" '.summary = ($s | sub("\n$"; "")) | .findings = $f' \
-  "$RD/verdict.json" > "$RD/v.tmp" && mv "$RD/v.tmp" "$RD/verdict.json"
+normalize_review "$RD/verdict.json"
 VERDICT="$(jq -r .verdict "$RD/verdict.json")"
 rj --slurpfile v "$RD/verdict.json" '.verdict = $v[0].verdict
    | .findings = ($v[0].findings | group_by(.severity) | map({key: .[0].severity, value: length}) | from_entries)'
 
-# Lines GitHub accepts an inline comment on: in the diff, on the new side.
-awk '/^\+\+\+ / { p = substr($0, 5); sub(/^b\//, "", p); next }
-     /^@@ / { split($3, a, ","); n = substr(a[1], 2) + 0; next }
-     /^-/ { next }
-     /^[+ ]/ { if (p != "" && p != "/dev/null") print p "\t" n; n++ }' "$RD/pr.diff" > "$RD/diff-lines.tsv"
+diff_lines
 
 case "$VERDICT" in
   looks_good) VERDICT_TEXT="looks good" ;; needs_changes) VERDICT_TEXT="needs changes" ;; *) VERDICT_TEXT="could not judge" ;;
@@ -455,22 +546,7 @@ if [ "$POST" -eq 0 ]; then
 fi
 
 # ---- post ---------------------------------------------------------------------------
-jq -n --arg sha "$HEAD_SHA" --rawfile body "$RD/review.md" --slurpfile v "$RD/verdict.json" --rawfile lines "$RD/diff-lines.tsv" '
-  ($lines | split("\n") | map(select(length > 0))) as $ok
-  | {commit_id: $sha, event: "COMMENT", body: $body,
-     comments: [$v[0].findings[] | select(.line > 0) | select("\(.path)\t\(.line)" as $k | $ok | any(.[]; . == $k))
-                | {path, line, side: "RIGHT", body: "**[\(.severity)]** \(.body)"}]}' > "$RD/post.json"
-cp "$RD/post.json" "$RD/post.scrubbed.json"   # its texts were scrubbed above
-if ! gh api "repos/$NWO/pulls/$PR/reviews" --method POST --input "$RD/post.scrubbed.json" > "$RD/posted.json" 2> "$RD/post.err"; then
-  log "  posting with inline comments failed ($(head -c 200 "$RD/post.err")); posting the review without them"
-  jq '.comments = []' "$RD/post.scrubbed.json" > "$RD/post.plain.json"
-  gh api "repos/$NWO/pulls/$PR/reviews" --method POST --input "$RD/post.plain.json" > "$RD/posted.json" \
-    || { rj '.outcome = "post_failed"'; die "could not post the review on PR #$PR"; }
-fi
-POSTED_URL="$(jq -r '.html_url // empty' "$RD/posted.json" 2>/dev/null || true)"; [ -n "$POSTED_URL" ] || POSTED_URL="$URL"
-if jq -e --arg l "$LABEL_CODE_REVIEW" '[.labels[].name] | index($l) != null' "$RD/pr.json" >/dev/null; then
-  gh pr edit "$PR" --remove-label "$LABEL_CODE_REVIEW" >/dev/null 2>&1 || log "  (could not remove $LABEL_CODE_REVIEW)"
-fi
+review_post || { rj '.outcome = "post_failed"'; die "could not post the review on PR #$PR"; }
 rj --arg u "$POSTED_URL" --argjson c "$(jq '.comments | length' "$RD/post.scrubbed.json")" \
   '.outcome = "reviewed" | .posted = true | .posted_url = $u | .inline_comments = $c'
 notify "Factory: code review posted" "#$PR $TITLE ($VERDICT_TEXT)" "$POSTED_URL"

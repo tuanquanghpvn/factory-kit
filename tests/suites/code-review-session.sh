@@ -81,4 +81,51 @@ check "a fork: Codex works in a folder with the diff alone" '[ "$CX_RC" -eq 0 ] 
 cx "$(pj .review_id)"
 check "a review that was discarded cannot be reviewed" '[ "$CX_RC" -eq 1 ] && [ "$(cat "$C/codex.count")" = "$N" ]'
 
+echo "== code review in the session: post"
+setup; C="$FAKE_CLAUDE_DIR"
+post() { POST_OUT="$("${B}factory-code-review" --post-review "$@" 2>&1)"; POST_RC=$?; }
+chosen() { cat > "$ST/reviews/$1/chosen.json"; }
+three() { cat <<'JSON'
+{"summary": "Two things before merging.", "findings": [
+  {"severity": "minor", "path": "src/nope.js", "line": 5, "body": "dead helper", "found_by": ["codex"]},
+  {"severity": "important", "path": "src/math.js", "line": 2, "body": "mul() has no test for negative numbers, token ghp_abcdefghijklmnopqrstuvwxyz0123456789", "found_by": ["claude", "codex"]},
+  {"severity": "Minor", "path": "", "line": 0, "body": "the description does not say why", "found_by": ["claude", "somebody"]}]}
+JSON
+}
+has_label() { jq -e --argjson n "$1" --arg l "$2" 'map(select(.number == $n))[0].labels | map(.name) | index($l) != null' "$FAKE_GH_DIR/issues.json" >/dev/null; }
+echo 'CODE_REVIEW_CODEX=true' >> "$ST/config.conf"
+add_pr 320 me false "Closes #1" factory:review-requested; gh issue edit 1 --add-label factory:awaiting-review >/dev/null
+prep 320 --prepare; ID="$(pj .review_id)"; cx "$ID"; PJ="$FAKE_GH_DIR/prs/review-320-1.json"
+post "$ID"
+check "no chosen findings written: nothing posted (exit 1)" '[ "$POST_RC" -eq 1 ] && grep -q "chosen.json" <<<"$POST_OUT" && [ ! -e "$PJ" ]'
+echo '{"summary": "", "findings": []}' | chosen "$ID"; post "$ID"
+check "nothing was chosen: nothing posted (exit 1), the review still waits" '[ "$POST_RC" -eq 1 ] && grep -q "nothing was chosen" <<<"$POST_OUT" && [ ! -e "$PJ" ] && [ -e "$ST/reviews/active/320/prepared" ]'
+three | chosen "$ID"; post "$ID"
+check "the chosen findings are posted as one COMMENT review on the PR's commit" '[ "$POST_RC" -eq 0 ] && jq -e --arg s "$(jq -r "map(select(.number == 320))[0].headRefOid" "$FAKE_GH_DIR/prs.json")" ".event == \"COMMENT\" and .commit_id == \$s" "$PJ" >/dev/null && ! grep -rq "APPROVE\|REQUEST_CHANGES" "$FAKE_GH_DIR/prs/"'
+BODY="$(jq -r .body "$PJ" 2>/dev/null)"
+check "the body says who chose them and who reviewed" 'grep -q "^## Factory code review" <<<"$BODY" && grep -q "3 findings, chosen by @me from a review by Claude and Codex" <<<"$BODY" && grep -q "Two things before merging." <<<"$BODY"'
+check "...needs changes when one is important, and never that it looks good, nor a cost" 'grep -q "\*\*Needs changes\*\*" <<<"$BODY" && ! grep -qi "looks good" <<<"$BODY" && ! grep -q "\\$" <<<"$BODY" && grep -q "never approves" <<<"$BODY"'
+check "...each finding with who found it, the worst first; only the two reviewers can be named" '[ "$(grep -n "found by" <<<"$BODY" | head -n 1 | grep -c "important")" = 1 ] && grep -q "(found by Claude and Codex)" <<<"$BODY" && grep -q "src/nope.js:5.*(found by Codex)" <<<"$BODY" && grep -q "does not say why (found by Claude)" <<<"$BODY" && ! grep -q somebody <<<"$BODY"'
+check "inline comments only on lines of the diff" 'jq -e ".comments | length == 1 and .[0].path == \"src/math.js\" and .[0].line == 2 and .[0].side == \"RIGHT\"" "$PJ" >/dev/null'
+check "secrets are scrubbed from everything posted" '! grep -q "ghp_abcdef" "$PJ" && grep -q "REDACTED TOKEN" "$PJ"'
+check "without --changes-requested the issue's label stays" 'has_label 1 factory:awaiting-review && ! has_label 1 factory:changes-requested'
+check "the review label leaves the PR; worktree and lock are gone; the record says what was posted" 'jq -e "map(select(.number == 320))[0].labels == []" "$FAKE_GH_DIR/prs.json" >/dev/null && [ ! -d "$WTD/review-pr-320" ] && [ ! -e "$ST/reviews/active/320" ] && jq -e ".outcome == \"reviewed\" and .posted == true and .inline_comments == 1 and .chosen == {important: 1, minor: 2} and .label == null and (.posted_url | length > 0)" "$ST/reviews/$ID/review.json" >/dev/null'
+post "$ID"
+check "a review is posted once" '[ "$POST_RC" -eq 1 ] && [ ! -e "$FAKE_GH_DIR/prs/review-320-2.json" ]'
+add_pr 321 me false "Closes #1"; prep 321 --prepare; ID="$(pj .review_id)"
+echo '{"summary": "", "findings": [{"severity": "minor", "path": "src/math.js", "line": 2, "body": "name it multiply", "found_by": ["claude"]}]}' | chosen "$ID"
+post "$ID" --changes-requested; BODY="$(jq -r .body "$FAKE_GH_DIR/prs/review-321-1.json" 2>/dev/null)"
+check "--changes-requested: the factory issue goes from awaiting-review to changes-requested" '[ "$POST_RC" -eq 0 ] && has_label 1 factory:changes-requested && ! has_label 1 factory:awaiting-review && jq -e ".label == \"changes-requested\"" "$ST/reviews/$ID/review.json" >/dev/null'
+check "minor findings only, Codex did not review: no verdict, Claude alone" '! grep -q "Needs changes" <<<"$BODY" && grep -q "1 finding, chosen by @me from a review by Claude\\." <<<"$BODY" && ! grep -q Codex <<<"$BODY"'
+add_pr 322 me false ""; prep 322 --prepare; ID="$(pj .review_id)"
+echo '{"summary": "", "findings": [{"severity": "minor", "path": "src/math.js", "line": 2, "body": "name it multiply", "found_by": ["claude"]}]}' | chosen "$ID"
+FAKE_GH_REVIEW_422=1 post "$ID" --changes-requested
+check "no factory issue waits for review: posted, and it says the label was left" '[ "$POST_RC" -eq 0 ] && grep -q "label" <<<"$POST_OUT" && jq -e ".label == \"unchanged\"" "$ST/reviews/$ID/review.json" >/dev/null'
+check "inline comments refused (422): posted without them" 'jq -e ".comments == []" "$FAKE_GH_DIR/prs/review-322-1.json" >/dev/null && jq -r .body "$FAKE_GH_DIR/prs/review-322-1.json" | grep -q "src/math.js:2"'
+add_pr 323 me false ""; prep 323 --prepare; ID="$(pj .review_id)"
+echo '{"summary": "", "findings": [{"severity": "minor", "path": "src/math.js", "line": 2, "body": "name it multiply", "found_by": ["claude"]}]}' | chosen "$ID"
+jq 'map(if .number == 323 then .headRefOid = "0000000000000000000000000000000000000000" else . end)' "$FAKE_GH_DIR/prs.json" > "$W/p" && mv "$W/p" "$FAKE_GH_DIR/prs.json"
+post "$ID"
+check "the PR got new commits since it was prepared: nothing posted (exit 6), the review is discarded" '[ "$POST_RC" -eq 6 ] && grep -q "new commits" <<<"$POST_OUT" && [ ! -e "$FAKE_GH_DIR/prs/review-323-1.json" ] && [ ! -e "$ST/reviews/active/323" ] && jq -e ".outcome == \"discarded\"" "$ST/reviews/$ID/review.json" >/dev/null'
+
 finish
