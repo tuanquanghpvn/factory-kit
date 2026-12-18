@@ -118,6 +118,11 @@ for d in "$SK"/*/; do
   check "$n: supporting files are plain markdown; long ones start with contents" '[ -z "$nested" ]'
 done
 check "run, loop, code-review, improve and init are only started by the human; new and status may be suggested" 'for n in run loop code-review improve init; do grep -qx "disable-model-invocation: true" "$SK/$n/SKILL.md" || exit 1; done && ! grep -q "disable-model-invocation" "$SK/new/SKILL.md" "$SK/status/SKILL.md"'
+CR="$SK/code-review/SKILL.md"; CRA="$(sed -n 's/^allowed-tools: //p' "$CR")"
+check "code-review: prepares, reviews with the built-in /code-review at high effort, Codex beside it" 'grep -q "factory-code-review N --prepare" "$CR" && grep -q "factory-code-review --codex" "$CR" && grep -q "high N" "$CR" && grep -q " Skill" <<<"$CRA"'
+check "code-review: posting is not allowed ahead of time, so Claude Code asks the human each time" '! grep -q "post" <<<"$CRA" && ! grep -q "Bash(factory-code-review \*)" <<<"$CRA" && ! grep -qw "Write" <<<"$CRA" && ! grep -q "gh " <<<"$CRA"'
+check "code-review: every finding is explained and the human chooses; the label only when asked; else discard" 'grep -q -- "--post-review" "$CR" && grep -q -- "--changes-requested" "$CR" && grep -q -- "--discard" "$CR" && grep -q "AskUserQuestion" <<<"$CRA" && grep -qi "never post" "$CR"'
+check "code-review: Codex failing never stops the review" 'grep -q "status=failed" "$CR" && grep -qi "go on with Claude" "$CR"'
 check "skills call the scripts by name (the plugin puts bin/ on PATH), never .factory/bin" '! grep -rq "\.factory/bin/factory-" "$SK" && grep -q "factory-feature --spec" "$SK/new/feature.md" && grep -q "factory-batch start" "$SK/run/run.md" && grep -q "factory-status --check" "$SK/run/SKILL.md"'
 check "skills name each other as /factory:<name>" '! grep -rqE "(^|[^a-zA-Z])/factory-(new|run|stats|status|review|code-review|improve|setup)\b" "$SK"'
 check "no skill names a command that no longer exists (/factory:stats, /factory:review)" '! grep -rqE "/factory:(stats|review)([^a-z-]|$)" "$SK" "$KIT_SRC/bin" "$KIT_SRC/defaults.conf"'
