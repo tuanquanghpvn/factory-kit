@@ -1,2 +1,6 @@
 # Dependencies of the documentation checks (tests/docs), installed in CI.
 node_modules/
+
+# Design notes and plans written while working with superpowers, and its scratch folder: local only.
+docs/superpowers/
+.superpowers/

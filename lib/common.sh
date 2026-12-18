@@ -211,7 +211,7 @@ load_config() {
   REVIEW_COMMENTS_FROM=everyone; REVIEW_BOTS=false
   WATCH=false; WATCH_MAX_ACTIVE=1; WATCH_INTERVAL=300
   MAX_COST_PER_RUN=""; MAX_COST_PER_DAY=""; NOTIFY_WEBHOOK=""
-  CODE_REVIEW_RUN_CODE=allowed; CODE_REVIEW_MAX_LINES=3000
+  CODE_REVIEW_RUN_CODE=allowed; CODE_REVIEW_MAX_LINES=3000; CODE_REVIEW_CODEX=false; CODE_REVIEW_HOLD=7200
   WORKTREE_ROOT="${HOME:-~}/factory-worktrees"
   FACTORY_CONFIG_FILES=""
   local f hub="$HUB_DIR" protected
@@ -238,6 +238,7 @@ load_config() {
   apply_language_preset
   [ -n "${FACTORY_CLAUDE_BIN:-}" ] && CLAUDE_BIN="$FACTORY_CLAUDE_BIN"
   [ -n "${FACTORY_WORKTREE_ROOT:-}" ] && WORKTREE_ROOT="$FACTORY_WORKTREE_ROOT"
+  [ -n "${FACTORY_CODE_REVIEW_HOLD:-}" ] && CODE_REVIEW_HOLD="$FACTORY_CODE_REVIEW_HOLD"
   # shellcheck disable=SC2088  # a literal ~/ prefix from a config file, expanded here
   case "$WORKTREE_ROOT" in "~/"*) WORKTREE_ROOT="${HOME:-~}/${WORKTREE_ROOT#\~/}" ;; esac
   [ -d "$WORKTREE_ROOT" ] && WORKTREE_ROOT="$(cd "$WORKTREE_ROOT" && pwd -P)"
@@ -965,6 +966,18 @@ detach() { exec perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV or die "exec: $!"' 
 
 # Alive and not a zombie (a finished child waits to be reaped and still answers kill -0).
 pid_running() { local st; st="$(ps -o stat= -p "$1" 2>/dev/null | tr -d ' ')"; [ -n "$st" ] && [ "${st#Z}" = "$st" ]; }
+
+# review_lock_held DIR : a code review holds its pull request (DIR is reviews/active/<PR>): one
+# that runs, with its process (DIR/pid), or one that was prepared for the human's session and
+# waits for their answer (DIR/prepared: "REVIEW_ID EPOCH"), for CODE_REVIEW_HOLD seconds.
+review_lock_held() {
+  local at
+  if [ -f "$1/pid" ] && pid_running "$(cat "$1/pid")"; then return 0; fi
+  [ -f "$1/prepared" ] || return 1
+  at="$(cut -d' ' -f2 < "$1/prepared")"
+  case "$at" in ''|*[!0-9]*) return 1 ;; esac
+  [ $(( $(date +%s) - at )) -lt "$CODE_REVIEW_HOLD" ]
+}
 
 # with_lock FILE COMMAND ARGS... : runs COMMAND (a function too) in a subshell while holding
 # FILE's lock, and returns its status. The kernel holds the lock and frees it when the
