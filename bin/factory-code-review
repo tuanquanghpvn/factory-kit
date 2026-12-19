@@ -468,7 +468,7 @@ if [ "$MODE" = prepare ]; then
     > "$RD/pr-comments.md"
   CODEX=off; if [ "$CODE_REVIEW_CODEX" = true ]; then CODEX=on; fi
   # Whoever can open a pull request here could have Codex run its files: only the diff then.
-  CODEX_SCOPE=diff
+  CODEX_SCOPE="diff"
   if [ "$FORK" != true ]; then case "$(gh_repo_visibility)" in PRIVATE|INTERNAL) CODEX_SCOPE=files ;; esac; fi
   FILES="$WORK"; [ "$TRUSTED" -eq 1 ] || FILES="$WORK/code"
   CAN_LABEL=false
