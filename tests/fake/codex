@@ -7,6 +7,7 @@ set -euo pipefail
 D="${FAKE_CLAUDE_DIR:?}"
 n=$(( $(cat "$D/codex.count" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$D/codex.count"
 printf '%s\n' "$*" > "$D/codex-$n.args"
+pwd > "$D/codex-$n.cwd"; ls > "$D/codex-$n.ls"
 cat > "$D/codex-$n.prompt"
 [ ! -f .factory-context/findings.md ] || cp .factory-context/findings.md "$D/codex-$n.findings"
 out=""

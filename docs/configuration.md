@@ -67,6 +67,7 @@ for machine settings such as `WORKTREE_ROOT`, in `~/.factory-hub/config.conf`.
 | `MAX_COST_PER_DAY` | empty (no limit) | The loop starts nothing new while the last 24 hours cost more, every repository on this machine; a machine setting ([budgets](running.md#budgets-and-claude-usage-limits)) |
 | `NOTIFY_WEBHOOK` | empty | Also post notifications to an ntfy topic URL or a Slack incoming webhook, for a phone; a machine setting |
 | `CODE_REVIEW_RUN_CODE` | `allowed` | `allowed`: a code review installs and runs the gates of a PR by someone in `ALLOWED_AUTHORS` from a branch of this repository, and only reads every other PR. `never`: every review only reads |
+| `CODE_REVIEW_CODEX` | `false` | `true`: `/factory:code-review` has Codex read the pull request too, beside Claude, at high effort (the Codex CLI and your OpenAI account; `REVIEWER_CODEX_MODEL` and `REVIEWER_TIMEOUT` apply). Code of the repository goes to OpenAI: the whole repository at the PR's commit when it is private, for a fork or a public one it is handed only the diff. Only in your own config; a repository's shared config cannot turn it on ([code review](running.md#code-review-factorycode-review)) |
 | `CODE_REVIEW_MAX_LINES` | 3000 | A larger PR is still reviewed, riskiest parts first, and the review says what it did not cover |
 
 | Branch and worktree | Feature | Bug |

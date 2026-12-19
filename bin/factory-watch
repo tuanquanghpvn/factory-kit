@@ -212,7 +212,7 @@ __repo)
   if [ "$SLOTS" -gt 0 ]; then
     while IFS= read -r n; do
       [ -n "$n" ] && [ "$SLOTS" -gt 0 ] || continue
-      [ -f "$ST/reviews/active/$n/pid" ] && pid_running "$(cat "$ST/reviews/active/$n/pid")" && continue
+      review_lock_held "$ST/reviews/active/$n" && continue
       detach "$KIT/bin/factory-code-review" "$n" --post > "$ST/reviews/watch-pr$n.log" 2>&1 < /dev/null &
       started="$(jq -c --arg s "code review #$n" '. + [$s]' <<<"$started")"; SLOTS=$((SLOTS - 1))
     done < <("$KIT/bin/factory-code-review" --pending 2>/dev/null || true)

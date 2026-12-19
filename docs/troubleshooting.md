@@ -18,6 +18,8 @@
 - [A stacked PR was not moved](#a-stacked-pr-was-not-moved)
 - [Gates MISCONFIGURED on Go, Rust or Python](#gates-misconfigured-on-go-rust-or-python)
 - [A code review was read only](#a-code-review-was-read-only)
+- [A code review says the pull request is already being reviewed](#a-code-review-says-the-pull-request-is-already-being-reviewed)
+- [Codex did not take part in a code review](#codex-did-not-take-part-in-a-code-review)
 - [A syntax error on macOS](#a-syntax-error-on-macos)
 
 ## An issue was handed back
@@ -280,6 +282,21 @@ The review says why, in its last line. A PR is checked out and run only when its
 is in `ALLOWED_AUTHORS`, it comes from a branch of this repository (not a fork), and
 `CODE_REVIEW_RUN_CODE` is not `never`. A read-only review is still a full review of the
 code; it just cannot run the tests, and says where running them would settle a doubt.
+
+## A code review says the pull request is already being reviewed
+
+`/factory:code-review` holds a pull request while it waits for your answer, for two hours
+at most. If that session is gone, run `/factory:code-review N` again: it replaces the
+review that waits. `factory code-review --discard <review id>` ends it too; the id is in
+the message.
+
+## Codex did not take part in a code review
+
+The review says why in one line and goes on with Claude alone. `status=off`: set
+`CODE_REVIEW_CODEX=true` in your own config (`~/.factory-hub/repos/<owner__repo>/config.conf`),
+not in the repository's. `not installed`: install the Codex CLI and sign in. Anything
+else is the last line Codex printed (a usage limit, for one); its whole output is in
+`reviews/<id>/codex.log` in the data folder.
 
 ## A syntax error on macOS
 

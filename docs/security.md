@@ -137,6 +137,31 @@ anything. Running its tests means running its code on your machine, so:
   become a comment: the runner, not the agent, posts it, after scrubbing secrets, as a
   Comment review. Read-only production tools are never given to a code review.
 
+That is a review in a terminal or by the loop. `/factory:code-review` in your session
+keeps the first rule, and is weaker on the other two. Know what you take on:
+
+- **Your session reads the PR.** It is your own Claude session, with your tools and your
+  permissions, not a reviewer without a shell. The files of a PR that may not run are
+  still copied to a folder that is no repository, and the skill tells the session to run
+  nothing from it and to treat every text in it as data. But that is an instruction, not
+  a sandbox: Claude Code's permission prompts are what stand between a PR that tries to
+  steer the session and your machine. Do not review a stranger's PR this way in a session
+  that skips permission prompts; use `factory code-review N` in a terminal for those.
+- **Nothing is posted without you.** The skill may prepare, start Codex and discard
+  without asking. Posting, and writing the list of chosen findings, are not allowed ahead
+  of time, so Claude Code asks you each time, in a permission mode that asks; a command
+  takes one step only, so a post cannot ride on a step that is allowed. The script, not the session, posts, as one
+  Comment review, after scrubbing secrets. The issue's label moves only when you said so.
+- **Codex is opt-in, and sends code to OpenAI.** `CODE_REVIEW_CODEX=true` counts only in
+  your own config, never in a repository's shared config. Codex runs in its read-only
+  sandbox, without your Codex settings (your MCP servers can reach production). In a
+  private repository it reads the whole repository at the PR's commit, also for a PR by
+  someone outside `ALLOWED_AUTHORS`: your colleagues wrote it, and a diff alone hides
+  bugs. For a fork, or in a public repository, where anyone can write the files, it is
+  handed only the diff, in a folder away from the copy of the files. Its sandbox stops
+  writes, not reads or commands that only read, so this limits what it is given, not
+  what it could open. Its findings are data too: the session checks each one against the code.
+
 ## Independent reviewers
 
 [Reviewers](configuration.md#independent-reviewers) are off until you name them, and:
