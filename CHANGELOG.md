@@ -4,7 +4,7 @@ All notable changes, newest first. Versions follow [semver](https://semver.org/)
 version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 `factory--v<version>`.
 
-## Unreleased
+## 7.0.0 - 2026-12-19
 
 ### Breaking
 
