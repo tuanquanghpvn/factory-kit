@@ -575,7 +575,14 @@ tests_for_people() {
 md_section() {
   tr -d '\r' | awk -v name="$1" '
     BEGIN { want = tolower(name); gsub(/^[ \t]+|[ \t]+$/, "", want) }
-    /^[[:space:]]*```/ { fence = !fence; if (on) body[++n] = $0; next }
+    {
+      line = $0; sub(/^[ \t]+/, "", line)
+      if (match(line, /^(```+|~~~+)/)) {
+        ch = substr(line, 1, 1); len = RLENGTH
+        if (!fence) { fence = 1; fch = ch; flen = len; if (on) body[++n] = $0; next }
+        if (ch == fch && len >= flen && substr(line, len + 1) ~ /^[ \t]*$/) { fence = 0; if (on) body[++n] = $0; next }
+      }
+    }
     !fence && /^#+[ \t]/ {
       lvl = 0; t = $0
       while (substr(t, 1, 1) == "#") { lvl++; t = substr(t, 2) }
@@ -618,6 +625,8 @@ details_block() {
 handback_headline() {
   local first
   first="$(printf '%s\n' "$1" | tr -d '\r' | awk 'NF { started = 1 } started { if (!NF) exit; print }')"
+  # Only a one-line paragraph is trimmed; a longer one falls back below.
+  case "$first" in *$'\n'*) ;; *) first="$(printf '%s' "$first" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')" ;; esac
   case "$first" in
     ''|*$'\n'*|*'```'*|-*|'#'*|'|'*|'>'*|*:) first='' ;;
   esac

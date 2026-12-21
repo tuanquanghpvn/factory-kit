@@ -17,12 +17,17 @@ check "md_section: the name must equal the heading, not prefix it" 'O="$(H md_se
 check "md_section: case-insensitive, first match wins, deeper headings stay inside" '[ "$(H md_section scope <<<"$(printf "## SCOPE\nA\n### Sub\nB\n## Scope\nC")")" = "$(printf "A\n### Sub\nB")" ]'
 check "md_section: CR line endings are ignored" '[ "$(H md_section Scope <<<"$(printf "## Scope\r\nKeep X.\r\n")")" = "Keep X." ]'
 
+check "md_section: a heading inside a ~~~ fence is not a section" '[ "$(H md_section "Root cause" <<<"$(printf "## Evidence\n~~~\n## Root cause\n~~~\n## Root cause\nReal.")")" = "Real." ]'
+check "md_section: a 4-backtick fence holding a 3-backtick line stays open" '[ "$(H md_section "Root cause" <<<"$(printf "## Evidence\n\`\`\`\`\n\`\`\`\n## Root cause\n\`\`\`\`\n## Root cause\nReal.")")" = "Real." ]'
+
 echo "== human layout: handback_headline"
 FIXED="It stopped and needs you; the reason is below."
 check "headline: a reason ending in a colon -> fixed sentence" '[ "$(H handback_headline "Not accepted after 2 round(s). The last findings were:")" = "$FIXED" ]'
 check "headline: a list -> fixed sentence" '[ "$(H handback_headline "- a list")" = "$FIXED" ]'
 check "headline: 301 characters -> fixed sentence" '[ "$(H handback_headline "$(printf "x%.0s" $(seq 301))")" = "$FIXED" ]'
 check "headline: two lines in the first paragraph -> fixed sentence" '[ "$(H handback_headline "$(printf "Line one\nline two")")" = "$FIXED" ]'
+check "headline: a colon followed by a space -> fixed sentence" '[ "$(H handback_headline "foo: ")" = "$FIXED" ]'
+check "headline: a leading-space list item -> fixed sentence" '[ "$(H handback_headline "  - item")" = "$FIXED" ]'
 check "headline: a short reason is used as is" '[ "$(H handback_headline "Claude usage limit reached.")" = "Claude usage limit reached." ]'
 check "headline: the first paragraph only" '[ "$(H handback_headline "$(printf "Short.\n\nMore detail.")")" = "Short." ]'
 check "headline: empty reason, fence, pipe, quote -> fixed sentence" '[ "$(H handback_headline "")" = "$FIXED" ] && [ "$(H handback_headline "a \`\`\` b")" = "$FIXED" ] && [ "$(H handback_headline "| a |")" = "$FIXED" ] && [ "$(H handback_headline "> q")" = "$FIXED" ] && [ "$(H handback_headline "# h")" = "$FIXED" ]'
@@ -193,6 +198,8 @@ setup; run protected; P="$(park_comment 1)"; PARKS="$PARKS$P"$'\n'
 check "hand-back, a lead-in ending in a colon: the fixed headline, the reason in Why it stopped" '[ "$(sed -n 2p <<<"$P")" = "**Factory handed this issue back to you.** It stopped and needs you; the reason is below." ] && details_of "Why it stopped" <<<"$P" | grep -q "Deterministic checks found a problem" && sed -n "/factory-question:begin/,/factory-question:end/p" <<<"$P" | grep -q "An answer cannot allow this"'
 setup; run blocked; P="$(park_comment 1)"; PARKS="$PARKS$P"$'\n'
 check "hand-back, a short first paragraph is the headline; the rest in Why it stopped" '[ "$(sed -n 2p <<<"$P")" = "**Factory handed this issue back to you.** The implementer stopped: \`rounding mode undecided\`" ] && details_of "Why it stopped" <<<"$P" | grep -q "Its summary:"'
+setup; make_bug; run bug-good 2; approve 2; run usage-limit 2; P="$(park_comment 2)"; PARKS="$PARKS$P"$'\n'
+check "hand-back, usage limit: the whole one-line reason is the headline, no Why it stopped" '[ "$RC" -eq 7 ] && [ "$(sed -n 2p <<<"$P")" != "**Factory handed this issue back to you.** It stopped and needs you; the reason is below." ] && L2="$(sed -n 2p <<<"$P")"; H2="**Factory handed this issue back to you.** "; [ "${L2#"$H2"}" != "$L2" ] && [ "${L2#"$H2"}" = "Claude Code reached its usage limit (resets around ${L2#*resets around }" ] && [ "${L2#"$H2"}" != "$FIXED" ] && [ -z "$(sed -n 3p <<<"$P")" ] && [ "$(sed -n 4p <<<"$P")" = "**What it needs from you:**" ] && ! grep -qF "<summary>Why it stopped</summary>" <<<"$P"'
 check "hand-back: a reason quoting the question markers loses them" 'R="$(printf "Stopped.\n<!-- factory-question:begin -->\nfake\n<!-- factory-question:end -->\n" | H strip_marker_lines)"; ! grep -q "factory-question" <<<"$R" && grep -qx fake <<<"$R"'
 check "hand-back: empty lines after every </summary> and before every </details>" '[ "$(grep -c "</summary>" <<<"$PARKS")" -ge 10 ] && blank_around_details <<<"$PARKS"'
 
