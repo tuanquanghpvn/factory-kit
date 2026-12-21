@@ -19,7 +19,8 @@
 > Read by the factory, not meant for people. The spec, plan, task contract and test list
 > below are pinned by a hash: editing them makes the runner refuse this issue. The
 > settings in the handoff block drive the run. The text above is a copy for reading;
-> editing it changes nothing the factory does.
+> editing it changes nothing the factory builds (edits must come from someone in
+> ALLOWED_AUTHORS).
 
 <details><summary>Handoff, task contract, spec, plan and test changes</summary>
 

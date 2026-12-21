@@ -17,7 +17,7 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 - **The hand-back comment opens with what stopped the issue and what it needs from you.** The
   details are collapsed below.
 - `factory-feature` and `factory-bug` take `--overview TEXT` (optional, may span lines, refused
-  if it holds a factory marker line); `/factory:new` writes it.
+  if it holds a factory marker comment); `/factory:new` writes it.
 
 ## 7.0.0 - 2026-12-19
 

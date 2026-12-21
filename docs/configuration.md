@@ -298,7 +298,6 @@ A file with the same name in the repository's data folder replaces the plugin's:
 ```
 templates/issue-feature.md      # the layout of feature issues
 templates/issue-bug.md          # the layout of bug issues
-                                # (`{{OVERVIEW}}` and `{{AT_A_GLANCE}}` are optional, filled by the scripts, outside the hash)
 templates/bug-report.md         # the bug report's sections (add required ones)
 prompts/feature-implement.md    # conventions for the implementer
 prompts/bug-investigate.md      # this repository's debugging hints
@@ -307,6 +306,8 @@ prompts/review-change.md        # what independent reviewers are told
 reviewers/codex.sh              # another way to call Codex as reviewer
 settings/implementer.json       # a wider allowlist, e.g. Bash(make:*)
 ```
+
+In the two issue templates, `{{OVERVIEW}}` and `{{AT_A_GLANCE}}` are optional: the scripts fill them in, outside the hash.
 
 Overrides survive plugin updates. After an update, compare them with the new kit files
 (`diff -u <kit>/prompts/feature-implement.md <data>/prompts/feature-implement.md`): an
