@@ -122,4 +122,31 @@ jq --argjson n "$HN" 'map(if .number == $n then .body |= sub("Line one"; "Edited
 run good "$HN"
 check "editing the overview in the issue changes nothing for the runner" '[ "$RC" -eq 0 ]'
 
+echo "== human layout: bug issue"
+setup
+awk '/^## Expected behavior/ { print; print "Returns 5."; next } /^## Actual behavior/ { print; print "Returns 23."; next }
+     /^## Steps to reproduce/ { print; print "add(\"2\", \"3\")"; next } /^## Scope/ { print; print "Keep add(1, 2)."; next } { print }' "$KIT_SRC/templates/bug-report.md" > $ST/docs/bugs/h.md
+FB() { factory-bug --report "${REPORT_FILE:-$ST/docs/bugs/h.md}" --title "add concatenates" "$@" --dry-run 2>/dev/null; }
+BB="$(FB --overview "Bug in add." --origin 7 --done-when "d")"
+L() { grep -n -m1 -F -x -- "$1" <<<"$BB" | cut -d: -f1; }
+check "bug: Overview and Done when" 'grep -qx "## Overview" <<<"$BB" && grep -qxF "**Done when:** d" <<<"$BB"'
+check "bug: Expected label then the text, Actual, Must not change" '[ "$(grep -A1 -Fx "**Expected (confirmed by you, binding; the factory reads the copy in the bug report below)**" <<<"$BB" | tail -n 1)" = "Returns 5." ] && [ "$(grep -A1 -Fx "**Actual**" <<<"$BB" | tail -n 1)" = "Returns 23." ] && [ "$(grep -A1 -Fx "**Must not change**" <<<"$BB" | tail -n 1)" = "Keep add(1, 2)." ]'
+check "bug: info line with Reported in, Gate, Base; tests line" 'grep -qxF "**Reported in:** #7 · **Gate:** full · **Base:** main" <<<"$BB" && grep -qxF "**Existing tests that may change:** none; every existing test stays locked." <<<"$BB"'
+check "bug: At a glance, then For the factory, then the bug marker" '[ "$(L "## At a glance")" -lt "$(L "## For the factory")" ] && [ "$(L "## For the factory")" -lt "$(L "<!-- factory-bug:begin -->")" ] && ! grep -q "^## Summary" <<<"$BB"'
+sed 's/^## Scope$/## Scope/; /^Keep add(1, 2).$/d' $ST/docs/bugs/h.md > $ST/docs/bugs/noscope.md
+check "bug: Scope with only the guidance comment -> no Must not change" '! grep -qF "**Must not change**" <<<"$(REPORT_FILE=$ST/docs/bugs/noscope.md FB --done-when d)"'
+BN2="$(FB --done-when d)"
+check "bug: no --origin -> no Reported in; no --overview -> no Overview, no placeholder" '! grep -qF "Reported in" <<<"$BN2" && ! grep -q "^## Overview" <<<"$BN2" && ! grep -qF "{{" <<<"$BN2"'
+sed 's/$/\r/' $ST/docs/bugs/h.md > $ST/docs/bugs/crlf.md
+BC="$(REPORT_FILE=$ST/docs/bugs/crlf.md FB --done-when d --overview o)"
+CR=$'\r'
+check "bug: a CRLF report gives an At a glance with no CR" '[ "$(grep -c "^Returns 5.$" <<<"$BC")" -ge 2 ] && ! sed -n "/^## At a glance/,/^## For the factory/p" <<<"$BC" | grep -q "$CR"'
+mkdir -p $ST/templates
+printf '%s\n' '{{HANDOFF}}' '| **Done when** | {{DONE_WHEN}} |' '| {{ORIGIN}} |' '{{BUG_REPORT}}' '{{TESTS}}' > $ST/templates/issue-bug.md
+BBO="$(FB --done-when "old bug layout" --origin 7 --overview o)"
+check "bug: an old-style template override still works" '! grep -qF "{{" <<<"$BBO" && grep -qF "old bug layout" <<<"$BBO"'
+rm -f $ST/templates/issue-bug.md
+check "bug: every </summary> is followed by an empty line" 'awk "/<\/summary>/ { want = 1; next } want { if (\$0 != \"\") bad = 1; want = 0 } END { exit bad }" <<<"$BB"'
+check "bug: an overview with a factory marker is refused" '! factory-bug --report $ST/docs/bugs/h.md --title t --done-when d --overview "x <!-- factory-bug:begin -->" --dry-run >/dev/null 2>&1'
+
 finish

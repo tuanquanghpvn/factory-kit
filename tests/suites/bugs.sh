@@ -7,7 +7,7 @@
 echo "== bug: investigate -> root cause posted -> waits for your approval"
 setup; make_bug 7
 check "bug issue queued with the bug kind" '[ "$(labels_of 2)" = "factory:ready-to-implement" ] && [ "$(kind_of 2)" = "factory:bug" ]'
-check "handoff says kind: bug and names the origin" 'jq -r ".[1].body" "$FAKE_GH_DIR/issues.json" | grep -qx "kind: bug" && jq -r ".[1].body" "$FAKE_GH_DIR/issues.json" | grep -q "Originally reported in\*\* | #7 |"'
+check "handoff says kind: bug and names the origin" 'jq -r ".[1].body" "$FAKE_GH_DIR/issues.json" | grep -qx "kind: bug" && jq -r ".[1].body" "$FAKE_GH_DIR/issues.json" | grep -q "\*\*Reported in:\*\* #7"'
 run bug-good 2
 check "exit 0, issue -> fix-review" '[ "$RC" -eq 0 ] && [ "$(labels_of 2)" = "factory:fix-review" ]'
 check "root cause comment posted with the runner's own repro line" 'grep -q "factory-rootcause:v1" "$FAKE_GH_DIR/comments/2.md" && grep -q "REPRODUCE: status=FAILS_ON_UNFIXED_CODE" "$FAKE_GH_DIR/comments/2.md" && grep -q "^## Root cause" "$FAKE_GH_DIR/comments/2.md"'

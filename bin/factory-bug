@@ -7,6 +7,8 @@
 #     --done-when "a new regression test fails on main and passes after the fix; npm test is green"
 #
 # Options:
+#   --overview TEXT  a few plain sentences for people: what is broken and why it matters
+#                    (shown at the top of the issue; may span lines)
 #   --origin N       the issue the bug was originally reported in (the PR will say "Fixes #N")
 #   --gate fast|full gate level the fix must reach (default: full)
 #   --test-change "PATH: REASON"
@@ -33,9 +35,9 @@ KIT="$(cd "$(dirname "$SELF")/.." && pwd)"
 . "$KIT/lib/common.sh"
 load_config
 
-REPORT=""; TITLE=""; DONE_WHEN=""; ORIGIN=""; GATE="full"; BASE="$BASE_BRANCH"; HOLD=0; DRY=0; TEST_CHANGES=()
+REPORT=""; TITLE=""; DONE_WHEN=""; ORIGIN=""; OVERVIEW=""; GATE="full"; BASE="$BASE_BRANCH"; HOLD=0; DRY=0; TEST_CHANGES=()
 
-usage() { sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; }
 need_value() { [ $# -ge 2 ] && [ -n "$2" ] || die "$1 needs a value"; }
 
 while [ $# -gt 0 ]; do
@@ -43,6 +45,7 @@ while [ $# -gt 0 ]; do
     --report)    need_value "$@"; REPORT="$2"; shift 2 ;;
     --title)     need_value "$@"; TITLE="$2"; shift 2 ;;
     --done-when) need_value "$@"; DONE_WHEN="$2"; shift 2 ;;
+    --overview)  need_value "$@"; refuse_marker_text overview "$2"; OVERVIEW="$2"; shift 2 ;;
     --origin)    need_value "$@"; ORIGIN="${2#\#}"; shift 2 ;;
     --gate)      need_value "$@"; GATE="$2"; shift 2 ;;
     --test-change) need_value "$@"; TEST_CHANGES+=("$(one_line "$2")"); shift 2 ;;
@@ -108,14 +111,33 @@ HANDOFF="$(
   printf '%s\n' "$HANDOFF_END"
 )"
 # The template's guidance comments are dropped from the report on the way in.
+REPORT_TEXT="$(emit_doc "$REPORT_ABS" | grep -v '^[[:space:]]*<!--.*-->[[:space:]]*$' || true)"
 REPORT_BLOCK="$(printf '%s\n' "$BUG_BEGIN"
-  emit_doc "$REPORT_ABS" | grep -v '^[[:space:]]*<!--.*-->[[:space:]]*$' || true
+  printf '%s\n' "$REPORT_TEXT"
   printf '%s\n' "$BUG_END")"
 ORIGIN_TEXT="—"; [ -z "$ORIGIN" ] || ORIGIN_TEXT="#$ORIGIN"
 
+# The part for people, outside the markers and the hash. Expected, Actual and Scope are cut
+# from the same text as the marked block, never summarised; text is printed as written.
+OVERVIEW_SECTION=""
+[ -z "$OVERVIEW" ] || OVERVIEW_SECTION="$(printf '## Overview\n\n%s' "$OVERVIEW")"
+GLANCE="$(
+  printf '**Done when:** %s\n' "$DONE_WHEN"
+  for pair in "Expected behavior|**Expected (confirmed by you, binding; the factory reads the copy in the bug report below)**" \
+              "Actual behavior|**Actual**" "Scope|**Must not change**"; do
+    if body="$(md_section "${pair%%|*}" <<<"$REPORT_TEXT")"; then
+      printf '\n%s\n%s\n' "${pair#*|}" "$body"
+    fi
+  done
+  printf '\n'
+  [ -z "$ORIGIN" ] || printf '**Reported in:** #%s · ' "$ORIGIN"
+  printf '**Gate:** %s · **Base:** %s\n\n' "$GATE" "$BASE"
+  tests_for_people ${TEST_CHANGES[@]+"${TEST_CHANGES[@]}"}
+)"
+
 fill_template "$TEMPLATE" "HANDOFF=$HANDOFF" "BUG_REPORT=$REPORT_BLOCK" "TITLE=$TITLE" \
   "DONE_WHEN=$DONE_WHEN" "GATE=$GATE" "BASE_BRANCH=$BASE" "ORIGIN=$ORIGIN_TEXT" \
-  "TESTS=$TESTS_SECTION" > "$BODY"
+  "TESTS=$TESTS_SECTION" "OVERVIEW=$OVERVIEW_SECTION" "AT_A_GLANCE=$GLANCE" > "$BODY"
 add_test_changes "$BODY" "$TESTS_SECTION"
 
 finish_issue_body "$BODY" bug

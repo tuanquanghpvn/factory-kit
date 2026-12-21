@@ -1,22 +1,8 @@
-> Created by `/factory:new` from a bug report the human approved. Editing the report
-> below invalidates the hash; the runner will then refuse this issue.
+{{OVERVIEW}}
 
-{{HANDOFF}}
+## At a glance
 
-## Summary
-
-| | |
-|---|---|
-| **Done when** | {{DONE_WHEN}} |
-| **Gate** | `{{GATE}}` |
-| **Base branch** | `{{BASE_BRANCH}}` |
-| **Originally reported in** | {{ORIGIN}} |
-
-## Bug report
-
-{{BUG_REPORT}}
-
-{{TESTS}}
+{{AT_A_GLANCE}}
 
 ## What happens next
 
@@ -26,3 +12,22 @@
    comment to steer the fix, and put `factory:ready-to-implement` back to approve.
 3. It fixes the bug with the regression test locked, checks and verifies the fix, and
    opens a draft PR.
+
+---
+
+## For the factory
+
+> Read by the factory, not meant for people. The bug report and test list below are
+> pinned by a hash: editing them makes the runner refuse this issue. The settings in
+> the handoff block drive the run. The text above is a copy for reading; editing it
+> changes nothing the factory does.
+
+<details><summary>Handoff, bug report and test changes</summary>
+
+{{HANDOFF}}
+
+{{BUG_REPORT}}
+
+{{TESTS}}
+
+</details>
