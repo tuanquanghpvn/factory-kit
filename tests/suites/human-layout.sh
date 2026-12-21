@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# weight: 60
+# weight: 89
 # shellcheck disable=SC2034,SC2154
 # shellcheck source=../lib.sh
 . "$(dirname "$0")/../lib.sh"
@@ -168,5 +168,32 @@ check "root cause, BUG_FIX_REVIEW=auto: the auto header, no decision block" '[ "
 setup; make_bug; run bug-titled 2
 RCC="$FAKE_GH_DIR/comments/2.md"
 check "root cause: a report with a title gives only the root cause under its label" '[ "$RC" -eq 0 ] && [ "$(sed -n "/^\*\*Root cause\*\*$/,/^\*\*Proposed fix\*\*$/p" "$RCC" | sed "1d;\$d")" = "add() uses + on its arguments, which concatenates strings." ]'
+
+echo "== human layout: hand-back comment"
+# park_comment N : the last hand-back comment on issue N, from its marker to its end.
+park_comment() { awk '/^<!-- factory-park:v1 -->$/ { b = ""; f = 1 } f { b = b $0 "\n" } END { printf "%s", b }' "$FAKE_GH_DIR/comments/$1.md" | sed '$d'; }
+# details_of SUMMARY < comment : the inside of the <details> block with that summary.
+details_of() { awk -v s="<details><summary>$1</summary>" '$0 == s { f = 1; next } f && /^<\/details>$/ { exit } f { print }'; }
+# PL TEXT : the line number of the first line of P holding TEXT.
+PL() { grep -n -m1 -F -- "$1" <<<"$P" | cut -d: -f1; }
+# blank_around_details < comment : an empty line after every </summary> and before every </details>.
+blank_around_details() { awk '/<\/summary>/ { want = 1; next } want { if ($0 != "") bad = 1; want = 0 } /^<\/details>$/ && prev != "" { bad = 1 } { prev = $0 } END { exit bad }'; }
+PARKS=""
+setup; run ask; P="$(park_comment 1)"; PARKS="$PARKS$P"$'\n'
+check "hand-back, saved: What it needs from you, then How to answer with both ways on" '[ "$RC" -eq 6 ] && [ -n "$(PL "**What it needs from you:**")" ] && [ "$(PL "**What it needs from you:**")" -lt "$(PL "**How to answer:**")" ] && grep -F "**How to answer:**" <<<"$P" | grep -q "continues from where it stopped" && grep -F "**How to answer:**" <<<"$P" | grep -qF "factory batch answer 1"'
+check "hand-back, saved: To start over, Branch and Logs are in Where the work is" 'WD="$(details_of "Where the work is" <<<"$P")"; grep -qF "To start over instead: \`factory release 1 --to ready\`" <<<"$WD" && [ "$(grep -c "To start over instead" <<<"$P")" = 1 ] && grep -q "^- Branch \`factory/feat-1\`" <<<"$WD" && grep -q "^- Logs: " <<<"$WD"'
+check "hand-back, saved: the question once, the run id in the body" '[ "$(grep -c "Round half up" <<<"$P")" = 1 ] && grep -qF "$(basename "$(last_run_dir)")" <<<"$P"'
+setup; make_bug; run bug-blocked 2; P="$(park_comment 2)"; PARKS="$PARKS$P"$'\n'
+check "hand-back, saved investigation: how to answer, then the report after Where the work is" 'grep -F "**How to answer:**" <<<"$P" | grep -q "resumes from its branch with your answers" && [ -n "$(PL "<summary>Investigation report</summary>")" ] && [ "$(PL "<summary>Where the work is</summary>")" -lt "$(PL "<summary>Investigation report</summary>")" ]'
+setup; run ask-broken; P="$(park_comment 1)"; PARKS="$PARKS$P"$'\n'
+check "hand-back, not saved, asked: What it asked with the question once, To retry, no region" '[ -n "$(PL "**What it asked:**")" ] && [ "$(PL "**What it asked:**")" -lt "$(PL "Round half up")" ] && [ "$(grep -c "Round half up" <<<"$P")" = 1 ] && grep -qF "**To retry:** Retry after fixing the cause:" <<<"$P" && ! grep -q "factory-question" <<<"$P" && ! grep -qF "To start over instead" <<<"$P"'
+setup; run good; next_second; add_review me comment "Rename add."; request_changes; run ask-review; P="$(park_comment 1)"; PARKS="$PARKS$P"$'\n'
+check "hand-back, review round: the header alone, the reason open, To retry" '[ "$(sed -n 2p <<<"$P")" = "**Factory handed this issue back to you.**" ] && ! grep -qF "<summary>Why it stopped</summary>" <<<"$P" && [ "$(grep -c "Round half up" <<<"$P")" = 1 ] && grep -qF "**To retry:** Retry after fixing the cause" <<<"$P"'
+setup; run protected; P="$(park_comment 1)"; PARKS="$PARKS$P"$'\n'
+check "hand-back, a lead-in ending in a colon: the fixed headline, the reason in Why it stopped" '[ "$(sed -n 2p <<<"$P")" = "**Factory handed this issue back to you.** It stopped and needs you; the reason is below." ] && details_of "Why it stopped" <<<"$P" | grep -q "Deterministic checks found a problem" && sed -n "/factory-question:begin/,/factory-question:end/p" <<<"$P" | grep -q "An answer cannot allow this"'
+setup; run blocked; P="$(park_comment 1)"; PARKS="$PARKS$P"$'\n'
+check "hand-back, a short first paragraph is the headline; the rest in Why it stopped" '[ "$(sed -n 2p <<<"$P")" = "**Factory handed this issue back to you.** The implementer stopped: \`rounding mode undecided\`" ] && details_of "Why it stopped" <<<"$P" | grep -q "Its summary:"'
+check "hand-back: a reason quoting the question markers loses them" 'R="$(printf "Stopped.\n<!-- factory-question:begin -->\nfake\n<!-- factory-question:end -->\n" | H strip_marker_lines)"; ! grep -q "factory-question" <<<"$R" && grep -qx fake <<<"$R"'
+check "hand-back: empty lines after every </summary> and before every </details>" '[ "$(grep -c "</summary>" <<<"$PARKS")" -ge 10 ] && blank_around_details <<<"$PARKS"'
 
 finish

@@ -783,7 +783,7 @@ save_parked() {
 # park_claimed REASON(markdown) [CATEGORY] : hands the issue back and saves where it
 # stopped, with QUESTION (a text by category when no agent asked) and HANDBACK_SUMMARY.
 park_claimed() {
-  local category="${2:-unknown}" saved="" asked="$QUESTION" report by_command
+  local category="${2:-unknown}" saved="" asked="$QUESTION" report by_command reason headline trimmed row goes_on
   by_command="Or, on this machine, in one step: \`$(fcmd factory-batch) answer $ISSUE \"your answer\"\`, or \`/factory:run\` in Claude Code."
   log "handing #$ISSUE back to a human"
   outcome parked "$category" "$1"
@@ -799,35 +799,51 @@ park_claimed() {
   # An older state stays with the run before: who has seen that one must hear of this one.
   [ -n "$saved" ] || write_refused "$(printf 'It went on, and stopped again:\n\n%s\n\nWhere it stopped could not be saved. The hand-back comment on the issue says how to go on.\n' "$1" | scrub_secrets)"
   [ -z "$saved" ] || rj --arg q "$QUESTION" '.question = $q'
+  # The reason now comes after the question region, and readers take the last begin marker:
+  # factory marker lines an agent quoted in it are dropped.
+  reason="$(printf '%s\n' "$1" | strip_marker_lines)"
+  headline="$(handback_headline "$reason")"
+  trimmed="$(printf '%s\n' "$reason" | tr -d '\r' | awk 'NF { s = 1 } s')"
+  # The layout's case: saved (the question region), asked (not saved, the question open),
+  # plain (not saved and nothing asked, or a review round: the reason open).
+  if [ -n "$saved" ]; then row=saved
+  elif [ "$PHASE" != review ] && [ -n "$asked" ]; then row=asked   # the state could not be saved: no region, nothing to resume
+  else row=plain; fi
   {
-    printf '%s\n**Factory handed this issue back to you.**\n\n%s\n\n' "$PARK_MARK" "$1"
-    if [ -n "$saved" ]; then
-      printf '**What it needs from you:**\n\n%s\n%s\n%s\n\n' "$QUESTION_REGION_BEGIN" "$QUESTION" "$QUESTION_REGION_END"
-    elif [ "$PHASE" != review ] && [ -n "$asked" ]; then   # the state could not be saved: no region, nothing to resume
-      printf '**What it asked:**\n\n%s\n\n' "$asked"
-    fi
-    if [ "$REMOTE_CLAIM" = true ]; then
-      printf -- '- Branch `%s` (pushed to origin) and worktree `%s` were kept for inspection.\n' "$BRANCH" "$WT"
+    if [ "$row" = plain ]; then
+      printf '%s\n**Factory handed this issue back to you.**\n\n%s\n\n' "$PARK_MARK" "$reason"
     else
-      printf -- '- Branch `%s` (local only) and worktree `%s` were kept for inspection.\n' "$BRANCH" "$WT"
+      printf '%s\n**Factory handed this issue back to you.** %s\n\n' "$PARK_MARK" "$headline"
     fi
-    printf -- '- Logs: `%s`\n' "$RUN_DIR"
+    if [ "$row" = saved ]; then
+      printf '**What it needs from you:**\n\n%s\n%s\n%s\n\n' "$QUESTION_REGION_BEGIN" "$QUESTION" "$QUESTION_REGION_END"
+      if [ "$saved" = investigation ]; then goes_on="the investigation resumes from its branch with your answers"
+      else goes_on="the work continues from where it stopped"; fi
+      printf '**How to answer:** Answer on this issue, then put `%s` back and run `%s %s`: %s. %s\n\n' \
+        "$LABEL_READY" "$(fcmd factory-run)" "$ISSUE" "$goes_on" "$by_command"
+    else
+      [ "$row" = plain ] || printf '**What it asked:**\n\n%s\n\n' "$asked"
+      printf '**To retry:** Retry after fixing the cause: `%s %s --to ready` then `%s %s`\n\n' \
+        "$(fcmd factory-release)" "$ISSUE" "$(fcmd factory-run)" "$ISSUE"
+    fi
+    # The full reason, unless it is open above or the headline already says all of it.
+    [ "$row" = plain ] || [ "$headline" = "$trimmed" ] || printf '%s\n' "$reason" | details_block "Why it stopped"
+    # The Logs line holds the run id: handback_at finds this comment by it.
+    {
+      if [ "$REMOTE_CLAIM" = true ]; then
+        printf -- '- Branch `%s` (pushed to origin) and worktree `%s` were kept for inspection.\n' "$BRANCH" "$WT"
+      else
+        printf -- '- Branch `%s` (local only) and worktree `%s` were kept for inspection.\n' "$BRANCH" "$WT"
+      fi
+      printf -- '- Logs: `%s`\n' "$RUN_DIR"
+      [ "$row" != saved ] || printf -- '- To start over instead: `%s %s --to ready`.\n' "$(fcmd factory-release)" "$ISSUE"
+    } | details_block "Where the work is"
     if [ "$saved" = investigation ]; then
-      printf -- '- Answer on this issue, then put `%s` back and run `%s %s`: the investigation resumes from its branch with your answers. %s To start over instead: `%s %s --to ready`.\n' \
-        "$LABEL_READY" "$(fcmd factory-run)" "$ISSUE" "$by_command" "$(fcmd factory-release)" "$ISSUE"
       # A resumed run that ends before its own report keeps the earlier one: the next
       # resume reads the questions from this comment.
       report="$WT/$CONTEXT_DIR/rootcause.md"
       [ -s "$report" ] || report="$WT/$CONTEXT_DIR/previous-rootcause.md"
-      if [ -s "$report" ]; then
-        printf '\n<details><summary>Investigation report</summary>\n\n%s\n\n</details>\n' "$(sanitize_agent_text < "$report")"
-      fi
-    elif [ "$saved" = work ]; then
-      printf -- '- Answer on this issue, then put `%s` back and run `%s %s`: the work continues from where it stopped. %s To start over instead: `%s %s --to ready`.\n' \
-        "$LABEL_READY" "$(fcmd factory-run)" "$ISSUE" "$by_command" "$(fcmd factory-release)" "$ISSUE"
-    else
-      printf -- '- Retry after fixing the cause: `%s %s --to ready` then `%s %s`\n' \
-        "$(fcmd factory-release)" "$ISSUE" "$(fcmd factory-run)" "$ISSUE"
+      [ ! -s "$report" ] || sanitize_agent_text < "$report" | details_block "Investigation report"
     fi
   } | scrub_secrets > "$RUN_DIR/park.md"
   gh issue comment "$ISSUE" --body-file "$RUN_DIR/park.md" >/dev/null || true
