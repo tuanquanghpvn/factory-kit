@@ -149,4 +149,24 @@ rm -f $ST/templates/issue-bug.md
 check "bug: every </summary> is followed by an empty line" 'awk "/<\/summary>/ { want = 1; next } want { if (\$0 != \"\") bad = 1; want = 0 } END { exit bad }" <<<"$BB"'
 check "bug: an overview with a factory marker is refused" '! factory-bug --report $ST/docs/bugs/h.md --title t --done-when d --overview "x <!-- factory-bug:begin -->" --dry-run >/dev/null 2>&1'
 
+
+echo "== human layout: root cause comment"
+setup; make_bug; run bug-good 2
+RCC="$FAKE_GH_DIR/comments/2.md"
+DL="$(grep -n -m1 "^<details>" "$RCC" | cut -d: -f1)"
+# B4 TEXT : the first line holding TEXT comes before the first <details>.
+B4() { local l; l="$(grep -n -m1 -F -- "$1" "$RCC" | cut -d: -f1)"; [ -n "$l" ] && [ -n "$DL" ] && [ "$l" -lt "$DL" ]; }
+# first_details : the first <details> block of the comment.
+first_details() { awk '/^<details>/ { f = 1 } f { print } f && /^<\/details>/ { exit }' "$RCC"; }
+check "root cause: the marker, then the decision header" '[ "$RC" -eq 0 ] && grep -q "factory-rootcause:v1" <<<"$(sed -n 1p "$RCC")" && [ "$(sed -n 2p "$RCC")" = "**Factory investigated this bug. Your decision is needed.**" ]'
+check "root cause: the root cause and the decision come before <details>" 'B4 "**Root cause**" && B4 "add() uses + on its arguments" && B4 "**Your decision**" && B4 "- Approve:" && B4 "- Steer:" && B4 "- Stop:"'
+check "root cause: <details> holds the repro line, the regression tests, the full report" 'FD="$(first_details)"; [ "$(sed -n 1p <<<"$FD")" = "<details><summary>Full investigation: reproduction, regression tests, evidence, ruled-out hypotheses, blast radius</summary>" ] && grep -q "REPRODUCE: status=FAILS_ON_UNFIXED_CODE" <<<"$FD" && grep -qF "Regression tests (committed on" <<<"$FD" && grep -q "^## Blast radius" <<<"$FD"'
+check "root cause: empty lines after </summary> and before </details>" 'FD="$(first_details)"; [ -z "$(sed -n 2p <<<"$FD")" ] && [ "$(tail -n 1 <<<"$FD")" = "</details>" ] && [ -z "$(tail -n 2 <<<"$FD" | head -n 1)" ]'
+setup; echo BUG_FIX_REVIEW=auto >> "$ST/config.conf"; make_bug; run bug-good 2
+RCC="$FAKE_GH_DIR/comments/2.md"
+check "root cause, BUG_FIX_REVIEW=auto: the auto header, no decision block" '[ "$(sed -n 2p "$RCC")" = "**Factory investigated this bug. The fix starts now (BUG_FIX_REVIEW=auto).**" ] && ! grep -qF "**Your decision**" "$RCC"'
+setup; make_bug; run bug-titled 2
+RCC="$FAKE_GH_DIR/comments/2.md"
+check "root cause: a report with a title gives only the root cause under its label" '[ "$RC" -eq 0 ] && [ "$(sed -n "/^\*\*Root cause\*\*$/,/^\*\*Proposed fix\*\*$/p" "$RCC" | sed "1d;\$d")" = "add() uses + on its arguments, which concatenates strings." ]'
+
 finish

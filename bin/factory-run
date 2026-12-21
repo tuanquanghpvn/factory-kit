@@ -2183,16 +2183,39 @@ $FEEDBACK" rounds_exhausted
   rm -f "$BUG_DIR/investigation.env" "$BUG_DIR/question.md" "$BUG_DIR/reason.md" "$BUG_DIR/summary.md"
   [ "$REMOTE_CLAIM" = true ] && git -C "$WT" push -q origin "HEAD:refs/heads/$BRANCH"
 
-  if [ "$BUG_FIX_REVIEW" = auto ]; then NEXT="BUG_FIX_REVIEW=auto: the fix starts now, without waiting for a human."
-  else NEXT="**Your decision.** Read the root cause below. To steer the fix, comment on this issue first (your comments are passed to the fixer). To approve, put the \`$LABEL_READY\` label back and run \`$(fcmd factory-run) $ISSUE\`. To stop, close the issue or run \`$(fcmd factory-release) $ISSUE --to info\`."; fi
-  {
-    printf '%s\n' "$ROOTCAUSE_MARK"
-    printf '**Factory investigated this bug.**\n\n'
-    printf '```text\n%s\n```\n\n' "$REPRO_LINE"
-    printf 'Regression tests (committed on `%s`, locked during the fix): %s\n\n' "$BRANCH" "$(printf '%s' "$LOCKED_TESTS" | sed 's/.*/`&`/' | paste -sd ' ' -)"
-    printf '%s\n\n---\n\n' "$NEXT"
-    sanitize_agent_text < "$CTX/rootcause.md"
-  } | scrub_secrets > "$RUN_DIR/rootcause-comment.md"
+  sanitize_agent_text < "$CTX/rootcause.md" > "$RUN_DIR/rootcause-clean.md"
+  REG_LINE="$(printf 'Regression tests (committed on `%s`, locked during the fix): %s' "$BRANCH" "$(printf '%s' "$LOCKED_TESTS" | sed 's/.*/`&`/' | paste -sd ' ' -)")"
+  if RC_SUMMARY="$(rootcause_summary < "$RUN_DIR/rootcause-clean.md")"; then
+    # The part a person decides on first; the full investigation collapsed below it.
+    {
+      printf '%s\n' "$ROOTCAUSE_MARK"
+      if [ "$BUG_FIX_REVIEW" = auto ]; then
+        printf '**Factory investigated this bug. The fix starts now (BUG_FIX_REVIEW=auto).**\n\n%s\n\n' "$RC_SUMMARY"
+      else
+        printf '**Factory investigated this bug. Your decision is needed.**\n\n%s\n\n' "$RC_SUMMARY"
+        printf '**Your decision**\n'
+        printf -- '- Approve: put `%s` back and run `%s %s`.\n' "$LABEL_READY" "$(fcmd factory-run)" "$ISSUE"
+        printf -- '- Steer: comment on this issue first; your comments go to the fixer.\n'
+        printf -- '- Stop: close the issue, or run `%s %s --to info`.\n\n' "$(fcmd factory-release)" "$ISSUE"
+      fi
+      {
+        printf '```text\n%s\n```\n\n%s\n\n' "$REPRO_LINE" "$REG_LINE"
+        cat "$RUN_DIR/rootcause-clean.md"
+      } | details_block "Full investigation: reproduction, regression tests, evidence, ruled-out hypotheses, blast radius"
+    } | scrub_secrets > "$RUN_DIR/rootcause-comment.md"
+  else
+    # No root cause section to show: everything inline, as before, so nothing is hidden.
+    if [ "$BUG_FIX_REVIEW" = auto ]; then NEXT="BUG_FIX_REVIEW=auto: the fix starts now, without waiting for a human."
+    else NEXT="**Your decision.** Read the root cause below. To steer the fix, comment on this issue first (your comments are passed to the fixer). To approve, put the \`$LABEL_READY\` label back and run \`$(fcmd factory-run) $ISSUE\`. To stop, close the issue or run \`$(fcmd factory-release) $ISSUE --to info\`."; fi
+    {
+      printf '%s\n' "$ROOTCAUSE_MARK"
+      printf '**Factory investigated this bug.**\n\n'
+      printf '```text\n%s\n```\n\n' "$REPRO_LINE"
+      printf '%s\n\n' "$REG_LINE"
+      printf '%s\n\n---\n\n' "$NEXT"
+      cat "$RUN_DIR/rootcause-clean.md"
+    } | scrub_secrets > "$RUN_DIR/rootcause-comment.md"
+  fi
   gh issue comment "$ISSUE" --body-file "$RUN_DIR/rootcause-comment.md" >/dev/null
   log "root cause posted on #$ISSUE"
 
