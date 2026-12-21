@@ -298,6 +298,7 @@ A file with the same name in the repository's data folder replaces the plugin's:
 ```
 templates/issue-feature.md      # the layout of feature issues
 templates/issue-bug.md          # the layout of bug issues
+                                # (`{{OVERVIEW}}` and `{{AT_A_GLANCE}}` are optional, filled by the scripts, outside the hash)
 templates/bug-report.md         # the bug report's sections (add required ones)
 prompts/feature-implement.md    # conventions for the implementer
 prompts/bug-investigate.md      # this repository's debugging hints

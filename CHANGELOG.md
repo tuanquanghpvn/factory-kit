@@ -4,6 +4,21 @@ All notable changes, newest first. Versions follow [semver](https://semver.org/)
 version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 `factory--v<version>`.
 
+## Unreleased
+
+### Changed
+
+- **Feature and bug issues start with a part for people.** An overview, an "At a glance" summary
+  (done when, scope, tests; for a bug the expected and actual behavior) and what happens next come
+  first; the blocks the factory reads, unchanged, are collapsed under "For the factory". Old
+  issues and old override templates keep working.
+- **The root cause comment opens with the root cause, the proposed fix, the files to change, the
+  open questions and your decision.** The full investigation is collapsed below.
+- **The hand-back comment opens with what stopped the issue and what it needs from you.** The
+  details are collapsed below.
+- `factory-feature` and `factory-bug` take `--overview TEXT` (optional, may span lines, refused
+  if it holds a factory marker line); `/factory:new` writes it.
+
 ## 7.0.0 - 2026-12-19
 
 ### Breaking

@@ -61,6 +61,7 @@ Copy into the task list:
 
 5. **Draft the handoff fields**, then show the report and these in one message:
    - `title`: short; the PR gets a `fix:` prefix automatically.
+   - `overview`: 2-4 plain English sentences on what the issue is and why, for a reader who has not seen the spec. Do not repeat done_when, scope or tests: "At a glance" shows those. It is printed as written at the top of the issue, and it may not hold a factory marker line.
    - `done_when`: one checkable line, usually "a new regression test fails on main and
      passes after the fix; `<test command>` is green" plus anything specific.
    - `--origin N` if the bug was reported in another GitHub issue (the PR will close it).
@@ -75,7 +76,7 @@ Copy into the task list:
    `<kit>/templates/issue-bug.md` (or its override) with the report:
    ```bash
    factory-bug --report <docs.bugs>/<file>.md --title "<title>" \
-     --done-when "<done_when>" [--origin N] [--gate full] [--test-change "<path>: <reason>" ...] [--hold]
+     --done-when "<done_when>" --overview "<overview>" [--origin N] [--gate full] [--test-change "<path>: <reason>" ...] [--hold]
    ```
 
 7. **Report** the issue URL and what happens next: `/factory:run` investigates and posts the
