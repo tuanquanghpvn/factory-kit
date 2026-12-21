@@ -81,8 +81,7 @@ echo "== issue templates: the kit's layout, local overrides, guards"
 setup
 SPEC=docs/superpowers/specs/2026-12-12-mul-design.md; PLAN=docs/superpowers/plans/2026-12-12-mul.md
 BODY_F="$(factory-feature --spec "$SPEC" --plan "$PLAN" --title "Add mul" --done-when "a | b passes" --dry-run 2>/dev/null)"
-CELL='| **Done when** | a \| b passes |'
-check "feature issue follows templates/issue-feature.md, hash filled in" 'grep -q "^## Summary" <<<"$BODY_F" && grep -qF -- "$CELL" <<<"$BODY_F" && grep -q "^## What happens next" <<<"$BODY_F" && grep -Eq "^content_sha256: [0-9a-f]{64}$" <<<"$BODY_F" && grep -q "^done_when: a | b passes$" <<<"$BODY_F"'
+check "feature issue follows templates/issue-feature.md, hash filled in" 'grep -q "^## At a glance" <<<"$BODY_F" && grep -qxF -- "- a | b passes" <<<"$BODY_F" && grep -q "^## What happens next" <<<"$BODY_F" && grep -Eq "^content_sha256: [0-9a-f]{64}$" <<<"$BODY_F" && grep -q "^done_when: a | b passes$" <<<"$BODY_F"'
 cp "$SPEC" $ST/docs/specs/braces.md; echo 'literal {{PLAN}} and {{DONE_WHEN}} stay' >> $ST/docs/specs/braces.md
 BODY_B="$(factory-feature --spec $ST/docs/specs/braces.md --plan "$PLAN" --title x --done-when y --dry-run 2>/dev/null)"
 check "placeholders inside the spec are not expanded" 'grep -qF "literal {{PLAN}} and {{DONE_WHEN}} stay" <<<"$BODY_B"'

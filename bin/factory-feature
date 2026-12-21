@@ -11,6 +11,8 @@
 # Options:
 #   --gate fast|full                    gate level the run must reach (default: full)
 #   --execution subagent-driven|native  superpowers execution method (default: subagent-driven)
+#   --overview TEXT                     a few plain sentences for people: what this changes and why
+#                                       (shown at the top of the issue; may span lines)
 #   --no-test                           work with no behavior change (skips the new-test rule)
 #   --test-change "PATH: REASON"        an existing test the run may change or delete, and why
 #                                       (repeatable; every other existing test stays locked)
@@ -38,9 +40,9 @@ KIT="$(cd "$(dirname "$SELF")/.." && pwd)"
 load_config
 
 SPEC=""; PLAN=""; TITLE=""; DONE_WHEN=""; GATE="full"; EXECUTION="subagent-driven"
-REQUIRES_TEST=true; BASE="$BASE_BRANCH"; HOLD=0; DRY=0; TEST_CHANGES=(); CONTRACT=""
+REQUIRES_TEST=true; BASE="$BASE_BRANCH"; HOLD=0; DRY=0; TEST_CHANGES=(); CONTRACT=""; OVERVIEW=""
 
-usage() { sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,29p' "$0" | sed 's/^# \{0,1\}//'; }
 need_value() { [ $# -ge 2 ] && [ -n "$2" ] || die "$1 needs a value"; }
 
 while [ $# -gt 0 ]; do
@@ -54,6 +56,7 @@ while [ $# -gt 0 ]; do
     --test-change) need_value "$@"; TEST_CHANGES+=("$(one_line "$2")"); shift 2 ;;
     --base)       need_value "$@"; BASE="$2"; shift 2 ;;
     --contract)   need_value "$@"; CONTRACT="$2"; shift 2 ;;
+    --overview)   need_value "$@"; refuse_marker_text overview "$2"; OVERVIEW="$2"; shift 2 ;;
     --no-test)    REQUIRES_TEST=false; shift ;;
     --hold)       HOLD=1; shift ;;
     --dry-run)    DRY=1; shift ;;
@@ -90,7 +93,7 @@ SPEC_REL="$(pr_path "$SPEC_ABS" docs/superpowers/specs)"
 PLAN_REL="$(pr_path "$PLAN_ABS" docs/superpowers/plans)"
 
 # The task contract: validated, then carried in the issue in its canonical form.
-CONTRACT_YAML=""; TASK_ID=""; DEPENDS_ON=""; CONTRACT_REL=""
+CONTRACT_YAML=""; TASK_ID=""; DEPENDS_ON=""; CONTRACT_REL=""; C_JSON=""; GIVEN_DONE_WHEN="$DONE_WHEN"
 if [ -n "$CONTRACT" ]; then
   case "$CONTRACT" in *'#'*) ;; *) die "--contract needs PLAN#ID, like docs/plans/export.md#export-t01" ;; esac
   require_cmd node
@@ -141,12 +144,41 @@ if [ -n "$CONTRACT_YAML" ]; then
 fi
 NEEDS_TEST="yes"; [ "$REQUIRES_TEST" = true ] || NEEDS_TEST="no (no behavior change)"
 
+# The part for people, outside the markers and the hash. Text is printed as written.
+OVERVIEW_SECTION=""
+[ -z "$OVERVIEW" ] || OVERVIEW_SECTION="$(printf '## Overview\n\n%s' "$OVERVIEW")"
+GLANCE="$(
+  printf '**Done when**\n'
+  if [ -n "$C_JSON" ] && [ -z "$GIVEN_DONE_WHEN" ]; then
+    jq -r '.acceptance[] | "- " + .' <<<"$C_JSON"
+  else
+    printf -- '- %s\n' "$DONE_WHEN"
+    if [ -n "$C_JSON" ]; then
+      printf '\n**Acceptance (task contract)**\n'
+      jq -r '.acceptance[] | "- " + .' <<<"$C_JSON"
+    fi
+  fi
+  if [ -n "$C_JSON" ] && [ "$(jq '.non_goals | length' <<<"$C_JSON")" -gt 0 ]; then
+    printf '\n**Not in scope**\n'
+    jq -r '.non_goals[] | "- " + .' <<<"$C_JSON"
+  fi
+  printf '\n'
+  if [ -n "$C_JSON" ]; then
+    printf '**Risk:** %s · **Depends on:** %s · ' "$(jq -r '.risk' <<<"$C_JSON")" \
+      "$(jq -r 'if (.depends_on | length) == 0 then "none" else .depends_on | join(", ") end' <<<"$C_JSON")"
+  fi
+  printf '**Gate:** %s · **Execution:** %s · **Base:** %s\n\n' "$GATE" "$EXECUTION" "$BASE"
+  printf '**New test required:** %s\n\n' "$NEEDS_TEST"
+  tests_for_people ${TEST_CHANGES[@]+"${TEST_CHANGES[@]}"}
+)"
+
 # The layout comes from templates/issue-feature.md (or local/templates/ to override);
 # the handoff block, the spec and plan between their markers, and the hash do not.
 fill_template "$TEMPLATE" "HANDOFF=$HANDOFF" "SPEC=$SPEC_BLOCK" "PLAN=$PLAN_BLOCK" \
   "TITLE=$TITLE" "DONE_WHEN=$DONE_WHEN" "GATE=$GATE" "EXECUTION=$EXECUTION" \
   "REQUIRES_TEST=$NEEDS_TEST" "BASE_BRANCH=$BASE" "SPEC_PATH=$SPEC_REL" "PLAN_PATH=$PLAN_REL" \
-  "TESTS=$TESTS_SECTION" "CONTRACT=$CONTRACT_SECTION" > "$BODY"
+  "TESTS=$TESTS_SECTION" "CONTRACT=$CONTRACT_SECTION" \
+  "OVERVIEW=$OVERVIEW_SECTION" "AT_A_GLANCE=$GLANCE" > "$BODY"
 add_test_changes "$BODY" "$TESTS_SECTION"
 # A template without {{CONTRACT}} (an override from before contracts) gets it at the end.
 [ -z "$CONTRACT_SECTION" ] || grep -Fxq "$CONTRACT_BEGIN" "$BODY" || printf '\n%s\n' "$CONTRACT_SECTION" >> "$BODY"

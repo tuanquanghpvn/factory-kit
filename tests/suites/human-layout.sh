@@ -64,4 +64,62 @@ printf 'text\ncontent_sha256: PENDING\n\n<!-- factory-handoff:v1 -->\nkind: feat
 H finish_issue_body "$FB" feature >/dev/null 2>&1
 check "finish_issue_body: the first PENDING above the handoff stays, the one inside is filled" '[ "$(grep -c "^content_sha256: PENDING$" "$FB")" = 1 ] && [ "$(grep -n "^content_sha256: PENDING$" "$FB" | cut -d: -f1)" = 2 ] && grep -Eq "^content_sha256: [0-9a-f]{64}$" "$FB"'
 
+echo "== human layout: feature issue"
+setup
+mkdir -p docs/plans
+cat > docs/plans/mul.md <<'PLAN'
+# Plan: multiply
+
+## Task Contracts
+
+```yaml
+- id: mul-t01
+  goal: "mul"
+  spec_refs: ["docs/superpowers/specs/2026-12-12-mul-design.md"]
+  depends_on: []
+  non_goals: ["Division"]
+  acceptance:
+    - "a | b passes"
+    - "x"
+  verification: []
+  risk: medium
+```
+PLAN
+SPEC=docs/superpowers/specs/2026-12-12-mul-design.md; PLAN=docs/superpowers/plans/2026-12-12-mul.md
+OV=$'Line one with `code` | pipe.\nLine two.'
+FF() { factory-feature --spec "$SPEC" --plan "$PLAN" --title "Add mul" "$@" --dry-run 2>/dev/null; }
+BO="$(FF --overview "$OV" --contract docs/plans/mul.md#mul-t01)"
+BN="$(FF --contract docs/plans/mul.md#mul-t01)"
+check "overview: both lines verbatim under ## Overview" '[ "$(grep -A3 "^## Overview$" <<<"$BO" | sed -n 3,4p)" = "$OV" ]'
+check "at a glance: acceptance bullet with a pipe as written, Not in scope" 'grep -q "^## At a glance$" <<<"$BO" && grep -qxF -- "- a | b passes" <<<"$BO" && [ "$(grep -A1 -F "**Not in scope**" <<<"$BO" | tail -n 1)" = "- Division" ]'
+check "at a glance: info line, new test, tests line" 'grep -qF "**Risk:** medium · **Depends on:** none · **Gate:** full · **Execution:** subagent-driven · **Base:** main" <<<"$BO" && grep -qxF "**New test required:** yes" <<<"$BO" && grep -qxF "**Existing tests that may change:** none; every existing test stays locked." <<<"$BO"'
+check "order: Overview, At a glance, What happens next, For the factory, handoff; no Summary" 'L() { grep -n -m1 -F -x -- "$1" <<<"$BO" | cut -d: -f1; }; [ "$(L "## Overview")" -lt "$(L "## At a glance")" ] && [ "$(L "## At a glance")" -lt "$(L "## What happens next")" ] && [ "$(L "## What happens next")" -lt "$(L "## For the factory")" ] && [ "$(L "## For the factory")" -lt "$(L "<!-- factory-handoff:v1 -->")" ] && ! grep -q "^## Summary" <<<"$BO"'
+check "the overview is outside the hash" '[ "$(grep "^content_sha256:" <<<"$BO")" = "$(grep "^content_sha256:" <<<"$BN")" ]'
+BD="$(FF --done-when "y" --contract docs/plans/mul.md#mul-t01)"
+check "--done-when with a contract: Done when, then the contract items" '[ "$(grep -A1 -Fx "**Done when**" <<<"$BD" | tail -n 1)" = "- y" ] && grep -qFx "**Acceptance (task contract)**" <<<"$BD" && grep -qxF -- "- a | b passes" <<<"$BD" && grep -qxF -- "- x" <<<"$BD"'
+BX="$(FF --done-when "y")"
+check "no contract: no Not in scope, Risk or Depends on" '! grep -qF "**Not in scope**" <<<"$BX" && ! grep -qF "**Risk:**" <<<"$BX" && ! grep -qF "**Depends on:**" <<<"$BX" && grep -qF "**Gate:** full" <<<"$BX"'
+check "--no-test is said in plain words" 'grep -qxF "**New test required:** no (no behavior change)" <<<"$(FF --done-when y --no-test)"'
+check "without --overview: no Overview section, no placeholder left" '! grep -q "^## Overview" <<<"$BX" && ! grep -qF "{{" <<<"$BX"'
+check "an overview with a factory marker is refused" '! factory-feature --spec "$SPEC" --plan "$PLAN" --title x --done-when y --overview "x <!-- factory-spec:begin -->" --dry-run >/dev/null 2>&1'
+mkdir -p $ST/templates
+cat > $ST/templates/issue-feature.md <<'OLD'
+{{HANDOFF}}
+
+| **Done when** | {{DONE_WHEN}} |
+| {{EXECUTION}} | {{REQUIRES_TEST}} |
+
+{{SPEC}}
+
+{{PLAN}}
+OLD
+BOLD="$(FF --done-when "old layout works" --overview "o")"
+check "an old-style template override still works" '! grep -qF "{{" <<<"$BOLD" && grep -qF "old layout works" <<<"$BOLD"'
+rm -f $ST/templates/issue-feature.md
+check "every </summary> is followed by an empty line" 'awk "/<\/summary>/ { want = 1; next } want { if (\$0 != \"\") bad = 1; want = 0 } END { exit bad }" <<<"$BO"'
+HN="$(factory-feature --spec "$SPEC" --plan "$PLAN" --title "Add mul" --done-when "ok" --overview "$OV" 2>/dev/null)"; HN="${HN##*/}"
+jq --argjson n "$HN" 'map(if .number == $n then .body |= sub("Line one"; "Edited one") else . end)' "$FAKE_GH_DIR/issues.json" > "$W/i.json" && mv "$W/i.json" "$FAKE_GH_DIR/issues.json"
+run good "$HN"
+check "editing the overview in the issue changes nothing for the runner" '[ "$RC" -eq 0 ]'
+
 finish

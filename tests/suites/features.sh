@@ -134,7 +134,7 @@ setup; tc_issue --test-change "test/add.test.js: add is removed with its tests"
 run delete-test "$TC_N"
 check "an approved test may be deleted" '[ "$RC" -eq 0 ] && [ "$(cat "$FAKE_CLAUDE_DIR/implementer.count")" = 1 ] && jq -e ".tests_changed[0].change == \"deleted\"" "$(last_run_dir)/run.json" >/dev/null'
 setup; tc_issue --test-change "test/add.test.js: x"
-jq --argjson n "$TC_N" 'map(if .number == $n then .body |= sub("`test/add.test.js`: x"; "`test/add.test.js`: anything") else . end)' "$FAKE_GH_DIR/issues.json" > "$W/i" && mv "$W/i" "$FAKE_GH_DIR/issues.json"
+jq --argjson n "$TC_N" 'map(if .number == $n then .body |= gsub("`test/add.test.js`: x"; "`test/add.test.js`: anything") else . end)' "$FAKE_GH_DIR/issues.json" > "$W/i" && mv "$W/i" "$FAKE_GH_DIR/issues.json"
 run good "$TC_N"
 check "editing the list after approval is refused (hash mismatch)" '[ "$RC" -eq 6 ] && grep -q "hash mismatch" "$FAKE_GH_DIR/comments/$TC_N.md"'
 setup
