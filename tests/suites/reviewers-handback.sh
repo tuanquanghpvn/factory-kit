@@ -88,21 +88,34 @@ check "an older problem is only under older problems" '[ "$(pr_body | grep -c "^
 check "after the summary, with nothing left to fill in" 'pr_body | sed "1,/factory-summary:end/d" | grep -qx "## Reviewers" && ! pr_body | grep -q "factory-reviewers"'
 check "the notes of the first turn are kept, the answers are below them" 'notes | tr "\n" " " | grep -q "Changed src/math\.js.*Round 2.*F2: declined"'
 check "the verifier saw the answers: the pull request and its prompt say so" 'pr_body | grep -qF "$ONLY" && ! pr_body | grep -qF "$NEVER" && grep -qF "what they did, except the answers to the reviewers'"'"' findings. Judge" "$C/verifier-1.prompt"'
-next_second; add_review me review "Please document mul."; next_second; request_changes; CALLS="$(calls codex)"; go good
-check "a review round: no reviewer, and the section stays" '[ "$RC" -eq 0 ] && [ "$(rjq .outcome)" = pr_updated ] && [ "$(calls codex)" = "$CALLS" ] && pr_body | grep -q "Updated after review" && in_pr "- F2 [important] \`src/a.js:2\` t. Reason: the spec asks for this order"'
+HIST="$ST/history/runs.jsonl"
+next_second; add_review me review "Please document mul."; next_second; request_changes; CALLS="$(calls codex)"
+{ f important true '"F2"' ""; f important true null ""; } | result $((CALLS + 1)); go good
+updated() { [ "$RC" -eq 0 ] && [ "$(rjq .outcome)" = pr_updated ]; }
+REPLY="$FAKE_GH_DIR/prs/comments-100.md"
+check "a review round: read too, and what is new is answered" 'updated && [ "$(calls codex)" = $((CALLS + 2)) ] && [ "$(answers)" = "F4 fixed done" ]'
+check "the reviewer knows the comments and the findings of the run before" 'grep -q "addresses the human.s review" "$C/codex-$((CALLS + 1)).prompt" && ! grep -q "answer each as R" "$C/codex-$((CALLS + 1)).prompt" && grep -qx "Answer so far: declined — the spec asks for this order" "$C/codex-$((CALLS + 1)).findings"'
+check "the answers to the comments outlive the turn that answers the reviewer" 'grep -q "\*\*R1\*\*.*document mul" "$REPLY" && grep -q "→ fixed" "$REPLY" && ! grep -q "no answer" "$REPLY"'
+check "the reply on the pull request says what the reviewer found in this round only" 'grep -qx "## Reviewers" "$REPLY" && grep -q "^- F4 " "$REPLY" && ! grep -q "^- F2 " "$REPLY"'
+check "the description is up to date, and its section stays" 'pr_body | grep -q "Updated after review" && in_pr "- F2 [important] \`src/a.js:2\` t. Reason: the spec asks for this order"'
+cp "$HIST" "$W/two-runs"; next_second; add_review me review "And sub."; next_second; request_changes; go good
+check "the next round knows both runs" 'updated && [ "$(grep -c "^### F[124] " "$C/codex-$(calls codex).findings")" = 3 ]'
+: > "$C/review-nocommit"; next_second; add_review me review "Why mul?"; next_second; request_changes; CALLS="$(calls codex)"; go good
+check "a review round that changed nothing has nothing to read" 'updated && [ "$(calls codex)" = "$CALLS" ]'
+cp "$W/two-runs" "$HIST"
 N="$(new_feature "Another")"; FAKE_CODEX=fail go good "$N"
 check "a reviewer that failed: why, and no word on the last fixes" 'accepted && in_pr "- \`codex\`: did not review: usage limit reached" && ! in_pr "$UNSEEN" && pr_body | grep -qF "$NEVER"'
-HIST="$ST/history/runs.jsonl"; jq -c 'if .reviewers then .reviewers[].seconds = 90 else . end' "$HIST" > "$W/h" && cp "$W/h" "$HIST"
-check "stats: the numbers per reviewer" '[ "$("${B}factory-history" stats --json | jq -c .reviewers)" = "[{\"name\":\"codex\",\"passes\":3,\"failed\":1,\"minutes\":4.5,\"fixed\":1,\"declined\":1}]" ]'
-check "stats: as text, after the verifier" '"${B}factory-history" stats | grep -A 3 "^Verifier:" | grep -qx "  codex: 3 pass(es), 1 failed, 4.5 min, 1 finding(s) fixed, 1 declined"'
+jq -c 'if .reviewers then .reviewers[].seconds = 90 else . end' "$HIST" > "$W/h" && cp "$W/h" "$HIST"
+check "stats: the numbers per reviewer; what a review round knew from before counts once" '[ "$("${B}factory-history" stats --json | jq -c .reviewers)" = "[{\"name\":\"codex\",\"passes\":5,\"failed\":1,\"minutes\":7.5,\"fixed\":2,\"declined\":1}]" ]'
+check "stats: as text, after the verifier" '"${B}factory-history" stats | grep -A 3 "^Verifier:" | grep -qx "  codex: 5 pass(es), 1 failed, 7.5 min, 2 finding(s) fixed, 1 declined"'
 check "list: a turn that answers reviewers is no round" '[ "$("${B}factory-history" list | awk "NR > 1 { print \$(NF - 1) }" | tr "\n" " ")" = "1 1 1 " ]'
 "${B}factory-history" share "$W/share" >/dev/null 2>&1; "${B}factory-history" share "$W/text" --with-text >/dev/null 2>&1
 shared() { jq -s -c '[.[].findings[]? | .title, .reason] + [.[].reviewers[]?.reason] | map(select(.)) | unique' "$W/$1/repos/me__demo/runs.jsonl"; }
-check "share: no text of a finding, an answer or a failure, unless --with-text" '[ "$(shared share)" = "[]" ] && [ "$(shared text)" = "[\"done\",\"t\",\"the spec asks for this order\",\"usage limit reached\"]" ] && [ "$(jq -s "[.[].findings[]?] | length" "$W/share/repos/me__demo/runs.jsonl")" = 3 ]'
+check "share: no text of a finding, an answer or a failure, unless --with-text" '[ "$(shared share)" = "[]" ] && [ "$(shared text)" = "[\"done\",\"t\",\"the spec asks for this order\",\"usage limit reached\"]" ] && [ "$(jq -s "[.[].findings[]?] | length" "$W/share/repos/me__demo/runs.jsonl")" = 4 ]'
 
 rv; echo 'REVIEWER_ROUNDS=1' >> "$ST/config.conf"; f important true null "" | result 1; says_in reply-extra-1 "A ruling."; says_in reply-extra-3 "The overflow case."
 mkdir -p "$ST/prompts"; { echo "House rules apply."; cat "$KIT_SRC/prompts/pr-body-feature.md"; } > "$ST/prompts/pr-body-feature.md"; go reject-once
-check "no pass left for the last fixes: the section says so, in a data folder's own template too" 'accepted && in_pr "House rules apply." && in_pr "- \`codex\`: 1 pass, 1 finding fixed. Last saw \`$(rjq ".reviewers[0].sha[:12]")\`." && in_pr "$UNSEEN"'
+check "no pass left for the last fixes: the section says so, in a data folder's own template too" 'accepted && in_pr "House rules apply." && in_pr "- \`codex\`: 2 passes, 1 finding fixed. Last saw \`$(rjq ".reviewers[1].sha[:12]")\`." && in_pr "$UNSEEN"'
 check "rejected after that: the notes of every turn are there" 'notes | tr "\n" " " | grep -q "A ruling\..*Round 2.*F1: fixed.*Round 3.*The overflow case\."'
 
 rv; f important true null "" | result 1; says_in reply-extra-1 "$(for i in $(seq 197); do printf '%0100d\n' "$i"; done)"

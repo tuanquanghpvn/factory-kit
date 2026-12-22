@@ -271,7 +271,8 @@ codex_review() {
   render "$(kit_file prompts/code-review-codex.md)" "PR=$PR" "PR_TITLE=$TITLE" "DIFF_PATH=$diff" \
     "FILES_NOTE=$files_note" "SPEC_NOTE=$spec_note" > "$RD/codex-prompt.md"
   set -- exec -s read-only --ephemeral --ignore-user-config --skip-git-repo-check --color never \
-    -c model_reasoning_effort=high --output-schema "$KIT/reviewers/findings.schema.json" -o "$RD/codex-out.json"
+    --output-schema "$KIT/reviewers/findings.schema.json" -o "$RD/codex-out.json"
+  [ -z "$REVIEWER_CODEX_EFFORT" ] || set -- "$@" -c "model_reasoning_effort=$REVIEWER_CODEX_EFFORT"
   [ -z "$REVIEWER_CODEX_MODEL" ] || set -- "$@" -m "$REVIEWER_CODEX_MODEL"
   before=""; untracked=""
   if [ "$TRUSTED" -eq 1 ]; then before="$(wt_state)"; untracked="$(wt_untracked)"; fi

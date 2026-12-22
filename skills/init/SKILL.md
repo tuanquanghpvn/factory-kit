@@ -86,7 +86,7 @@ straight to it:
    and go on). Ask whether Codex should review every change the factory makes in this
    repository, before its verifier. Say with the question:
    - **the code then goes to OpenAI**, under the human's own Codex account;
-   - it costs: each pass (3 at most) is one more Codex call, and one more turn of the agent
+   - it costs: each pass (3 at most, and one for the last fixes) is one more Codex call, and one more turn of the agent
      when there is something to fix. What Codex uses does not count in `MAX_COST_PER_RUN`.
 
    On a yes, set `REVIEWERS="codex"` in `config.conf` in the data folder (uncomment the

@@ -42,6 +42,7 @@ check_reviewers() {
   done <<<"$names"
   at_least_one "$REVIEWER_ROUNDS" || { echo "REVIEWER_ROUNDS must be a whole number of at least 1, not '$REVIEWER_ROUNDS'"; return 1; }
   at_least_one "$REVIEWER_TIMEOUT" || { echo "REVIEWER_TIMEOUT must be a whole number of at least 1 (seconds), not '$REVIEWER_TIMEOUT'"; return 1; }
+  case "$REVIEWER_CODEX_EFFORT" in *[!a-z]*) echo "REVIEWER_CODEX_EFFORT must be one word in small letters, such as high, not '$REVIEWER_CODEX_EFFORT'"; return 1 ;; esac
 }
 
 # reviewers_json : [{name, source}] for every name in REVIEWERS; source is null without one.
@@ -54,10 +55,12 @@ reviewers_json() {
 
 # --- Findings --------------------------------------------------------------------------
 # The store is one JSON file per run; a missing file is an empty store. An array of
-#   {id, reviewer, pass, severity, introduced, path, line, title, body, evidence,
+#   {id, reviewer, pass, severity, introduced, in_task, path, line, title, body, evidence,
 #    asked, open, declines, answer}
 # asked: the agent has to answer it. open: an answer is due. answer: the latest one,
-# {status: "fixed"|"declined", text}, or null. Findings are never removed, so F1, F2, ...
+# {status: "fixed"|"declined", text}, or null. in_task: the approved task itself causes it, so it
+# is for the human and the agent is not asked. pass 0: it comes from an earlier run on the same
+# pull request (findings_carried). Findings are never removed, so F1, F2, ...
 # run on over the whole run.
 
 # clean_text MAX < text : what another model wrote, as it is stored: scrubbed, sanitized,
@@ -79,7 +82,7 @@ findings_read() {
   fi
   jq -e -s 'def text: type == "string";
     length == 1 and (.[0] | type == "object" and keys == ["findings"]) and (.[0].findings | type == "array" and all(.[];
-      type == "object" and keys == ["body", "introduced", "line", "new_evidence", "path", "repeats", "severity", "title"]
+      type == "object" and (.in_task | . == null or type == "boolean") and (keys - ["in_task"]) == ["body", "introduced", "line", "new_evidence", "path", "repeats", "severity", "title"]
       and (.severity | IN("critical", "important", "minor")) and (.introduced | type == "boolean")
       and (.line | type == "number" and . == floor) and (.repeats | . == null or text)
       and (.path | text) and (.title | text) and (.body | text) and (.new_evidence | text)))' <<<"$json" >/dev/null 2>&1 || return 1
@@ -98,21 +101,24 @@ stored_findings() { if [ -e "$1" ]; then cat "$1"; else echo '[]'; fi; }
 # pass. A repeat of an earlier finding is never a new one: it opens that finding again when the
 # answer was "fixed", or when there is new evidence against the first "declined". One that needed
 # no answer (minor, or older than the change) becomes what the new report says, when that needs
-# one. A number first given in this pass is one the reviewer cannot know, so that is no repeat. It
-# has no answer yet; one with an answer comes from the run that this one continues, whose passes
-# also began at 1.
+# one. What the task itself causes needs none, nor does a declined one that turns out to be that.
+# One of an earlier run that is opened again is from then on a finding of this pass. A number first
+# given in this pass is one the reviewer cannot know, so that is no repeat. It has no answer yet;
+# one with an answer comes from the run that this one continues, whose passes also began at 1.
 findings_merge() {
   { stored_findings "$1"; cat; } | jq -s --argjson pass "$2" --arg reviewer "$3" '
+    def again: if .pass == 0 then .pass = $pass else . end;
     reduce .[1][] as $new (.[0];
-      ($new.introduced and $new.severity != "minor") as $asked
-      | ($new | {severity, introduced, path, line, title, body, evidence: .new_evidence, asked: $asked, open: $asked}) as $report
+      ($new.in_task == true) as $in_task
+      | ($new.introduced and $new.severity != "minor" and ($in_task | not)) as $asked
+      | ($new | {severity, introduced, in_task: $in_task, path, line, title, body, evidence: .new_evidence, asked: $asked, open: $asked}) as $report
       | (map(.id == $new.repeats and (.pass != $pass or .answer != null)) | index(true)) as $i
       | if $i == null then
           . + [{id: "F\(length + 1)", reviewer: $reviewer, pass: $pass} + $report + {declines: 0, answer: null}]
-        elif $asked and (.[$i].asked | not) then .[$i] += $report
-        elif .[$i].answer.status == "fixed" then .[$i] += {open: true, body: $new.body, evidence: $new.new_evidence}
-        elif .[$i].answer.status == "declined" and ($new.new_evidence | test("\\S")) and .[$i].declines < 2 then
-          .[$i] += {open: true, evidence: $new.new_evidence}
+        elif $asked and (.[$i].asked | not) then .[$i] |= (. + $report | again)
+        elif .[$i].answer.status == "fixed" then .[$i] |= (. + {open: true, body: $new.body, evidence: $new.new_evidence} | again)
+        elif .[$i].answer.status == "declined" and ($in_task | not) and ($new.new_evidence | test("\\S")) and .[$i].declines < 2 then
+          .[$i] |= (. + {open: true, evidence: $new.new_evidence} | again)
         else . end)' > "$1.tmp" && mv "$1.tmp" "$1"
 }
 
@@ -141,8 +147,13 @@ findings_answers() {
         | .open = false | .answer = ($a | {status, text}) end))' > "$1.tmp" && mv "$1.tmp" "$1"
 }
 
-# findings_asked STORE : true when there is a finding that the agent had to answer.
-findings_asked() { stored_findings "$1" | jq -e 'any(.asked)' >/dev/null; }
+# findings_asked STORE : true when there is a finding that the agent had to answer in this run, or
+# in the one that it continues.
+findings_asked() { stored_findings "$1" | jq -e 'any(.asked and .pass > 0)' >/dev/null; }
+
+# findings_carried < STORE : the findings of an earlier run on the same pull request, for a review
+# round: known to its reviewers, but not counted or shown as its own.
+findings_carried() { jq 'map(.pass = 0 | .open = false)'; }
 
 # findings_md STORE : the findings as Markdown, for agents, reviewers and the verifier. What
 # the reviewer wrote is quoted, so that no line of it passes for one of the kit's own.
@@ -151,13 +162,14 @@ findings_md() {
     def quoted: split("\n") | map(if . == "" then ">" else "> " + . end) | join("\n");
     def place: if .path == "" then "" else " \(.path)\(if .line > 0 then ":\(.line)" else "" end)" end;
     def given: .answer.status + (if .answer.text == "" then "" else " — " + .answer.text end);
+    def seen: if .pass == 0 then "an earlier run" else "pass \(.pass)" end;
     def answer_text: if .answer == null then "none" elif .open then "none since it was raised again (before: \(given))" else given end;
     (map(select(.asked)) | select(length > 0) | "## Findings to answer",
-      (.[] | "### \(.id) [\(.severity)]\(place) (\(.reviewer), pass \(.pass))", ("\(.title)\n\n\(.body)" | quoted),
+      (.[] | "### \(.id) [\(.severity)]\(place) (\(.reviewer), \(seen))", ("\(.title)\n\n\(.body)" | quoted),
         (select(.evidence != "") | "New evidence:", (.evidence | quoted)), "Answer so far: \(answer_text)")
       | ., ""),
     (map(select(.asked | not)) | select(length > 0) | "## Other findings (no answer needed)", "",
-      (.[] | "- \(.id) [\(.severity)]\(place) (\(.reviewer), pass \(.pass)\(if .introduced then "" else ", older problem" end)): \(.title)"))'
+      (.[] | "- \(.id) [\(.severity)]\(place) (\(.reviewer), \(seen)\(if .in_task then ", for the human: the task itself" elif .introduced then "" else ", older problem" end)): \(.title)"))'
 }
 
 # notes_add OLDER ROUND REPLY : the implementer's notes of several turns, with those of REPLY
@@ -180,8 +192,8 @@ notes_add() {
 
 # findings_pr STORE PASSES HEAD : the section "Reviewers" of the pull request with HEAD, or
 # nothing without passes and findings. PASSES: a JSON line for each reviewer and pass of this run
-# (review_pass); the store can also hold findings of the run that this one continues. What the
-# reviewers and the agent wrote is one line each, without HTML, images or links, and mentions
+# (review_pass); the store can also hold findings of the run that this one continues. Those of an
+# earlier run on the pull request (pass 0) are left out. What the reviewers and the agent wrote is one line each, without HTML, images or links, and mentions
 # nobody and no issue ("fixes #12" would close it), also not as an HTML entity ("&#64;name"). At
 # most 30 findings in a list, and about 20000 characters in all, since GitHub limits a description.
 findings_pr() {
@@ -210,7 +222,10 @@ findings_pr() {
     def folded($title; $lines): if ($lines | length) == 0 then . else limited($lines)
       | .text += ["<details><summary>\($title) (\($lines | length))</summary>\n\n\(.out | join("\n"))\n\n</details>"] end;
 
-    .[0] as $all | .[1:] as $passes
+    (.[0] | map(select(.pass > 0))) as $all | .[1:] as $passes
+    # What the task itself causes, unless the agent has answered it and it is listed with that.
+    | ($all | map(select(.in_task and .answer == null and .severity != "minor"))) as $human
+    | ($all | map(select(.id | IN($human[].id) | not))) as $rest
     | select(($all + $passes | length) > 0)
     | (reduce ($passes[].name, $all[].reviewer) as $n ([]; if index($n) then . else . + [$n] end)) as $names
     | ($passes | map(select(.status == "reviewed"))) as $seen
@@ -231,6 +246,9 @@ findings_pr() {
           end] as $lines
     | {left: 18000, text: ["## Reviewers", ($lines | join("\n"))]}
     | if ($seen | length) > 0 and all($seen[]; .sha != $head) then .text += ["The last fixes were not seen by a reviewer."] else . end
+    | if ($human | length) == 0 then . else
+        limited([$human[] | entry([])])
+        | .text += ["**For you to decide:** the approved task itself causes these, so the factory did not change them.", (.out | join("\n"))] end
     | ($all | status("declined")) as $declined
     | .above = []
     | if ($declined | length) == 0 then . else
@@ -238,7 +256,7 @@ findings_pr() {
         | .above = ($declined[:($declined | length) - .more] | map(.id))
         | .text += ["**Declined findings:**", (.out | join("\n"))] end
     | .above as $above
-    | folded("All findings"; [$all[] | select(.introduced) | entry($above)])
-    | folded("Older problems it noticed"; [$all[] | select(.introduced | not) | entry($above)])
+    | folded("All findings"; [$rest[] | select(.introduced) | entry($above)])
+    | folded("Older problems it noticed"; [$rest[] | select(.introduced | not) | entry($above)])
     | .text | join("\n\n")'
 }

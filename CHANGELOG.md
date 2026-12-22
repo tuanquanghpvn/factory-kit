@@ -4,6 +4,32 @@ All notable changes, newest first. Versions follow [semver](https://semver.org/)
 version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 `factory--v<version>`.
 
+## Unreleased
+
+Later reviews of the same commit found real bugs that the `codex` reviewer had not reported. It read
+at the model's default effort, was told not to question the task, and never saw the last fixes or a
+round on PR comments.
+
+### Added
+
+- **`REVIEWER_CODEX_EFFORT` (`high`):** the effort of the `codex` reviewer, and of Codex in a code
+  review. Passes take about two to three times as long as before, and use more of your OpenAI
+  account; `medium` is as before.
+- **For you to decide:** a reviewer now also reports what goes wrong although the change does what the
+  approved task says. The agent does not leave the task for it; the PR lists it for you.
+- **One more pass for the last fixes,** when `REVIEWER_ROUNDS` are used up and no pass has seen them.
+- **Reviewers also read a round on your PR comments,** and know what was found and answered before. The
+  reply on the PR says what they found.
+
+### Changed
+
+- Reviewers are told to read the code that the change meets outside the diff: validation, limits,
+  caches and clients made for the old values.
+- A requirement of the task that is still not met must be answered by the agent, also when older code
+  is the cause. Before, it was only listed as an older problem.
+- A wrong `REVIEWERS` setting now also stops a round on PR comments, before anything is claimed.
+- A finding can have `in_task`. Reviewers of your own keep working without it.
+
 ## 7.1.0 - 2026-12-22
 
 ### Added

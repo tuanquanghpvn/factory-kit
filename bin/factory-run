@@ -106,10 +106,10 @@ jq -n --arg id "$RUN_ID" --arg at "$(now_utc)" --arg kit "$KIT_COMMIT" --argjson
   --arg repo "$(git remote get-url origin 2>/dev/null || true)" \
   --argjson cfg "$(jq -n --arg mr "$MAX_ROUNDS" --arg ml "$MAX_CHANGED_LINES" --arg mt "$MAX_TEST_LINES" --arg md "$MAX_DELETED_LINES" --arg rv "$MAX_REVIEW" \
       --arg bfr "$BUG_FIX_REVIEW" --arg sip "$SPEC_IN_PR" --arg rc "$REMOTE_CLAIM" --arg tlb "$TESTS_ARE_LOAD_BEARING" \
-      --arg im "$IMPLEMENT_MODEL" --arg vm "$VERIFY_MODEL" --arg rvs "$REVIEWERS" --arg rr "$REVIEWER_ROUNDS" \
+      --arg im "$IMPLEMENT_MODEL" --arg vm "$VERIFY_MODEL" --arg rvs "$REVIEWERS" --arg rr "$REVIEWER_ROUNDS" --arg re "$REVIEWER_CODEX_EFFORT" \
       '{MAX_ROUNDS: ($mr|tonumber), MAX_CHANGED_LINES: ($ml|tonumber), MAX_TEST_LINES: ($mt|tonumber), MAX_DELETED_LINES: ($md|tonumber), MAX_REVIEW: ($rv|tonumber), BUG_FIX_REVIEW: $bfr,
         SPEC_IN_PR: $sip, REMOTE_CLAIM: $rc, TESTS_ARE_LOAD_BEARING: $tlb, IMPLEMENT_MODEL: $im, VERIFY_MODEL: $vm,
-        REVIEWERS: $rvs, REVIEWER_ROUNDS: ($rr | tonumber? // $rr)}')" \
+        REVIEWERS: $rvs, REVIEWER_ROUNDS: ($rr | tonumber? // $rr), REVIEWER_CODEX_EFFORT: $re}')" \
   '{schema: 1, run_id: $id, started_at: $at, kit: {commit: $kit, overrides: $ov}, repo: $repo, config: $cfg,
     superpowers: (if $spv == "" and $sps == "" then null else {version: $spv, id: $spid, skills: $sps} end),
     issue: null, title: null, kind: null, phases: [], outcome: null, reason_category: null, reason: null,
@@ -673,7 +673,7 @@ fi
 # finishes have none. Nor has an investigation, also with BUG_FIX_REVIEW=auto; it is checked all
 # the same, since its fix needs them, with auto in this very run. One that is not installed or
 # signed in is no reason to stop here.
-if [ "$REVIEW_MODE" -eq 0 ] && [ "$FINISH_PR" -eq 0 ] && ! WHY="$(check_reviewers)"; then
+if [ "$FINISH_PR" -eq 0 ] && ! WHY="$(check_reviewers)"; then
   log "reviewer settings: $WHY"
   log "nothing was claimed. Correct the setting in the hub's config.conf, then rerun."
   outcome preflight_failed reviewer_config "$WHY"
@@ -1941,11 +1941,35 @@ TURN=first; ROUND_LIMIT="$MAX_ROUNDS"; REVIEW_TURNS=0
 # committed_since_review : HEAD is not what the reviewers read last.
 committed_since_review() { [ "$(git -C "$WT" rev-parse HEAD)" != "$REVIEWED_SHA" ]; }
 
-# reviewers_due : a feature or a fix has reviewers, passes are left, and none of this run saw
-# this commit.
+# reviewers_due : there are reviewers, passes are left, and none of this run saw this commit. After
+# REVIEWER_ROUNDS passes there is one more, for the last fixes (last_fixes). A review round that
+# changed nothing has nothing to read.
 reviewers_due() {
-  [ -n "$(reviewer_names)" ] && [ "$PHASE" != review ] && [ "$REVIEW_PASS" -lt "$REVIEWER_ROUNDS" ] || return 1
-  [ "$REVIEW_PASS" -eq 0 ] || committed_since_review
+  [ -n "$(reviewer_names)" ] && [ "$REVIEW_PASS" -le "$REVIEWER_ROUNDS" ] || return 1
+  if [ "$REVIEW_PASS" -gt 0 ]; then committed_since_review
+  else [ "$PHASE" != review ] || [ "$(git -C "$WT" rev-parse HEAD)" != "$REVIEW_HEAD" ]; fi
+}
+
+# last_read : the last commit that a reviewer of this run has read; a pass that failed read nothing.
+last_read() {
+  [ -e "$RUN_DIR/reviewer-passes.jsonl" ] || return 0
+  jq -rs 'map(select(.status == "reviewed") | .sha) | last // empty' "$RUN_DIR/reviewer-passes.jsonl"
+}
+
+# last_fixes : REVIEWER_ROUNDS are used up, so the next pass reads only what no pass has seen.
+last_fixes() { [ "$REVIEW_PASS" -ge "$REVIEWER_ROUNDS" ] && [ -n "$(last_read)" ]; }
+
+# carry_findings : a review round starts with what the reviewers found in the last run on this
+# pull request, and the answers, so that they do not raise it all again.
+carry_findings() {
+  local run
+  [ -n "$(reviewer_names)" ] && [ -s "$ST/history/runs.jsonl" ] || return 0
+  while IFS= read -r run; do
+    [ -s "$ST/runs/$run/findings.json" ] || continue
+    findings_carried < "$ST/runs/$run/findings.json" > "$STORE.tmp" && mv "$STORE.tmp" "$STORE" || rm -f "$STORE.tmp"
+    return 0
+  done < <(jq -r --arg url "$PR_URL" 'select((.outcome | IN("pr_opened", "pr_updated")) and .reason == $url) | .run_id' \
+    "$ST/history/runs.jsonl" | sort -r)
 }
 
 # write_findings : the findings and their latest answers, where agents and reviewers read them.
@@ -2030,6 +2054,10 @@ review_pass_note() {
 - Do not raise a declined finding again without new evidence. When there is some, set \`repeats\` to its number and say in \`new_evidence\` what is new.
 - Do not report any other finding from that file again, unless it is worse than the file says: then set \`repeats\` to its number."
   fi
+  if last_fixes; then
+    printf '%s\n' "**This pass is only for the last fixes.** The change itself has been read. Read only \`git diff $(last_read)..HEAD\`, and the code it touches: does each fix work, and does it break something? Report nothing else."
+    return 0
+  fi
   [ -z "$REVIEWED_SHA" ] || printf '%s\n' "The last pass was started at commit \`$REVIEWED_SHA\`: \`git diff $REVIEWED_SHA..HEAD\` shows what changed since. You still judge the whole change."
 }
 
@@ -2039,14 +2067,15 @@ review_pass_note() {
 # uncommitted then is only what the gates left behind, and it is removed. Ends the run when
 # Claude is at its usage limit: the verifier would be too.
 review_pass() {
-  local dir sha before name src model pid pids="" spoiled=0 rc secs reason found claude_out=""
+  local dir sha before name src model effort note pid pids="" spoiled=0 rc secs reason found claude_out=""
   sha="$(git -C "$WT" rev-parse HEAD)"
   REVIEWING="$sha"
   reset_worktree "$sha"
   before="$(worktree_state)"
-  REVIEW_PASS=$((REVIEW_PASS + 1)); dir="$RUN_DIR/reviewers/$REVIEW_PASS"; mkdir -p "$dir"
   write_findings
-  render_prompt prompts/review-change.md "$dir/prompt.md" "INPUTS=$INPUTS" "REVIEW_NOTE=$REVIEW_NOTE" "PASS_NOTE=$(review_pass_note)"
+  note="$(review_pass_note)"
+  REVIEW_PASS=$((REVIEW_PASS + 1)); dir="$RUN_DIR/reviewers/$REVIEW_PASS"; mkdir -p "$dir"
+  render_prompt prompts/review-change.md "$dir/prompt.md" "INPUTS=$REVIEWER_INPUTS" "REVIEW_NOTE=$REVIEW_NOTE" "PASS_NOTE=$note"
 
   while IFS= read -r name; do
     if [ "$name" = claude ]; then
@@ -2057,9 +2086,9 @@ review_pass() {
       pids="$pids $!"; continue
     fi
     src="$(reviewer_source "$name" || true)"
-    model=""; [ "$name" != codex ] || model="$REVIEWER_CODEX_MODEL"
+    model=""; effort=""; [ "$name" != codex ] || { model="$REVIEWER_CODEX_MODEL"; effort="$REVIEWER_CODEX_EFFORT"; }
     (cd "$WT" && exec env "FACTORY_REVIEW_PROMPT=$dir/prompt.md" "FACTORY_REVIEW_SCHEMA=$KIT/reviewers/findings.schema.json" \
-      "FACTORY_REVIEW_OUT=$dir/$name.json" "FACTORY_REVIEW_BASE=$IMPL_BASE" "FACTORY_REVIEW_HEAD=$sha" "FACTORY_REVIEW_MODEL=$model" \
+      "FACTORY_REVIEW_OUT=$dir/$name.json" "FACTORY_REVIEW_BASE=$IMPL_BASE" "FACTORY_REVIEW_HEAD=$sha" "FACTORY_REVIEW_MODEL=$model" "FACTORY_REVIEW_EFFORT=$effort" \
       perl "$KIT/lib/limited.pl" "$REVIEWER_TIMEOUT" "$dir/$name.status" bash "$src") < /dev/null > "$dir/$name.log" 2>&1 &
     pids="$pids $!"
   done <<< "$(reviewer_names)"
@@ -2103,12 +2132,13 @@ review_pass() {
   [ -z "$claude_out" ] || [ "$CALL_OK" -eq 1 ] || stop_for_usage_limit "$claude_out" "$claude_out.err"
 }
 
-# record_review : the passes so far, and the findings with their latest answers -> run.json.
+# record_review : the passes so far, and the findings with their latest answers -> run.json. Without
+# those a review round only knows from an earlier run, which has them in its own.
 record_review() {
   : >> "$RUN_DIR/reviewer-passes.jsonl"   # none yet, in a run that continues
   stored_findings "$STORE" | rj --slurpfile passes "$RUN_DIR/reviewer-passes.jsonl" --slurpfile store /dev/stdin '
     .reviewers = $passes
-    | .findings = ($store[0] | map({id, reviewer, severity, introduced, path, line, title, answer: .answer.status, reason: .answer.text}))'
+    | .findings = ($store[0] | map(select(.pass > 0) | {id, reviewer, severity, introduced, in_task: (.in_task == true), path, line, title, answer: .answer.status, reason: .answer.text}))'
 }
 
 # pr_summary_region SUMMARY_FILE [NOTE] : the part of the PR description a reviewer
@@ -2357,6 +2387,11 @@ if [ "$RESUME_BUILD" -eq 1 ]; then
     "COMMITS=$COMMITS"
 fi
 PV=("$@")
+REVIEWER_INPUTS="$INPUTS"   # for the reviewers, and the turns that answer them: not "answer each as R<n>"
+if [ "$PHASE" = review ]; then
+  REVIEWER_INPUTS="the review comments \`$CONTEXT_DIR/review.md\`, and $WHAT_FOR"
+  carry_findings
+fi
 if [ "$ANSWER_COUNT" -gt 0 ]; then
   if [ "$KIND" = bug ]; then WIN_OVER="the bug report and the root cause report"
   elif [ -n "$CONTRACT_NOTE" ]; then WIN_OVER="the spec, the plan and the task contract with its acceptance criteria"
@@ -2367,7 +2402,7 @@ if [ "$ANSWER_COUNT" -gt 0 ]; then
 fi
 
 ROUND=1; FEEDBACK=""; ACCEPTED=0   # SESSION is set already when saved work continues
-IMPL_SUMMARY=""; VERIFY_TEXT=""; GATES_LINE=""; PROOF_LINE=""; DIFF_STATS=""
+REVIEW_RESPONSES=""; IMPL_SUMMARY=""; VERIFY_TEXT=""; GATES_LINE=""; PROOF_LINE=""; DIFF_STATS=""
 write_findings
 while [ "$ROUND" -le "$ROUND_LIMIT" ]; do
   step "7.$ROUND $ROLE (round $ROUND/$ROUND_LIMIT)"
@@ -2375,7 +2410,7 @@ while [ "$ROUND" -le "$ROUND_LIMIT" ]; do
     first) render_prompt "$FIRST_TPL" "$RUN_DIR/$ROLE-$ROUND.prompt.md" "${PV[@]}" ;;
     findings)
       render_prompt prompts/address-findings.md "$RUN_DIR/$ROLE-$ROUND.prompt.md" "${PV[@]}" \
-        "INPUTS=$INPUTS" "FINAL_LINES=$FINAL_IMPLEMENT" ;;
+        "INPUTS=$REVIEWER_INPUTS" "FINAL_LINES=$FINAL_IMPLEMENT" ;;
     revise)
       render_prompt prompts/revise.md "$RUN_DIR/$ROLE-$ROUND.prompt.md" "${PV[@]}" "ROUND=$ROUND" \
         "FEEDBACK=$FEEDBACK" "INPUTS=$INPUTS" "GATE_NOTE= until it reads \`status=GREEN\`" "FINAL_LINES=$FINAL_IMPLEMENT" ;;
@@ -2405,8 +2440,11 @@ while [ "$ROUND" -le "$ROUND_LIMIT" ]; do
 }- Answer every finding in \`$CONTEXT_DIR/findings.md\` in your reply, one line each (\`F1: fixed — ...\`, \`F2: declined — <reason>\`). \"fixed\" needs a commit. Missing: $OPEN_FINDINGS."
   fi
   if [ "$PHASE" = review ]; then
-    # Every review item gets an answer: fixed, declined (with the reason) or answered.
-    REVIEW_RESPONSES="$(printf '%s\n' "$RESULT" | grep -E '^R[0-9]+: (fixed|declined|answered)( |$)' || true)"
+    # Every review item gets an answer: fixed, declined (with the reason) or answered. The latest
+    # one counts: a turn that answers the reviewers need not repeat them.
+    REVIEW_RESPONSES="$(printf '%s\n%s\n' "$REVIEW_RESPONSES" "$RESULT" | awk '
+      /^R[0-9]+: (fixed|declined|answered)( |$)/ { if (!($1 in text)) id[++n] = $1; text[$1] = $0 }
+      END { for (i = 1; i <= n; i++) print text[id[i]] }')"
     [ -z "$REVIEW_RESPONSES" ] || printf '%s\n' "$REVIEW_RESPONSES" | sanitize_agent_text > "$CTX/review-responses.md"
     MISSING=""
     for rid in $(jq -r '.[].id' "$RUN_DIR/review-items.json"); do
@@ -2431,7 +2469,9 @@ $CHECK_REPORT" "check:$FATAL_CAT"
   fi
 
   if reviewers_due; then
-    step "8b.$ROUND reviewers (pass $((REVIEW_PASS + 1))/$REVIEWER_ROUNDS): $REVIEWERS"
+    if last_fixes; then step "8b.$ROUND reviewers (the last fixes): $REVIEWERS"
+    elif [ "$REVIEW_PASS" -ge "$REVIEWER_ROUNDS" ]; then step "8b.$ROUND reviewers (one more pass: none has read the change): $REVIEWERS"
+    else step "8b.$ROUND reviewers (pass $((REVIEW_PASS + 1))/$REVIEWER_ROUNDS): $REVIEWERS"; fi
     review_pass
     check_run_budget
     OPEN_FINDINGS="$(findings_open "$STORE" | paste -sd ' ' -)"
@@ -2483,6 +2523,8 @@ if [ "$PHASE" = review ]; then
     printf '\n**Evidence** (runner, not agent):\n\n```text\n%s\n%s\nFACTORY_VERIFY: verdict=accepted (fresh session, round %s of %s)\n```\n\n' "$GATES_LINE" "$PROOF_LINE" "$ROUND" "$ROUND_LIMIT"
     printf -- '- Whole PR: %s\n- This round: `%s..%s`\n- Run `%s`\n\nIf this settles your review, approve or merge as usual. If not, comment again and put `%s` back.\n' \
       "$DIFF_STATS" "${REVIEW_HEAD:0:12}" "${NEW_HEAD:0:12}" "$RUN_ID" "$LABEL_CHANGES"
+    REVIEWERS_SECTION="$(findings_pr "$STORE" "$RUN_DIR/reviewer-passes.jsonl" "$NEW_HEAD")"
+    [ -z "$REVIEWERS_SECTION" ] || printf '\n%s\n' "$REVIEWERS_SECTION"
   } | scrub_secrets > "$RUN_DIR/review-reply.md"   # keeps its marker: never read back as review
   gh pr comment "$PR_URL" --body-file "$RUN_DIR/review-reply.md" >/dev/null || log "  (could not comment on the PR)"
   gh pr edit "$PR_URL" --add-label "$LABEL_VERIFIED" >/dev/null 2>&1 || true

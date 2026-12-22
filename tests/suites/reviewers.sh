@@ -18,12 +18,12 @@ check "a script in the data folder is found" '[ "$("${B}factory-status" --paths 
 echo 'REVIEWER_ROUNDS=abc' >> "$ST/config.conf"; run good
 check "a setting that is not a number: the same, and run.json keeps it as written" '[ "$RC" -eq 5 ] && [ "$(labels_of 1)" = "factory:ready-to-implement" ] && [ "$(jq -c "[.reason_category, .config.REVIEWERS, .config.REVIEWER_ROUNDS]" "$(last_run_dir)/run.json")" = "[\"reviewer_config\",\"claude nope\",\"abc\"]" ]'
 
-# A run that only finishes, and a review round, have no reviewers: the same setting does not stop them.
+# A run that only finishes has no reviewers: the same setting does not stop it. A review round has.
 setup; unfinished_run
 echo 'REVIEWERS="nope"' >> "$ST/config.conf"; ready_again 1; run good
 check "a run that only finishes an open pull request goes on" '[ "$RC" -eq 0 ] && grep -q "its pull request is open already" <<<"$OUT" && [ "$(labels_of 1)" = "factory:awaiting-review" ]'
 next_second; add_review me comment "Explain the rounding."; next_second; request_changes; run good
-check "a review round goes on" '[ "$RC" -eq 0 ] && [ "$(jq -r .outcome "$(last_run_dir)/run.json")" = pr_updated ]'
+check "a review round is refused before the claim, and stays requested" '[ "$RC" -eq 5 ] && [ "$(labels_of 1)" = "factory:changes-requested" ] && [ "$(jq -r .reason_category "$(last_run_dir)/run.json")" = reviewer_config ]'
 
 # settings_problem ASSIGNMENTS -> RC, OUT : what check_reviewers says about them.
 settings_problem() { OUT="$(bash -c "set -euo pipefail; . \"$KIT_SRC/lib/common.sh\"; load_config; $1; check_reviewers" 2>&1)"; RC=$?; }
@@ -40,6 +40,10 @@ settings_problem 'REVIEWERS=claude REVIEWER_ROUNDS=3 REVIEWER_TIMEOUT=abc'
 check "a timeout that is not a number is a problem" 'says "REVIEWER_TIMEOUT"'
 settings_problem 'REVIEWERS=claude REVIEWER_ROUNDS=3'
 check "claude with the default numbers is fine" '[ "$RC" -eq 0 ] && [ -z "$OUT" ]'
+settings_problem 'REVIEWERS=codex REVIEWER_CODEX_EFFORT="high; x"'
+check "an effort that is no word is a problem" 'says "REVIEWER_CODEX_EFFORT"'
+settings_problem 'REVIEWERS=codex REVIEWER_CODEX_EFFORT=""'
+check "no effort is fine: the model's own default" '[ "$RC" -eq 0 ] && [ -z "$OUT" ]'
 settings_problem 'REVIEWERS="" REVIEWER_ROUNDS=0'
 check "without reviewers the rounds do not matter" '[ "$RC" -eq 0 ] && [ -z "$OUT" ]'
 settings_problem 'REVIEWERS="" REVIEWER_TIMEOUT=abc'
@@ -76,6 +80,22 @@ replied "F1: fixed — done" 1
 check "its answer counts like any other" 'is_open "F2 " && [ "$(one F1 .answer.status)" = fixed ]'
 fresh; found minor true null ""; f critical true '"F1"' "" | findings_merge "$S" 1 claude
 check "the number of a minor one from the same pass: a new finding" 'is_open "F2 " && [ "$(one F1 .severity)" = minor ]'
+
+fresh; in_task critical true null "" | findings_merge "$S" 1 codex
+check "one that the task itself causes is kept for the human, without an answer due" 'is_open "" && ! findings_asked "$S" && [ "$(one F1 "[.severity,.in_task,.asked]|tojson")" = "[\"critical\",true,false]" ]'
+check "the text for agents says whose it is" 'findings_md "$S" | grep -qx -- "- F1 \[critical\] src/a\.js:2 (codex, pass 1, for the human: the task itself): t"'
+found important true '"F1"' ""
+check "raised again as a defect of the change: an answer is due" 'is_open "F1 " && [ "$(one F1 .in_task)" = false ]'
+replied "F1: declined — the task asks for it" 0; in_task important true '"F1"' "a failing case" | findings_merge "$S" 2 codex
+check "declined, and then the task's own problem: not asked again" 'is_open "" && [ "$(one F1 .answer.status)" = declined ]'
+
+fresh; { f important true null ""; f minor true null ""; } | jq -s -c add | findings_merge "$S" 1 codex; replied "F1: fixed — done" 1
+findings_carried < "$S" > "$S.old" && mv "$S.old" "$S"
+check "findings of an earlier run: known, but nothing this run was asked" '! findings_asked "$S" && [ "$(jq -c "map(.pass)" "$S")" = "[0,0]" ] && findings_md "$S" | grep -q "^### F1 .*(codex, an earlier run)$" && [ -z "$(findings_pr "$S" "$W/none" x)" ]'
+f minor true '"F2"' "" | findings_merge "$S" 1 codex
+check "a repeat of one in pass 1 is no new finding" '[ "$(jq length "$S")" = 2 ]'
+f important true '"F1"' "" | findings_merge "$S" 1 codex
+check "a fix of then that does not work is this run's finding" 'is_open "F1 " && findings_asked "$S" && [ "$(one F1 .pass)" = 1 ]'
 
 fresh; found important true null ""; replied "F1: fixed — done" 0
 check "fixed without a commit: still open" 'is_open "F1 " && [ "$(one F1 .answer)" = null ]'
@@ -139,6 +159,7 @@ check "a text for introduced is refused" 'refused "$(wrapped ".findings[0].intro
 check "a missing key is refused" 'refused "$(wrapped "del(.findings[0].new_evidence)")"'
 check "an unknown key is refused" 'refused "$(wrapped ".findings[0].extra = 1")" && refused "$(wrapped ".extra = 1")"'
 check "a line that is no whole number is refused" 'refused "$(wrapped ".findings[0].line = 1.5")"'
+check "in_task may be left out, but is true or false" 'refused "$(wrapped ".findings[0].in_task = \"yes\"")" && read_findings "$(wrapped ".findings[0].in_task = true")" && [ "$RC" -eq 0 ] && [ "$(jq ".[0].in_task" <<<"$OUT")" = true ]'
 read_findings "$(wrapped .)"
 check "plain JSON is read" '[ "$RC" -eq 0 ] && [ "$OUT" = "$(f important true null "")" ]'
 read_findings '{"findings": []}'
@@ -248,6 +269,9 @@ check "pull request: \"see above\" only for a reason that is listed there" '[ "$
 fresh; f critical true null "" | jq -c '.[0] as $f | [range(50) | $f | .path = "p" * 4000 | .title = "y" * 200 | .body = "<" * 4000]' | findings_merge "$S" 1 codex
 replied "$(for i in $(seq 50); do echo "F$i: declined — $(printf "%0500d" 7)"; done)" 0
 check "pull request: never longer than about 20000 characters, and it says what is missing" '[ "$(pr | wc -m)" -lt 21000 ] && [ "$(pr | wc -m)" -gt 10000 ] && [ "$(pr | grep -c "^- \.\.\. and [0-9]* more in the run.s logs$")" = 2 ] && [ "$(pr | grep -c "<details>")" = "$(pr | grep -c "</details>")" ]'
+fresh; rm -f "$P"; pass codex "$H"
+{ in_task important true null ""; in_task minor true null ""; f minor false null ""; } | jq -s -c add | findings_merge "$S" 1 codex
+check "pull request: what the task itself causes is for the human, in the open" 'has "- \`codex\`: 1 pass, no findings to answer. Last saw \`cccccccccccc\`." && [ "$(pr | grep -c "^- F1 ")" = 1 ] && [ "$(pr | sed -n "/^\*\*For you to decide:\*\*/,/<details>/p" | grep -c "^- F")" = 1 ] && pr | sed "/<details>/,\$d" | grep -q "^- F1 "'
 # The implementer's notes of several turns.
 long() { for i in $(seq "$1"); do printf '%s %099d\n' "$2" "$i"; done; }   # LINES MARK
 OUT="$(notes_add "One." 2 "Two.")"
@@ -293,10 +317,12 @@ check "codex: read-only, no session kept, none of the human's settings, the resu
 check "codex: the prompt comes on standard input, the result goes to the file" 'cmp -s "$T/prompt.md" "$T/codex-1.prompt" && [ "$(findings_read "$T/result.json")" = "[]" ]'
 codex_review FACTORY_REVIEW_MODEL=gpt-x
 check "codex: the model when one is set, before the prompt" 'grep -q -- " -m gpt-x -$" "$T/codex-2.args"'
+codex_review FACTORY_REVIEW_EFFORT=high
+check "codex: the effort when one is set" 'grep -q -- " -c model_reasoning_effort=high -$" "$T/codex-3.args"'
 codex_review FAKE_CODEX=fail
 check "codex: its failure is passed on" '[ "$RC" -eq 1 ] && [ "$OUT" = "usage limit reached" ]'
 codex_review PATH=/usr/bin:/bin
-check "codex: not installed" '[ "$RC" -eq 1 ] && [ "$OUT" = "codex is not installed" ] && [ "$(cat "$T/codex.count")" = 3 ]'
+check "codex: not installed" '[ "$RC" -eq 1 ] && [ "$OUT" = "codex is not installed" ] && [ "$(cat "$T/codex.count")" = 4 ]'
 rm -r "$T"
 
 finish
