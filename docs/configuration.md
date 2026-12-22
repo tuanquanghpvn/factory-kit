@@ -229,6 +229,8 @@ factory tools check && factory tools show                     # also: remove, cl
   narrower, a Sentry token with read scopes only. The list is a second layer: no wildcards for
   MCP servers, and CLI prefixes refuse `gh`, `git push`, `curl`, `wget`, `rm`, `sudo`, shells
   and interpreters.
+- **The gates run without that environment**, also when an agent runs them, so a test that
+  depends on `AWS_PROFILE` gives the agent and the runner the same answer.
 - **On a public repository** the runner refuses to start with tools configured, unless
   `ALLOW_TOOLS_ON_PUBLIC_REPO=true`.
 - MCP servers at user scope load by themselves. Those in the project's `.mcp.json` must have been

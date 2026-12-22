@@ -25,6 +25,16 @@ setup; factory-tools add-cli "aws logs tail" >/dev/null 2>&1; factory-tools add-
 run good
 check "exit 5, nothing claimed" '[ "$RC" -eq 5 ] && [ "$(labels_of 1)" = "factory:ready-to-implement" ] && ! remote_has factory/feat-1 && [ ! -e $WTD/feat-1 ]'
 
+echo "== read-only tools: their environment stays out of the gates an agent runs"
+setup; factory-tools set-env AWS_PROFILE=factory-readonly >/dev/null 2>&1
+echo "GATE_CMD_TEST='echo \"profile=[\${AWS_PROFILE-unset}]\"; node --test'" >> "$ST/config.conf"
+unset AWS_PROFILE; FAKE_RUN_GATES="$KIT_GATES" run good
+check "the session has the profile, its gates do not" 'grep -qx "AWS_PROFILE=factory-readonly" "$FAKE_CLAUDE_DIR/implementer-1.env" && grep -Fqx "profile=[unset]" "$FAKE_CLAUDE_DIR/implementer-1.gates" && grep -q "status=GREEN" "$FAKE_CLAUDE_DIR/implementer-1.gates"'
+setup; factory-tools set-env AWS_PROFILE=factory-readonly >/dev/null 2>&1
+echo "GATE_CMD_TEST='echo \"profile=[\${AWS_PROFILE-unset}]\"; node --test'" >> "$ST/config.conf"
+AWS_PROFILE=mine FAKE_RUN_GATES="$KIT_GATES" run good
+check "a value of your own is what the gates see, as in the runner's" 'grep -Fqx "profile=[mine]" "$FAKE_CLAUDE_DIR/implementer-1.gates" && grep -Fqx "profile=[mine]" "$(last_run_dir)/gates-1.log"'
+
 echo "== read-only tools on a public repository"
 setup; factory-tools add-cli "aws logs tail" >/dev/null 2>&1
 FAKE_GH_VISIBILITY=PUBLIC run good

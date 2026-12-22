@@ -19,6 +19,13 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 - `factory-feature` and `factory-bug` take `--overview TEXT` (optional, may span lines, refused
   if it holds a factory marker comment); `/factory:new` writes it.
 
+### Fixed
+
+- **An agent's gates give the same answer as the runner's when read-only tools are set up.** The
+  environment of the tools (`factory tools set-env AWS_PROFILE=...`) was also there when the agent
+  ran `gates.sh`, so a test that depends on it failed for the agent only, and the issue was
+  handed back as blocked. `gates.sh` now runs without it; the tools themselves keep it.
+
 ## 7.0.0 - 2026-12-19
 
 ### Breaking

@@ -367,6 +367,8 @@ FACTORY_VERIFY: verdict=rejected"
 esac
 
 case "$role" in implementer|fixer)
+  # FAKE_RUN_GATES: the path of gates.sh, run as the agent runs it, with the session's environment.
+  [ -z "${FAKE_RUN_GATES:-}" ] || bash "$FAKE_RUN_GATES" full > "$D/$role-$n.gates" 2>&1 || true
   # extra-commit-N: one more commit in call N of this role.
   [ ! -e "$D/extra-commit-$n" ] || { echo "// extra $n" >> src/math.js; commit "extra $n"; }
   reply="$(with_extra "$reply")" ;;
