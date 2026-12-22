@@ -56,6 +56,10 @@ echo "== bug: not reproduced -> handed back with the investigation report"
 setup; make_bug; run bug-not-repro 2
 check "exit 6, needs-info, report attached" '[ "$RC" -eq 6 ] && [ "$(labels_of 2)" = "factory:needs-info" ] && grep -q "not_reproduced" "$FAKE_GH_DIR/comments/2.md" && grep -q "Investigation report" "$FAKE_GH_DIR/comments/2.md"'
 
+echo "== bug: a test command that cannot run reproduces nothing"
+setup; echo 'TEST_FILES_CMD="no-such-test-runner"' >> "$ST/config.conf"; make_bug; run bug-good 2
+check "handed back, not posted as reproduced" '[ "$RC" -eq 6 ] && [ "$(jq -r .reason_category "$(last_run_dir)/run.json")" = check:repro_error ] && ! grep -q "FAILS_ON_UNFIXED_CODE" "$FAKE_GH_DIR/comments/2.md"'
+
 echo "== bug: investigation changed product code -> fed back"
 setup; make_bug; run bug-touches-product 2
 check "accepted in round 2, told to undo product changes" '[ "$RC" -eq 0 ] && [ "$(labels_of 2)" = "factory:fix-review" ] && grep -q "may only add new test files" "$FAKE_CLAUDE_DIR/investigator-2.prompt"'
