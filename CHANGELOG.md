@@ -16,6 +16,14 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
   repository's `.factory/config.conf` can add to it.
 - The verifier gets a list of new lines that switch a check off (`eslint-disable`, `@ts-ignore`,
   `.skip`...).
+- `IMPLEMENT_EFFORT` and `VERIFY_EFFORT` set how hard the agents think. Empty by default: no change.
+
+### Changed
+
+- **Agents load only the MCP servers of the tools you granted** with `factory tools add-mcp`, and none
+  when you granted no MCP tool. Before, each session loaded every server you have. If the agents used
+  an MCP tool that only your own Claude Code settings allow, grant it. A granted tool from a plugin, a
+  claude.ai connector or `.mcp.json` still loads them all; the run's log says so.
 
 ## 7.1.0 - 2026-12-22
 

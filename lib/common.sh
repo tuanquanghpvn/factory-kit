@@ -202,6 +202,7 @@ load_config() {
   SPEC_IN_PR=true; REMOTE_CLAIM=true; CONTEXT_DIR=".factory-context"
   SUPERPOWERS_SCRIPT_DIRS=""
   CLAUDE_BIN="claude"; IMPLEMENT_MODEL=""; VERIFY_MODEL=""; CLAUDE_EXTRA_ARGS=""
+  IMPLEMENT_EFFORT=""; VERIFY_EFFORT=""
   REVIEWERS=""; REVIEWER_ROUNDS=3; REVIEWER_TIMEOUT=1800; REVIEWER_CODEX_MODEL=""; REVIEWER_CLAUDE_MODEL=""
   USE_CAFFEINATE=true; NOTIFY=true
   RUN_RETENTION_DAYS=90
@@ -241,6 +242,12 @@ load_config() {
     echo "CHECK_TIMEOUT must be a whole number of at least 1 (seconds), not '$CHECK_TIMEOUT': using 900" >&2
     CHECK_TIMEOUT=900 ;;
   esac
+  for f in IMPLEMENT_EFFORT VERIFY_EFFORT; do
+    case "${!f}" in ''|low|medium|high|xhigh|max) ;; *)
+      echo "$f must be low, medium, high, xhigh or max, not '${!f}': using Claude Code's default" >&2
+      printf -v "$f" '%s' "" ;;
+    esac
+  done
   apply_language_preset
   [ -n "${FACTORY_CLAUDE_BIN:-}" ] && CLAUDE_BIN="$FACTORY_CLAUDE_BIN"
   [ -n "${FACTORY_WORKTREE_ROOT:-}" ] && WORKTREE_ROOT="$FACTORY_WORKTREE_ROOT"
@@ -1343,6 +1350,7 @@ spent_last_day() {
 claude_smoke() {
   local out="$1" err="$1.err" model=()
   [ -n "$CLAUDE_PREFLIGHT_MODEL" ] && model=(--model "$CLAUDE_PREFLIGHT_MODEL")
+  mcp_managed || model+=(--strict-mcp-config)   # no server is needed to say OK
   # perl alarm: a timeout that also exists on macOS.
   if perl -e 'alarm shift; exec @ARGV or die "exec: $!"' 120 \
        "$CLAUDE_BIN" -p --output-format json --max-turns 1 ${model[@]+"${model[@]}"} \
@@ -1361,6 +1369,10 @@ claude_smoke() {
 # --- Handed-back work: saved state and questions ------------------------------------
 # shellcheck source=parked.sh
 . "$FACTORY_KIT_DIR/lib/parked.sh"
+
+# --- MCP servers of the agents ----------------------------------------------------------
+# shellcheck source=mcp.sh
+. "$FACTORY_KIT_DIR/lib/mcp.sh"
 
 # --- What decides the checks -----------------------------------------------------------
 # shellcheck source=checks.sh

@@ -27,6 +27,7 @@ The repository is the plugin, and its own marketplace.
 | `lib/common.sh` | Shared by all: paths, config, GitHub, rendering |
 | `lib/parked.sh`, `lib/reviewers.sh` | Handed-back work and answers; independent reviewers |
 | `lib/checks.sh` | What decides the checks (configuration, scripts), and whether a change touches it |
+| `lib/mcp.sh` | Which MCP servers an agent's session loads |
 | `lib/contracts.mjs`, `lib/limited.pl` | Task contracts; a command with a time limit |
 | `gates.sh`, `prove-test.sh` | The project's checks; the proof that new tests fail without the change |
 | `hooks/guard.sh`, `settings/` | What an agent may do, per role |

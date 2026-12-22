@@ -48,6 +48,7 @@ for machine settings such as `WORKTREE_ROOT`, in `~/.factory-hub/config.conf`.
 | `ALLOW_TOOLS_ON_PUBLIC_REPO` | `false` | Allow read-only production tools on a public repository |
 | `FEATURE_BRANCH_PREFIX` / `BUG_BRANCH_PREFIX` | `factory/feat-` / `factory/fix-` | Branch names |
 | `IMPLEMENT_MODEL` / `VERIFY_MODEL` | empty | For example, the strongest model for the verifier |
+| `IMPLEMENT_EFFORT` / `VERIFY_EFFORT` | empty | How hard the agents think: `low`, `medium`, `high`, `xhigh` or `max`; empty: Claude Code's default. The reviewer `claude` and code reviews use `VERIFY_EFFORT` |
 | `REVIEWERS` | empty (none) | [Independent reviewers](#independent-reviewers) that read every change before the verifier: `codex` (your code goes to OpenAI), `claude`, or the name of your own script; several separated by spaces. Only in the hub: the repository's shared settings cannot turn one on |
 | `REVIEWER_ROUNDS` | 3 | Reviewer passes per run, at most. Each is one more call per reviewer, and one more turn of the agent when there is something to answer |
 | `REVIEWER_TIMEOUT` | 1800 | Seconds one reviewer may take in one pass; then it is stopped and the run goes on without it |
@@ -235,8 +236,14 @@ factory tools check && factory tools show                     # also: remove, cl
   depends on `AWS_PROFILE` gives the agent and the runner the same answer.
 - **On a public repository** the runner refuses to start with tools configured, unless
   `ALLOW_TOOLS_ON_PUBLIC_REPO=true`.
-- MCP servers at user scope load by themselves. Those in the project's `.mcp.json` must have been
+- **An agent loads only the MCP servers of the tools you granted**, and none when you granted no MCP
+  tool: every server adds tool definitions that the agent has to read past. This works for
+  servers you added yourself (`claude mcp add`, user or local scope). When a granted tool comes from
+  a plugin, a claude.ai connector or the project's `.mcp.json`, the sessions of that run load all your
+  servers, and the log says why (`MCP servers for the agents`). Those in `.mcp.json` must have been
   approved once in an interactive Claude Code session in that repository.
+- An MCP tool that only your own Claude Code settings allow is no longer available to the agents:
+  grant it here.
 
 ## Where everything lives
 
