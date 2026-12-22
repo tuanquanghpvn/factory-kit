@@ -75,7 +75,8 @@ history stay: they live in `~/.factory-hub`, not in the plugin.
 |---|---|
 | **`/factory:new <sentence>`** | Start work: plan a feature or describe a bug, and end with an issue you approve |
 | **`/factory:run <N...>`** | Build these issues now, or address your comments on a pull request |
-| **`/factory:loop start\|stop`** | Let it work by itself: the open session checks GitHub every few minutes and builds what is ready |
+| **`/factory:loop start\|stop`** | Let it work by itself: the open session checks GitHub every few minutes, builds what is ready, and tells you what starts, what is ready and what needs you |
+| **`/factory:loop monitor`** | Get the same news in another session, with what you missed |
 | **`/factory:status [N]`** | See what needs you and what runs, or where one issue is and why |
 | **`/factory:code-review <PR>`** | Review any pull request with you: Claude and, if you turn it on, Codex read it, and you choose which findings are posted as comments |
 | **`/factory:init`** | Set a project up on this machine. Safe to run again |

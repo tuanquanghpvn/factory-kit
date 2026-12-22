@@ -1,7 +1,7 @@
 ---
 name: loop
-description: Lets the factory work by itself in this repository, or stops it - with the loop on, this Claude session checks GitHub every few minutes and runs the ready issues (in dependency order, as stacked PRs), the review changes and the requested code reviews, moves stacked PRs after a merge, and holds back while too many PRs wait for the human, past a budget or at a Claude usage limit. Sets budgets and phone notifications on start, then asks the human in this session what a handed-back issue needs. Use when the human types /factory:loop start or /factory:loop stop, or asks the factory to keep working by itself, to run everything, or to stop.
-argument-hint: "start | stop"
+description: Lets the factory work by itself in this repository, or stops it - with the loop on, this Claude session checks GitHub every few minutes and runs the ready issues (in dependency order, as stacked PRs), the review changes and the requested code reviews, moves stacked PRs after a merge, and holds back while too many PRs wait for the human, past a budget or at a Claude usage limit. This session then tells by itself what started, what is ready and what needs an answer; monitor shows the same news in another session. Sets budgets and phone notifications on start. Use when the human types /factory:loop start, /factory:loop monitor or /factory:loop stop, or asks the factory to keep working by itself, to run everything, or to stop.
+argument-hint: "start | monitor | stop"
 disable-model-invocation: true
 allowed-tools: Bash(factory-loop *) Bash(factory-status) Bash(factory-status *) Bash(factory-history stats *) Bash(factory-batch status *) Bash(factory-batch questions *) Bash(factory-batch answer *) Read
 ---
@@ -21,19 +21,21 @@ here, and stop.
 |---|---|
 | `start`, "keep working", "run everything", "run by itself" | Start |
 | `stop`, "stop", "stop now" | Stop |
-| Nothing (bare `/factory:loop`) | Run `factory-loop status`, say in one line whether it is on here, and offer `start` or `stop` |
+| `monitor`, "show me the news here", "tell me when something happens" | Monitor |
+| Nothing (bare `/factory:loop`) | Run `factory-loop status`, say in one line whether it is on here, and offer `start`, `monitor` or `stop` |
 | How it is going, what it did | Say: `/factory:status` |
 
 ## Start
 
 This session runs the loop of this repository; another repository has its own session. Two
 scripts in its background do the work: `factory-loop run` makes the checks,
-`factory-loop wait` returns when an issue needs the human. You have nothing to do in between.
+`factory-loop wait --news` returns when there is something to tell. You have nothing to do in
+between.
 
 1. `factory-loop status --json`, and in `.repositories` the entry whose `key` is `.here`. On
    (`watched`) and its `runner` is set? Say so, with where it runs (`runner.folder`, pid) and
-   the last check, and stop. On but `runner` is null (the session that ran it was closed): say so
-   in one line and go on with step 4; no need to ask again.
+   the last check, offer `monitor` to see its news here, and stop. On but `runner` is null (the
+   session that ran it was closed): say so in one line and go on with step 4; no need to ask again.
 2. Explain in three or four lines what it will do, then ask before starting:
    - now, and every few minutes (default 5): code reviews the human requested with
      `factory:review-requested`, stacked PRs moved onto what they build on after a merge,
@@ -58,26 +60,56 @@ scripts in its background do the work: `factory-loop run` makes the checks,
      topic: anyone who knows it can read it) or a Slack incoming webhook. It hears about
      draft PRs, hand-backs, root causes, code reviews and the loop pausing: titles and
      links only, scrubbed of secrets.
-   - All three go in the hub's `config.conf` (`factory-status --paths` prints where): edit
+   - Telegram instead: the human runs `factory telegram setup` in a terminal of their own. It asks
+     for a bot token: never ask for it here, and never run the command for them.
+   - The first three go in the hub's `config.conf` (`factory-status --paths` prints where): edit
      it only with the values the human agrees to.
 4. On a yes: `factory-loop start`. If it says that the loop runs already, another session
    (named there) looks after this repository: say so, and stop here.
-5. `factory-loop run` as a **background** command (run_in_background; `--interval 600` for
-   every 10 minutes). If it returns at once with `runs already`, as in step 4.
+5. `factory-loop run --session` as a **background** command (run_in_background;
+   `--interval 600` for every 10 minutes). If it returns at once with `runs already`, as in step 4.
 6. Report in two lines: on, what the first check started (`factory-loop status` after a few
-   seconds); that this session must stay open, asks when an issue needs an answer, and that
-   `/factory:status` shows progress. Another repository loops with `/factory:loop start` in a
-   session there. If the last check says `cannot read`, give the fix it names.
+   seconds); that this session must stay open and tells by itself what starts, what is ready and
+   what needs an answer. Another repository loops with `/factory:loop start` in a session there. If the last check says `cannot read`, give the fix it names.
 7. Keep listening, below.
 
 When `factory-loop run` ends by itself: `off in` this repository means that the loop was
-stopped. Anything else: say so with its last lines, and run it again once.
+stopped. `no session listens`: start `factory-loop wait --news` and `factory-loop run --session`
+again, both in the background, and say nothing about it. Anything else: say so with its last
+lines, and run it again once.
+
+## Monitor
+
+This session only shows the news: it makes no checks, and the session that does is not touched.
+
+1. `factory-loop wait --news --now`. Tell what it printed, as in Keep listening: first what the
+   human missed (`news`), then what runs (`.loop.running`), then the questions.
+2. `.loop.on` but `.loop.runner` is null: nothing makes the checks, since the session that did is
+   closed. Say so and offer to make them here; on a yes, step 5 of Start. Never without a yes.
+   Not `.loop.on`: say that the loop is off, and that `/factory:loop start` turns it on.
+3. Unless `ended` is true, keep listening, below (from its step 1: with `--after` and `--seen` of
+   what you just told), and say in one line that news shows here while
+   this session is open. After `claude --resume` they type `/factory:loop monitor` again.
 
 ## Keep listening
 
-While the loop is on, an issue can stop with a question for the human. Run
-`factory-loop wait --json` as a **background** command (run_in_background). It returns the
-questions, or `[]` when the loop is off here. On a question:
+Run `factory-loop wait --news` as a **background** command (run_in_background). It returns when
+there is news or a question. Then, each time, in this order:
+
+1. **Listen again first**, unless `ended` is true: the same command in the background, with
+   `--after CURSOR` (the `.cursor` it printed) and `--seen RUN_ID` for every `run_id` of a
+   question shown so far, answered or not. Without this step the human hears nothing more.
+2. Tell each piece of `news` in one short line, in the human's language, with its link: ▶ started,
+   ✔ a PR or a root cause is ready, ? needs the human, ⏸ paused or held back, ⚠ anything else. No
+   comment, no summary of the whole state. `older` above 0: say how many more there were.
+   News that an issue needs the human and its question are one thing: show the question.
+3. `.loop.on` but `.loop.runner` is null, and you have not said it yet: say it, as in Monitor.
+4. `ended`: the loop is off and nothing runs. Run `factory-loop wait --news --now --after CURSOR`
+   once, so that this news is not told again, say in one line that the loop is off, and stop
+   listening.
+5. On a question, below.
+
+On a question:
 
 1. Show issue, question, options, what is built so far (`summary`, `commits`), and `refused`
    (why it did not continue; the question is then the one before that, maybe answered
@@ -96,10 +128,8 @@ questions, or `[]` when the loop is off here. On a question:
    ```
 
    The issue continues next, with what was built. If the command refuses, show why.
-4. Listen again: `factory-loop wait --json` in the background, with `--seen RUN_ID` for every
-   `run_id` shown so far, answered or not.
-
-When it returns `[]`, stop listening.
+4. Another session may have shown the same question. When the command says that the issue does not
+   wait any more, it was answered there: say so.
 
 ## Stop
 

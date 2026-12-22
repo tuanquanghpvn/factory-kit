@@ -37,12 +37,14 @@ WD="$HUB_DIR/watch"
 mkdir -p "$WD"
 now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 wlog() { printf '%s %s\n' "$(now)" "$*" >> "$WD/watch.log"; }
-# Batches and code reviews running in one repository's data folder.
-active_in() { # data folder -> count
-  local st="$1" n=0 p
-  if [ -f "$st/batch/worker.lock/pid" ] && pid_running "$(cat "$st/batch/worker.lock/pid")"; then n=$((n + 1)); fi
-  for p in "$st"/reviews/active/*/pid; do [ -f "$p" ] && pid_running "$(cat "$p")" && n=$((n + 1)); done
-  printf '%s\n' "$n"
+# told_hold KEY STATE : the first time a check finds that something holds the loop back, it is
+# news; not again at every check while it stays so.
+told_hold() {
+  local f="$HUB_DIR/repos/$1/loop-hold" h
+  h="$(grep -E '^(waiting for you|cannot read|could not start|error)' <<<"$2" | sed 's/[:0-9(].*//')" || h=""
+  [ "$h" != "$(cat "$f" 2>/dev/null)" ] || return 0
+  printf '%s\n' "$h" > "$f"
+  [ -z "$h" ] || (FACTORY_REPO_KEY="$1"; FACTORY_STATE_DIR="$HUB_DIR/repos/$1"; notify "Factory: the loop starts nothing new" "$2")
 }
 set_repo_watch() { # true|false : WATCH in this repository's config
   local f="$FACTORY_STATE_DIR/config.conf"
@@ -171,7 +173,7 @@ tick)
     if [ "$(cat "$WD/budget-notified" 2>/dev/null)" != "$(date +%Y-%m-%d)" ]; then
       date +%Y-%m-%d > "$WD/budget-notified"
       wlog "daily budget reached: \$$spent"
-      notify "Factory watch: daily budget reached" "\$$spent in the last 24 h (MAX_COST_PER_DAY=\$$MAX_COST_PER_DAY)"
+      NEWS_SCOPE=all notify "Factory watch: daily budget reached" "\$$spent in the last 24 h (MAX_COST_PER_DAY=\$$MAX_COST_PER_DAY)"
     fi
     exit 0
   fi
@@ -192,6 +194,7 @@ tick)
     jq -e . >/dev/null 2>&1 <<<"$line" || line="$(jq -n -c --arg k "$key" '{key: $k, state: "error (see watch.log)", slots_left: null}')"
     results="$(jq -c --argjson l "$line" --arg at "$(now)" '. + [$l | del(.slots_left) | .at = $at]' <<<"$results")"
     left="$(jq -r '.slots_left // empty' <<<"$line")"; [ -z "$left" ] || slots="$left"
+    told_hold "$key" "$(jq -r .state <<<"$line")"
     started="$(jq -r '(.started // []) | join(", ")' <<<"$line")"
     [ -z "$started" ] || wlog "$key: started $started"
   done < <(hub_repos)
@@ -246,6 +249,7 @@ __repo)
     if grep -Eqi 'usage limit|limit reached|rate.limit' "$ST/batch/watch-start.log"; then
       until="$(usage_limit_reset "$ST/batch/watch-start.log" || echo $(( $(date +%s) + 3600 )))"
       watch_pause "$until" "Claude usage limit ($FACTORY_REPO_KEY)"
+      NEWS_SCOPE=all notify "Factory paused: Claude usage limit" "the loop starts again after it resets"
     fi
     out "could not start a batch: $why" "$started"
   fi ;;

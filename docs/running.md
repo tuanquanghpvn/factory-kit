@@ -240,7 +240,7 @@ issue by then is not in that PR: ask for it there, and put `factory:changes-requ
 
 To hear about questions in a script or another session: `factory batch wait --question`
 returns when one waits or the batch ends, `factory loop wait` when one waits or the loop is
-off here. Both take `--seen RUN_ID` (repeatable) for questions you know already, and
+off here (`--news`: also when anything else happens, as JSON). Both take `--seen RUN_ID` (repeatable) for questions you know already, and
 `--timeout S`. They see a new question within seconds; one whose label arrived late on
 GitHub, within about a minute.
 
@@ -307,8 +307,15 @@ handed back. On its first start on a machine, `/factory:loop` offers
   work that is ready again, then new ready issues whose dependencies allow it. Everything a
   batch does applies, back-pressure included. A ready issue that another machine has
   claimed (its branch is on origin, and nothing is saved here) is left alone.
-- **Questions:** the session [asks you](#when-an-issue-needs-you-answering) when an issue
-  stops. An answer on GitHub is picked up at the next check.
+- **News:** the session tells by itself, a line each, when an issue starts, a PR or a root cause is
+  ready, an issue comes back to you, a code review is posted, or the loop is held back. Each time
+  costs one short turn of Claude; waiting costs nothing.
+- **In another session:** `/factory:loop monitor` shows the same news without making checks. It
+  starts with what no session has told you yet, so nothing is lost while every session was closed.
+  When nothing makes the checks any more it says so, and offers to. Several sessions can monitor.
+  After `claude --resume`, type it again: Claude Code does not bring background commands back.
+- **Questions:** both [ask you](#when-an-issue-needs-you-answering) when an issue stops; answer
+  in one of them. An answer on GitHub is picked up at the next check.
 - **What holds it back:** `MAX_REVIEW` (it waits for you to review and answer; review
   changes and answered issues still run), `WATCH_MAX_ACTIVE`
   batches and reviews already running on this machine (1 by default, all repositories
@@ -472,6 +479,20 @@ cause is ready or a code review is posted (`NOTIFY=true`). For a phone, set
 hard-to-guess topic: anyone who knows it can read it) or a Slack incoming webhook. It
 gets the same events, plus the loop pausing or reaching its budget: titles and links
 only, scrubbed of secrets.
+
+### Telegram
+
+Once per machine, for all its repositories:
+
+1. In Telegram, send `/newbot` to **@BotFather**. It gives you the token of a new bot. Do not use a
+   bot that another program reads.
+2. In a terminal, not in a Claude session: `factory telegram setup`. Paste the token (it is not
+   shown), open the link it prints and press **Start**. A test message arrives.
+
+You then get what `/factory:loop monitor` tells, also while no session is open: titles and links,
+never the text of a question. An issue that starts comes without a sound. Answer in the session,
+or on the issue ([how](#when-an-issue-needs-you-answering)); the bot takes no answers.
+`factory telegram test` sends a message, `factory telegram off` forgets the bot.
 
 ## Stopping
 
