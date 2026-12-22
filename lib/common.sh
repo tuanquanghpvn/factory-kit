@@ -194,7 +194,7 @@ load_config() {
   LANGUAGE=""; TEST_FILE_REGEX=""; TEST_FILES_CMD=""; CONTRACT_GLOBS="docs/plans/*.md"; STACKING=true
   REQUIRED_FAST=""; REQUIRED_FULL=""
   GATE_CMD_TYPES=""; GATE_CMD_LINT=""; GATE_CMD_TEST=""; GATE_CMD_BUILD=""
-  BASELINE_GATES=full; SETUP_CMD=""
+  BASELINE_GATES=full; SETUP_CMD=""; CHECK_TIMEOUT=900
   REMOVE_WORKTREE_ON_SUCCESS=true
   FEATURE_BRANCH_PREFIX="factory/feat-"; BUG_BRANCH_PREFIX="factory/fix-"
   BUG_FIX_REVIEW=human; ALLOW_TOOLS_ON_PUBLIC_REPO=false
@@ -235,6 +235,10 @@ load_config() {
     FACTORY_CONFIG_FILES="$FACTORY_CONFIG_FILES $f"
   done
   HUB_DIR="$hub"
+  case "$CHECK_TIMEOUT" in ''|0*|*[!0-9]*)
+    echo "CHECK_TIMEOUT must be a whole number of at least 1 (seconds), not '$CHECK_TIMEOUT': using 900" >&2
+    CHECK_TIMEOUT=900 ;;
+  esac
   apply_language_preset
   [ -n "${FACTORY_CLAUDE_BIN:-}" ] && CLAUDE_BIN="$FACTORY_CLAUDE_BIN"
   [ -n "${FACTORY_WORKTREE_ROOT:-}" ] && WORKTREE_ROOT="$FACTORY_WORKTREE_ROOT"
@@ -246,6 +250,18 @@ load_config() {
   return 0
 }
 
+# check_limited COMMAND [ARG...] : runs a command of the project's checks (a gate, tests) for at
+# most CHECK_TIMEOUT seconds and returns its exit code; 124: it was stopped, with everything it
+# started. A test runner's own limit is not enough: a test that never yields (a loop over
+# resolved promises) keeps the runner's timers from firing.
+check_limited() {
+  local dir rc=0
+  dir="$(mktemp -d)" || return 1
+  perl "$FACTORY_KIT_DIR/lib/limited.pl" "$CHECK_TIMEOUT" "$dir/status" "$@" < /dev/null || rc=$?
+  rm -rf "$dir"
+  return "$rc"
+}
+
 # ---- the repository's shared settings -----------------------------------------
 # <repository>/.factory/config.conf is committed with the code, so everyone who
 # builds the repository gets the same gates, test layout and limits. It is read,
@@ -253,7 +269,7 @@ load_config() {
 # Machine and trust settings (who may queue work, budgets, tools, models) stay
 # out of it: they belong to each person's hub. PROTECTED_GLOBS there only adds.
 SHARED_CONFIG_REL=".factory/config.conf"
-SHARED_KEYS="LANGUAGE BASE_BRANCH MAX_REVIEW MAX_CHANGED_LINES MAX_TEST_LINES MAX_DELETED_LINES GENERATED_GLOBS MAX_ROUNDS PROTECTED_GLOBS TEST_FILE_REGEX TEST_FILES_CMD REQUIRED_FAST REQUIRED_FULL GATE_CMD_TYPES GATE_CMD_LINT GATE_CMD_TEST GATE_CMD_BUILD BASELINE_GATES SETUP_CMD SPEC_IN_PR CONTRACT_GLOBS STACKING"
+SHARED_KEYS="LANGUAGE BASE_BRANCH MAX_REVIEW MAX_CHANGED_LINES MAX_TEST_LINES MAX_DELETED_LINES GENERATED_GLOBS MAX_ROUNDS PROTECTED_GLOBS TEST_FILE_REGEX TEST_FILES_CMD REQUIRED_FAST REQUIRED_FULL GATE_CMD_TYPES GATE_CMD_LINT GATE_CMD_TEST GATE_CMD_BUILD BASELINE_GATES SETUP_CMD CHECK_TIMEOUT SPEC_IN_PR CONTRACT_GLOBS STACKING"
 
 # shared_config_file : the shared settings file of this repository, if there is one.
 shared_config_file() {

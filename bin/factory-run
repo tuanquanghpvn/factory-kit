@@ -1652,8 +1652,9 @@ contract_verify() {
     [ -n "$c" ] || continue
     n=$((n + 1))
     printf '\n=== verification %s: %s ===\n' "$n" "$c" >> "$log"
-    rc=0; (cd "$WT" && CI=1 bash -c "$c") >> "$log" 2>&1 || rc=$?
+    rc=0; (cd "$WT" && check_limited env CI=1 bash -c "$c") >> "$log" 2>&1 || rc=$?
     if [ "$rc" -eq 0 ]; then passed=$((passed + 1)); printf 'PASS (exit 0)\n' >> "$log"
+    elif [ "$rc" -eq 124 ]; then failed="$failed"$'\n'"- \`$c\` did not end within $CHECK_TIMEOUT s and was stopped"; printf 'FAIL (stopped after %s s)\n' "$CHECK_TIMEOUT" >> "$log"
     else failed="$failed"$'\n'"- \`$c\` exited $rc"; printf 'FAIL (exit %s)\n' "$rc" >> "$log"; fi
   done < <(jq -r '.verification[]' "$RUN_DIR/contract.json")
   # Verification may build or write caches: leave the worktree as the agent committed it.
@@ -1774,6 +1775,11 @@ $(tail -n 60 "$RUN_DIR/gates-$round.log")
 \`\`\`
 $(tail -n 30 "$RUN_DIR/prove-$round.log")
 \`\`\`" ;;
+      *status=TIMEOUT*)
+        fix prove_timeout "With every non-test change reverted, the tests never ended (stopped after $CHECK_TIMEOUT s). A test must fail there, not hang. Look for a loop that waits for something only the change does, such as \`while (!called) await Promise.resolve()\`: the test runner's own time limit cannot stop it. Give every such wait a limit, then fail. If the test that hangs is one you may not change, stop and report it as blocked. Output:
+\`\`\`
+$(tail -n 30 "$RUN_DIR/prove-$round.log")
+\`\`\`" ;;
       *) fatal prove_error "prove-test.sh failed: \`${PROOF_LINE:-no result}\`. See $RUN_DIR/prove-$round.log." ;;
     esac
   else
@@ -1792,7 +1798,7 @@ repro_run() {
   set -- $TEST_FILES_CMD
   set +f
   while IFS= read -r t; do [ -n "$t" ] && set -- "$@" "$t"; done <<<"$REG_TESTS"
-  (cd "$WT" && CI=1 "$@")
+  (cd "$WT" && check_limited env CI=1 "$@")
 }
 
 # investigate_checks ROUND : the deterministic gate after a bug investigation.
@@ -1863,6 +1869,12 @@ $(tail -n 40 "$RUN_DIR/gates-$round.log")
   if [ "$rc" -eq 0 ]; then
     REPRO_LINE="REPRODUCE: status=PASSES_ON_UNFIXED_CODE tests=$(printf '%s\n' "$REG_TESTS" | grep -c .)"
     fix repro_passes_unfixed "The regression test passes on the unfixed code, so it does not reproduce the bug. Make it assert the expected behavior from the bug report."
+  elif [ "$rc" -eq 124 ]; then
+    REPRO_LINE="REPRODUCE: status=TIMEOUT tests=$(printf '%s\n' "$REG_TESTS" | grep -c .)"
+    fix repro_timeout "The regression test never ended on the unfixed code (stopped after $CHECK_TIMEOUT s). It must fail on its assertion, not hang: give every wait in it a limit, then fail."
+  elif [ "$rc" -eq 126 ] || [ "$rc" -eq 127 ]; then
+    REPRO_LINE="REPRODUCE: status=ERROR exit=$rc"
+    fatal repro_error "The test command could not run (exit $rc): \`$TEST_FILES_CMD\`. This is a setup problem (\`TEST_FILES_CMD\`), not the agent's. See $RUN_DIR/repro-$round.log."
   else
     REPRO_LINE="REPRODUCE: status=FAILS_ON_UNFIXED_CODE tests=$(printf '%s\n' "$REG_TESTS" | grep -c .)"
   fi
