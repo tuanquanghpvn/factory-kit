@@ -231,6 +231,10 @@ case "$role" in
         printf 'function add(a, b) { return a + b; }\nfunction mul(a, b) { return a * b; }\nmodule.exports = { add, mul };\n' > src/math.js
         mkdir -p test; printf "const test = require('node:test');\ntest('always', () => {});\n" > test/mul.test.js
         commit "weak" ;;
+      # Waits for mul() without ever giving a timer its turn: without mul() it never ends.
+      spin-test:1) good_impl
+        printf "const test = require('node:test');\nconst m = require('../src/math.js');\ntest('mul is there', async () => { while (!m.mul) await Promise.resolve(); });\n" > test/mul.test.js
+        commit "a test that spins" ;;
       blocked:*) reply="The spec does not say which rounding mode to use.
 FACTORY_IMPLEMENT: status=blocked reason=rounding mode undecided" ;;
       ask:1|ask-twice:1|ask-twice:2) half_impl ;;

@@ -6,7 +6,20 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 
 ## Unreleased
 
+### Added
+
+- **`CHECK_TIMEOUT` (900 seconds): a check that never ends is stopped.** It holds for each gate,
+  each verification command of a task contract and the run of the new tests without the change.
+  Before, one test that hung held its run, and the queue behind it, until someone noticed. Raise
+  it if a gate of yours needs more than 15 minutes.
+
 ### Changed
+
+- **Tests that hang or cannot run no longer count as proof.** `prove-test.sh` read every failure
+  as "the tests fail without the change", also a test stopped half way or a test command that does
+  not exist. Now the first is `status=TIMEOUT` and goes back to the agent (`prove_timeout`), the
+  second is `status=ERROR` and is handed back. The same holds for the regression test of a bug
+  (`repro_timeout`, `repro_error`).
 
 - **Feature and bug issues start with a part for people.** An overview, an "At a glance" summary
   (done when, scope, tests; for a bug the expected and actual behavior) and what happens next come
