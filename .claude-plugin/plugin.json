@@ -1,7 +1,7 @@
 {
   "name": "factory",
   "displayName": "Factory",
-  "version": "7.1.0",
+  "version": "7.2.0",
   "description": "A local software factory on superpowers: /factory:init prepares a repository (gates and task contracts shared with the team), /factory:new turns a description into a GitHub issue with an approved spec, plan and task contract, /factory:run builds the issues you name into draft PRs with deterministic checks and a fresh verifier, /factory:loop lets it work by itself (dependent tasks as stacked PRs), /factory:status shows what needs you now, /factory:code-review reviews any PR, /factory:improve shows the numbers and improves the factory. Never merges.",
   "author": {
     "name": "tuanquanghpvn",
