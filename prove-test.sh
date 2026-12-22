@@ -5,9 +5,11 @@
 # back to BASE, run only the given test files, and require them to FAIL. Then
 # restore HEAD exactly. Run it from the worktree root.
 #
-# Last line:  PROVE_TEST: status=PROVEN|NOT_PROVEN|SKIPPED|ERROR tests=N reverted=M
+# Last line:  PROVE_TEST: status=PROVEN|NOT_PROVEN|TIMEOUT|SKIPPED|ERROR tests=N reverted=M
 #   PROVEN      tests fail without the implementation (good)
 #   NOT_PROVEN  tests still pass without it (they do not test the change)
+#   TIMEOUT     they did not end within CHECK_TIMEOUT: they hang, which is not a failed assertion
+#   ERROR       the test command could not run (exit 126 or 127), or the tree is not clean
 #   SKIPPED     the branch changed no non-test file (test-only work)
 
 set -uo pipefail
@@ -57,9 +59,14 @@ fi
 echo "reverted $REVERTED non-test file(s) to $BASE; running: $CMD $*"
 set -f
 # shellcheck disable=SC2086
-CI=1 $CMD "$@"
+check_limited env CI=1 $CMD "$@"
 rc=$?
 set +f
+
+case "$rc" in
+  124) echo "tests did not end without the implementation: stopped after $CHECK_TIMEOUT s (CHECK_TIMEOUT)"; line TIMEOUT; exit 1 ;;
+  126|127) echo "the test command could not run (exit $rc): $CMD"; line ERROR; exit 2 ;;
+esac
 
 if [ "$rc" -ne 0 ]; then
   echo "tests fail without the implementation (exit $rc)"; line PROVEN; exit 0

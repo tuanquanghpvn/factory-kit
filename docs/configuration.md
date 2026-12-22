@@ -40,6 +40,7 @@ for machine settings such as `WORKTREE_ROOT`, in `~/.factory-hub/config.conf`.
 | `TEST_FILES_CMD` | the language's | Command that runs a few given test files (Node: `npm test --`) |
 | `REQUIRED_FAST` / `REQUIRED_FULL` | `types lint` / `types lint test` | Gates that must pass (`lint` / `lint test` for Python without mypy) |
 | `GATE_CMD_TYPES`, `_LINT`, `_TEST`, `_BUILD` | the language's (Node: detected from `package.json`) | Override a gate command |
+| `CHECK_TIMEOUT` | 900 | Seconds one check may take: each gate, each verification command of a task contract, and the run of the new tests without the change. Then it is stopped, with all it started, and counts as failed. Raise it when a healthy test suite takes longer |
 | `CONTRACT_GLOBS` | `docs/plans/*.md` | The plans that hold [task contracts](running.md#issues-and-task-contracts) |
 | `STACKING` | `true` | A task whose dependency has an open PR builds on top of it ([stacked PRs](running.md#dependent-tasks-and-stacked-pull-requests)); `false`: it waits for the merge |
 | `SPEC_IN_PR` / `REMOTE_CLAIM` | `true` / `true` | See [what reaches GitHub](#what-reaches-github) |
@@ -91,7 +92,7 @@ machine:
 `LANGUAGE`, `BASE_BRANCH`, `MAX_REVIEW`, `MAX_CHANGED_LINES`, `MAX_TEST_LINES`,
 `MAX_DELETED_LINES`, `GENERATED_GLOBS`, `MAX_ROUNDS`, `PROTECTED_GLOBS`, `TEST_FILE_REGEX`,
 `TEST_FILES_CMD`, `REQUIRED_FAST`, `REQUIRED_FULL`, `GATE_CMD_TYPES`, `GATE_CMD_LINT`,
-`GATE_CMD_TEST`, `GATE_CMD_BUILD`, `BASELINE_GATES`, `SETUP_CMD`, `SPEC_IN_PR`,
+`GATE_CMD_TEST`, `GATE_CMD_BUILD`, `BASELINE_GATES`, `SETUP_CMD`, `CHECK_TIMEOUT`, `SPEC_IN_PR`,
 `CONTRACT_GLOBS`, `STACKING`.
 
 Any other key is ignored with a note: who may queue work (`ALLOWED_AUTHORS`), whose review
@@ -229,6 +230,8 @@ factory tools check && factory tools show                     # also: remove, cl
   narrower, a Sentry token with read scopes only. The list is a second layer: no wildcards for
   MCP servers, and CLI prefixes refuse `gh`, `git push`, `curl`, `wget`, `rm`, `sudo`, shells
   and interpreters.
+- **The gates run without that environment**, also when an agent runs them, so a test that
+  depends on `AWS_PROFILE` gives the agent and the runner the same answer.
 - **On a public repository** the runner refuses to start with tools configured, unless
   `ALLOW_TOOLS_ON_PUBLIC_REPO=true`.
 - MCP servers at user scope load by themselves. Those in the project's `.mcp.json` must have been

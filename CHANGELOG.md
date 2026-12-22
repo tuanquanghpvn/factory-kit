@@ -18,11 +18,19 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
   session listens, so that Claude starts listening again.
 - Notifications also when an issue could not start or continue, and once when the loop starts nothing
   new (too many decisions waiting, a folder it cannot read).
+- **`CHECK_TIMEOUT` (900 seconds): a check that never ends is stopped.** It holds for each gate,
+  each verification command of a task contract and the run of the new tests without the change.
+  Before, one test that hung held its run, and the queue behind it, until someone noticed. Raise
+  it if a gate of yours needs more than 15 minutes.
 
 ### Changed
 
 - After updating, run `/factory:loop start` again in the sessions that run a loop.
-
+- **Tests that hang or cannot run no longer count as proof.** `prove-test.sh` read every failure
+  as "the tests fail without the change", also a test stopped half way or a test command that does
+  not exist. Now the first is `status=TIMEOUT` and goes back to the agent (`prove_timeout`), the
+  second is `status=ERROR` and is handed back. The same holds for the regression test of a bug
+  (`repro_timeout`, `repro_error`).
 - **Feature and bug issues start with a part for people.** An overview, an "At a glance" summary
   (done when, scope, tests; for a bug the expected and actual behavior) and what happens next come
   first; the blocks the factory reads, unchanged, are collapsed under "For the factory". Old
@@ -33,6 +41,18 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
   details are collapsed below.
 - `factory-feature` and `factory-bug` take `--overview TEXT` (optional, may span lines, refused
   if it holds a factory marker comment); `/factory:new` writes it.
+
+### Fixed
+
+- **An agent's gates give the same answer as the runner's when read-only tools are set up.** The
+  environment of the tools (`factory tools set-env AWS_PROFILE=...`) was also there when the agent
+  ran `gates.sh`, so a test that depends on it failed for the agent only, and the issue was
+  handed back as blocked. `gates.sh` now runs without it; the tools themselves keep it.
+- **A run no longer pays again for the runs before it.** Claude Code reports for a resumed session
+  all it has cost so far; the kit added that up as the cost of each call. A continued issue could
+  be handed back as `budget_exceeded` after a few turns, and `factory stats` and
+  `MAX_COST_PER_DAY` counted too much. Each call in `run.json` now has its own `cost_usd`, and
+  `session_cost_usd` for the session so far. Runs recorded before keep their numbers.
 
 ## 7.0.0 - 2026-12-19
 

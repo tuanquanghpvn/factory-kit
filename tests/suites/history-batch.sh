@@ -25,6 +25,16 @@ setup; factory-tools add-cli "aws logs tail" >/dev/null 2>&1; factory-tools add-
 run good
 check "exit 5, nothing claimed" '[ "$RC" -eq 5 ] && [ "$(labels_of 1)" = "factory:ready-to-implement" ] && ! remote_has factory/feat-1 && [ ! -e $WTD/feat-1 ]'
 
+echo "== read-only tools: their environment stays out of the gates an agent runs"
+setup; factory-tools set-env AWS_PROFILE=factory-readonly >/dev/null 2>&1
+echo "GATE_CMD_TEST='echo \"profile=[\${AWS_PROFILE-unset}]\"; node --test'" >> "$ST/config.conf"
+unset AWS_PROFILE; FAKE_RUN_GATES="$KIT_GATES" run good
+check "the session has the profile, its gates do not" 'grep -qx "AWS_PROFILE=factory-readonly" "$FAKE_CLAUDE_DIR/implementer-1.env" && grep -Fqx "profile=[unset]" "$FAKE_CLAUDE_DIR/implementer-1.gates" && grep -q "status=GREEN" "$FAKE_CLAUDE_DIR/implementer-1.gates"'
+setup; factory-tools set-env AWS_PROFILE=factory-readonly >/dev/null 2>&1
+echo "GATE_CMD_TEST='echo \"profile=[\${AWS_PROFILE-unset}]\"; node --test'" >> "$ST/config.conf"
+AWS_PROFILE=mine FAKE_RUN_GATES="$KIT_GATES" run good
+check "a value of your own is what the gates see, as in the runner's" 'grep -Fqx "profile=[mine]" "$FAKE_CLAUDE_DIR/implementer-1.gates" && grep -Fqx "profile=[mine]" "$(last_run_dir)/gates-1.log"'
+
 echo "== read-only tools on a public repository"
 setup; factory-tools add-cli "aws logs tail" >/dev/null 2>&1
 FAKE_GH_VISIBILITY=PUBLIC run good
@@ -54,7 +64,7 @@ gh issue edit 1 --remove-label factory:awaiting-review --add-label factory:ready
 git push -q origin --delete factory/feat-1 >/dev/null 2>&1; git branch -q -D factory/feat-1 2>/dev/null
 jq 'map(.state = "CLOSED")' "$FAKE_GH_DIR/prs.json" > "$W/p" && mv "$W/p" "$FAKE_GH_DIR/prs.json"   # as GitHub does when the branch goes
 rm -f "$FAKE_CLAUDE_DIR"/*.count
-FAKE_DENY="Bash(aws s3 ls)" run modify-test
+FAKE_SESSION=sess-two FAKE_DENY="Bash(aws s3 ls)" run modify-test   # a session of its own, as in real life
 RJ="$(last_run_dir)/run.json"
 check "check failures recorded by category" 'jq -e ".rounds[0].categories | index(\"existing_test_changed\")" "$RJ" >/dev/null && [ "$(jq -r ".rounds[1].checks" "$RJ")" = pass ]'
 # What happened next on GitHub: merged after a change request, you added a commit, then reverted.

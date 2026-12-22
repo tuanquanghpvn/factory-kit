@@ -141,6 +141,18 @@ setup
 run delete-test
 check "without the list, deleting an existing test is fed back" '[ "$(cat "$FAKE_CLAUDE_DIR/implementer.count")" -ge 2 ] && grep -q "test/add.test.js" "$FAKE_CLAUDE_DIR/implementer-2.prompt" && ! grep -q "except these" "$FAKE_CLAUDE_DIR/implementer-1.prompt"'
 
+echo "== a check that never ends is stopped after CHECK_TIMEOUT"
+setup; echo 'CHECK_TIMEOUT=10' >> "$ST/config.conf"; run spin-test
+check "prove-test stopped: TIMEOUT, not PROVEN, fixed in round 2" '[ "$RC" -eq 0 ] && jq -e ".rounds[0].categories == [\"prove_timeout\"] and (.rounds[0].proof | startswith(\"PROVE_TEST: status=TIMEOUT\")) and (.rounds[1].proof | startswith(\"PROVE_TEST: status=PROVEN\"))" "$(last_run_dir)/run.json" >/dev/null'
+check "the agent is told what hung" 'grep -q "never ended" "$FAKE_CLAUDE_DIR/implementer-2.prompt"'
+setup; echo 'TEST_FILES_CMD="no-such-test-runner"' >> "$ST/config.conf"; run good
+check "a test command that cannot run proves nothing: handed back" '[ "$RC" -eq 6 ] && [ "$(jq -r .reason_category "$(last_run_dir)/run.json")" = check:prove_error ]'
+setup; printf 'CHECK_TIMEOUT=2\nGATE_CMD_TEST="sleep 61; true"\n' >> "$ST/config.conf"; T0="$(date +%s)"; G="$("$KIT_SRC/gates.sh" full 2>&1)"; RC=$?
+check "a gate that hangs is RED and says why" '[ "$RC" -eq 1 ] && grep -q "status=RED.*failing=test " <<<"$G" && grep -q "stopped after 2 s (CHECK_TIMEOUT)" <<<"$G" && [ $(( $(date +%s) - T0 )) -lt 30 ]'
+check "nothing it started is left" '! pgrep -f "sleep 61" >/dev/null'
+setup; echo 'CHECK_TIMEOUT=soon' >> "$ST/config.conf"; G="$("$KIT_SRC/gates.sh" fast 2>&1)"
+check "a CHECK_TIMEOUT that is no number: the default, with a note" 'grep -q "CHECK_TIMEOUT must be" <<<"$G" && grep -q "status=GREEN" <<<"$G"'
+
 echo "== test that passes without the fix -> NOT_PROVEN, fixed in round 2"
 setup; run weak-test
 check "exit 0 after 2 rounds" '[ "$RC" -eq 0 ] && [ "$(cat "$FAKE_CLAUDE_DIR/implementer.count")" = 2 ]'

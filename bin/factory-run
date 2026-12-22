@@ -1358,7 +1358,7 @@ role_settings() { if judges "$1"; then echo verifier; else echo implementer; fi;
 # claude_read sets.
 claude_call() {
   claude_launch "$1" "$2" "$3" "${4:-}"
-  claude_read "$1" "$3"
+  claude_read "$1" "$3" "${4:-}"
 }
 
 # claude_launch ROLE PROMPT_FILE OUT_JSON [RESUME_SESSION] [STATUS_FILE] : runs Claude Code; its
@@ -1371,7 +1371,15 @@ claude_launch() {
   local envs=("FACTORY_RUN=1" "FACTORY_ROLE=$role" "FACTORY_WORKTREE=$WT" "FACTORY_BASE_SHA=$BASE_SHA"
               "FACTORY_CONTEXT_DIR=$CONTEXT_DIR" "FACTORY_LOCKED_FILES=$LOCKED_TESTS")
   case "$role" in implementer|fixer) envs+=("FACTORY_TEST_CHANGES=$FACTORY_TEST_CHANGE_PATHS") ;; esac
-  while IFS= read -r kv; do [ -n "$kv" ] && envs+=("$kv"); done < <(tools_env_lines)
+  # The tools' environment is for the tools: gates.sh undoes it, so that the agent's gates see
+  # what the runner's see (its names, and the runner's own values of them).
+  local key keys=""
+  while IFS= read -r kv; do
+    [ -n "$kv" ] || continue
+    key="${kv%%=*}"; keys="$keys $key"; envs+=("$kv")
+    [ -z "${!key+x}" ] || envs+=("FACTORY_OUTER_$key=${!key}")
+  done < <(tools_env_lines)
+  envs+=("FACTORY_TOOLS_ENV=$keys")
   # stream-json keeps every event (each tool call and its result), not only the
   # final answer: the full transcript stays with the run for later review.
   set -- -p --output-format stream-json --verbose --permission-mode dontAsk --settings "$RUN_DIR/$(role_settings "$role")-settings.json"
@@ -1384,11 +1392,21 @@ claude_launch() {
   (cd "$WT" && env "${envs[@]}" "${cmd[@]}" "$@" < "$prompt" > "${out%.json}.stream.jsonl" 2> "$out.err") || true
 }
 
-# claude_read ROLE OUT_JSON : what that call gave -> OUT_JSON, run.json, RESULT, SESSION_ID,
-# CALL_OK. Before the budget check may hand back, also what a working agent's reply gives:
+# session_cost_before SESSION : what Claude Code had reported for that session by the end of its
+# last call, in this run or an earlier one of this repository; 0 when there is none.
+session_cost_before() {
+  local files=() f
+  while IFS= read -r f; do files+=("$f"); done < <(grep -lF -- "$1" "$ST"/runs/*/run.json 2>/dev/null)
+  [ "${#files[@]}" -gt 0 ] || { echo 0; return 0; }
+  # Before session_cost_usd was recorded, cost_usd was what the session had cost.
+  jq -s --arg s "$1" '[.[].claude.calls[]? | select(.session == $s) | (.session_cost_usd // .cost_usd // 0)] | max // 0' "${files[@]}" 2>/dev/null || echo 0
+}
+
+# claude_read ROLE OUT_JSON [RESUMED_SESSION] : what that call gave -> OUT_JSON, run.json,
+# RESULT, SESSION_ID, CALL_OK. Before the budget check may hand back, also what a working agent's reply gives:
 # SESSION, its answers to the reviewers, and FEEDBACK is cleared, which it has dealt with.
 claude_read() {
-  local role="$1" out="$2" stream="${2%.json}.stream.jsonl" model
+  local role="$1" out="$2" stream="${2%.json}.stream.jsonl" model total=0 cost=0 before=0
   model="$(role_model "$role")"
   # The final "result" event has the same shape as --output-format json.
   jq -R -c 'fromjson? | select(type == "object" and .type == "result")' "$stream" 2>/dev/null | tail -n 1 > "$out"
@@ -1397,7 +1415,12 @@ claude_read() {
     RESULT="$(jq -r '.result // empty' "$out")"
     SESSION_ID="$(jq -r '.session_id // empty' "$out")"
     [ "$(jq -r '.is_error // false' "$out")" = false ] && [ -n "$RESULT" ] && CALL_OK=1
-    log "  done: $(jq -r '"\(.subtype // "?") turns=\(.num_turns // "?") cost=$\(.total_cost_usd // "?") permission_denials=\(.permission_denials // [] | length)"' "$out")"
+    # total_cost_usd of a resumed session is all it has cost, earlier runs included: this call
+    # cost the rest. A total below the earlier one is a count that started again.
+    total="$(jq '.total_cost_usd // 0' "$out")"
+    [ -z "${3:-}" ] || before="$(session_cost_before "$SESSION_ID")"
+    cost="$(jq -n --argjson t "$total" --argjson b "$before" 'if $t >= $b then (($t - $b) * 1000000 | round / 1000000) else $t end')"
+    log "  done: $(jq -r --arg c "$cost" '"\(.subtype // "?") turns=\(.num_turns // "?") cost=$\($c) permission_denials=\(.permission_denials // [] | length)"' "$out")"
     [ "$(jq -r '.permission_denials // [] | length' "$out")" -eq 0 ] \
       || log "  denied tool calls (if legitimate: copy $KIT/settings/$(role_settings "$role").json to $ST/settings/ and widen it, or grant a read-only tool with factory-tools): $(jq -c '[.permission_denials[]? | .tool_name] | unique' "$out")"
     [ "$CALL_OK" -eq 1 ] || [ "$(jq -r '.is_error // false' "$out")" = false ] \
@@ -1414,14 +1437,14 @@ claude_read() {
     take_answers
   fi
   # Account for the call in run.json: cost, turns, denied tools, per call.
-  local cost=0 turns=0 denied='[]'
+  local turns=0 denied='[]'
   if [ -s "$out" ]; then
-    cost="$(jq '.total_cost_usd // 0' "$out")"; turns="$(jq '.num_turns // 0' "$out")"
+    turns="$(jq '.num_turns // 0' "$out")"
     denied="$(jq -c '[.permission_denials[]? | (.tool_name // "?")]' "$out")"
   fi
   rj --arg role "$role" --arg sid "$SESSION_ID" --arg file "$(basename "$stream").gz" --argjson ok "$CALL_OK" \
-     --argjson cost "$cost" --argjson turns "$turns" --argjson den "$denied" --arg model "${model:-default}" \
-     '.claude.calls += [{role: $role, session: $sid, ok: ($ok == 1), model: $model, cost_usd: $cost, turns: $turns, denied: $den, transcript: $file}]
+     --argjson cost "$cost" --argjson total "$total" --argjson turns "$turns" --argjson den "$denied" --arg model "${model:-default}" \
+     '.claude.calls += [{role: $role, session: $sid, ok: ($ok == 1), model: $model, cost_usd: $cost, session_cost_usd: $total, turns: $turns, denied: $den, transcript: $file}]
       | .claude.cost_usd += $cost | .claude.turns += $turns | .claude.denied = ((.claude.denied + $den) | unique)'
   judges "$role" || check_run_budget "$role"   # what a judge says is read first
 }
@@ -1640,8 +1663,9 @@ contract_verify() {
     [ -n "$c" ] || continue
     n=$((n + 1))
     printf '\n=== verification %s: %s ===\n' "$n" "$c" >> "$log"
-    rc=0; (cd "$WT" && CI=1 bash -c "$c") >> "$log" 2>&1 || rc=$?
+    rc=0; (cd "$WT" && check_limited env CI=1 bash -c "$c") >> "$log" 2>&1 || rc=$?
     if [ "$rc" -eq 0 ]; then passed=$((passed + 1)); printf 'PASS (exit 0)\n' >> "$log"
+    elif [ "$rc" -eq 124 ]; then failed="$failed"$'\n'"- \`$c\` did not end within $CHECK_TIMEOUT s and was stopped"; printf 'FAIL (stopped after %s s)\n' "$CHECK_TIMEOUT" >> "$log"
     else failed="$failed"$'\n'"- \`$c\` exited $rc"; printf 'FAIL (exit %s)\n' "$rc" >> "$log"; fi
   done < <(jq -r '.verification[]' "$RUN_DIR/contract.json")
   # Verification may build or write caches: leave the worktree as the agent committed it.
@@ -1762,6 +1786,11 @@ $(tail -n 60 "$RUN_DIR/gates-$round.log")
 \`\`\`
 $(tail -n 30 "$RUN_DIR/prove-$round.log")
 \`\`\`" ;;
+      *status=TIMEOUT*)
+        fix prove_timeout "With every non-test change reverted, the tests never ended (stopped after $CHECK_TIMEOUT s). A test must fail there, not hang. Look for a loop that waits for something only the change does, such as \`while (!called) await Promise.resolve()\`: the test runner's own time limit cannot stop it. Give every such wait a limit, then fail. If the test that hangs is one you may not change, stop and report it as blocked. Output:
+\`\`\`
+$(tail -n 30 "$RUN_DIR/prove-$round.log")
+\`\`\`" ;;
       *) fatal prove_error "prove-test.sh failed: \`${PROOF_LINE:-no result}\`. See $RUN_DIR/prove-$round.log." ;;
     esac
   else
@@ -1780,7 +1809,7 @@ repro_run() {
   set -- $TEST_FILES_CMD
   set +f
   while IFS= read -r t; do [ -n "$t" ] && set -- "$@" "$t"; done <<<"$REG_TESTS"
-  (cd "$WT" && CI=1 "$@")
+  (cd "$WT" && check_limited env CI=1 "$@")
 }
 
 # investigate_checks ROUND : the deterministic gate after a bug investigation.
@@ -1851,6 +1880,12 @@ $(tail -n 40 "$RUN_DIR/gates-$round.log")
   if [ "$rc" -eq 0 ]; then
     REPRO_LINE="REPRODUCE: status=PASSES_ON_UNFIXED_CODE tests=$(printf '%s\n' "$REG_TESTS" | grep -c .)"
     fix repro_passes_unfixed "The regression test passes on the unfixed code, so it does not reproduce the bug. Make it assert the expected behavior from the bug report."
+  elif [ "$rc" -eq 124 ]; then
+    REPRO_LINE="REPRODUCE: status=TIMEOUT tests=$(printf '%s\n' "$REG_TESTS" | grep -c .)"
+    fix repro_timeout "The regression test never ended on the unfixed code (stopped after $CHECK_TIMEOUT s). It must fail on its assertion, not hang: give every wait in it a limit, then fail."
+  elif [ "$rc" -eq 126 ] || [ "$rc" -eq 127 ]; then
+    REPRO_LINE="REPRODUCE: status=ERROR exit=$rc"
+    fatal repro_error "The test command could not run (exit $rc): \`$TEST_FILES_CMD\`. This is a setup problem (\`TEST_FILES_CMD\`), not the agent's. See $RUN_DIR/repro-$round.log."
   else
     REPRO_LINE="REPRODUCE: status=FAILS_ON_UNFIXED_CODE tests=$(printf '%s\n' "$REG_TESTS" | grep -c .)"
   fi

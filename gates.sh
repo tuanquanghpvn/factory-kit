@@ -19,6 +19,14 @@ set -uo pipefail
 LEVEL="${1:-full}"
 case "$LEVEL" in fast|full) ;; *) echo "usage: gates.sh [fast|full]" >&2; exit 2 ;; esac
 
+# In an agent's session: without the environment of its read-only tools (factory-tools set-env).
+# A test that depends on, say, AWS_PROFILE would fail there and pass in the runner's gates.
+for key in ${FACTORY_TOOLS_ENV:-}; do
+  case "$key" in [!A-Za-z_]*|*[!A-Za-z0-9_]*) continue ;; esac
+  outer="FACTORY_OUTER_$key"
+  if [ -n "${!outer+x}" ]; then export "$key=${!outer}"; else unset "$key"; fi
+done
+
 KIT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/common.sh
 . "$KIT/lib/common.sh"
@@ -46,10 +54,13 @@ required() {
 }
 
 run_gate() { # name, command string
+  local rc=0
   printf '\n=== gate: %s  (%s) ===\n' "$1" "$2"
-  if bash -c "$2"; then
+  check_limited bash -c "$2" || rc=$?
+  if [ "$rc" -eq 0 ]; then
     printf 'PASS  %s\n' "$1"; PASSED=$((PASSED + 1))
   else
+    [ "$rc" -ne 124 ] || printf '%s did not end: stopped after %s s (CHECK_TIMEOUT)\n' "$1" "$CHECK_TIMEOUT"
     printf 'FAIL  %s\n' "$1"; FAILED=$((FAILED + 1)); FAILING="${FAILING}${FAILING:+,}$1"
   fi
 }
