@@ -19,6 +19,14 @@ set -uo pipefail
 LEVEL="${1:-full}"
 case "$LEVEL" in fast|full) ;; *) echo "usage: gates.sh [fast|full]" >&2; exit 2 ;; esac
 
+# In an agent's session: without the environment of its read-only tools (factory-tools set-env).
+# A test that depends on, say, AWS_PROFILE would fail there and pass in the runner's gates.
+for key in ${FACTORY_TOOLS_ENV:-}; do
+  case "$key" in [!A-Za-z_]*|*[!A-Za-z0-9_]*) continue ;; esac
+  outer="FACTORY_OUTER_$key"
+  if [ -n "${!outer+x}" ]; then export "$key=${!outer}"; else unset "$key"; fi
+done
+
 KIT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/common.sh
 . "$KIT/lib/common.sh"

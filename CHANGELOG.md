@@ -34,6 +34,10 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 
 ### Fixed
 
+- **An agent's gates give the same answer as the runner's when read-only tools are set up.** The
+  environment of the tools (`factory tools set-env AWS_PROFILE=...`) was also there when the agent
+  ran `gates.sh`, so a test that depends on it failed for the agent only, and the issue was
+  handed back as blocked. `gates.sh` now runs without it; the tools themselves keep it.
 - **A run no longer pays again for the runs before it.** Claude Code reports for a resumed session
   all it has cost so far; the kit added that up as the cost of each call. A continued issue could
   be handed back as `budget_exceeded` after a few turns, and `factory stats` and

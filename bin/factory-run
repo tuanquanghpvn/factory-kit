@@ -1368,7 +1368,15 @@ claude_launch() {
   local envs=("FACTORY_RUN=1" "FACTORY_ROLE=$role" "FACTORY_WORKTREE=$WT" "FACTORY_BASE_SHA=$BASE_SHA"
               "FACTORY_CONTEXT_DIR=$CONTEXT_DIR" "FACTORY_LOCKED_FILES=$LOCKED_TESTS")
   case "$role" in implementer|fixer) envs+=("FACTORY_TEST_CHANGES=$FACTORY_TEST_CHANGE_PATHS") ;; esac
-  while IFS= read -r kv; do [ -n "$kv" ] && envs+=("$kv"); done < <(tools_env_lines)
+  # The tools' environment is for the tools: gates.sh undoes it, so that the agent's gates see
+  # what the runner's see (its names, and the runner's own values of them).
+  local key keys=""
+  while IFS= read -r kv; do
+    [ -n "$kv" ] || continue
+    key="${kv%%=*}"; keys="$keys $key"; envs+=("$kv")
+    [ -z "${!key+x}" ] || envs+=("FACTORY_OUTER_$key=${!key}")
+  done < <(tools_env_lines)
+  envs+=("FACTORY_TOOLS_ENV=$keys")
   # stream-json keeps every event (each tool call and its result), not only the
   # final answer: the full transcript stays with the run for later review.
   set -- -p --output-format stream-json --verbose --permission-mode dontAsk --settings "$RUN_DIR/$(role_settings "$role")-settings.json"
