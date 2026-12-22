@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# factory-telegram - get the factory's news on Telegram: set it up, test it, or turn it off.
+#
+#   factory telegram setup    connects a Telegram bot of yours to this machine. In Telegram, send
+#                             /newbot to @BotFather first: it gives you the bot's token. This asks
+#                             for the token (not shown), then prints a link where you press Start
+#   factory telegram test     sends a test message
+#   factory telegram off      forgets the bot and the chat
+#
+# Every repository on this machine then sends its news there: titles and links, never the text of
+# a question. No Claude session has to be open. Use a bot of its own: another program that reads
+# the same bot's messages would take the Start away.
+# State: ~/.factory-hub/telegram.conf (token and chat, readable by you only).
+
+set -euo pipefail
+SELF="$0"
+while [ -L "$SELF" ]; do
+  LINK="$(readlink "$SELF")"
+  case "$LINK" in /*) SELF="$LINK" ;; *) SELF="$(dirname "$SELF")/$LINK" ;; esac
+done
+KIT="$(cd "$(dirname "$SELF")/.." && pwd)"
+# shellcheck source=../lib/common.sh
+. "$KIT/lib/common.sh"
+load_config
+require_cmd jq curl
+CONF="$HUB_DIR/telegram.conf"
+
+case "${1:-}" in
+  setup)
+    [ ! -t 0 ] || printf 'Bot token from @BotFather (not shown while you paste it): ' >&2
+    IFS= read -rs TOKEN || [ -n "$TOKEN" ] || die "no token given"
+    [ ! -t 0 ] || echo >&2
+    TOKEN="$(printf '%s' "$TOKEN" | tr -d '[:space:]')"
+    [[ "$TOKEN" =~ ^[0-9]+:[A-Za-z0-9_-]{30,}$ ]] || die "that is not a bot token (it looks like 123456789:AA...)"
+    ME="$(telegram_api "$TOKEN" getMe 15 <<<'{}')" || die "could not reach Telegram"
+    BOT="$(jq -r 'select(.ok == true) | .result.username // empty' <<<"$ME" 2>/dev/null)" || BOT=""
+    [ -n "$BOT" ] || die "Telegram does not accept this token"
+    # Anyone can write to a bot. Only the chat that sends this code is yours.
+    CODE="$(od -An -N12 -tx1 /dev/urandom | tr -d ' \n')"
+    echo "Open this link and press Start: https://t.me/$BOT?start=$CODE"
+    CHAT=""; OFFSET=0; END=$(( $(date +%s) + ${FACTORY_TELEGRAM_WAIT:-300} ))
+    while [ -z "$CHAT" ]; do
+      [ "$(date +%s)" -lt "$END" ] || die "nobody pressed Start in time; run it again"
+      U="$(telegram_api "$TOKEN" getUpdates 30 <<<"{\"offset\": $OFFSET, \"timeout\": 20, \"allowed_updates\": [\"message\"]}")" || { sleep 2; continue; }
+      if ! jq -e '.ok == true' >/dev/null 2>&1 <<<"$U"; then
+        [ "$(jq -r '.error_code // empty' <<<"$U" 2>/dev/null)" != 409 ] || die "another program uses this bot: make a new one with @BotFather"
+        sleep 2; continue
+      fi
+      CHAT="$(jq -r --arg s "/start $CODE" '[.result[].message | select(.text == $s and .chat.type == "private") | .chat.id][0] // empty' <<<"$U")"
+      OFFSET="$(jq -r --argjson o "$OFFSET" '[.result[].update_id + 1, $o] | max' <<<"$U")"
+    done
+    mkdir -p "$HUB_DIR"
+    (umask 077; printf '%s\n%s\n' "$TOKEN" "$CHAT" > "$CONF.tmp")
+    mv -f "$CONF.tmp" "$CONF"
+    telegram_send_now "Factory: connected" "News from this machine comes here." || die "connected, but the test message did not arrive: $(fcmd factory-telegram) test"
+    echo "Connected. A test message is on its way." ;;
+  test)
+    [ -f "$CONF" ] || die "Telegram is not set up: $(fcmd factory-telegram) setup"
+    telegram_send_now "Factory: test" "Telegram works." || die "Telegram did not take the message. Set it up again: $(fcmd factory-telegram) setup"
+    echo "Sent." ;;
+  off) rm -f "$CONF"; echo "Telegram is off on this machine." ;;
+  -h|--help|help|"") sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *) die "unknown command: $1 (setup, test, off)" ;;
+esac

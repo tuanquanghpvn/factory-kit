@@ -477,7 +477,7 @@ __worker)
     n_all="$(wc -l < "$B/results.jsonl" | tr -d ' ')"
     n_ok="$(jq -s 'map(select(.outcome == "pr_opened" or .outcome == "pr_updated" or .outcome == "root_cause_posted")) | length' "$B/results.jsonl")"
     wlog "batch done: $n_all issue(s), $n_ok PR(s) or root cause(s)"
-    notify "Factory batch done" "$n_all issue(s): $n_ok PR(s) or root cause(s) ready for you"
+    NEWS_OFF=1 notify "Factory batch done" "$n_all issue(s): $n_ok PR(s) or root cause(s) ready for you"
   }
   trap finish EXIT
   trap 'wlog "worker stopped by signal"; exit 143' TERM INT

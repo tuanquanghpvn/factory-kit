@@ -6,7 +6,22 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 
 ## Unreleased
 
+### Added
+
+- **The session that runs the loop tells what happens, by itself:** an issue started, a PR or a root
+  cause is ready, an issue needs you, the loop is held back. No more `/factory:status` to find out.
+- **`/factory:loop monitor`** shows the same news in any other session, starting with what you missed
+  while no session was open.
+- **Telegram:** `factory telegram setup` in a terminal connects a bot of yours; every repository on the
+  machine then sends its news there, also while no session is open.
+- `factory loop wait --news` (JSON) and `factory loop run --session`, which ends when news waits and no
+  session listens, so that Claude starts listening again.
+- Notifications also when an issue could not start or continue, and once when the loop starts nothing
+  new (too many decisions waiting, a folder it cannot read).
+
 ### Changed
+
+- After updating, run `/factory:loop start` again in the sessions that run a loop.
 
 - **Feature and bug issues start with a part for people.** An overview, an "At a glance" summary
   (done when, scope, tests; for a bug the expected and actual behavior) and what happens next come

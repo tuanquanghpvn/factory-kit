@@ -726,6 +726,7 @@ scrub_secrets() {
     $n += s/\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36,}\b/[REDACTED TOKEN]/g;
     $n += s/\bgithub_pat_[A-Za-z0-9_]{20,}/[REDACTED TOKEN]/g;
     $n += s/\bxox[abprs]-[A-Za-z0-9-]{10,}/[REDACTED TOKEN]/g;
+    $n += s/\b[0-9]{8,12}:[A-Za-z0-9_-]{35}\b/[REDACTED TOKEN]/g;
     $n += s/\bsk-(?:ant-)?[A-Za-z0-9_-]{20,}/[REDACTED TOKEN]/g;
     $n += s/\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/[REDACTED JWT]/g;
     $n += s/\b(Bearer|Basic)\s+[A-Za-z0-9._~+\/-]{16,}=*/$1 [REDACTED]/g;
@@ -1025,7 +1026,72 @@ word_in_list() { # $1 word, $2 space-separated list
   return 1
 }
 
-notify() { # $1 title $2 message [$3 link]
+# --- News -----------------------------------------------------------------------
+# What the sessions that listen (factory loop wait --news) tell the human. <data>/news.jsonl gets
+# one line for each piece of news and is never rewritten: the number of a line is its id.
+# <data>/news-told holds the last id that a session told.
+news_count() { local n=0; [ ! -f "$1/news.jsonl" ] || n="$(wc -l < "$1/news.jsonl" | tr -d ' ')"; echo "$n"; } # DATA
+news_told() { # DATA ; from the start again when the file was removed
+  local n; n="$(cat "$1/news-told" 2>/dev/null)" || n=0
+  case "$n" in ''|*[!0-9]*) n=0 ;; esac
+  [ "$n" -le "$(news_count "$1")" ] || n=0
+  echo "$n"
+}
+news_mark_told() { # DATA ID : never backwards, since several sessions can listen
+  [ "$2" -gt "$(news_told "$1")" ] && [ "$2" -le "$(news_count "$1")" ] || return 0
+  printf '%s\n' "$2" > "$1/news-told"
+}
+news_after() { # DATA ID : JSON array; a last line that is still being written is left out
+  [ -f "$1/news.jsonl" ] || { echo '[]'; return 0; }
+  jq -R -s -c --argjson after "$2" 'split("\n")[:-1] | to_entries | map(select(.key >= $after)
+    | (.key + 1) as $id | .value | (fromjson? // empty) | {id: $id} + .)' "$1/news.jsonl"
+}
+# news_add KIND TITLE MESSAGE [LINK] : for this repository; with NEWS_SCOPE=all also for every
+# other one where the loop is on. Never stops a run.
+news_add() {
+  local line dirs="$FACTORY_STATE_DIR" key co d
+  line="$(jq -n -c --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg k "$1" --arg t "$(printf '%s' "$2" | scrub_secrets)" \
+      --arg m "$(printf '%s' "$3" | scrub_secrets)" --arg l "${4:-}" '
+    def clean: explode | map(if . < 32 or (. >= 127 and . <= 159) then 32 else . end) | implode;
+    {at: $at, kind: $k, title: ($t | clean), message: ($m | clean), link: (if $l == "" then null else ($l | clean) end)}')" || return 0
+  if [ "${NEWS_SCOPE:-}" = all ]; then
+    while IFS="$(printf '\t')" read -r key co; do
+      d="$HUB_DIR/repos/$key"
+      if [ "$d" != "$FACTORY_STATE_DIR" ] && loops_in "$key"; then dirs="$dirs
+$d"; fi
+    done < <(hub_repos)
+  fi
+  while IFS= read -r d; do
+    [ -n "$d" ] && [ -d "$d" ] || continue
+    printf '%s\n' "$line" >> "$d/news.jsonl" || true
+  done <<<"$dirs"
+}
+# news_started TITLE MESSAGE [LINK] : work began. Only for the sessions, and Telegram without a sound.
+news_started() { news_add started "$@"; telegram_send "$1" "$2" "${3:-}" quiet; }
+
+# Telegram, set up by factory telegram setup: <hub>/telegram.conf holds the bot's token and the
+# chat, a line each, for this user only.
+# telegram_api TOKEN METHOD SECONDS < JSON : the token stays out of curl's arguments, which every
+# user of the machine can see.
+telegram_api() {
+  curl -sS -m "$3" -H 'Content-Type: application/json' --data-binary @- \
+    --config <(printf 'url = "https://api.telegram.org/bot%s/%s"\n' "$1" "$2") 2>/dev/null
+}
+# telegram_send TITLE MESSAGE [LINK] [quiet] : 1 when it was not delivered and Telegram is set up.
+telegram_send_now() {
+  local token chat
+  token="$(sed -n 1p "$HUB_DIR/telegram.conf")"; chat="$(sed -n 2p "$HUB_DIR/telegram.conf")"
+  jq -n --arg c "$chat" --arg t "$(printf '%s\n%s' "$1" "$2" | scrub_secrets)" --arg r "${FACTORY_REPO_KEY/__//}" --arg l "${3:-}" --arg q "${4:-}" \
+      '{chat_id: $c, text: ([$t, $r, $l] | map(select(. != "")) | join("\n") | .[:4000]), disable_notification: ($q == "quiet")}' \
+    | telegram_api "$token" sendMessage 10 | jq -e '.ok == true' >/dev/null 2>&1
+}
+telegram_send() {
+  [ -f "$HUB_DIR/telegram.conf" ] && command -v curl >/dev/null 2>&1 || return 0
+  telegram_send_now "$@" || true
+}
+
+notify() { # $1 title $2 message [$3 link] ; NEWS_OFF=1: not for the sessions and Telegram
+  if [ -z "${NEWS_OFF:-}" ]; then news_add news "$@"; telegram_send "$@"; fi
   notify_webhook "$@"
   [ "${NOTIFY:-true}" = true ] || return 0
   command -v osascript >/dev/null 2>&1 || return 0
@@ -1220,6 +1286,25 @@ loops_in() {
 # <data>/loop-runner/: pid, and info (since when, seconds between checks, its folder).
 loop_runner() { # DATA : its pid, or 1 when none runs
   local p; p="$(cat "$1/loop-runner/pid" 2>/dev/null)" && [ -n "$p" ] && pid_running "$p" && printf '%s\n' "$p"
+}
+
+# loop_listening DATA : whether a session waits for the news of a repository (<data>/listeners/PID).
+loop_listening() {
+  local f
+  for f in "$1"/listeners/*; do
+    [ -f "$f" ] || continue
+    if pid_running "${f##*/}"; then return 0; fi
+    rm -f "$f"
+  done
+  return 1
+}
+
+# active_in DATA : how many batches and code reviews run in one repository's data folder.
+active_in() {
+  local st="$1" n=0 p
+  if [ -f "$st/batch/worker.lock/pid" ] && pid_running "$(cat "$st/batch/worker.lock/pid")"; then n=$((n + 1)); fi
+  for p in "$st"/reviews/active/*/pid; do [ -f "$p" ] && pid_running "$(cat "$p")" && n=$((n + 1)); done
+  printf '%s\n' "$n"
 }
 
 # spent_last_day : US dollars of Claude calls by runs and code reviews that started in the
