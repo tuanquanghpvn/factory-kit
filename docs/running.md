@@ -91,6 +91,10 @@ and your [answer](#when-an-issue-needs-you-answering) can allow it.
 **The templates** (`templates/issue-feature.md`, `issue-bug.md`, `bug-report.md`) decide the layout,
 and a repository can [override](configuration.md#per-repository-overrides) them. `{{HANDOFF}}`,
 `{{SPEC}}` and `{{PLAN}}`, or `{{BUG_REPORT}}`, must each stay once on a line of their own.
+`{{OVERVIEW}}` and `{{AT_A_GLANCE}}` are optional: the scripts fill them in, and they are outside
+the hash. A new issue has two parts: the top is for people (the overview given with `--overview`,
+an "At a glance" summary, and what happens next), and under "For the factory" the marked blocks the
+factory reads, collapsed in one `<details>`. Old issues and old override templates keep working.
 
 ## From a Claude session: `/factory:run`
 

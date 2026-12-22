@@ -124,6 +124,7 @@ Copy into the task list:
 4. **Draft the handoff fields**, then show them to the human in one message:
    - `title`: short and imperative, what a reviewer sees in the PR list. The PR gets a
      `feat:` prefix automatically.
+   - `overview`: 2-4 plain English sentences on what the issue is and why, for a reader who has not seen the spec. Do not repeat done_when, scope or tests: "At a glance" shows those. It is printed as written at the top of the issue, and it may not hold a factory marker comment.
    - `done_when`: by default the contract's acceptance criteria (leave `--done-when` out).
      Give a shorter ONE line only if the human wants it; it must still name the test file
      or command and the observable result. If the acceptance criteria are not checkable,
@@ -153,8 +154,12 @@ Copy into the task list:
    ```bash
    factory-feature --spec <spec> --plan <plan> --title "<title>" \
      --contract docs/plans/<workstream>.md#<id> --gate <gate> --execution <execution> \
-     [--done-when "<done_when>"] [--no-test] [--test-change "<path>: <reason>" ...] [--hold]
+     --overview "$(cat <<'OVERVIEW'
+   <overview>
+   OVERVIEW
+   )" [--done-when "<done_when>"] [--no-test] [--test-change "<path>: <reason>" ...] [--hold]
    ```
+   The heredoc is single-quoted so backticks and `$` in the overview reach the issue unchanged.
    The issue carries the contract, pinned by its hash with the spec and plan: the factory
    builds from the issue, so it does not wait for the plan document to be committed.
    Add `--hold` if the human wants the issue created but not queued yet.

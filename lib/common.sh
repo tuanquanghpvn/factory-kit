@@ -557,6 +557,98 @@ test_changes_block() {
   printf '%s\n' "$TESTS_END"
 }
 
+# tests_for_people ENTRY... : the human line(s) for "PATH: REASON" entries.
+tests_for_people() {
+  if [ $# -eq 0 ]; then
+    printf '**Existing tests that may change:** none; every existing test stays locked.\n'
+    return 0
+  fi
+  local e
+  printf '**Existing tests that may change:**\n\n'
+  for e in "$@"; do printf -- '- `%s`: %s\n' "${e%%: *}" "${e#*: }"; done
+}
+
+# md_section NAME < markdown : the body of the first heading (level 2 or deeper) whose
+# text equals NAME, ignoring case; it ends at the next heading of the same or a higher
+# level. Lines inside a code fence never start or end a section. The body is trimmed;
+# a body of only <!-- ... --> lines counts as empty. Exit 0 when the body is not empty.
+md_section() {
+  tr -d '\r' | awk -v name="$1" '
+    BEGIN { want = tolower(name); gsub(/^[ \t]+|[ \t]+$/, "", want) }
+    {
+      line = $0; sub(/^[ \t]+/, "", line)
+      if (match(line, /^(```+|~~~+)/)) {
+        ch = substr(line, 1, 1); len = RLENGTH
+        if (!fence) { fence = 1; fch = ch; flen = len; if (on) body[++n] = $0; next }
+        if (ch == fch && len >= flen && substr(line, len + 1) ~ /^[ \t]*$/) { fence = 0; if (on) body[++n] = $0; next }
+      }
+    }
+    !fence && /^#+[ \t]/ {
+      lvl = 0; t = $0
+      while (substr(t, 1, 1) == "#") { lvl++; t = substr(t, 2) }
+      gsub(/^[ \t]+|[ \t]+$/, "", t); t = tolower(t)
+      if (on && lvl <= sec) { on = 0; done = 1 }
+      if (!on && !done && lvl >= 2 && t == want) { on = 1; sec = lvl; next }
+    }
+    on { body[++n] = $0 }
+    END {
+      s = 1; while (s <= n && body[s] ~ /^[[:space:]]*$/) s++
+      e = n; while (e >= s && body[e] ~ /^[[:space:]]*$/) e--
+      real = 0
+      for (i = s; i <= e; i++) if (body[i] !~ /^[[:space:]]*<!--.*-->[[:space:]]*$/ && body[i] !~ /^[[:space:]]*$/) real = 1
+      if (!real) exit 1
+      for (i = s; i <= e; i++) print body[i]
+    }'
+}
+
+# strip_marker_lines < text : the text without lines holding a factory marker comment.
+strip_marker_lines() {
+  grep -Fv -e '<!-- factory-' -e '<!-- /factory-' || true
+}
+
+# refuse_marker_text WHAT TEXT : dies when TEXT holds a factory marker comment.
+refuse_marker_text() {
+  case "$2" in
+    *'<!-- factory-'*|*'<!-- /factory-'*) die "$1 contains a factory marker comment; remove it first" ;;
+  esac
+}
+
+# details_block SUMMARY < body : a collapsed block; the empty lines keep markdown inside it working.
+details_block() {
+  printf '<details><summary>%s</summary>\n\n' "$1"
+  cat
+  printf '\n</details>\n'
+}
+
+# handback_headline REASON : the reason when its first paragraph is one short plain line,
+# else a fixed sentence (the full reason follows below the headline).
+handback_headline() {
+  local first
+  first="$(printf '%s\n' "$1" | tr -d '\r' | awk 'NF { started = 1 } started { if (!NF) exit; print }')"
+  # Only a one-line paragraph is trimmed; a longer one falls back below.
+  case "$first" in *$'\n'*) ;; *) first="$(printf '%s' "$first" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')" ;; esac
+  case "$first" in
+    ''|*$'\n'*|*'```'*|-*|'#'*|'|'*|'>'*|*:) first='' ;;
+  esac
+  if [ -n "$first" ] && [ "${#first}" -le 300 ]; then
+    printf '%s\n' "$first"
+  else
+    printf 'It stopped and needs you; the reason is below.\n'
+  fi
+}
+
+# rootcause_summary < report : the parts of a root cause report a person decides on, in
+# order, each under a bold label; empty sections are left out. Exit 1 without a root cause.
+rootcause_summary() {
+  local report body label
+  report="$(cat)"
+  md_section "Root cause" <<<"$report" >/dev/null || return 1
+  for label in "Root cause" "Proposed fix" "Files to change" "Open questions"; do
+    body="$(md_section "$label" <<<"$report")" || continue
+    printf '**%s**\n%s\n\n' "$label" "$body"
+  done
+}
+
 # add_test_changes BODY SECTION : the tests section goes where the template has
 # {{TESTS}} (already filled); a template without it gets the section at the end.
 add_test_changes() {
@@ -797,7 +889,7 @@ fill_template() {
 finish_issue_body() {
   local hash size
   hash="$(content_hash_of_body "$2" "$1")"
-  awk -v h="$hash" '!done && $0 == "content_sha256: PENDING" { print "content_sha256: " h; done = 1; next } { print }' \
+  awk -v h="$hash" -v hb="$HANDOFF_BEGIN" '$0 == hb { seen = 1 } seen && !done && $0 == "content_sha256: PENDING" { print "content_sha256: " h; done = 1; next } { print }' \
     "$1" > "$1.tmp" && mv "$1.tmp" "$1"
   size="$(wc -c < "$1" | tr -d ' ')"
   [ "$size" -le 65000 ] || die "issue body is $size bytes; GitHub allows 65536. Split the work into smaller issues."

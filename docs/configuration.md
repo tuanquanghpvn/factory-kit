@@ -307,6 +307,8 @@ reviewers/codex.sh              # another way to call Codex as reviewer
 settings/implementer.json       # a wider allowlist, e.g. Bash(make:*)
 ```
 
+In the two issue templates, `{{OVERVIEW}}` and `{{AT_A_GLANCE}}` are optional: the scripts fill them in, outside the hash.
+
 Overrides survive plugin updates. After an update, compare them with the new kit files
 (`diff -u <kit>/prompts/feature-implement.md <data>/prompts/feature-implement.md`): an
 override replaces the whole file, so it does not pick up the kit's improvements.

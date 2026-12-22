@@ -7,7 +7,7 @@
 echo "== bug: investigate -> root cause posted -> waits for your approval"
 setup; make_bug 7
 check "bug issue queued with the bug kind" '[ "$(labels_of 2)" = "factory:ready-to-implement" ] && [ "$(kind_of 2)" = "factory:bug" ]'
-check "handoff says kind: bug and names the origin" 'jq -r ".[1].body" "$FAKE_GH_DIR/issues.json" | grep -qx "kind: bug" && jq -r ".[1].body" "$FAKE_GH_DIR/issues.json" | grep -q "Originally reported in\*\* | #7 |"'
+check "handoff says kind: bug and names the origin" 'jq -r ".[1].body" "$FAKE_GH_DIR/issues.json" | grep -qx "kind: bug" && jq -r ".[1].body" "$FAKE_GH_DIR/issues.json" | grep -q "\*\*Reported in:\*\* #7"'
 run bug-good 2
 check "exit 0, issue -> fix-review" '[ "$RC" -eq 0 ] && [ "$(labels_of 2)" = "factory:fix-review" ]'
 check "root cause comment posted with the runner's own repro line" 'grep -q "factory-rootcause:v1" "$FAKE_GH_DIR/comments/2.md" && grep -q "REPRODUCE: status=FAILS_ON_UNFIXED_CODE" "$FAKE_GH_DIR/comments/2.md" && grep -q "^## Root cause" "$FAKE_GH_DIR/comments/2.md"'
@@ -81,8 +81,7 @@ echo "== issue templates: the kit's layout, local overrides, guards"
 setup
 SPEC=docs/superpowers/specs/2026-12-12-mul-design.md; PLAN=docs/superpowers/plans/2026-12-12-mul.md
 BODY_F="$(factory-feature --spec "$SPEC" --plan "$PLAN" --title "Add mul" --done-when "a | b passes" --dry-run 2>/dev/null)"
-CELL='| **Done when** | a \| b passes |'
-check "feature issue follows templates/issue-feature.md, hash filled in" 'grep -q "^## Summary" <<<"$BODY_F" && grep -qF -- "$CELL" <<<"$BODY_F" && grep -q "^## What happens next" <<<"$BODY_F" && grep -Eq "^content_sha256: [0-9a-f]{64}$" <<<"$BODY_F" && grep -q "^done_when: a | b passes$" <<<"$BODY_F"'
+check "feature issue follows templates/issue-feature.md, hash filled in" 'grep -q "^## At a glance" <<<"$BODY_F" && grep -qxF -- "- a | b passes" <<<"$BODY_F" && grep -q "^## What happens next" <<<"$BODY_F" && grep -Eq "^content_sha256: [0-9a-f]{64}$" <<<"$BODY_F" && grep -q "^done_when: a | b passes$" <<<"$BODY_F"'
 cp "$SPEC" $ST/docs/specs/braces.md; echo 'literal {{PLAN}} and {{DONE_WHEN}} stay' >> $ST/docs/specs/braces.md
 BODY_B="$(factory-feature --spec $ST/docs/specs/braces.md --plan "$PLAN" --title x --done-when y --dry-run 2>/dev/null)"
 check "placeholders inside the spec are not expanded" 'grep -qF "literal {{PLAN}} and {{DONE_WHEN}} stay" <<<"$BODY_B"'

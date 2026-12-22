@@ -61,6 +61,7 @@ Copy into the task list:
 
 5. **Draft the handoff fields**, then show the report and these in one message:
    - `title`: short; the PR gets a `fix:` prefix automatically.
+   - `overview`: 2-4 plain English sentences on what the issue is and why, for a reader who has not read the report. Do not repeat the expected or actual behavior, done_when or tests: "At a glance" shows those. It is printed as written at the top of the issue, and it may not hold a factory marker comment.
    - `done_when`: one checkable line, usually "a new regression test fails on main and
      passes after the fix; `<test command>` is green" plus anything specific.
    - `--origin N` if the bug was reported in another GitHub issue (the PR will close it).
@@ -75,8 +76,12 @@ Copy into the task list:
    `<kit>/templates/issue-bug.md` (or its override) with the report:
    ```bash
    factory-bug --report <docs.bugs>/<file>.md --title "<title>" \
-     --done-when "<done_when>" [--origin N] [--gate full] [--test-change "<path>: <reason>" ...] [--hold]
+     --done-when "<done_when>" --overview "$(cat <<'OVERVIEW'
+   <overview>
+   OVERVIEW
+   )" [--origin N] [--gate full] [--test-change "<path>: <reason>" ...] [--hold]
    ```
+   The heredoc is single-quoted so backticks and `$` in the overview reach the issue unchanged.
 
 7. **Report** the issue URL and what happens next: `/factory:run` investigates and posts the
    root cause on the issue; the human reads it, comments to steer if needed, and approves
