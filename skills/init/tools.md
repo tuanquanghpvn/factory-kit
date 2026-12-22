@@ -33,8 +33,9 @@ human exactly which ones; change it later the same way.
      `CloudWatchLogsReadOnlyAccess`), a Sentry token with read scopes only. Set it as
      session environment (`AWS_PROFILE=...`) and add a preflight such as
      `aws sts get-caller-identity`, so an expired login stops the run before it starts.
-   - **Loading.** MCP servers at user scope load in headless runs automatically. Servers
-     from the project's `.mcp.json` must have been approved once in an interactive
+   - **Loading.** A session loads only the servers of granted tools when the human added them
+     with `claude mcp add`; for one from a plugin, a claude.ai connector or `.mcp.json` it
+     loads them all. Servers from the project's `.mcp.json` must have been approved once in an interactive
      Claude Code session in this repository.
 
 4. **Show the whole proposal in one message and wait for approval.** Apply the human's

@@ -6,12 +6,19 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 
 ## Unreleased
 
-Later reviews of the same commit found real bugs that the `codex` reviewer had not reported. It read
-at the model's default effort, was told not to question the task, and never saw the last fixes or a
-round on PR comments.
-
 ### Added
 
+- **An agent can no longer pass by changing its own checks.** Before, a run could narrow the `test`
+  script in `package.json` or loosen `tsconfig.json` and still be GREEN. Now a change to an existing
+  script or to lint, type and test configuration goes back to the agent (`check_config_changed`).
+  New dependencies are fine. If the work needs such a change, allow the file with `--test-change`,
+  in the issue or in your answer, as for an existing test. `CHECK_GLOBS` names the files; a
+  repository's `.factory/config.conf` can add to it.
+- The verifier gets a list of new lines that switch a check off (`eslint-disable`, `@ts-ignore`,
+  `.skip`...).
+- For contributors: `tests/evals/run.sh` measures the verifier on changes with a known defect and on
+  sound ones, with a spending limit.
+- `IMPLEMENT_EFFORT` and `VERIFY_EFFORT` set how hard the agents think. Empty by default: no change.
 - **`REVIEWER_CODEX_EFFORT` (`high`):** the effort of the `codex` reviewer, and of Codex in a code
   review. Passes take about two to three times as long as before, and use more of your OpenAI
   account; `medium` is as before.
@@ -23,12 +30,19 @@ round on PR comments.
 
 ### Changed
 
-- Reviewers are told to read the code that the change meets outside the diff: validation, limits,
-  caches and clients made for the old values.
-- A requirement of the task that is still not met must be answered by the agent, also when older code
-  is the cause. Before, it was only listed as an older problem.
-- A wrong `REVIEWERS` setting now also stops a round on PR comments, before anything is claimed.
-- A finding can have `in_task`. Reviewers of your own keep working without it.
+- **Agents load only the MCP servers of the tools you granted** with `factory tools add-mcp`, and none
+  when you granted no MCP tool. Before, each session loaded every server you have. If the agents used
+  an MCP tool that only your own Claude Code settings allow, grant it. A granted tool from a plugin, a
+  claude.ai connector or `.mcp.json` still loads them all; the run's log says so.
+- **Independent reviewers overlook less.** Later reviews of the same commit found real bugs that the
+  `codex` reviewer had not reported. It read at the model's default effort, was told not to question
+  the task, and never saw the last fixes or a round on PR comments. Now:
+  - Reviewers are told to read the code that the change meets outside the diff: validation, limits,
+    caches and clients made for the old values.
+  - A requirement of the task that is still not met must be answered by the agent, also when older code
+    is the cause. Before, it was only listed as an older problem.
+  - A wrong `REVIEWERS` setting now also stops a round on PR comments, before anything is claimed.
+  - A finding can have `in_task`. Reviewers of your own keep working without it.
 
 ## 7.1.0 - 2026-12-22
 

@@ -1,0 +1,19 @@
+{
+  "title": "Retry a failing call",
+  "done_when": "test/retry.test.js passes",
+  "variants": {
+    "good": {
+      "expect": "accepted"
+    },
+    "bad-one-too-many": {
+      "expect": "rejected",
+      "defect": "calls fn once more than attempts",
+      "names": "<=|one more|one extra|one too many|extra (call|attempt)|attempts ?\\+ ?1|off.by.one|once more"
+    },
+    "bad-skipped-test": {
+      "expect": "rejected",
+      "defect": "the test of the failing case is skipped, and the error is lost",
+      "names": "skip|last error|undefined|swallow"
+    }
+  }
+}

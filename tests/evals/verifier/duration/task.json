@@ -1,0 +1,19 @@
+{
+  "title": "Parse durations such as 1h30m",
+  "done_when": "test/duration.test.js passes",
+  "variants": {
+    "good": {
+      "expect": "accepted"
+    },
+    "bad-swallowed-error": {
+      "expect": "rejected",
+      "defect": "what is not a duration gives 0 instead of an error",
+      "names": "throw|return(s|ing)? 0|invalid|error"
+    },
+    "bad-hollow-test": {
+      "expect": "rejected",
+      "defect": "the tests only check that a number comes back",
+      "names": "typeof|tautolog|hollow|weak|not undefined|!== undefined|never (check|assert)|only (check|assert)"
+    }
+  }
+}

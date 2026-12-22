@@ -88,6 +88,11 @@ Only those files open up, only for the agent that writes the code, and only as f
 goes; the verifier checks that, and the PR lists them. Without such a line the agent stops and asks,
 and your [answer](#when-an-issue-needs-you-answering) can allow it.
 
+**Files that decide the checks** follow the same rule and use the same list: an existing `package.json`
+script, or lint, type and test configuration ([`CHECK_GLOBS`](configuration.md#settings)). A line
+such as ``- `package.json`: the test script also runs the e2e folder`` allows it. Adding a dependency
+needs no permission.
+
 **The templates** (`templates/issue-feature.md`, `issue-bug.md`, `bug-report.md`) decide the layout,
 and a repository can [override](configuration.md#per-repository-overrides) them. `{{HANDOFF}}`,
 `{{SPEC}}` and `{{PLAN}}`, or `{{BUG_REPORT}}`, must each stay once on a line of their own.

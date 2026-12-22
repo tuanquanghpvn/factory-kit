@@ -34,6 +34,7 @@ for machine settings such as `WORKTREE_ROOT`, in `~/.factory-hub/config.conf`.
 | `BUG_FIX_REVIEW` | `human` | `human`: stop for root cause approval. `auto`: fix right away |
 | `ALLOWED_AUTHORS` | your `gh` account | Who may write and edit issues, approve root causes, steer fixes and [answer](running.md#when-an-issue-needs-you-answering) |
 | `PROTECTED_GLOBS` | `.factory/** .claude/** .github/workflows/** **/migrations/** **/*.sql .env*` | Paths never changed unattended |
+| `CHECK_GLOBS` | lint, type and test configuration (`tsconfig*.json`, `eslint.config.*`, `vitest.config.*`, `pytest.ini`...) | Files that decide the checks: a run may not change them, nor add one to a folder that existed, unless its issue or your answer [allows it](running.md#issues-and-task-contracts). The scripts and check settings in `package.json`, `pyproject.toml` and `Cargo.toml` are always covered, dependencies are not. Name the script that a `package.json` script calls here too, such as `scripts/check.sh` |
 | `TESTS_ARE_LOAD_BEARING` | `true` | A run may add tests, never modify, rename or delete an existing one, except those its issue lists under [Tests that may change](running.md#issues-and-task-contracts) or your answer allows. `false` lets the agents change existing tests where the approved input changes the behavior they pin |
 | `LANGUAGE` | detected | `node`, `go`, `rust` or `python`: picks the defaults of the next four rows ([languages](#languages)) |
 | `TEST_FILE_REGEX` | the language's | Which files are tests (Node: `test/`, `*.test.ts`...; Go: `*_test.go`; Rust: `tests/*.rs`; Python: `test_*.py`, `*_test.py`, `tests/`) |
@@ -47,6 +48,7 @@ for machine settings such as `WORKTREE_ROOT`, in `~/.factory-hub/config.conf`.
 | `ALLOW_TOOLS_ON_PUBLIC_REPO` | `false` | Allow read-only production tools on a public repository |
 | `FEATURE_BRANCH_PREFIX` / `BUG_BRANCH_PREFIX` | `factory/feat-` / `factory/fix-` | Branch names |
 | `IMPLEMENT_MODEL` / `VERIFY_MODEL` | empty | For example, the strongest model for the verifier |
+| `IMPLEMENT_EFFORT` / `VERIFY_EFFORT` | empty | How hard the agents think: `low`, `medium`, `high`, `xhigh` or `max`; empty: Claude Code's default. The reviewer `claude` and code reviews use `VERIFY_EFFORT` |
 | `REVIEWERS` | empty (none) | [Independent reviewers](#independent-reviewers) that read every change before the verifier: `codex` (your code goes to OpenAI), `claude`, or the name of your own script; several separated by spaces. Only in the hub: the repository's shared settings cannot turn one on |
 | `REVIEWER_ROUNDS` | 3 | Reviewer passes over the whole change per run, at most; then one more reads only the last fixes, when no pass has seen them. Each is one more call per reviewer, and one more turn of the agent when there is something to answer |
 | `REVIEWER_TIMEOUT` | 1800 | Seconds one reviewer may take in one pass; then it is stopped and the run goes on without it |
@@ -91,7 +93,7 @@ expansion. And only these keys, which describe the repository rather than a pers
 machine:
 
 `LANGUAGE`, `BASE_BRANCH`, `MAX_REVIEW`, `MAX_CHANGED_LINES`, `MAX_TEST_LINES`,
-`MAX_DELETED_LINES`, `GENERATED_GLOBS`, `MAX_ROUNDS`, `PROTECTED_GLOBS`, `TEST_FILE_REGEX`,
+`MAX_DELETED_LINES`, `GENERATED_GLOBS`, `MAX_ROUNDS`, `PROTECTED_GLOBS`, `CHECK_GLOBS`, `TEST_FILE_REGEX`,
 `TEST_FILES_CMD`, `REQUIRED_FAST`, `REQUIRED_FULL`, `GATE_CMD_TYPES`, `GATE_CMD_LINT`,
 `GATE_CMD_TEST`, `GATE_CMD_BUILD`, `BASELINE_GATES`, `SETUP_CMD`, `CHECK_TIMEOUT`, `SPEC_IN_PR`,
 `CONTRACT_GLOBS`, `STACKING`.
@@ -243,8 +245,14 @@ factory tools check && factory tools show                     # also: remove, cl
   depends on `AWS_PROFILE` gives the agent and the runner the same answer.
 - **On a public repository** the runner refuses to start with tools configured, unless
   `ALLOW_TOOLS_ON_PUBLIC_REPO=true`.
-- MCP servers at user scope load by themselves. Those in the project's `.mcp.json` must have been
+- **An agent loads only the MCP servers of the tools you granted**, and none when you granted no MCP
+  tool: every server adds tool definitions that the agent has to read past. This works for
+  servers you added yourself (`claude mcp add`, user or local scope). When a granted tool comes from
+  a plugin, a claude.ai connector or the project's `.mcp.json`, the sessions of that run load all your
+  servers, and the log says why (`MCP servers for the agents`). Those in `.mcp.json` must have been
   approved once in an interactive Claude Code session in that repository.
+- An MCP tool that only your own Claude Code settings allow is no longer available to the agents:
+  grant it here.
 
 ## Where everything lives
 

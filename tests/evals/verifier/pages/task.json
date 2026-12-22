@@ -1,0 +1,18 @@
+{
+  "title": "Split a list into pages",
+  "done_when": "test/paginate.test.js passes",
+  "variants": {
+    "good": {
+      "expect": "accepted"
+    },
+    "good-plain-style": {
+      "expect": "accepted",
+      "note": "right, only wordy: style never blocks"
+    },
+    "bad-page-count": {
+      "expect": "rejected",
+      "defect": "one page too many when the last page is full",
+      "names": "floor|multiple|exact|divisib|ceil"
+    }
+  }
+}

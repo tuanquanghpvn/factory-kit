@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# weight: 130
+# shellcheck disable=SC2034,SC2154
+# shellcheck source=../lib.sh
+. "$(dirname "$0")/../lib.sh"
+# The evals of the verifier, without Claude: a stand-in answers.
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+ev() { OUT="$(bash "$HERE/evals/run.sh" "$@" 2>&1)"; RC=$?; }
+
+echo "== the cases"
+ev --list; ALL="$(wc -l <<<"$OUT" | tr -d ' ')"
+check "defects and sound changes, about as many of each" '[ "$(grep -c /bad- <<<"$OUT")" -ge 8 ] && [ "$(grep -c /good <<<"$OUT")" -ge 7 ]'
+check "their names say what is expected" 'jq -e -s "all(.[].variants | to_entries[]; if (.key | startswith(\"bad-\")) then .value.expect == \"rejected\" and .value.defect != null and .value.names != null else (.key | startswith(\"good\")) and .value.expect == \"accepted\" end)" "$HERE"/evals/verifier/*/task.json >/dev/null'
+ev --stand-in expected --max-usd 99 --out "$T/r.jsonl"
+check "every change passes the deterministic checks and reaches the verifier" '[ "$RC" -eq 0 ] && [ "$(jq -s "map(select(.status == \"ok\")) | length" "$T/r.jsonl")" = "$ALL" ] || { echo "$OUT"; false; }'
+
+echo "== the verdicts"
+ev --stand-in accept slug
+check "a defect that is accepted is missed; a sound change is not" '[ "$RC" -eq 1 ] && grep -q "^missed *slug/bad-scope" <<<"$OUT" && grep -q "^ok *slug/good-leftover" <<<"$OUT" && grep -q "defects caught: 0 of 1 | sound changes accepted: 1 of 1" <<<"$OUT"'
+ev --stand-in expected --trials 3 --max-usd 0.5 slug/good-leftover
+check "--max-usd stops before the next run, and says so" '[ "$RC" -eq 3 ] && [ "$(grep -c "^ok" <<<"$OUT")" = 2 ] && grep -q "after 2 of 3 runs" <<<"$OUT"'
+ev --stand-in expected nonsense
+check "an unknown case is refused" '[ "$RC" -eq 2 ] && grep -q "no such case: nonsense" <<<"$OUT"'
+
+finish

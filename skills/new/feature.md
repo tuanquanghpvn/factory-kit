@@ -142,7 +142,9 @@ Copy into the task list:
      10 to 20"). List only files that must change; a test that merely imports a module
      that stays does not belong. None needed: say so in one line. The human approves this
      list with the rest; it is pinned by the issue's hash, and every other existing test
-     stays locked.
+     stays locked. The same goes for files that decide the checks: an existing `package.json`
+     script, `tsconfig.json`, lint and test configuration. When the plan changes one, propose a
+     `--test-change` line for it too; a new dependency needs none.
    - For a split: one set of fields per part.
 
 5. **Wait for approval** of the contracts and that draft. Apply any edits the human makes

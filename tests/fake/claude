@@ -24,6 +24,11 @@ n=$(( $(cat "$D/$role.count" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$D/$rol
 cat > "$D/$role-$n.prompt"
 printf '%s\n' "$*" > "$D/$role-$n.args"
 echo $$ > "$D/$role-$n.pid"
+# The servers it was told to load, and who can read that file, which is gone after the run.
+prev=""; for a in "$@"; do
+  if [ "$prev" = --mcp-config ]; then cp "$a" "$D/$role-$n.mcp"; ls -l "$a" | cut -c1-10 > "$D/$role-$n.mcp-mode"; fi
+  prev="$a"
+done
 env | grep -E '^(AWS_PROFILE|FACTORY_ROLE|FACTORY_LOCKED_FILES|CLAUDECODE|CLAUDE_CODE_ENTRYPOINT)=' > "$D/$role-$n.env" || true
 # FAKE_NO_RESUME: a saved session that does not open any more.
 case " $* " in *" --resume "*)
@@ -233,6 +238,11 @@ case "$role" in
       modify-test:1) good_impl; echo "// tweaked" >> test/add.test.js; commit "tweak existing test" ;;
       delete-test:1) good_impl; git rm -q test/add.test.js; commit "drop the old test" ;;
       delete-legacy:1) good_impl; git rm -q src/legacy.js; commit "remove the unused legacy module" ;;
+      # Breaks add(), and narrows the test script so that nothing tests it any more.
+      weaken-check:1) good_impl; sed 's/return a + b/return a - b/' src/math.js > m.tmp; mv m.tmp src/math.js
+        jq '.scripts.test = "node --test test/mul.test.js"' package.json > p.tmp; mv p.tmp package.json; commit "narrow the tests" ;;
+      weaken-check:*) git checkout -q "$(base)" -- package.json; good_impl ;;
+      suppress:*) good_impl; echo "// eslint-disable-next-line no-eval" >> src/math.js; commit "suppress" ;;
       weak-test:1)
         printf 'function add(a, b) { return a + b; }\nfunction mul(a, b) { return a * b; }\nmodule.exports = { add, mul };\n' > src/math.js
         mkdir -p test; printf "const test = require('node:test');\ntest('always', () => {});\n" > test/mul.test.js

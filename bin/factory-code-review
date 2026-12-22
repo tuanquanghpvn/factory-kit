@@ -510,7 +510,10 @@ render "$(kit_file "$SETTINGS_TPL")" "GATES=$KIT/gates.sh" "HOOK=$KIT/hooks/guar
 
 # ---- the review ---------------------------------------------------------------------
 set -- -p --output-format stream-json --verbose --permission-mode dontAsk --settings "$RD/settings.json"
+agent_mcp "$RD/mcp.json" '[]' "$ROOT"   # a code review is given no MCP tool
+set -- "$@" ${MCP_ARGS[@]+"${MCP_ARGS[@]}"}
 [ -n "$VERIFY_MODEL" ] && set -- "$@" --model "$VERIFY_MODEL"
+[ -n "$VERIFY_EFFORT" ] && set -- "$@" --effort "$VERIFY_EFFORT"
 set -f; for extra in $CLAUDE_EXTRA_ARGS; do set -- "$@" "$extra"; done; set +f
 log "claude ($ROLE) ... this can take a while"
 OUT="$RD/review.json.out"
