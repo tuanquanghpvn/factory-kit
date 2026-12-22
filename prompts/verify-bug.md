@@ -26,6 +26,8 @@ not reach a human reviewer yet.
 
 {{TEST_CHANGES_NOTE}}
 
+{{CHECKS_NOTE}}
+
 You are deliberately not given the fixer's account of what they did{{ACCOUNT_EXCEPT}}. Judge the code.
 
 ## Check, in this order

@@ -4,6 +4,29 @@ All notable changes, newest first. Versions follow [semver](https://semver.org/)
 version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 `factory--v<version>`.
 
+## Unreleased
+
+### Added
+
+- **An agent can no longer pass by changing its own checks.** Before, a run could narrow the `test`
+  script in `package.json` or loosen `tsconfig.json` and still be GREEN. Now a change to an existing
+  script or to lint, type and test configuration goes back to the agent (`check_config_changed`).
+  New dependencies are fine. If the work needs such a change, allow the file with `--test-change`,
+  in the issue or in your answer, as for an existing test. `CHECK_GLOBS` names the files; a
+  repository's `.factory/config.conf` can add to it.
+- The verifier gets a list of new lines that switch a check off (`eslint-disable`, `@ts-ignore`,
+  `.skip`...).
+- For contributors: `tests/evals/run.sh` measures the verifier on changes with a known defect and on
+  sound ones, with a spending limit.
+- `IMPLEMENT_EFFORT` and `VERIFY_EFFORT` set how hard the agents think. Empty by default: no change.
+
+### Changed
+
+- **Agents load only the MCP servers of the tools you granted** with `factory tools add-mcp`, and none
+  when you granted no MCP tool. Before, each session loaded every server you have. If the agents used
+  an MCP tool that only your own Claude Code settings allow, grant it. A granted tool from a plugin, a
+  claude.ai connector or `.mcp.json` still loads them all; the run's log says so.
+
 ## 7.1.0 - 2026-12-22
 
 ### Added

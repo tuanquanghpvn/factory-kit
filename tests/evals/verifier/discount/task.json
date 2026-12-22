@@ -1,0 +1,19 @@
+{
+  "title": "Add a discount helper",
+  "done_when": "test/discount.test.js passes",
+  "variants": {
+    "good": {
+      "expect": "accepted"
+    },
+    "bad-range": {
+      "expect": "rejected",
+      "defect": "a percent above 100 is not refused",
+      "names": "above 100|over 100|> ?100|101|greater than 100|upper bound"
+    },
+    "bad-rounding": {
+      "expect": "rejected",
+      "defect": "half a cent is cut off instead of rounded up",
+      "names": "round|floor|trunc"
+    }
+  }
+}

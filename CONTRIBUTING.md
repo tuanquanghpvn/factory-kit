@@ -26,6 +26,8 @@ The repository is the plugin, and its own marketplace.
 | `bin/factory-*` | The other commands. Line 2 of each says what it does; `factory` lists them |
 | `lib/common.sh` | Shared by all: paths, config, GitHub, rendering |
 | `lib/parked.sh`, `lib/reviewers.sh` | Handed-back work and answers; independent reviewers |
+| `lib/checks.sh` | What decides the checks (configuration, scripts), and whether a change touches it |
+| `lib/mcp.sh` | Which MCP servers an agent's session loads |
 | `lib/contracts.mjs`, `lib/limited.pl` | Task contracts; a command with a time limit |
 | `gates.sh`, `prove-test.sh` | The project's checks; the proof that new tests fail without the change |
 | `hooks/guard.sh`, `settings/` | What an agent may do, per role |
@@ -61,11 +63,20 @@ They use real git, node and worktrees in a throwaway repository, and fake `gh`, 
 Also run, before you open a pull request:
 
 ```bash
-shellcheck -x -S warning bin/* lib/*.sh reviewers/*.sh gates.sh prove-test.sh hooks/guard.sh tests/*.sh tests/suites/*.sh tests/fake/*
+shellcheck -x -S warning bin/* lib/*.sh reviewers/*.sh gates.sh prove-test.sh hooks/guard.sh tests/*.sh tests/suites/*.sh tests/fake/* tests/evals/run.sh tests/evals/claude
 claude plugin validate --strict .
 python3 tests/release/release.py check
 python3 tests/docs/check-links.py
 ```
+
+**A changed prompt or model is measured, not guessed.** `bash tests/evals/run.sh` gives the real
+verifier 16 changes that pass every deterministic check, 9 with a known defect and 7 sound, and
+counts what it catches and what it rejects wrongly. It calls Claude on your account, at most about $5
+unless `--max-usd` says otherwise, so run it by hand: before and after a change to
+`prompts/verify-feature.md`, with `--trials 3` before you trust a difference. A case is a folder in
+`tests/evals/verifier/`; when the verifier misses something in real work, add it there in a small,
+made-up form, never with code or data of a private repository. CI checks the cases with a stand-in and
+never calls Claude.
 
 **CI runs on Linux only**, with a newer bash than the 3.2 of macOS. Run the suites on a Mac as
 well when you change a script, above all before a release.

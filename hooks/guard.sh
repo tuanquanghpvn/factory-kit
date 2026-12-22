@@ -76,6 +76,10 @@ case "$tool" in
     if g="$(protected_match "$rel")"; then
       block "$rel is protected ($g); this needs a human"
     fi
+    if is_check_file "$rel" && ! grep -Fxq -- "$rel" <<<"${FACTORY_TEST_CHANGES:-}" \
+       && git -C "$WT" cat-file -e "$BASE:$rel" 2>/dev/null; then
+      block "$rel decides the checks this work must pass; make the code pass them as they are"
+    fi
     if [ "$TESTS_ARE_LOAD_BEARING" = true ] && is_test_file "$rel" \
        && git -C "$WT" cat-file -e "$BASE:$rel" 2>/dev/null; then
       # The approved issue may list existing tests that this change may edit.

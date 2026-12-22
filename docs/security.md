@@ -13,7 +13,8 @@ where the limits are.
 2. **Deterministic checks after every round**, run by the runner, not the agent: protected
    paths, diff size, no edits to existing or locked tests (beyond the files the approved
    issue lists, [hash-pinned](running.md#issues-and-task-contracts), or an
-   [answer](#who-can-make-the-factory-work) of yours allows), gates, and
+   [answer](#who-can-make-the-factory-work) of yours allows), no change to what decides the checks
+   (configuration, `package.json` scripts) without the same permission, gates, and
    `prove-test.sh`. A
    fresh verifier session reviews the diff without the author's story. [Independent
    reviewers](#independent-reviewers) are an addition to both, never a replacement.
@@ -217,6 +218,10 @@ user; `factory loop stop` stops it, `factory loop stop --all` (or
 
 ## Limits
 
+- An agent can still make a check weaker in ways the runner does not see: a helper script that a
+  `package.json` script calls (name it in `CHECK_GLOBS`), or configuration under an unusual name.
+  The verifier is told to look for that, and gets a list of new lines such as `eslint-disable`,
+  `@ts-ignore` and `.skip`.
 - Agents can still run `node` and the package manager, which can reach the network (for
   example `npm install`). The allowlist limits what they are told they may do; it is not a
   sandbox. Run the factory only on repositories and issues you trust.

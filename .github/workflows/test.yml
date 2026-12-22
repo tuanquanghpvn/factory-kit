@@ -55,7 +55,7 @@ jobs:
         with:
           persist-credentials: false
       - name: shellcheck
-        run: shellcheck -x -S warning bin/* lib/*.sh reviewers/*.sh gates.sh prove-test.sh hooks/guard.sh tests/*.sh tests/suites/*.sh tests/fake/*
+        run: shellcheck -x -S warning bin/* lib/*.sh reviewers/*.sh gates.sh prove-test.sh hooks/guard.sh tests/*.sh tests/suites/*.sh tests/fake/* tests/evals/run.sh tests/evals/claude
       - name: actionlint (the workflows, and shellcheck on their scripts)
         run: pipx run --spec actionlint-py==1.7.12.25 actionlint
 
