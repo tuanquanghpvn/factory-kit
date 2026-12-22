@@ -19,6 +19,14 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 - `factory-feature` and `factory-bug` take `--overview TEXT` (optional, may span lines, refused
   if it holds a factory marker comment); `/factory:new` writes it.
 
+### Fixed
+
+- **A run no longer pays again for the runs before it.** Claude Code reports for a resumed session
+  all it has cost so far; the kit added that up as the cost of each call. A continued issue could
+  be handed back as `budget_exceeded` after a few turns, and `factory stats` and
+  `MAX_COST_PER_DAY` counted too much. Each call in `run.json` now has its own `cost_usd`, and
+  `session_cost_usd` for the session so far. Runs recorded before keep their numbers.
+
 ## 7.0.0 - 2026-12-19
 
 ### Breaking

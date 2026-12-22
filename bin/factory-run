@@ -1355,7 +1355,7 @@ role_settings() { if judges "$1"; then echo verifier; else echo implementer; fi;
 # claude_read sets.
 claude_call() {
   claude_launch "$1" "$2" "$3" "${4:-}"
-  claude_read "$1" "$3"
+  claude_read "$1" "$3" "${4:-}"
 }
 
 # claude_launch ROLE PROMPT_FILE OUT_JSON [RESUME_SESSION] [STATUS_FILE] : runs Claude Code; its
@@ -1381,11 +1381,21 @@ claude_launch() {
   (cd "$WT" && env "${envs[@]}" "${cmd[@]}" "$@" < "$prompt" > "${out%.json}.stream.jsonl" 2> "$out.err") || true
 }
 
-# claude_read ROLE OUT_JSON : what that call gave -> OUT_JSON, run.json, RESULT, SESSION_ID,
-# CALL_OK. Before the budget check may hand back, also what a working agent's reply gives:
+# session_cost_before SESSION : what Claude Code had reported for that session by the end of its
+# last call, in this run or an earlier one of this repository; 0 when there is none.
+session_cost_before() {
+  local files=() f
+  while IFS= read -r f; do files+=("$f"); done < <(grep -lF -- "$1" "$ST"/runs/*/run.json 2>/dev/null)
+  [ "${#files[@]}" -gt 0 ] || { echo 0; return 0; }
+  # Before session_cost_usd was recorded, cost_usd was what the session had cost.
+  jq -s --arg s "$1" '[.[].claude.calls[]? | select(.session == $s) | (.session_cost_usd // .cost_usd // 0)] | max // 0' "${files[@]}" 2>/dev/null || echo 0
+}
+
+# claude_read ROLE OUT_JSON [RESUMED_SESSION] : what that call gave -> OUT_JSON, run.json,
+# RESULT, SESSION_ID, CALL_OK. Before the budget check may hand back, also what a working agent's reply gives:
 # SESSION, its answers to the reviewers, and FEEDBACK is cleared, which it has dealt with.
 claude_read() {
-  local role="$1" out="$2" stream="${2%.json}.stream.jsonl" model
+  local role="$1" out="$2" stream="${2%.json}.stream.jsonl" model total=0 cost=0 before=0
   model="$(role_model "$role")"
   # The final "result" event has the same shape as --output-format json.
   jq -R -c 'fromjson? | select(type == "object" and .type == "result")' "$stream" 2>/dev/null | tail -n 1 > "$out"
@@ -1394,7 +1404,12 @@ claude_read() {
     RESULT="$(jq -r '.result // empty' "$out")"
     SESSION_ID="$(jq -r '.session_id // empty' "$out")"
     [ "$(jq -r '.is_error // false' "$out")" = false ] && [ -n "$RESULT" ] && CALL_OK=1
-    log "  done: $(jq -r '"\(.subtype // "?") turns=\(.num_turns // "?") cost=$\(.total_cost_usd // "?") permission_denials=\(.permission_denials // [] | length)"' "$out")"
+    # total_cost_usd of a resumed session is all it has cost, earlier runs included: this call
+    # cost the rest. A total below the earlier one is a count that started again.
+    total="$(jq '.total_cost_usd // 0' "$out")"
+    [ -z "${3:-}" ] || before="$(session_cost_before "$SESSION_ID")"
+    cost="$(jq -n --argjson t "$total" --argjson b "$before" 'if $t >= $b then (($t - $b) * 1000000 | round / 1000000) else $t end')"
+    log "  done: $(jq -r --arg c "$cost" '"\(.subtype // "?") turns=\(.num_turns // "?") cost=$\($c) permission_denials=\(.permission_denials // [] | length)"' "$out")"
     [ "$(jq -r '.permission_denials // [] | length' "$out")" -eq 0 ] \
       || log "  denied tool calls (if legitimate: copy $KIT/settings/$(role_settings "$role").json to $ST/settings/ and widen it, or grant a read-only tool with factory-tools): $(jq -c '[.permission_denials[]? | .tool_name] | unique' "$out")"
     [ "$CALL_OK" -eq 1 ] || [ "$(jq -r '.is_error // false' "$out")" = false ] \
@@ -1411,14 +1426,14 @@ claude_read() {
     take_answers
   fi
   # Account for the call in run.json: cost, turns, denied tools, per call.
-  local cost=0 turns=0 denied='[]'
+  local turns=0 denied='[]'
   if [ -s "$out" ]; then
-    cost="$(jq '.total_cost_usd // 0' "$out")"; turns="$(jq '.num_turns // 0' "$out")"
+    turns="$(jq '.num_turns // 0' "$out")"
     denied="$(jq -c '[.permission_denials[]? | (.tool_name // "?")]' "$out")"
   fi
   rj --arg role "$role" --arg sid "$SESSION_ID" --arg file "$(basename "$stream").gz" --argjson ok "$CALL_OK" \
-     --argjson cost "$cost" --argjson turns "$turns" --argjson den "$denied" --arg model "${model:-default}" \
-     '.claude.calls += [{role: $role, session: $sid, ok: ($ok == 1), model: $model, cost_usd: $cost, turns: $turns, denied: $den, transcript: $file}]
+     --argjson cost "$cost" --argjson total "$total" --argjson turns "$turns" --argjson den "$denied" --arg model "${model:-default}" \
+     '.claude.calls += [{role: $role, session: $sid, ok: ($ok == 1), model: $model, cost_usd: $cost, session_cost_usd: $total, turns: $turns, denied: $den, transcript: $file}]
       | .claude.cost_usd += $cost | .claude.turns += $turns | .claude.denied = ((.claude.denied + $den) | unique)'
   judges "$role" || check_run_budget "$role"   # what a judge says is read first
 }

@@ -180,6 +180,15 @@ run good
 check "over the per-run budget after a call: handed back as budget_exceeded" '[ "$RC" -eq 6 ] && [ "$(labels_of 1)" = "factory:needs-info" ] && [ "$(jq -r .reason_category "$(last_run_dir)/run.json")" = "budget_exceeded" ] && grep -q "MAX_COST_PER_RUN" "$FAKE_GH_DIR/comments/1.md"'
 check "...after the first call, not later" '[ "$(cat "$FAKE_CLAUDE_DIR/implementer.count")" = 1 ] && [ ! -e "$FAKE_CLAUDE_DIR/verifier.count" ]'
 
+echo "== budgets: a resumed session reports all it has cost, and a run counts only its own part"
+setup; run ask; say_on 1 "Half up."; ready_again 1
+echo 'MAX_COST_PER_RUN=0.60' >> "$ST/config.conf"; run ask; RJ="$(last_run_dir)/run.json"
+check "the run before is not counted again: under the budget, PR opened" '[ "$RC" -eq 0 ] && grep -q -- "--resume" "$FAKE_CLAUDE_DIR/implementer-2.args" && jq -e ".claude.cost_usd == 0.5 and .claude.calls[0].cost_usd == 0.25 and .claude.calls[0].session_cost_usd == 0.5" "$RJ" >/dev/null'
+setup; run ask; F="$(last_run_dir)/run.json"
+jq 'del(.claude.calls[].session_cost_usd)' "$F" > "$W/old" && mv "$W/old" "$F"   # as kit 7.0.0 wrote it
+say_on 1 "Half up."; ready_again 1; run ask
+check "also after a run of an older kit" '[ "$RC" -eq 0 ] && [ "$(jq ".claude.calls[0].cost_usd" "$(last_run_dir)/run.json")" = 0.25 ]'
+
 echo "== Claude usage limit: a feature goes back to the queue, the watch pauses"
 setup
 run usage-limit
