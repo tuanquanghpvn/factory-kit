@@ -58,9 +58,15 @@ if [ "$SC" = hang ]; then
   jq -n -c '{type: "system", subtype: "init", session_id: "sess-fake"}'; sleep 30; exit 1
 fi
 DENIED='[]'; [ -n "${FAKE_DENY:-}" ] && DENIED="$(jq -n -c --arg t "$FAKE_DENY" '[{tool_name: $t, tool_use_id: "t9", tool_input: {}}]')"
+# Like the real CLI: the cost of a resumed session is all it has cost so far, not this call's.
+CALLS=1
+case "$role" in verifier|reviewer|reader) ;; *)
+  case " $* " in *" --resume "*) CALLS=$(( $(cat "$D/session.calls" 2>/dev/null || echo 0) + 1 )) ;; esac
+  echo "$CALLS" > "$D/session.calls" ;;
+esac
 reply_json() { # reply [session id]
-  emit "$(jq -n --arg r "$1" --arg s "${2:-sess-fake}" --argjson d "$DENIED" '{type: "result", subtype: "success", is_error: false, result: $r,
-    session_id: $s, num_turns: 3, total_cost_usd: 0.25, permission_denials: $d}')"
+  emit "$(jq -n --arg r "$1" --arg s "${2:-${FAKE_SESSION:-sess-fake}}" --argjson d "$DENIED" --argjson c "$CALLS" '{type: "result", subtype: "success", is_error: false, result: $r,
+    session_id: $s, num_turns: 3, total_cost_usd: (0.25 * $c), permission_denials: $d}')"
 }
 
 # A usage limit, as Claude Code reports it (the epoch is when it resets).
@@ -231,6 +237,10 @@ case "$role" in
         printf 'function add(a, b) { return a + b; }\nfunction mul(a, b) { return a * b; }\nmodule.exports = { add, mul };\n' > src/math.js
         mkdir -p test; printf "const test = require('node:test');\ntest('always', () => {});\n" > test/mul.test.js
         commit "weak" ;;
+      # Waits for mul() without ever giving a timer its turn: without mul() it never ends.
+      spin-test:1) good_impl
+        printf "const test = require('node:test');\nconst m = require('../src/math.js');\ntest('mul is there', async () => { while (!m.mul) await Promise.resolve(); });\n" > test/mul.test.js
+        commit "a test that spins" ;;
       blocked:*) reply="The spec does not say which rounding mode to use.
 FACTORY_IMPLEMENT: status=blocked reason=rounding mode undecided" ;;
       ask:1|ask-twice:1|ask-twice:2) half_impl ;;

@@ -64,7 +64,7 @@ gh issue edit 1 --remove-label factory:awaiting-review --add-label factory:ready
 git push -q origin --delete factory/feat-1 >/dev/null 2>&1; git branch -q -D factory/feat-1 2>/dev/null
 jq 'map(.state = "CLOSED")' "$FAKE_GH_DIR/prs.json" > "$W/p" && mv "$W/p" "$FAKE_GH_DIR/prs.json"   # as GitHub does when the branch goes
 rm -f "$FAKE_CLAUDE_DIR"/*.count
-FAKE_DENY="Bash(aws s3 ls)" run modify-test
+FAKE_SESSION=sess-two FAKE_DENY="Bash(aws s3 ls)" run modify-test   # a session of its own, as in real life
 RJ="$(last_run_dir)/run.json"
 check "check failures recorded by category" 'jq -e ".rounds[0].categories | index(\"existing_test_changed\")" "$RJ" >/dev/null && [ "$(jq -r ".rounds[1].checks" "$RJ")" = pass ]'
 # What happened next on GitHub: merged after a change request, you added a commit, then reverted.

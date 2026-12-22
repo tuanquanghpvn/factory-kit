@@ -54,10 +54,13 @@ required() {
 }
 
 run_gate() { # name, command string
+  local rc=0
   printf '\n=== gate: %s  (%s) ===\n' "$1" "$2"
-  if bash -c "$2"; then
+  check_limited bash -c "$2" || rc=$?
+  if [ "$rc" -eq 0 ]; then
     printf 'PASS  %s\n' "$1"; PASSED=$((PASSED + 1))
   else
+    [ "$rc" -ne 124 ] || printf '%s did not end: stopped after %s s (CHECK_TIMEOUT)\n' "$1" "$CHECK_TIMEOUT"
     printf 'FAIL  %s\n' "$1"; FAILED=$((FAILED + 1)); FAILING="${FAILING}${FAILING:+,}$1"
   fi
 }
