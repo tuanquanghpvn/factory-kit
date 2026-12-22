@@ -190,6 +190,7 @@ load_config() {
   BASE_BRANCH=""; MAX_REVIEW=8; MAX_CHANGED_LINES=400; MAX_ROUNDS=3
   ALLOWED_AUTHORS=""
   PROTECTED_GLOBS=".factory/** .claude/** .github/workflows/**"
+  CHECK_GLOBS="**/tsconfig*.json **/jsconfig*.json **/eslint.config.* **/.eslintrc* **/.eslintignore **/biome.json **/biome.jsonc **/.oxlintrc.json **/vitest.config.* **/vitest.workspace.* **/jest.config.* **/.mocharc.* **/playwright.config.* **/.golangci.* **/clippy.toml **/.clippy.toml **/pytest.ini **/tox.ini **/setup.cfg **/mypy.ini **/.mypy.ini **/ruff.toml **/.ruff.toml **/.flake8 **/.pylintrc **/pyrightconfig.json"
   TESTS_ARE_LOAD_BEARING=true
   LANGUAGE=""; TEST_FILE_REGEX=""; TEST_FILES_CMD=""; CONTRACT_GLOBS="docs/plans/*.md"; STACKING=true
   REQUIRED_FAST=""; REQUIRED_FULL=""
@@ -214,20 +215,21 @@ load_config() {
   CODE_REVIEW_RUN_CODE=allowed; CODE_REVIEW_MAX_LINES=3000; CODE_REVIEW_CODEX=false; CODE_REVIEW_HOLD=7200
   WORKTREE_ROOT="${HOME:-~}/factory-worktrees"
   FACTORY_CONFIG_FILES=""
-  local f hub="$HUB_DIR" protected
+  local f hub="$HUB_DIR" protected checks
   if [ -f "$FACTORY_KIT_DIR/defaults.conf" ]; then
     # shellcheck source=/dev/null
     . "$FACTORY_KIT_DIR/defaults.conf"
     FACTORY_CONFIG_FILES="$FACTORY_KIT_DIR/defaults.conf"
   fi
   # The repository's own settings, committed and shared by everyone who works on it.
-  protected="$PROTECTED_GLOBS"
+  protected="$PROTECTED_GLOBS"; checks="$CHECK_GLOBS"; SHARED_CHECK_GLOBS=""
   f="$(shared_config_file)"
   if [ -n "$f" ]; then
     load_shared_config "$f"
     FACTORY_CONFIG_FILES="$FACTORY_CONFIG_FILES $f"
   fi
   PROTECTED_GLOBS="$protected${SHARED_PROTECTED_GLOBS:+ $SHARED_PROTECTED_GLOBS}"   # a repository only adds to them
+  CHECK_GLOBS="$checks${SHARED_CHECK_GLOBS:+ $SHARED_CHECK_GLOBS}"
   for f in "$HUB_DIR/config.conf" ${FACTORY_STATE_DIR:+"$FACTORY_STATE_DIR/config.conf"}; do
     [ -f "$f" ] || continue
     # shellcheck source=/dev/null
@@ -267,9 +269,9 @@ check_limited() {
 # builds the repository gets the same gates, test layout and limits. It is read,
 # never sourced: only KEY=VALUE lines for the keys below, without expansion.
 # Machine and trust settings (who may queue work, budgets, tools, models) stay
-# out of it: they belong to each person's hub. PROTECTED_GLOBS there only adds.
+# out of it: they belong to each person's hub. PROTECTED_GLOBS and CHECK_GLOBS there only add.
 SHARED_CONFIG_REL=".factory/config.conf"
-SHARED_KEYS="LANGUAGE BASE_BRANCH MAX_REVIEW MAX_CHANGED_LINES MAX_TEST_LINES MAX_DELETED_LINES GENERATED_GLOBS MAX_ROUNDS PROTECTED_GLOBS TEST_FILE_REGEX TEST_FILES_CMD REQUIRED_FAST REQUIRED_FULL GATE_CMD_TYPES GATE_CMD_LINT GATE_CMD_TEST GATE_CMD_BUILD BASELINE_GATES SETUP_CMD CHECK_TIMEOUT SPEC_IN_PR CONTRACT_GLOBS STACKING"
+SHARED_KEYS="LANGUAGE BASE_BRANCH MAX_REVIEW MAX_CHANGED_LINES MAX_TEST_LINES MAX_DELETED_LINES GENERATED_GLOBS MAX_ROUNDS PROTECTED_GLOBS CHECK_GLOBS TEST_FILE_REGEX TEST_FILES_CMD REQUIRED_FAST REQUIRED_FULL GATE_CMD_TYPES GATE_CMD_LINT GATE_CMD_TEST GATE_CMD_BUILD BASELINE_GATES SETUP_CMD CHECK_TIMEOUT SPEC_IN_PR CONTRACT_GLOBS STACKING"
 
 # shared_config_file : the shared settings file of this repository, if there is one.
 shared_config_file() {
@@ -281,19 +283,20 @@ shared_config_file() {
 }
 
 # load_shared_config FILE : sets the SHARED_KEYS it names; PROTECTED_GLOBS goes to
-# SHARED_PROTECTED_GLOBS. Values are taken as written: "double" (with \" and \\),
+# SHARED_PROTECTED_GLOBS, CHECK_GLOBS to SHARED_CHECK_GLOBS. Values are taken as written: "double" (with \" and \\),
 # 'single' or bare (up to a # comment). Other lines are ignored, with a note for a
 # key that is not shared.
 load_shared_config() {
   local key val
-  SHARED_PROTECTED_GLOBS=""
+  SHARED_PROTECTED_GLOBS=""; SHARED_CHECK_GLOBS=""
   while IFS="$(printf '\t')" read -r key val; do
     [ -n "$key" ] || continue
     if ! word_in_list "$key" "$SHARED_KEYS"; then
       [ "${FACTORY_QUIET_CONFIG:-0}" = 1 ] || log "$1: $key is not a shared setting (ignored; set it in the hub)"
       continue
     fi
-    if [ "$key" = PROTECTED_GLOBS ]; then SHARED_PROTECTED_GLOBS="$val"; else printf -v "$key" '%s' "$val"; fi
+    if [ "$key" = PROTECTED_GLOBS ]; then SHARED_PROTECTED_GLOBS="$val"
+    elif [ "$key" = CHECK_GLOBS ]; then SHARED_CHECK_GLOBS="$val"; else printf -v "$key" '%s' "$val"; fi
   done < <(perl -ne '
     s/\r?\n\z//;
     next unless /^([A-Z][A-Z0-9_]*)=(.*)$/;
@@ -553,11 +556,12 @@ test_changes_parse() {
     END { exit bad ? 1 : 0 }'
 }
 
-# valid_test_change_path PATH : a relative test file path the list may name.
+# valid_test_change_path PATH : a path the list may name: relative, of a test file or of one that
+# decides the checks (lib/checks.sh).
 valid_test_change_path() {
   case "$1" in ''|/*|*..*|.git/*|*' '*) return 1 ;; esac
   case "$1" in "${CONTEXT_DIR:-.factory-context}"/*) return 1 ;; esac
-  is_test_file "$1"
+  is_test_file "$1" || is_check_file "$1" || is_manifest "$1"
 }
 
 # test_changes_block ENTRY... : the issue section for "PATH: REASON" entries,
@@ -678,7 +682,7 @@ check_test_change() {
   local p r ref
   case "$1" in *': '*) ;; *) die "--test-change needs \"PATH: REASON\", got: $1" ;; esac
   p="${1%%: *}"; r="${1#*: }"
-  valid_test_change_path "$p" || die "--test-change $p: not a relative test file path (TEST_FILE_REGEX), or in a local-only folder"
+  valid_test_change_path "$p" || die "--test-change $p: not a relative test file path (TEST_FILE_REGEX) nor a file that configures the checks (CHECK_GLOBS), or in a local-only folder"
   [ -n "$(printf '%s' "$r" | tr -d '[:space:]')" ] || die "--test-change $p: the reason is empty"
   case "$r" in *'<!--'*|*'`'*|*$'\n'*) die "--test-change $p: the reason must be one line, without backticks or <!--" ;; esac
   ref="$2"; git rev-parse -q --verify "origin/$2^{commit}" >/dev/null 2>&1 && ref="origin/$2"
@@ -1357,6 +1361,10 @@ claude_smoke() {
 # --- Handed-back work: saved state and questions ------------------------------------
 # shellcheck source=parked.sh
 . "$FACTORY_KIT_DIR/lib/parked.sh"
+
+# --- What decides the checks -----------------------------------------------------------
+# shellcheck source=checks.sh
+. "$FACTORY_KIT_DIR/lib/checks.sh"
 
 # --- Independent reviewers ------------------------------------------------------------
 # shellcheck source=reviewers.sh

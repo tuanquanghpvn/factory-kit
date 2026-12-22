@@ -4,6 +4,19 @@ All notable changes, newest first. Versions follow [semver](https://semver.org/)
 version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 `factory--v<version>`.
 
+## Unreleased
+
+### Added
+
+- **An agent can no longer pass by changing its own checks.** Before, a run could narrow the `test`
+  script in `package.json` or loosen `tsconfig.json` and still be GREEN. Now a change to an existing
+  script or to lint, type and test configuration goes back to the agent (`check_config_changed`).
+  New dependencies are fine. If the work needs such a change, allow the file with `--test-change`,
+  in the issue or in your answer, as for an existing test. `CHECK_GLOBS` names the files; a
+  repository's `.factory/config.conf` can add to it.
+- The verifier gets a list of new lines that switch a check off (`eslint-disable`, `@ts-ignore`,
+  `.skip`...).
+
 ## 7.1.0 - 2026-12-22
 
 ### Added

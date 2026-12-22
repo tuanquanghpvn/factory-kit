@@ -26,6 +26,7 @@ The repository is the plugin, and its own marketplace.
 | `bin/factory-*` | The other commands. Line 2 of each says what it does; `factory` lists them |
 | `lib/common.sh` | Shared by all: paths, config, GitHub, rendering |
 | `lib/parked.sh`, `lib/reviewers.sh` | Handed-back work and answers; independent reviewers |
+| `lib/checks.sh` | What decides the checks (configuration, scripts), and whether a change touches it |
 | `lib/contracts.mjs`, `lib/limited.pl` | Task contracts; a command with a time limit |
 | `gates.sh`, `prove-test.sh` | The project's checks; the proof that new tests fail without the change |
 | `hooks/guard.sh`, `settings/` | What an agent may do, per role |

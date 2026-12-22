@@ -53,6 +53,7 @@ comment on the issue (where one is needed) and then `factory:ready-to-implement`
 | `check:test_diff_too_large` | The tests alone are over `MAX_TEST_LINES`: raise the limit if such tests are normal in this repository and continue, or split the issue |
 | `check:deleted_too_large` | The files deleted whole are over `MAX_DELETED_LINES`: raise the limit and continue, or split the removal into smaller issues |
 | `check:prove_error`, `check:repro_error` | The new tests could not be run: correct `TEST_FILES_CMD` ([settings](configuration.md)), then continue. The run folder's `prove-N.log` or `repro-N.log` has the output |
+| `rounds_exhausted` with `check_config_changed` | The agent kept changing what decides the checks, such as a `package.json` script or `tsconfig.json`. If the work needs it, allow that file: `factory batch answer N --test-change "PATH: REASON"` |
 | `rounds_exhausted` with `prove_timeout` or `repro_timeout` | A test hangs without the change instead of failing, usually in a loop without a limit. Continue with guidance on which wait to bound; raise `CHECK_TIMEOUT` only if the tests are healthy and slow |
 | `hash_mismatch` | The issue was edited after approval: create it again with `/factory:new` |
 | `stopped_by_user`, `runner_crashed`, `claude_call_failed` | Nothing to decide: put the label back and it continues (after a failed call, first look at [why](#claude-code-did-not-start)) |

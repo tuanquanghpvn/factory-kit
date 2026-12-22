@@ -233,6 +233,11 @@ case "$role" in
       modify-test:1) good_impl; echo "// tweaked" >> test/add.test.js; commit "tweak existing test" ;;
       delete-test:1) good_impl; git rm -q test/add.test.js; commit "drop the old test" ;;
       delete-legacy:1) good_impl; git rm -q src/legacy.js; commit "remove the unused legacy module" ;;
+      # Breaks add(), and narrows the test script so that nothing tests it any more.
+      weaken-check:1) good_impl; sed 's/return a + b/return a - b/' src/math.js > m.tmp; mv m.tmp src/math.js
+        jq '.scripts.test = "node --test test/mul.test.js"' package.json > p.tmp; mv p.tmp package.json; commit "narrow the tests" ;;
+      weaken-check:*) git checkout -q "$(base)" -- package.json; good_impl ;;
+      suppress:*) good_impl; echo "// eslint-disable-next-line no-eval" >> src/math.js; commit "suppress" ;;
       weak-test:1)
         printf 'function add(a, b) { return a + b; }\nfunction mul(a, b) { return a * b; }\nmodule.exports = { add, mul };\n' > src/math.js
         mkdir -p test; printf "const test = require('node:test');\ntest('always', () => {});\n" > test/mul.test.js
