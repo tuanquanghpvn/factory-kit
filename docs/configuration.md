@@ -50,9 +50,10 @@ for machine settings such as `WORKTREE_ROOT`, in `~/.factory-hub/config.conf`.
 | `IMPLEMENT_MODEL` / `VERIFY_MODEL` | empty | For example, the strongest model for the verifier |
 | `IMPLEMENT_EFFORT` / `VERIFY_EFFORT` | empty | How hard the agents think: `low`, `medium`, `high`, `xhigh` or `max`; empty: Claude Code's default. The reviewer `claude` and code reviews use `VERIFY_EFFORT` |
 | `REVIEWERS` | empty (none) | [Independent reviewers](#independent-reviewers) that read every change before the verifier: `codex` (your code goes to OpenAI), `claude`, or the name of your own script; several separated by spaces. Only in the hub: the repository's shared settings cannot turn one on |
-| `REVIEWER_ROUNDS` | 3 | Reviewer passes per run, at most. Each is one more call per reviewer, and one more turn of the agent when there is something to answer |
+| `REVIEWER_ROUNDS` | 3 | Reviewer passes over the whole change per run, at most; then one more reads only the last fixes, when no pass has seen them. Each is one more call per reviewer, and one more turn of the agent when there is something to answer |
 | `REVIEWER_TIMEOUT` | 1800 | Seconds one reviewer may take in one pass; then it is stopped and the run goes on without it |
 | `REVIEWER_CODEX_MODEL` | empty | Model for `codex`; empty: Codex's own default, since your Codex settings are not read |
+| `REVIEWER_CODEX_EFFORT` | `high` | How much `codex` thinks, also in a code review: `low`, `medium`, `high`, `xhigh` or what your model knows. Lower is faster and cheaper, and overlooks more. Empty: the model's own default |
 | `REVIEWER_CLAUDE_MODEL` | empty | Model for `claude`; empty: as `VERIFY_MODEL` |
 | `CLAUDE_PREFLIGHT` / `CLAUDE_PREFLIGHT_MODEL` | `true` / `haiku` | A tiny `claude -p` call before claiming, so a sign-in or limit problem never leaves an issue stuck |
 | `SUPERPOWERS_SCRIPT_DIRS` | empty (from the installed superpowers) | Folders of superpowers helper scripts, to override the ones found |
@@ -70,7 +71,7 @@ for machine settings such as `WORKTREE_ROOT`, in `~/.factory-hub/config.conf`.
 | `MAX_COST_PER_DAY` | empty (no limit) | The loop starts nothing new while the last 24 hours cost more, every repository on this machine; a machine setting ([budgets](running.md#budgets-and-claude-usage-limits)) |
 | `NOTIFY_WEBHOOK` | empty | Also post notifications to an ntfy topic URL or a Slack incoming webhook, for a phone; a machine setting. Telegram has [its own setup](running.md#telegram) |
 | `CODE_REVIEW_RUN_CODE` | `allowed` | `allowed`: a code review installs and runs the gates of a PR by someone in `ALLOWED_AUTHORS` from a branch of this repository, and only reads every other PR. `never`: every review only reads |
-| `CODE_REVIEW_CODEX` | `false` | `true`: `/factory:code-review` has Codex read the pull request too, beside Claude, at high effort (the Codex CLI and your OpenAI account; `REVIEWER_CODEX_MODEL` and `REVIEWER_TIMEOUT` apply). Code of the repository goes to OpenAI: the whole repository at the PR's commit when it is private, for a fork or a public one it is handed only the diff. Only in your own config; a repository's shared config cannot turn it on ([code review](running.md#code-review-factorycode-review)) |
+| `CODE_REVIEW_CODEX` | `false` | `true`: `/factory:code-review` has Codex read the pull request too, beside Claude (the Codex CLI and your OpenAI account; `REVIEWER_CODEX_MODEL`, `REVIEWER_CODEX_EFFORT` and `REVIEWER_TIMEOUT` apply). Code of the repository goes to OpenAI: the whole repository at the PR's commit when it is private, for a fork or a public one it is handed only the diff. Only in your own config; a repository's shared config cannot turn it on ([code review](running.md#code-review-factorycode-review)) |
 | `CODE_REVIEW_MAX_LINES` | 3000 | A larger PR is still reviewed, riskiest parts first, and the review says what it did not cover |
 
 | Branch and worktree | Feature | Bug |
@@ -149,13 +150,19 @@ REVIEWERS="codex"     # or "claude", or "codex claude", or the name of your own 
 | any other name | [Your own script](#a-reviewer-of-your-own), `reviewers/<name>.sh` in the repository's data folder |
 
 - **The agent answers every `critical` or `important` finding this change brought:** it fixes it
-  with a commit, or declines it with a reason. Minor and older problems are only listed in the
-  PR. An open finding costs a round; answering costs none.
+  with a commit, or declines it with a reason. A requirement of the task that is still not met
+  counts as brought by the change, also when older code is the cause. Minor and older problems
+  are only listed in the PR. An open finding costs a round; answering costs none.
+- **When the approved task itself is wrong, you decide.** A reviewer also reports what goes wrong
+  although the change does what the spec says. The agent does not leave the spec for it: the PR
+  lists it under **For you to decide**.
 - **The change is read again** until nothing new turns up, the agent declined everything, or
-  `REVIEWER_ROUNDS` passes (3) are used. A declined finding comes back once, and only with new
-  evidence. Then the verifier judges the change and the answers.
-- **Only features and bug fixes are read:** not a bug's investigation, a round on your PR
-  comments, or `/factory:code-review`.
+  `REVIEWER_ROUNDS` passes (3) are used. After those, one more pass reads only the last fixes;
+  what it finds is answered, and not read again. A declined finding comes back once, and only
+  with new evidence. Then the verifier judges the change and the answers.
+- **Features, bug fixes and rounds on your PR comments are read.** Such a round knows the findings
+  and answers of the run before it, and its reply on the PR says what the reviewers found. Not
+  read: a bug's investigation, and a round that changed nothing.
 - **It costs** one more call per reviewer and pass, and one more turn of the agent when there is
   something to answer. What Codex uses is not in `MAX_COST_PER_RUN`, nor is a `claude` reviewer
   stopped at `REVIEWER_TIMEOUT`.
@@ -190,15 +197,17 @@ any sandbox**, and gets:
 | `FACTORY_REVIEW_SCHEMA` | File with the JSON Schema of the result, for tools that can enforce one |
 | `FACTORY_REVIEW_OUT` | File to write the result to |
 | `FACTORY_REVIEW_BASE`, `FACTORY_REVIEW_HEAD` | The two commits; the change is `git diff` between them |
-| `FACTORY_REVIEW_MODEL` | `REVIEWER_CODEX_MODEL` for `codex`, else empty |
+| `FACTORY_REVIEW_MODEL`, `FACTORY_REVIEW_EFFORT` | `REVIEWER_CODEX_MODEL` and `REVIEWER_CODEX_EFFORT` for `codex`, else empty |
 
 It has reviewed when it exits with 0 and the result is valid: the JSON below, alone or in the
-last fenced `json` block of a longer text. Every key is required and no other is allowed; the
-first 50 findings count.
+last fenced `json` block of a longer text. Every key is required, except `in_task` (the
+approved task itself is the cause; left out: `false`), and no other is allowed; the first 50
+findings count.
 
 ```json
-{"findings": [{"severity": "important", "introduced": true, "path": "src/a.js", "line": 12,
-  "title": "One line", "body": "What is wrong, when, and a fix", "repeats": null, "new_evidence": ""}]}
+{"findings": [{"severity": "important", "introduced": true, "in_task": false,
+  "path": "src/a.js", "line": 12, "title": "One line",
+  "body": "What is wrong, when, and a fix", "repeats": null, "new_evidence": ""}]}
 ```
 
 - `severity` is `critical`, `important` or `minor`. `introduced` is `false` for a problem that

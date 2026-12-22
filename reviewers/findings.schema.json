@@ -8,10 +8,11 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["severity", "introduced", "path", "line", "title", "body", "repeats", "new_evidence"],
+        "required": ["severity", "introduced", "in_task", "path", "line", "title", "body", "repeats", "new_evidence"],
         "properties": {
           "severity": { "type": "string", "enum": ["critical", "important", "minor"] },
           "introduced": { "type": "boolean" },
+          "in_task": { "type": "boolean" },
           "path": { "type": "string" },
           "line": { "type": "integer" },
           "title": { "type": "string" },

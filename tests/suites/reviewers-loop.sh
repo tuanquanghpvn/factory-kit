@@ -13,6 +13,7 @@ check "without REVIEWERS: no call, no step, nothing in run.json or the prompts" 
 
 rv; go good
 check "nothing found: one pass, then the verifier" 'accepted && [ "$(calls codex) $(calls implementer)" = "1 1" ] && [ "$(rjq ".reviewers | map(.status) | join(\" \")")" = reviewed ] && grep -q "== 8b\.1 reviewers (pass 1/3): codex" <<<"$OUT"'
+check "Codex reads at high effort" 'grep -q -- "-c model_reasoning_effort=high" "$C/codex-1.args"'
 check "the verifier is told of no findings" '! grep -q "$NOTE" "$C/verifier-1.prompt"'
 
 rv; f important true null "" | result 1; go good
@@ -44,6 +45,9 @@ check "a finding without a line: fed back with its number" 'accepted && [ "$(rjq
 rv; { f minor true null ""; f critical false null ""; } | result 1; go good
 check "only a minor and an older one: straight to the verifier, both recorded" 'accepted && [ "$(calls codex) $(calls implementer)" = "1 1" ] && [ "$(rjq ".findings | map(\"\(.id) \(.severity) \(.introduced) \(.answer)\") | join(\"; \")")" = "F1 minor true null; F2 critical false null" ] && ! grep -q "$NOTE" "$C/verifier-1.prompt"'
 
+rv; in_task critical true null "" | result 1; go good
+check "the task itself is wrong: the agent is not asked, the pull request is" 'accepted && [ "$(calls codex) $(calls implementer)" = "1 1" ] && pr_body | grep -qF "**For you to decide:**" && [ "$(rjq ".findings[0].in_task")" = true ]'
+
 rv; { f important true null ""; f important true null ""; } | result 1; says_in findings-reply-1 $'F1: declined — the spec asks for it\nF2: fixed — done'
 { f important true '"F1"' ""; f minor true null ""; } | result 2; go good
 check "declined, repeated without evidence: not asked again" 'accepted && [ "$(calls codex) $(calls implementer)" = "2 2" ] && [ "$(answers)" = "F1 declined the spec asks for it; F2 fixed done; F3 null null" ]'
@@ -57,7 +61,11 @@ check "a minor one that turns out critical: the agent is asked for it" 'accepted
 check "a reviewer is told when to repeat such a one" 'grep -q "unless it is worse than the file says" "$C/codex-2.prompt"'
 
 rv; echo 'REVIEWER_ROUNDS=1' >> "$ST/config.conf"; f important true null "" | result 1; go good
-check "the last pass is used up: the verifier follows the fix" 'accepted && [ "$(calls codex) $(calls implementer) $(calls verifier)" = "1 2 1" ]'
+check "the passes are used up: one more reads only the last fixes" 'accepted && [ "$(calls codex) $(calls implementer) $(calls verifier)" = "2 2 1" ] && grep -q "== 8b\.2 reviewers (the last fixes): codex" <<<"$OUT" && grep -qF "Read only \`git diff $(rjq ".reviewers[0].sha")..HEAD\`" "$C/codex-2.prompt" && ! grep -q "You still judge the whole change" "$C/codex-2.prompt"'
+rv; echo 'REVIEWER_ROUNDS=1' >> "$ST/config.conf"; touch "$C/extra-commit-2"; FAKE_CODEX=fail FAKE_CODEX_CALL=1 go reject-once
+check "no pass has read the change yet: the one more reads all of it" 'accepted && [ "$(calls codex)" = 2 ] && ! grep -q "only for the last fixes" "$C/codex-2.prompt" && grep -q "none has read the change" <<<"$OUT"'
+rv; echo 'REVIEWER_ROUNDS=1' >> "$ST/config.conf"; for i in 1 2 3; do f important true null "" | result "$i"; done; go good
+check "what that one finds is answered, and then it ends" 'accepted && [ "$(calls codex) $(calls implementer) $(calls verifier)" = "2 3 1" ] && [ "$(answers)" = "F1 fixed done; F2 fixed done" ] && pr_body | grep -qx "The last fixes were not seen by a reviewer\."'
 rv; echo 'MAX_ROUNDS=1' >> "$ST/config.conf"; f important true null "" | result 1; go good
 check "MAX_ROUNDS=1: an answer does not use it up" 'accepted && [ "$(calls codex) $(calls implementer)" = "2 2" ] && grep -q "round 2 of 2" "$FAKE_GH_DIR/prs/body.md"'
 rv; echo 'MAX_ROUNDS=1' >> "$ST/config.conf"; f important true null "" | result 1; says_in findings-reply-1 "I looked at it."; go good

@@ -123,7 +123,7 @@ for each issue, 3 worktree, 4 claim, 5 and 6 bug investigation and its checks, 7
 implementer or fixer, 8 deterministic checks, 9 fresh verifier, 10 draft PR. The number
 after the dot is the round (`8.2` = checks, round 2). With
 [independent reviewers](configuration.md#independent-reviewers), `8b.2 reviewers (pass 1/3)`
-comes between checks and verifier.
+comes between checks and verifier; `(the last fixes)` is the one more pass after those.
 
 ## From a terminal: `factory loop`, `factory batch` and `factory run`
 
@@ -271,7 +271,8 @@ to you with what was tried and what is missing.
 2. **Start it:** "address the comments on 57" to `/factory:run`, `factory batch review 57`, or the
    label `factory:changes-requested` on the issue. Only someone in `ALLOWED_AUTHORS` can.
 3. **The factory works on every comment** written since it last handed the PR over: it fixes it, or
-   declines it with a reason. The checks and a fresh verifier then look at the whole PR.
+   declines it with a reason. The checks, your [reviewers](configuration.md#independent-reviewers)
+   if you turned some on, and a fresh verifier then look at the whole PR.
 4. **It pushes to the same branch**, never by force, answers each comment on the PR and brings the
    description up to date. Commits you pushed yourself stay.
 
@@ -390,8 +391,8 @@ prepare ──> Claude: /code-review high ──┐
    hash still valid), and what was already said on the PR and on that issue. Nothing is
    kept from an earlier review.
 2. **Two reviewers, at the same time.** Claude Code's own `/code-review` at high effort,
-   in the session. And Codex at high effort, when you turned it on
-   (`CODE_REVIEW_CODEX=true`): read only, without your own Codex settings. If Codex is
+   in the session. And Codex, when you turned it on (`CODE_REVIEW_CODEX=true`), at
+   `REVIEWER_CODEX_EFFORT` (high): read only, without your own Codex settings. If Codex is
    not installed, fails, or takes longer than `REVIEWER_TIMEOUT`, the review says why in
    one line and goes on with Claude alone.
 3. **Assess.** The session opens the code for every finding of both, drops what is wrong,

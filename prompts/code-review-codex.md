@@ -35,7 +35,7 @@ decides which findings reach the author. Find what is wrong with it.
 Exactly one JSON object. Without findings it is `{"findings": []}`. Every key is required:
 
 ```json
-{"findings": [{"severity": "important", "introduced": true, "path": "src/a.js", "line": 12,
+{"findings": [{"severity": "important", "introduced": true, "in_task": false, "path": "src/a.js", "line": 12,
   "title": "One line", "body": "What is wrong, when, and a fix", "repeats": null, "new_evidence": ""}]}
 ```
 
@@ -43,6 +43,8 @@ Exactly one JSON object. Without findings it is `{"findings": []}`. Every key is
   real defect or gap the author should fix before merging. `minor` is style, naming, a small
   improvement.
 - `introduced`: `true` when this change brings the problem, `false` when it is older.
+- `in_task`: `true` when the change does what the approved spec says and the spec itself is the
+  cause; else `false`.
 - `path`: the file, relative to the repository root; `""` when it is about no one file.
 - `line`: the line in the new version of that file; `0` when there is none.
 - `title`: the problem in one line.

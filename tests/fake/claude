@@ -194,11 +194,11 @@ half_impl() {
 }
 
 # A review round (prompts/address-review.md): answer every item of the review file.
-#   review-miss: round 1 leaves the last item unanswered.
+#   review-miss: round 1 leaves the last item unanswered. With the file review-nocommit it changes nothing.
 if [ "$role" != verifier ] && grep -q -e "asked for changes" -e "answer each as R" "$D/$role-$n.prompt"; then
   ids="$(grep -oE '^## R[0-9]+' "$CTX/review.md" | sed 's/^## //')"
   printf '%s\n' "$ids" > "$D/review-ids-$n"
-  echo "// R1: addressed in review" >> src/math.js; commit "R1: address the review"
+  [ -e "$D/review-nocommit" ] || { echo "// R1: addressed in review" >> src/math.js; commit "R1: address the review"; }
   reply=""; last="$(printf '%s\n' "$ids" | tail -n 1)"
   for id in $ids; do
     [ "$SC" = review-miss ] && [ ! -e "$D/review-miss.done" ] && [ "$id" = "$last" ] && continue
