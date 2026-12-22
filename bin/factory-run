@@ -308,6 +308,7 @@ park_unclaimed() { # reason [category]
     "$1" "$(fcmd factory-feature)" "$(fcmd factory-bug)" "$LABEL_READY" "$RUN_ID" > "$RUN_DIR/park.md"
   gh issue comment "$ISSUE" --body-file "$RUN_DIR/park.md" >/dev/null || true
   back_to_human "$LABEL_READY"
+  notify "Factory: #$ISSUE could not start" "$TITLE" "$(jq -r '.url // empty' "$RUN_DIR/issue.json" 2>/dev/null)"
   exit 6
 }
 
@@ -326,6 +327,7 @@ refuse_resume() {
   printf '<!-- factory-resume-refused:v1 -->\n**Factory could not continue this issue.**\n\n%s\n\n<sub>run %s</sub>\n' \
     "$reason" "$RUN_ID" > "$RUN_DIR/refused.md"
   gh issue comment "$ISSUE" --body-file "$RUN_DIR/refused.md" >/dev/null || true
+  notify "Factory: #$ISSUE could not continue" "$TITLE" "$(jq -r '.url // empty' "$RUN_DIR/issue.json" 2>/dev/null)"
   exit 6
 }
 
@@ -1059,6 +1061,7 @@ gh_set_label "$ISSUE" "$FROM_LABEL" "$LABEL_PROGRESS"
 gh issue view "$ISSUE" --json labels > "$RUN_DIR/labels.json"
 gh_issue_has_label "$RUN_DIR/labels.json" "$LABEL_PROGRESS" || { log "could not confirm $LABEL_PROGRESS"; exit 1; }
 log "claimed: $BRANCH, #$ISSUE -> $LABEL_PROGRESS"
+news_started "Factory: #$ISSUE started" "$TITLE" "$(jq -r '.url // empty' "$RUN_DIR/issue.json" 2>/dev/null)"
 
 # finish_pr HEAD ROUNDS DIFF : everything after the pull request is open ($PR_URL). A run that
 # ends before STAGE=done is continued by one that does only this (FINISH_PR).
@@ -1504,7 +1507,7 @@ stop_for_usage_limit() {
     "$when" "$FROM_LABEL" "$kept" "$RUN_ID" > "$RUN_DIR/requeue.md"
   gh issue comment "$ISSUE" --body-file "$RUN_DIR/requeue.md" >/dev/null || true
   gh_set_label "$ISSUE" "$LABEL_PROGRESS" "$FROM_LABEL" || true
-  notify "Factory paused: Claude usage limit" "resets around $when"
+  NEWS_SCOPE=all notify "Factory paused: Claude usage limit" "resets around $when"
   exit 7
 }
 
