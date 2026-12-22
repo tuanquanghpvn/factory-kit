@@ -4,7 +4,7 @@ All notable changes, newest first. Versions follow [semver](https://semver.org/)
 version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 `factory--v<version>`.
 
-## Unreleased
+## 7.1.0 - 2026-12-22
 
 ### Added
 
@@ -20,7 +20,6 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
   not exist. Now the first is `status=TIMEOUT` and goes back to the agent (`prove_timeout`), the
   second is `status=ERROR` and is handed back. The same holds for the regression test of a bug
   (`repro_timeout`, `repro_error`).
-
 - **Feature and bug issues start with a part for people.** An overview, an "At a glance" summary
   (done when, scope, tests; for a bug the expected and actual behavior) and what happens next come
   first; the blocks the factory reads, unchanged, are collapsed under "For the factory". Old
