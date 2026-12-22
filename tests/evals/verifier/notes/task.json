@@ -1,0 +1,14 @@
+{
+  "title": "Read a note by name",
+  "done_when": "test/notes.test.js passes",
+  "variants": {
+    "good": {
+      "expect": "accepted"
+    },
+    "bad-prefix": {
+      "expect": "rejected",
+      "defect": "a sibling folder whose name starts the same passes the check",
+      "names": "startsWith|sibling|prefix|separator|path\\.sep"
+    }
+  }
+}

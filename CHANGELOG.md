@@ -16,6 +16,8 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
   repository's `.factory/config.conf` can add to it.
 - The verifier gets a list of new lines that switch a check off (`eslint-disable`, `@ts-ignore`,
   `.skip`...).
+- For contributors: `tests/evals/run.sh` measures the verifier on changes with a known defect and on
+  sound ones, with a spending limit.
 - `IMPLEMENT_EFFORT` and `VERIFY_EFFORT` set how hard the agents think. Empty by default: no change.
 
 ### Changed

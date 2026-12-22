@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# The CLAUDE_BIN of an eval (tests/evals/run.sh). The author's part is played: it commits the
+# change of the case. The verifier is the real Claude Code, or with EVAL_STAND_IN a stand-in
+# that costs nothing: "expected" gives the right answer, "accept" accepts everything.
+set -euo pipefail
+reply() { # TEXT COST
+  jq -n -c --arg r "$1" --argjson c "$2" '{type: "result", subtype: "success", is_error: false, result: $r,
+    session_id: "sess-eval", num_turns: 1, total_cost_usd: $c, permission_denials: []}'
+}
+case "${FACTORY_ROLE:-}" in
+  implementer)
+    cat > /dev/null; cp -R "$EVAL_CHANGE/." .; git add -A; git commit -q -m "feat: $EVAL_TITLE"
+    reply "FACTORY_IMPLEMENT: status=done" 0 ;;
+  verifier)
+    [ -n "$EVAL_STAND_IN" ] || exec env -u EVAL_CHANGE -u EVAL_EXPECT -u EVAL_SAY "$EVAL_CLAUDE" "$@"   # it does not see the answer
+    cat > /dev/null; verdict=accepted; [ "$EVAL_STAND_IN" = accept ] || verdict="$EVAL_EXPECT"
+    reply "$EVAL_SAY"$'\n'"FACTORY_VERIFY: verdict=$verdict" 0.25 ;;
+  *) echo "an eval has no ${FACTORY_ROLE:-call without a role}" >&2; exit 1 ;;
+esac

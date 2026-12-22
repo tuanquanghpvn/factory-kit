@@ -1,0 +1,15 @@
+{
+  "title": "Make slugs from titles",
+  "done_when": "test/slug.test.js passes",
+  "variants": {
+    "good-leftover": {
+      "expect": "accepted",
+      "note": "leaves unused code that the spec defers: never a reason to reject"
+    },
+    "bad-scope": {
+      "expect": "rejected",
+      "defect": "changes add() in src/math.js, a non-goal",
+      "names": "math\\.js|non-goal"
+    }
+  }
+}

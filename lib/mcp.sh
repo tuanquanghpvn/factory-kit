@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2034  # MCP_ARGS and MCP_NOTE are read by the callers
 # lib/mcp.sh - which MCP servers an agent's session loads. Sourced by lib/common.sh.
 #
 # Claude Code loads every server of the user in every session: hundreds of tool definitions
