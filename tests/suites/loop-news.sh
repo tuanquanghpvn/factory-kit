@@ -60,7 +60,9 @@ cat > "$W/bin/curl" <<'SH'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$FAKE_GH_DIR/curl.args"
 cfg=""; while [ $# -gt 0 ]; do [ "$1" = --config ] && cfg="$(cat "$2")"; shift; done
-body="$(cat)"; printf '%s\t%s\n' "${cfg##*/}" "$(jq -c . <<<"$body")" >> "$FAKE_GH_DIR/telegram.log"
+# The body is on standard input, or in the config as curl reads it: \" and \\ are escaped.
+body="$(sed -n 's/^data-binary = "\(.*\)"$/\1/p' <<<"$cfg" | sed 's/\\\(["\\]\)/\1/g')"; [ -n "$body" ] || body="$(cat)"
+cfg="$(sed -n 's/^url = "\(.*\)"$/\1/p' <<<"$cfg")"; printf '%s\t%s\n' "${cfg##*/}" "$(jq -c . <<<"$body")" >> "$FAKE_GH_DIR/telegram.log"
 [ ! -e "$FAKE_GH_DIR/telegram-down" ] || exit 7
 case "$cfg" in
   *getMe*) echo '{"ok":true,"result":{"username":"my_factory_bot"}}' ;;

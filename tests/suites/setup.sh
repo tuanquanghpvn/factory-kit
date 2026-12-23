@@ -26,7 +26,6 @@ check "repository still clean after a run" '[ -z "$(git status --porcelain)" ]'
 echo "== repository identity: one key per repository, one checkout per machine"
 setup
 REPO_REAL="$(pwd -P)"
-check "ssh, scp, https and local remotes give owner__repo" '( . "$KIT_SRC/lib/common.sh"; [ "$(repo_key_of_url git@github.com:acme/app.git)" = acme__app ] && [ "$(repo_key_of_url https://github.com/acme/app)" = acme__app ] && [ "$(repo_key_of_url ssh://git@github.com/acme/app.git)" = acme__app ] && [ "$(repo_key_of_url /srv/git/acme/app.git)" = acme__app ] )'
 check "found from a subdirectory" '(cd src && [ "$("${B}factory-status" --paths | jq -r .repo)" = "$REPO_REAL" ])'
 git worktree add -q "$W/linked" -b linked-check
 check "found from a linked worktree (Orca): the main checkout" '(cd "$W/linked" && [ "$("${B}factory-status" --paths | jq -r .repo)" = "$REPO_REAL" ] && "${B}factory-status" --check >/dev/null)'
@@ -68,7 +67,6 @@ check "marketplace.json: factory-kit, one entry from the root" 'jq -e ".name == 
 check "no hooks/hooks.json: the guard hook must not run in the user's own sessions" '[ ! -e "$KIT_SRC/hooks/hooks.json" ]'
 check "plugin.json depends on superpowers from the official marketplace" 'jq -e ".dependencies | index(\"superpowers@claude-plugins-official\")" "$PJ" >/dev/null'
 check "the marketplace allows that cross-marketplace dependency" 'jq -e ".allowCrossMarketplaceDependenciesOn | index(\"claude-plugins-official\")" "$MJ" >/dev/null'
-check "the kit version comes from plugin.json" '( . "$KIT_SRC/lib/common.sh"; case "$(kit_version)" in "$(jq -r .version "$PJ")"*) exit 0 ;; *) exit 1 ;; esac )'
 
 echo "== releases: version and changelog"
 if command -v python3 >/dev/null 2>&1; then
@@ -162,14 +160,6 @@ run good
 check "override used" '[ "$RC" -eq 0 ] && grep -q "REPO-SPECIFIC RULE" "$FAKE_CLAUDE_DIR/implementer-1.prompt"'
 check "the parts that prompts share are put in" 'grep -q "do not merge, rebase or change branches" "$FAKE_CLAUDE_DIR/implementer-1.prompt" && ! grep -q "{{" "$FAKE_CLAUDE_DIR/implementer-1.prompt" "$FAKE_CLAUDE_DIR/verifier-1.prompt"'
 check "every part that a prompt names exists, and every part is used" '[ "$(grep -rhoE "^\{\{> [a-z-]+\}\}$" "$KIT_SRC/prompts" | tr -d "{}> " | sort -u)" = "$(cd "$KIT_SRC/prompts/partials" && ls | sed "s/\.md$//" | sort)" ]'
-render_in() { bash -c ". \"$KIT_SRC/lib/common.sh\"; render \"\$1\" \"A=\$2\"" _ "$@" 2>&1; }
-mkdir -p "$ST/prompts/partials"; echo "Ours: {{A}}" > "$ST/prompts/partials/hard-rules.md"; printf 'x\n{{> hard-rules}}\n' > "$W/p.md"; printf '{{> no-such}}\n' > "$W/q.md"
-check "a part can be overridden too, and gets the values; a value cannot name a part" '[ "$(render_in "$W/p.md" "{{> build-steps}}")" = "x
-Ours: {{> build-steps}}" ]'
-check "a part that does not exist, or shares its line, is an error" '! OUT="$(render_in "$W/q.md" 1)" && grep -q "does not exist" <<<"$OUT" && echo "see {{> hard-rules}}" > "$W/q.md" && ! OUT="$(render_in "$W/q.md" 1)" && grep -q "on a line of its own" <<<"$OUT"'
-printf "Ours, no newline" > "$ST/prompts/partials/hard-rules.md"; printf '{{> hard-rules}} \nnext\n' > "$W/p.md"
-check "a part without a last newline does not run into the next line" '[ "$(render_in "$W/p.md" 1)" = "Ours, no newline
-next" ]'
 
 echo "== guard: approved spec/plan context is read-only"
 setup

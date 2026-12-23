@@ -22,13 +22,15 @@ find_kit() {
     case "$link" in /*) self="$link" ;; *) self="$(dirname "$self")/$link" ;; esac
   done
   here="$(cd "$(dirname "$self")/.." && pwd -P)"
-  if [ -f "$here/lib/common.sh" ] && [ -x "$here/bin/factory-run" ]; then printf '%s\n' "$here"; return 0; fi
+  if [ -f "$here/src/boot.cjs" ] && [ -x "$here/bin/factory-run" ]; then printf '%s\n' "$here"; return 0; fi
   # Claude Code's record of installed plugins.
   cfg="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins"
-  command -v jq >/dev/null 2>&1 || { echo "factory: jq is required (macOS: brew install jq)" >&2; return 1; }
-  p="$(jq -r --arg id factory@factory-kit '[.. | objects | to_entries[]? | select(.key == $id) | .value]
-             | first // empty | (if type == "array" then .[0] else . end) | .installPath // empty' \
-       "$cfg/installed_plugins.json" 2>/dev/null || true)"
+  command -v node >/dev/null 2>&1 || { echo "factory: Node 22.18 or later is required (macOS: brew install node)" >&2; return 1; }
+  p="$(node -e '
+    const find = (v) => { if (!v || typeof v !== "object") return; if (v["factory@factory-kit"]) return v["factory@factory-kit"];
+      for (const x of Object.values(v)) { const f = find(x); if (f) return f; } };
+    const kit = find(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")));
+    console.log((Array.isArray(kit) ? kit[0] : kit)?.installPath ?? "");' "$cfg/installed_plugins.json" 2>/dev/null || true)"
   if [ -n "$p" ] && [ -x "$p/bin/factory-run" ]; then printf '%s\n' "$p"; return 0; fi
   # The record moved or changed shape: the newest cached version.
   p="$(ls -td "$cfg"/cache/factory-kit/factory/*/ 2>/dev/null | head -n 1 || true)"
@@ -46,7 +48,7 @@ if [ $# -eq 0 ] || [ "$1" = -h ] || [ "$1" = --help ] || [ "$1" = help ]; then
   echo "commands:"
   for f in "$KIT"/bin/factory-*; do
     n="${f##*/factory-}"
-    printf '  %-12s %s\n' "$n" "$(sed -n '2p' "$f" | sed -E 's/^# *factory-[a-z-]+ *-? *//')"
+    printf '  %-12s %s\n' "$n" "$(sed -n '2p' "$f" | sed -E 's@^(#|//) *factory-[a-z-]+ *-? *@@')"
   done
   exit 0
 fi

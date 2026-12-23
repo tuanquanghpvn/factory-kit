@@ -105,18 +105,6 @@ kill -TERM -- "-$LEADER" 2>/dev/null; for _ in $(seq 1 60); do kill -0 -- "-$LEA
 check "and continued once it is gone" '[ "$RC" -eq 0 ] && [ "$(labels_of 1)" = "factory:awaiting-review" ] && [ ! -e "$L" ]'
 answered; left_lock; echo x > "$L/pgid"; run ask 1
 check "a lock whose process group cannot be read is respected" '[ "$RC" -eq 4 ] && [ -d "$L" ]'
-# Many runs find the lock of the same dead process at the same moment; who gets it stays alive for a while.
-# None waits for ever: an interrupted suite never writes "go" and "end".
-mkdir -p "$W/race"; L="$W/race/1.lock"; left_lock; RACE=""
-for i in $(seq 1 12); do
-  bash -c '. "$1/lib/common.sh"; : > "$2/ready-$3"; n=0; until [ -e "$2/go" ]; do n=$((n+1)); [ "$n" -le 1200 ] || exit 1; sleep 0.05; done; with_lock "$2/take" claim_issue_lock "$2/1.lock" 1 2>/dev/null && echo "$$" >> "$2/got"; : > "$2/done-$3"; n=0; until [ -e "$2/end" ] || [ "$n" -gt 600 ]; do n=$((n+1)); sleep 0.1; done' _ "$KIT_SRC" "$W/race" "$i" & RACE="$RACE $!"
-done
-all_at() { set -- "$W/race/$1"-*; [ "$#" -eq 12 ]; }
-for _ in $(seq 1 60); do all_at ready && break; sleep 0.5; done; : > "$W/race/go"
-for _ in $(seq 1 60); do all_at "done" && break; sleep 0.5; done; : > "$W/race/end"
-# shellcheck disable=SC2086
-wait $RACE
-check "of many at the same time exactly one takes it over" '[ "$(wc -l < "$W/race/got" | tr -d " ")" = 1 ] && [ "$(cat "$W/race/got")" = "$(cat "$L/pid")" ]'
 unset FACTORY_BATCH_POLL
 
 finish

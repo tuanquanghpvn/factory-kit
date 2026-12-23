@@ -1,21 +1,3 @@
-#!/usr/bin/env bash
-# factory-gates - run the gates on your own checkout: `factory gates [fast|full]`.
-#
-# The same deterministic check the runner uses in its worktrees (scripts/gates.sh), run at
-# the root of the repository you are in, so you can make them green before the
-# first run. It ends with the FACTORY_GATES line.
-
-set -euo pipefail
-SELF="$0"
-while [ -L "$SELF" ]; do
-  LINK="$(readlink "$SELF")"
-  case "$LINK" in /*) SELF="$LINK" ;; *) SELF="$(dirname "$SELF")/$LINK" ;; esac
-done
-KIT="$(cd "$(dirname "$SELF")/.." && pwd)"
-# shellcheck source=../lib/common.sh
-. "$KIT/lib/common.sh"
-load_config
-case "${1:-full}" in fast|full) ;; -h|--help) sed -n '2,6p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;; *) die "usage: factory gates [fast|full]" ;; esac
-TOP="$(git rev-parse --show-toplevel 2>/dev/null)" || die "not inside a git repository"
-cd "$TOP"
-exec "$KIT/scripts/gates.sh" "${1:-full}"
+#!/usr/bin/env node
+// factory-gates - run the gates on your own checkout: `factory gates [fast|full]`.
+require('../src/boot.cjs')('gates');

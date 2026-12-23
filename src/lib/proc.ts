@@ -20,10 +20,17 @@ export const exitCode = (code: number | null, signal: string | null): number =>
 
 const merged = (env?: Record<string, string | undefined>): NodeJS.ProcessEnv => (env ? { ...process.env, ...env } : process.env);
 
+let shielded = false;
+/** From now on programs start in a session of their own, so that a signal to this process group (Ctrl-C,
+ *  a stop) does not reach them: for what a command still has to finish when it ends. */
+export const shieldPrograms = (): void => { shielded = true; };
+
 /** Runs a program to its end. Never throws: 127 when it is not there, 126 when it cannot run. */
 export function run(command: string, args: readonly string[], options: RunOptions = {}): Result {
+  // Node passes `detached` on for spawnSync too, though only spawn documents it.
+  const session = { detached: shielded };
   const r = spawnSync(command, args, {
-    cwd: options.cwd, env: merged(options.env), encoding: 'utf8', maxBuffer: 2 ** 30,
+    ...session, cwd: options.cwd, env: merged(options.env), encoding: 'utf8', maxBuffer: 2 ** 30,
     ...(options.input === undefined ? { stdio: ['ignore', 'pipe', 'pipe'] as const } : { input: options.input }),
   });
   const failed = r.error as NodeJS.ErrnoException | undefined;
@@ -101,7 +108,7 @@ export function start(command: string, args: readonly string[], options: StartOp
   const stdin = target(options.stdin, 'r');
   const stdout = target(options.stdout, write);
   const stderr = options.stderr === undefined ? stdout : target(options.stderr, write);
-  const child = spawn(command, args, { cwd: options.cwd, env: merged(options.env), stdio: [stdin, stdout, stderr], detached: options.detached ?? false });
+  const child = spawn(command, args, { cwd: options.cwd, env: merged(options.env), stdio: [stdin, stdout, stderr], detached: options.detached ?? shielded });
   for (const fd of open) fs.closeSync(fd);
   const done = new Promise<number>((resolve) => {
     child.on('error', (e: NodeJS.ErrnoException) => resolve(e.code === 'ENOENT' ? 127 : 126));
@@ -128,5 +135,10 @@ export function exists(pid: number): boolean {
 /** Sends a signal; false when there is nothing to send it to. */
 export function signal(pid: number, name: NodeJS.Signals): boolean {
   try { process.kill(pid, name); return true; } catch { return false; }
+}
+/** Forgets the Claude session that this command was started from: an agent that it starts would be
+ *  refused as a nested session. */
+export function leaveClaudeSession(): void {
+  for (const v of ['CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_CODE_SSE_PORT']) delete process.env[v];
 }
 export const sleep = (ms: number): Promise<void> => new Promise((r) => { setTimeout(r, ms); });

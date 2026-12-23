@@ -122,7 +122,7 @@ check "--test-change refuses a non-test path, and an empty reason" '! "${B}facto
 tc_issue --test-change "test/add.test.js: the old add cases move to a new file"
 body_of "$TC_N" > "$W/tc-body.md"
 check "the issue lists the test with its reason, between markers, under its own heading" 'grep -q "^## Tests that may change" "$W/tc-body.md" && grep -Fxq "<!-- factory-tests:begin -->" "$W/tc-body.md" && grep -Fxq -- "- \`test/add.test.js\`: the old add cases move to a new file" "$W/tc-body.md"'
-check "the list is part of the approved hash" 'bash -c ". \"$KIT_SRC/lib/common.sh\"; [ \"\$(content_hash_of_body feature \"$W/tc-body.md\")\" = \"\$(sed -n \"s/^content_sha256: //p\" \"$W/tc-body.md\")\" ]" && sed "s/move to a new file/are deleted/" "$W/tc-body.md" > "$W/tc-body2.md" && bash -c ". \"$KIT_SRC/lib/common.sh\"; [ \"\$(content_hash_of_body feature \"$W/tc-body2.md\")\" != \"\$(content_hash_of_body feature \"$W/tc-body.md\")\" ]"'
+check "the list is part of the approved hash" 'H="$("$HERE/unit/ask" content-hash feature "$W/tc-body.md")" && [ "$H" = "$(sed -n "s/^content_sha256: //p" "$W/tc-body.md")" ] && sed "s/move to a new file/are deleted/" "$W/tc-body.md" > "$W/tc-body2.md" && H2="$("$HERE/unit/ask" content-hash feature "$W/tc-body2.md")" && [ "$H2" != "$H" ]'
 run modify-test "$TC_N"
 RD="$(last_run_dir)"
 check "an approved test may change: accepted in round 1" '[ "$RC" -eq 0 ] && [ "$(cat "$FAKE_CLAUDE_DIR/implementer.count")" = 1 ]'

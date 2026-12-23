@@ -63,8 +63,9 @@ export function readEnv<K extends string>(file: string, vars: readonly K[]): Rec
   if (!values) return null;
   return Object.fromEntries(vars.map((v, i) => [v, values[i] ?? ''])) as Record<K, string>;
 }
+/** Plain values without quotes, as bash's %q wrote them. */
 export const envText = (values: Record<string, string | number>): string =>
-  Object.entries(values).map(([k, v]) => `${k}=${quoted(String(v))}\n`).join('');
+  Object.entries(values).map(([k, v]) => `${k}=${/^[\w./:@%+-]+$/.test(String(v)) ? v : quoted(String(v))}\n`).join('');
 
 // Config layers, later wins:
 //   1. the defaults above

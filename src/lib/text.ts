@@ -35,7 +35,7 @@ export function render(file: string, values: Record<string, string | number>): s
 /** Everything the runner posts to GitHub goes through this first: agents may have read production
  *  data through the read-only tools, and an issue comment or PR body is far more visible than a log
  *  line. Pattern-based, so it is a net, not a guarantee. */
-export function scrubSecrets(text: string): string {
+export function scrubSecrets(text: string, { quiet = false } = {}): string {
   let n = 0;
   const swap = (re: RegExp, by: string): void => {
     text = text.replace(re, (_, keep) => { n++; return by.replace('$1', () => (typeof keep === 'string' ? keep : '')); });
@@ -51,7 +51,7 @@ export function scrubSecrets(text: string): string {
   swap(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/-]{16,}=*/g, '$1 [REDACTED]');
   swap(/\b((?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key)["']?\s*[:=]\s*["']?)[^\s"',;]{6,}/gi, '$1[REDACTED]');
   swap(/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, '[REDACTED EMAIL]');
-  if (n) log(`  scrubbed ${n} secret-like value(s)`);
+  if (n && !quiet) log(`  scrubbed ${n} secret-like value(s)`);
   return text;
 }
 
@@ -77,6 +77,18 @@ const blocks = (name: string): RegExp => new RegExp(`^FACTORY_${name}: begin[ \\
 export type ReplyBlock = 'SUMMARY' | 'QUESTION';
 export const replyBlock = (name: ReplyBlock, reply: string): string => [...reply.matchAll(blocks(name))].at(-1)?.[1] ?? '';
 export const withoutBlock = (name: ReplyBlock, reply: string): string => reply.replace(blocks(name), '');
+
+/** The last complete fenced json block; '' without one. */
+export function lastJsonBlock(reply: string): string {
+  let last = '';
+  let open: string[] | null = null;
+  for (const l of reply.split('\n')) {
+    if (/^```json\s*$/.test(l)) open = [];
+    else if (open && /^```\s*$/.test(l)) { last = open.join('\n'); open = null; }
+    else open?.push(l);
+  }
+  return last;
+}
 
 // --- the PR summary -----------------------------------------------------------
 // An accepting verifier ends its reply with a summary for the human reviewer, in a fixed shape

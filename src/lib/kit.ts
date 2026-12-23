@@ -10,7 +10,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { die, log } from './io.ts';
-import { git, gitOk, run } from './proc.ts';
+import { git, gitOk } from './proc.ts';
+import { runLong } from './stop.ts';
 import { isFile, readJson, readText, realDir, writeAtomic } from './files.ts';
 
 export const LABEL = {
@@ -173,7 +174,7 @@ export const defaultBaseBranch = (): string =>
   (git(['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD']) ?? '').replace(/^origin\//, '') || 'main';
 
 /** Installs a worktree's dependencies (SETUP_CMD, else from the lockfile); its output goes to LOG. */
-export function installDeps(worktree: string, logFile: string, setup: string): { command: string; ok: boolean } {
+export async function installDeps(worktree: string, logFile: string, setup: string): Promise<{ command: string; ok: boolean }> {
   const has = (f: string): boolean => isFile(path.join(worktree, f));
   const command = setup
     || (has('pnpm-lock.yaml') ? 'pnpm install --frozen-lockfile'
@@ -181,9 +182,6 @@ export function installDeps(worktree: string, logFile: string, setup: string): {
         : has('bun.lockb') || has('bun.lock') ? 'bun install --frozen-lockfile'
           : has('package-lock.json') ? 'npm ci'
             : has('package.json') ? 'npm install' : '');
-  if (!command) return { command, ok: true };
-  const r = run('bash', ['-c', `exec 2>&1; ${command}`], { cwd: worktree, stderr: 'keep' });
-  fs.writeFileSync(logFile, r.stdout + r.stderr);
-  return { command, ok: r.code === 0 };
+  return { command, ok: !command || await runLong('bash', ['-c', command], { cwd: worktree, stdout: logFile }) === 0 };
 }
 export const branchExists = (branch: string): boolean => gitOk(['show-ref', '--verify', '--quiet', `refs/heads/${branch}`]);

@@ -1,0 +1,268 @@
+// The agents: their prompts, the calls of Claude Code, budgets and limits, and what an agent asks.
+import fs from 'node:fs';
+import path from 'node:path';
+import { config } from '../lib/config.ts';
+import { names, parseJson, readText } from '../lib/files.ts';
+import { commentOn, setLabel } from '../lib/github.ts';
+import { exit, log } from '../lib/io.ts';
+import { fcmd, inData, kit, kitFile, LABEL } from '../lib/kit.ts';
+import { overBudget, pauseWatch, usageLimitReset } from '../lib/loop.ts';
+import { notify } from '../lib/news.ts';
+import { savedStateOf } from '../lib/parked.ts';
+import { limitedCommand, start, type Started } from '../lib/proc.ts';
+import type { RunJson } from '../lib/run-json.ts';
+import { chomp, linesOf, render, replyBlock, sanitizeAgentText, withoutBlock } from '../lib/text.ts';
+import { extraArgs } from '../lib/tools.ts';
+import { findingsNote, takeAnswers } from './findings.ts';
+import { handBack, handbackQuestion, saveParked, signature, startOver } from './handback.ts';
+import { contractNote, GATES, questionNote } from './rules.ts';
+import { inRun, lastLine, outcome, record, removeWorktree, stopPoint, tail, textOf, type Run } from './run.ts';
+
+export type Role = 'implementer' | 'investigator' | 'fixer' | 'verifier' | 'reviewer';
+/** It reads the work and does none of it: a session of its own every time, whose reply is never the
+ *  author's. */
+const judges = (role: Role): boolean => role === 'verifier' || role === 'reviewer';
+
+/** Renders a prompt into a file of the run and gives its path. VALUES win over the shared ones. */
+export function prompt(r: Run, template: string, name: string, values: Record<string, string | number>): string {
+  const file = inRun(r, name);
+  fs.writeFileSync(file, render(kitFile(`prompts/${template}`), {
+    ISSUE: r.issue, TITLE: r.title, DONE_WHEN: r.task.doneWhen, BRANCH: r.branch, IMPL_BASE: r.implBase, BASE_SHA: r.baseSha,
+    GATES, GATE_LEVEL: r.task.gateLevel, TEST_RULE: r.notes.testRule, TEST_CHANGES_NOTE: r.notes.testChanges, PROTECTED: config.PROTECTED_GLOBS,
+    MAX_LINES: config.MAX_CHANGED_LINES, MAX_TEST_LINES: config.MAX_TEST_LINES, MAX_DELETED_LINES: config.MAX_DELETED_LINES, MAX_ROUNDS: r.roundLimit,
+    CONTEXT_DIR: config.CONTEXT_DIR, TOOLS_NOTE: r.notes.tools, CONTRACT_NOTE: contractNote(r), QUESTION_NOTE: questionNote(r),
+    CHECKS_NOTE: r.checks.note, FINDINGS_NOTE: findingsNote(r), LOCKED_CSV: r.bug.locked.join(','), ...values,
+  }));
+  return file;
+}
+
+// ---- one call of Claude Code ---------------------------------------------------------------
+const modelOf = (role: Role): string => (role === 'verifier' ? config.VERIFY_MODEL
+  : role === 'reviewer' ? config.REVIEWER_CLAUDE_MODEL || config.VERIFY_MODEL : config.IMPLEMENT_MODEL);
+const effortOf = (role: Role): string => (judges(role) ? config.VERIFY_EFFORT : config.IMPLEMENT_EFFORT);
+const settingsOf = (role: Role): string => (judges(role) ? 'verifier' : 'implementer');
+const streamOf = (out: string): string => out.replace(/\.json$/, '.stream.jsonl');
+
+/** What the guard and the gates in an agent's session know of the run. */
+function agentEnv(r: Run, role: Role): Record<string, string> {
+  const env: Record<string, string> = {
+    FACTORY_RUN: '1', FACTORY_ROLE: role, FACTORY_WORKTREE: r.worktree, FACTORY_BASE_SHA: r.baseSha, FACTORY_CONTEXT_DIR: config.CONTEXT_DIR,
+    FACTORY_LOCKED_FILES: r.bug.locked.join('\n'),
+  };
+  // Only the stages that change product code get the list.
+  if (role === 'implementer' || role === 'fixer') env['FACTORY_TEST_CHANGES'] = r.testChanges.map((c) => c.path).join('\n');
+  // The tools' environment is for the tools: the gates undo it, so that the agent's gates see what the
+  // runner's see (its names, and the runner's own values of them).
+  for (const [key, value] of Object.entries(r.tools.env)) {
+    env[key] = value;
+    const outer = process.env[key];
+    if (outer !== undefined) env[`FACTORY_OUTER_${key}`] = outer;
+  }
+  env['FACTORY_TOOLS_ENV'] = Object.keys(r.tools.env).map((k) => ` ${k}`).join('');
+  return env;
+}
+
+/** Starts Claude Code, in this process group. Its events go to a file next to OUT. With a STATUS file for
+ *  at most REVIEWER_TIMEOUT seconds. */
+export function launch(r: Run, role: Role, promptFile: string, out: string, { resume = '', status = '' } = {}): Started {
+  // stream-json keeps every event (each tool call and its result), not only the final answer: the full
+  // transcript stays with the run for later review.
+  const args = ['-p', '--output-format', 'stream-json', '--verbose', '--permission-mode', 'dontAsk', '--settings', inRun(r, `${settingsOf(role)}-settings.json`), ...r.mcpArgs];
+  if (modelOf(role)) args.push('--model', modelOf(role));
+  if (effortOf(role)) args.push('--effort', effortOf(role));
+  if (resume) args.push('--resume', resume);
+  args.push(...extraArgs());
+  log(`claude (${role}${resume && ', resumed'}) ... this can take a while`);
+  const [command, all] = status ? limitedCommand(config.REVIEWER_TIMEOUT, status, [config.CLAUDE_BIN, ...args]) : [config.CLAUDE_BIN, args];
+  return start(command, all, { cwd: r.worktree, env: agentEnv(r, role), stdin: promptFile, stdout: streamOf(out), stderr: `${out}.err` });
+}
+
+interface ResultEvent {
+  type: 'result'; subtype?: string; is_error?: boolean; result?: string | null; session_id?: string; num_turns?: number; total_cost_usd?: number;
+  permission_denials?: { tool_name?: string }[];
+}
+export interface Call { ok: boolean; result: string; session: string }
+
+/** Reads what a call gave: into OUT and run.json. A working agent's reply also gives its session, its
+ *  answers to the reviewers and its summary, and the feedback it has dealt with is cleared: before the
+ *  budget check, which may hand back. */
+export function readCall(r: Run, role: Role, out: string, resumed = ''): Call {
+  const stream = streamOf(out);
+  // The final "result" event has the same shape as --output-format json.
+  const e = linesOf(textOf(stream)).map((l) => parseJson<ResultEvent | null>(l)).findLast((x) => x?.type === 'result');
+  fs.writeFileSync(out, e ? JSON.stringify(e) + '\n' : '');
+  const call: Call = { ok: !!e && !e.is_error && !!e.result, result: chomp(e?.result ?? ''), session: e?.session_id ?? '' };
+  // total_cost_usd of a resumed session is all it has cost, earlier runs included: this call cost the
+  // rest. A total below the earlier one is a count that started again.
+  const total = e?.total_cost_usd ?? 0;
+  const before = resumed && e ? sessionCostBefore(call.session) : 0;
+  const cost = total >= before ? Math.round((total - before) * 1e6) / 1e6 : total;
+  const denied = (e?.permission_denials ?? []).map((d) => d.tool_name ?? '?');
+  if (!e) log(`  claude produced no result event; see ${stream} and ${out}.err`);
+  else {
+    log(`  done: ${e.subtype ?? '?'} turns=${e.num_turns ?? '?'} cost=$${cost} permission_denials=${denied.length}`);
+    if (denied.length) {
+      log(`  denied tool calls (if legitimate: copy ${kit.dir}/settings/${settingsOf(role)}.json to ${kit.data}/settings/ and widen it, or grant a read-only tool with factory-tools): ${JSON.stringify([...new Set(denied)].sort())}`);
+    }
+    if (e.is_error) log(`  error: ${(e.result ?? '?').slice(0, 300)}`);
+  }
+  r.agent.lastSession = call.session;
+  if (!judges(role) && call.ok) {
+    // The author's own account, for a hand-back and the PR. Its question is kept apart, except in a
+    // review round, whose hand-back has no place of its own for it.
+    r.agent.summary = chomp(sanitizeAgentText(r.phase === 'review' ? call.result : withoutBlock('QUESTION', call.result)));
+    r.agent.session = call.session || r.agent.session;
+    r.agent.feedback = '';
+    takeAnswers(r, call.result);
+  }
+  const { claude } = r.json;
+  claude.calls.push({ role, session: call.session, ok: call.ok, model: modelOf(role) || 'default', cost_usd: cost, session_cost_usd: total,
+    turns: e?.num_turns ?? 0, denied, transcript: `${path.basename(stream)}.gz` });
+  claude.cost_usd += cost;
+  claude.turns += e?.num_turns ?? 0;
+  claude.denied = [...new Set([...claude.denied, ...denied])].sort();
+  record(r);
+  if (!judges(role)) checkBudget(r, { role, call });   // what a judge says is read first
+  return call;
+}
+/** What Claude Code had reported for that session by the end of its last call, in this run or an earlier
+ *  one of this repository. */
+function sessionCostBefore(session: string): number {
+  const calls = names(inData('runs')).flatMap((id) => {
+    const text = readText(inData('runs', id, 'run.json'));
+    return text?.includes(session) ? parseJson<Partial<RunJson>>(text)?.claude?.calls ?? [] : [];
+  });
+  // Before session_cost_usd was recorded, cost_usd was what the session had cost.
+  return Math.max(0, ...calls.filter((c) => c.session === session).map((c) => c.session_cost_usd ?? c.cost_usd ?? 0));
+}
+
+export async function callClaude(r: Run, role: Role, promptFile: string, out: string, resume = ''): Promise<Call> {
+  await launch(r, role, promptFile, out, { resume }).done;
+  await stopPoint(r);
+  const call = readCall(r, role, out, resume);
+  await stopPoint(r);
+  return call;
+}
+
+/** A turn of the working agent: resumes its session when it can; hands the issue back when Claude Code
+ *  itself fails (sign-in, quota, network). */
+export async function agentTurn(r: Run, role: Role, promptFile: string, out: string): Promise<Call> {
+  const { session } = r.agent;
+  let call = await callClaude(r, role, promptFile, out, session);
+  if (!call.ok && session) {
+    log('  resume failed; retrying with a fresh session');
+    call = await callClaude(r, role, promptFile, out);
+  }
+  if (call.ok) return call;
+  stopForUsageLimit(r, out, `${out}.err`);
+  const said = [call.result.slice(0, 500), tail(textOf(`${out}.err`), 5)].filter(Boolean).join('\n');
+  return handBack(r, `The Claude Code call failed, so nothing was judged:\n\n\`\`\`\n${said}\n\`\`\`\n\n`
+    + 'Check `claude` works in a terminal (sign-in, usage limits), then run it again as described below.', 'claude_call_failed');
+}
+
+// ---- rounds, and an agent that stops ----------------------------------------------------------
+/** One entry per round in run.json. */
+export function recordRound(r: Run, status: string): void {
+  const c = r.checks;
+  r.json.rounds.push({ phase: r.phase, round: r.round, turn: r.turn === 'findings' ? 'findings' : 'build', agent: status, checks: c.result,
+    categories: [...c.categories], gates: c.gates, proof: c.proof, repro: r.bug.repro, diff: c.diff, verdict: null });
+  record(r);
+}
+
+export const statusOf = (line: string): string => /.*status=([a-z_]*)/.exec(line)?.[1] ?? '';
+/** The investigator's status line says that it needs the human. */
+export const investigationStopped = (line: string): boolean => /status=(not_reproduced|environmental|blocked)/.test(line);
+const questionIn = (reply: string): string => chomp(sanitizeAgentText(replyBlock('QUESTION', reply)));
+const reasonIn = (line: string): string => line.replace(/^.*?reason=/, '');
+
+/** The agent stopped with this status line: hands the issue back with what it asks, its question block
+ *  or else the reason on the line, and ends the run. */
+function stopped(r: Run, call: Call, line: string, status: string): void {
+  r.checks.result = '';
+  r.checks.categories = [];
+  recordRound(r, status);
+  const question = questionIn(call.result);
+  r.agent.question = question.trim() ? question : chomp(sanitizeAgentText(reasonIn(line)));
+}
+export function stopInvestigation(r: Run, call: Call, line: string, note = ''): never {
+  stopped(r, call, line, statusOf(line));
+  return handBack(r, `The investigation stopped: \`${line.replace(/^FACTORY_INVESTIGATE: /, '')}\`\n\n${note && note + '\n\n'}${r.agent.summary}`, `investigation_${statusOf(line)}`);
+}
+export function stopBuild(r: Run, call: Call, line: string, note = ''): never {
+  stopped(r, call, line, 'blocked');
+  const reason = reasonIn(line);
+  return handBack(r, `The ${r.agent.role} stopped: \`${reason}\`\n\n${note && note + '\n\n'}Its summary:\n\n${r.agent.summary}`,
+    reason.startsWith('architecture') ? 'agent_blocked_architecture' : 'agent_blocked');
+}
+
+// ---- budget and usage limit ---------------------------------------------------------------------
+/** Hands the issue back once this run's Claude calls cost more than MAX_COST_PER_RUN (looked at after
+ *  each call; a call is never cut off half way). What the working agent asked in that call is what the
+ *  human has to answer. */
+export function checkBudget(r: Run, after?: { role: Role; call: Call }): void {
+  const spent = r.json.claude.cost_usd;
+  const limit = config.MAX_COST_PER_RUN;
+  if (!overBudget(limit, spent)) return;
+  log(`  budget: $${spent} spent, MAX_COST_PER_RUN=$${limit}`);
+  const over = `This run's Claude calls cost $${spent}, over \`MAX_COST_PER_RUN\` ($${limit}). The work so far is kept.`;
+  if (after?.call.ok) {
+    const { role, call } = after;
+    const asks = questionIn(call.result).trim() !== '';
+    if (role === 'investigator') {
+      const line = lastLine(call.result, 'FACTORY_INVESTIGATE:');
+      if (investigationStopped(line)) stopInvestigation(r, call, line, over);
+      if (asks) stopInvestigation(r, call, 'FACTORY_INVESTIGATE: status=blocked reason=it has a question', over);
+    } else {
+      const line = lastLine(call.result, 'FACTORY_IMPLEMENT:');
+      if (line.includes('status=blocked')) stopBuild(r, call, line, over);
+      if (asks && r.phase !== 'review') stopBuild(r, call, 'FACTORY_IMPLEMENT: status=blocked reason=it has a question', over);
+    }
+  }
+  handBack(r, `${over} Check the logs for a loop, then raise the limit or split the issue.`, 'budget_exceeded');
+}
+
+function localTime(epoch: number): string {
+  const d = new Date(epoch * 1000);
+  const two = (n: number): string => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`;
+}
+/** Ends the run when one of these files reports a usage or rate limit of Claude Code. Nothing is wrong
+ *  with the issue, and the watch pauses until the limit resets. A feature goes back to the queue with its
+ *  work saved, a review round as it was. A bug is handed back with its work saved, and waits for the
+ *  label. */
+export function stopForUsageLimit(r: Run, ...files: string[]): void {
+  const until = usageLimitReset(...files);
+  if (until === null) return;
+  const when = localTime(until);
+  const review = r.phase === 'review';
+  log(`Claude usage limit reached; resets around ${when}`);
+  pauseWatch(until, `Claude usage limit (#${r.issue})`);
+  if (r.task.kind === 'bug' && !review) {
+    handBack(r, `Claude Code reached its usage limit (resets around ${when}), so nothing was judged. The work so far is kept. `
+      + `Put \`${LABEL.ready}\` back after the reset, or release with \`${fcmd('release')} ${r.issue}\` to start over.`, 'usage_limit', 7);
+  }
+  let kept = '';
+  if (!review) {
+    r.agent.question = handbackQuestion('usage_limit');
+    r.agent.reason = 'Claude Code reached its usage limit; the last turn was not judged.';
+    if (!saveParked(r, 'usage_limit')) {
+      if (!savedStateOf(r.issue)) {
+        // Ready with its branch on origin and no state, it would never run again.
+        r.agent.question = '';
+        handBack(r, `Claude Code reached its usage limit (resets around ${when}), and where the work stopped could not be saved.`, 'usage_limit', 7);
+      }
+      log('could not save where the work stopped: the earlier state stays');
+    }
+    kept = ` The work so far is kept on this machine, and continues from where it stopped. To start over, or to free the issue for another machine: ${startOver(r)}.`;
+  }
+  outcome(r, 'requeued', 'usage_limit', `Claude usage limit; back in the queue, resets around ${when}`);
+  r.stage = 'requeued';
+  if (review) removeWorktree(r);
+  const back = review ? LABEL.changes : LABEL.ready;
+  fs.writeFileSync(inRun(r, 'requeue.md'), `<!-- factory-requeue:v1 -->\n**Factory paused this issue: Claude Code reached its usage limit** (resets around ${when}). `
+    + `Nothing is wrong with the issue: it is back in the queue as \`${back}\`, and the watch starts it again after the reset.${kept}\n\n${signature(r)}`);
+  commentOn(r.issue, inRun(r, 'requeue.md'));
+  setLabel(r.issue, LABEL.progress, back);
+  notify('Factory paused: Claude usage limit', `resets around ${when}`, { everywhere: true });
+  exit(7);
+}

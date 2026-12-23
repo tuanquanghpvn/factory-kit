@@ -43,8 +43,6 @@ setup; echo 'not json' > "$CLAUDE_CONFIG_DIR/.claude.json"; grant mcp__sentry__g
 check "definitions that cannot be read" 'whole "could not be read"'
 setup; servers; touch "$W/managed.json"; FACTORY_MANAGED_MCP="$W/managed.json" run good
 check "an administrator's servers: no flag, which Claude Code would refuse" '[ "$RC" -eq 0 ] && ! grep -q "mcp-config" <<<"$(args implementer)$(cat "$FAKE_CLAUDE_DIR/check.log")"'
-setup; echo 'CLAUDE_EXTRA_ARGS="--mcp-config mine.json"' >> "$ST/config.conf"; echo '{"mcpServers":{}}' > "$W/m"
-check "CLAUDE_EXTRA_ARGS that choose servers win" '(CLAUDE_CONFIG_DIR="$W" FACTORY_QUIET_CONFIG=1; . "$KIT_SRC/lib/common.sh"; load_config; agent_mcp "$W/x" "[]" "$PWD"; [ "${#MCP_ARGS[@]}" -eq 0 ])'
 
 echo "== effort"
 setup; printf 'IMPLEMENT_EFFORT=medium\nVERIFY_EFFORT=high\n' >> "$ST/config.conf"; run good

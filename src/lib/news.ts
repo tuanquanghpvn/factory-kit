@@ -52,7 +52,7 @@ export function newsStarted(title: string, message: string, link?: string): void
 // chat, a line each, for this user only.
 export const telegramFile = (): string => path.join(kit.hub, 'telegram.conf');
 /** The token stays out of curl's arguments, which every user of the machine can see. */
-export function telegramApi<T>(token: string, method: string, seconds: number, body: unknown): { ok?: boolean; result?: T } | null {
+export function telegramApi<T>(token: string, method: string, seconds: number, body: unknown): { ok?: boolean; result?: T; error_code?: number } | null {
   const data = JSON.stringify(body).replaceAll('\\', '\\\\').replaceAll('"', '\\"');
   const r = run('curl', ['-sS', '-m', String(seconds), '-H', 'Content-Type: application/json', '--config', '-'],
     { input: `url = "https://api.telegram.org/bot${token}/${method}"\ndata-binary = "${data}"\n`, stderr: 'drop' });

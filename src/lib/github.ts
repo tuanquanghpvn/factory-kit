@@ -78,8 +78,8 @@ export function commentEditor(id: string): string | null {
 
 interface Labeled { event: string; label?: Named; actor: Login; created_at: string }
 /** The JSON arrays that gh api --paginate prints one after the other, as one. */
-export function pages<T>(args: readonly string[]): T[] | null {
-  const text = gh(['api', ...args, '--paginate']);
+export function pages<T>(args: readonly string[], options: RunOptions = {}): T[] | null {
+  const text = gh(['api', ...args, '--paginate'], options);
   if (text === null) return null;
   const found: T[] = [];
   let depth = 0, from = 0, inText = false;
@@ -96,9 +96,10 @@ export function pages<T>(args: readonly string[]): T[] | null {
   }
   return found;
 }
-/** The latest time a label was added to an issue or pull request, and by whom. */
+/** The latest time a label was added to an issue or pull request, and by whom; null when it never was.
+ *  The command ends when GitHub cannot be asked: that is not the same as nobody. */
 export function lastLabeled(issue: number | string, label: string): { by: string; at: string } | null {
-  const e = pages<Labeled>([`repos/${repoName()}/issues/${issue}/events`])?.filter((x) => x.event === 'labeled' && x.label?.name === label).at(-1);
+  const e = (pages<Labeled>([`repos/${repoName()}/issues/${issue}/events`]) ?? exit(1)).filter((x) => x.event === 'labeled' && x.label?.name === label).at(-1);
   return e ? { by: e.actor.login, at: e.created_at } : null;
 }
 

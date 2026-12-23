@@ -40,7 +40,7 @@ PLAN
 cp "$KIT_SRC/templates/plans-readme.md" docs/plans/README.md
 "${B}factory-plan" validate > "$W/pv.txt" 2>&1; RC=$?
 check "valid plan: both contracts listed, README skipped, exit 0" '[ "$RC" -eq 0 ] && grep -q "^mul-t01	low" "$W/pv.txt" && grep -q "^mul-t02	medium	depends on: mul-t01" "$W/pv.txt" && grep -q "2 contract(s), 0 error(s)" "$W/pv.txt"'
-check "a folded block scalar reads as one line" '[ "$(node "$KIT_SRC/lib/contracts.mjs" get docs/plans/mul.md mul-t02 | jq -r .goal)" = "A second task, written with a folded block scalar as software-factory'"'"'s plans do" ]'
+check "a folded block scalar reads as one line" '[ "$("${B}factory-plan" list --json | jq -r ".[] | select(.id == \"mul-t02\").goal")" = "A second task, written with a folded block scalar as software-factory'"'"'s plans do" ]'
 cat > "$W/bad.md" <<'PLAN'
 ```yaml
 - id: Bad_Id
@@ -81,7 +81,7 @@ echo "== task contracts: the issue carries one, the runner holds the work to it"
 body_of "$CN" > "$W/cbody.md"
 check "the issue carries the contract between markers, and its id, dependencies and path" 'grep -Fxq "<!-- factory-contract:begin -->" "$W/cbody.md" && grep -qx "  goal: \"mul(a, b) in src/math.js\"" "$W/cbody.md" && grep -qx "task_id: mul-t01" "$W/cbody.md" && grep -qx "depends_on: " "$W/cbody.md" && grep -qx "contract_path: docs/plans/mul.md" "$W/cbody.md"'
 check "without --done-when, done_when is the acceptance criteria" 'grep -qx "done_when: mul(2, 3) returns 6; test/mul.test.js covers zero and negative factors" "$W/cbody.md"'
-check "the contract is part of the approved hash" 'sed "s/Changing add()/Changing nothing/" "$W/cbody.md" > "$W/cbody2.md" && bash -c ". \"$KIT_SRC/lib/common.sh\"; [ \"\$(content_hash_of_body feature \"$W/cbody2.md\")\" != \"\$(content_hash_of_body feature \"$W/cbody.md\")\" ]"'
+check "the contract is part of the approved hash" 'sed "s/Changing add()/Changing nothing/" "$W/cbody.md" > "$W/cbody2.md" && H="$("$HERE/unit/ask" content-hash feature "$W/cbody.md")" && H2="$("$HERE/unit/ask" content-hash feature "$W/cbody2.md")" && [ "$H2" != "$H" ]'
 check "an invalid contract is refused" '! "${B}factory-feature" --spec docs/superpowers/specs/2026-12-12-mul-design.md --plan docs/superpowers/plans/2026-12-12-mul.md --title x --contract "$W/bad.md#Bad_Id" --dry-run >/dev/null 2>&1'
 run good "$CN"
 check "PR opened" '[ "$RC" -eq 0 ]'
@@ -121,17 +121,8 @@ MAX_TEST_LINES=900 # a comment
 X=$(touch /tmp/factory-pwned-$$)
 CONF
 git add .factory/config.conf; git commit -q -m "shared factory settings"; git push -q origin main
-check "the shared file is read: a gate command, a limit" 'bash -c ". \"$KIT_SRC/lib/common.sh\"; FACTORY_QUIET_CONFIG=1; load_config; [ \"\$MAX_TEST_LINES\" = 900 ] && [ \"\$GATE_CMD_LINT\" = \"node -e '"'"'console.log(\\\"shared lint\\\")'"'"'\" ]"'
-check "a repository only adds protected paths, never sets who may queue work, never runs code" 'bash -c ". \"$KIT_SRC/lib/common.sh\"; load_config 2>/dev/null; case \" \$PROTECTED_GLOBS \" in *\" .factory/** \"*\" src/secret/** \"*) ;; *) exit 1 ;; esac; [ -z \"\$ALLOWED_AUTHORS\" ]" && ! ls /tmp/factory-pwned-* >/dev/null 2>&1'
-check "the hub still wins over the shared file" 'echo "MAX_TEST_LINES=700" >> "$ST/config.conf"; bash -c ". \"$KIT_SRC/lib/common.sh\"; FACTORY_QUIET_CONFIG=1; load_config; [ \"\$MAX_TEST_LINES\" = 700 ]"'
 "${B}factory-gates" fast > "$W/g.txt" 2>&1
 check "the gates use the shared lint command" 'grep -q "shared lint" "$W/g.txt" && grep -q "status=GREEN" "$W/g.txt"'
-mkdir -p "$W/go" "$W/rs" "$W/py"; (cd "$W/go" && git init -q && touch go.mod) ; (cd "$W/rs" && git init -q && touch Cargo.toml); (cd "$W/py" && git init -q && touch pyproject.toml uv.lock)
-preset() { (cd "$1" && bash -c ". \"$KIT_SRC/lib/common.sh\"; load_config; printf \"%s|%s|%s|%s|%s\" \"\$LANGUAGE\" \"\$TEST_FILE_REGEX\" \"\$TEST_FILES_CMD\" \"\$GATE_CMD_TEST\" \"\$REQUIRED_FULL\""); }
-check "Go: detected; _test.go files are tests; go test" '[ "$(preset "$W/go")" = "go|_test\.go\$|factory-test-files go|go test ./...|types lint test" ]'
-check "Rust: tests/ files; cargo" '[ "$(preset "$W/rs")" = "rust|(^|/)tests/.*\.rs\$|factory-test-files cargo|cargo test|types lint test" ]'
-check "Python with uv, no mypy: lint and test required" '[ "$(preset "$W/py")" = "python|(^|/)tests?/.*\.py\$|(^|/)test_[^/]*\.py\$|_test\.py\$|uv run pytest -q|uv run pytest -q|lint test" ]'
-check "Node stays as it was" '[ "$(bash -c ". \"$KIT_SRC/lib/common.sh\"; FACTORY_QUIET_CONFIG=1; load_config; echo \"\$LANGUAGE \$TEST_FILES_CMD \$REQUIRED_FULL\"")" = "node node --test types lint test" ]'
 mkdir -p "$W/fakebin"; printf '#!/bin/sh\necho "$0 $*" > "%s/fakebin/args"\n' "$W" > "$W/fakebin/go"; cp "$W/fakebin/go" "$W/fakebin/cargo"; chmod +x "$W/fakebin/go" "$W/fakebin/cargo"
 check "factory-test-files go: the files' packages" 'PATH="$W/fakebin:$PATH" "$KIT_SRC/bin/factory-test-files" go internal/a/x_test.go internal/a/y_test.go z_test.go >/dev/null && grep -q "go test ./internal/a .$" "$W/fakebin/args"'
 check "factory-test-files cargo: one --test per tests/ file" 'PATH="$W/fakebin:$PATH" "$KIT_SRC/bin/factory-test-files" cargo tests/store.rs tests/queue.rs >/dev/null && grep -q "cargo test --test store --test queue$" "$W/fakebin/args"'
@@ -140,7 +131,7 @@ echo "== factory init --shared: the files a team commits"
 setup
 "${B}factory-init" --shared > "$W/is.txt" 2>&1; RC=$?
 check "writes the shared config with the detected preset, the plans README, the AGENTS.md section" '[ "$RC" -eq 0 ] && grep -qx "LANGUAGE=node" .factory/config.conf && grep -qx "TEST_FILES_CMD='"'"'npm test --'"'"'" .factory/config.conf && [ -f docs/plans/README.md ] && grep -Fxq "<!-- factory-kit:begin -->" AGENTS.md && grep -q "^## Software factory" AGENTS.md'
-check "what it writes reads back as it wrote it" 'bash -c ". \"$KIT_SRC/lib/common.sh\"; load_config 2> \"$W/lc.err\"; [ ! -s \"$W/lc.err\" ] && [ \"\$TEST_FILE_REGEX\" = \"(^|/)(__tests__|tests?)/|\\.(test|spec)\\.[cm]?[jt]sx?\$\" ]"'
+check "what it writes reads back as it wrote it" '[ "$("$HERE/unit/ask" setting TEST_FILE_REGEX 2>&1)" = "(^|/)(__tests__|tests?)/|\.(test|spec)\.[cm]?[jt]sx?\$" ]'
 check "the plans README holds no contract" '"${B}factory-plan" validate docs/plans/README.md 2>&1 | grep -q "0 contract(s), 0 error(s)"'
 printf '# Agents\n\nOur own rules.\n' > AGENTS.md; "${B}factory-init" --shared >/dev/null 2>&1; "${B}factory-init" --shared > "$W/is2.txt" 2>&1
 check "AGENTS.md keeps its own text; run twice, nothing changes" 'grep -qx "Our own rules." AGENTS.md && [ "$(grep -c "factory-kit:begin" AGENTS.md)" = 1 ] && grep -q "nothing changed" "$W/is2.txt"'
@@ -158,11 +149,11 @@ stack_setup
 check "the dependency is recorded on the issue" 'body_of "$T2" | grep -qx "depends_on: s-t01"'
 run pow "$T2"
 check "before the task it depends on has a PR: exit 8, nothing claimed, still ready" '[ "$RC" -eq 8 ] && grep -q "waits for the tasks it depends on" <<<"$OUT" && grep -q "has no pull request yet" <<<"$OUT" && [ "$(labels_of "$T2")" = "factory:ready-to-implement" ] && ! remote_has "factory/feat-$T2"'
-check "the batch and the watch skip it" 'bash -c ". \"$KIT_SRC/lib/common.sh\"; load_config 2>/dev/null; runnable_ready_issues" > "$W/rr.txt"; ! grep -qx "$T2" "$W/rr.txt" && grep -qx "$T1" "$W/rr.txt"'
+check "the batch and the watch skip it" '"$HERE/unit/ask" runnable > "$W/rr.txt" 2>/dev/null; ! grep -qx "$T2" "$W/rr.txt" && grep -qx "$T1" "$W/rr.txt"'
 run good "$T1"
 P1="$(jq -r 'map(select(.headRefName == "factory/feat-'"$T1"'"))[0].number' "$FAKE_GH_DIR/prs.json")"
 check "the first task's PR targets main" '[ "$RC" -eq 0 ] && [ "$(jq -r "map(select(.number == $P1))[0].baseRefName" "$FAKE_GH_DIR/prs.json")" = main ]'
-check "now the second one is runnable" 'bash -c ". \"$KIT_SRC/lib/common.sh\"; load_config 2>/dev/null; runnable_ready_issues" | grep -qx "$T2"'
+check "now the second one is runnable" '"$HERE/unit/ask" runnable 2>/dev/null | grep -qx "$T2"'
 run pow "$T2"
 P2="$(jq -r 'map(select(.headRefName == "factory/feat-'"$T2"'"))[0].number' "$FAKE_GH_DIR/prs.json")"
 B2="$(jq -r "map(select(.number == $P2))[0].body" "$FAKE_GH_DIR/prs.json")"

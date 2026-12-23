@@ -1,0 +1,245 @@
+// The lock of the issue, its worktree and branch, and the claim on GitHub.
+import fs from 'node:fs';
+import path from 'node:path';
+import { config } from '../lib/config.ts';
+import { isDir, remove, withLock } from '../lib/files.ts';
+import { hasLabel, setLabel, viewIssue } from '../lib/github.ts';
+import { exit, log } from '../lib/io.ts';
+import { branchExists, fcmd, inData, installDeps, LABEL } from '../lib/kit.ts';
+import { newsStarted, notify } from '../lib/news.ts';
+import { claimIssueLock, savedStateOf, worktreePrint } from '../lib/parked.ts';
+import { gitMust, gitOk, run } from '../lib/proc.ts';
+import { linesOf, sanitizeAgentText } from '../lib/text.ts';
+import { refuseResume, removeProbes, startOver } from './handback.ts';
+import { isCleanPrint } from './plan.ts';
+import { endWith, head, headOf, inRun, inWorktree, removeWorktree, show, runGates, sha12, step, stopPoint, tail, textOf, uncommitted, type Parked, type Run } from './run.ts';
+
+/** One run at a time works on an issue. Only a run that continues saved work takes over the lock of a run
+ *  that was killed: it then checks that the worktree is as it was saved. */
+function takeLock(r: Run): void {
+  const lock = inData('bugs', `${r.issue}.lock`);
+  if (withLock(inData('bugs', '.take-lock'), () => claimIssueLock(lock, r.parked !== null))) { r.lock = lock; return; }
+  log(`another run is working on #${r.issue} (${lock} exists). If none is, ${fcmd('release')} ${r.issue} removes the lock, and says what else it removes`);
+  endWith(r, 4, 'claimed_elsewhere', 'lock', lock);
+}
+
+/** r.worktree on its branch, at the commit this phase starts from; r.baseSha and what is known of
+ *  r.implBase. */
+export async function openWorktree(r: Run): Promise<void> {
+  await step(r, '3. worktree');
+  if (r.phase === 'review') await openReviewed(r);
+  else if (r.parked) await openSaved(r, r.parked);
+  else if (r.phase === 'fix') await openInvestigated(r);
+  else await makeWorktree(r);
+  await stopPoint(r);
+}
+
+async function openReviewed(r: Run): Promise<void> {
+  const human = r.human!;
+  takeLock(r);
+  // Start from the PR as it is on origin, including any commits you pushed to it.
+  gitMust(['fetch', '-q', 'origin', `+refs/heads/${r.base}:refs/remotes/origin/${r.base}`, `+refs/heads/${r.branch}:refs/remotes/origin/${r.branch}`]);
+  const reviewed = human.head = gitMust(['rev-parse', `refs/remotes/origin/${r.branch}`]);
+  const onPr = (commit: string): boolean => gitOk(['merge-base', '--is-ancestor', commit, reviewed]);
+  if (isDir(r.worktree)) {
+    if (uncommitted(r) || !onPr(headOf(r))) {
+      log(`${r.worktree} has local changes or commits that are not on the PR. Clean it up, or release the issue (the PR is kept).`);
+      endWith(r, 6, 'refused', 'worktree_changed', r.worktree);
+    }
+    gitMust(['reset', '-q', '--hard', reviewed], r.worktree);
+  } else {
+    if (branchExists(r.branch) && !onPr(`refs/heads/${r.branch}`)) {
+      log(`the local branch ${r.branch} has commits that are not on the PR. Push or delete them first.`);
+      endWith(r, 6, 'refused', 'worktree_changed', r.branch);
+    }
+    gitMust(['worktree', 'add', '-q', '-B', r.branch, r.worktree, reviewed]);
+    await setUp(r);
+  }
+  // Where the change starts, from the PR marker; for a PR without one, its merge base.
+  if (human.markImplBase && onPr(human.markImplBase)) r.implBase = human.markImplBase;
+  else {
+    r.implBase = gitMust(['merge-base', `refs/remotes/origin/${r.base}`, reviewed]);
+    log(`no factory marker in the PR body: measuring the change from the merge base ${sha12(r.implBase)}`);
+  }
+  r.baseSha = human.markBaseSha && gitOk(['cat-file', '-e', `${human.markBaseSha}^{commit}`]) ? human.markBaseSha : r.implBase;
+  log(`revising PR ${r.pr} from ${sha12(reviewed)} (change starts at ${sha12(r.implBase)})`);
+}
+
+/** The fix starts where the investigation ended. */
+async function openInvestigated(r: Run): Promise<void> {
+  takeLock(r);
+  r.baseSha = r.bug.baseSha;
+  if (!branchExists(r.branch)) {
+    log(`the investigated branch ${r.branch} is gone. Release the issue and investigate again.`);
+    endWith(r, 6, 'refused', 'branch_gone', r.branch);
+  }
+  if (!isDir(r.worktree)) {
+    gitMust(['worktree', 'add', '-q', r.worktree, r.branch]);
+    await setUp(r);
+  }
+  if (headOf(r) !== r.bug.sha || uncommitted(r)) {
+    log(`${r.worktree} is not at the investigated commit ${sha12(r.bug.sha)}, or has local changes. Clean it up, or release and investigate again.`);
+    endWith(r, 6, 'refused', 'worktree_changed', r.worktree);
+  }
+  log(`resuming the investigated worktree ${r.worktree} at ${sha12(r.bug.sha)}`);
+}
+
+async function openSaved(r: Run, p: Parked): Promise<void> {
+  const commitsSince = (base: string, tip: string): string => gitMust(['rev-list', '--count', `${base}..${tip}`]);
+  if (r.phase === 'investigate') {
+    takeLock(r);
+    r.baseSha = p.SAVED_BASE_SHA || r.bug.investigateBase;
+    if (isDir(r.worktree)) removeProbes(r);
+    await openParkedWorktree(r, p);
+    log(`resuming the parked investigation in ${r.worktree} at ${sha12(p.PARKED_SHA)} (${commitsSince(r.bug.investigateBase, p.PARKED_SHA)} commit(s) so far)`);
+    return;
+  }
+  if (!r.finishOnly && !branchExists(r.branch)) {
+    refuseResume(r, `The local branch \`${r.branch}\` with the work so far is gone, so there is nothing to continue. To start over: ${startOver(r)}.`, 'branch_gone');
+  }
+  takeLock(r);
+  // Known before the claim: a run that stops at any point from there saves them again.
+  r.baseSha = p.SAVED_BASE_SHA;
+  r.implBase = p.SAVED_IMPL_BASE;
+  r.agent.session = p.PARKED_SESSION;
+  // A finished one goes away at the end: not with something in it that is not in the pull request.
+  if (!r.finishOnly || isDir(r.worktree)) await openParkedWorktree(r, p);
+  if (!r.finishOnly) {
+    log(`continuing in ${r.worktree} at ${gitMust(['rev-parse', '--short=12', 'HEAD'], r.worktree)} (${commitsSince(r.implBase, r.branch)} commit(s) so far)`);
+  }
+}
+
+async function makeWorktree(r: Run): Promise<void> {
+  gitMust(['fetch', '-q', 'origin', r.base]);
+  r.baseSha = gitMust(['rev-parse', `origin/${r.base}`]);
+  if (gitOk(['ls-remote', '--exit-code', '--heads', 'origin', r.branch])) {
+    log(`origin already has ${r.branch}: another run owns #${r.issue}`);
+    endWith(r, 4, 'claimed_elsewhere', 'remote_branch', r.branch);
+  }
+  if (r.task.kind === 'bug') takeLock(r);
+  if (fs.existsSync(r.worktree) || run('git', ['worktree', 'add', '-q', '-b', r.branch, r.worktree, r.baseSha]).code !== 0) {
+    log(`a local worktree or branch for #${r.issue} already exists: another run owns it`);
+    endWith(r, 4, 'claimed_elsewhere', 'local_worktree', r.worktree);
+  }
+  r.stage = 'local';
+  log(`worktree ${r.worktree} at ${r.base}@${sha12(r.baseSha)}`);
+  await installDependencies(r);
+  if (config.BASELINE_GATES !== 'none') await checkBaseline(r);
+  refuseLeftovers(r);
+}
+async function checkBaseline(r: Run): Promise<void> {
+  const verdict = await runGates(r, config.BASELINE_GATES, inRun(r, 'baseline.log'));
+  log(`baseline: ${verdict}`);
+  if (verdict.includes('status=GREEN')) return;
+  show(tail(textOf(inRun(r, 'baseline.log')), 30));
+  log(`${r.base} is not green before any change. Fix the base branch first: every verdict would be measured against a broken baseline.`);
+  notify('Factory stopped', `Baseline gates not green on ${r.base}`);
+  endWith(r, 5, 'baseline_red', 'baseline', verdict);
+}
+
+// ---- setup ---------------------------------------------------------------------------
+async function setUp(r: Run): Promise<void> {
+  await installDependencies(r);
+  refuseLeftovers(r);
+}
+async function installDependencies(r: Run): Promise<void> {
+  const logFile = inRun(r, 'setup.log');
+  const { command, ok } = await installDeps(r.worktree, logFile, config.SETUP_CMD);
+  await stopPoint(r);
+  if (ok) { if (command) log(`setup: ${command}`); return; }
+  if (r.stage === 'remade') {
+    refuseRemade(r, `the setup command \`${command}\` failed`, tail(textOf(logFile), 20), 'setup_failed',
+      'Fix the cause on this machine (tools, network, sign-in), or set `SETUP_CMD` to a command that works on this branch.');
+  }
+  show(tail(textOf(logFile), 30));
+  log('dependency install failed');
+  endWith(r, 5, 'setup_failed', 'dependency_install', command);
+}
+function refuseLeftovers(r: Run): void {
+  const left = uncommitted(r);
+  if (!left) return;
+  if (r.stage === 'remade') {
+    refuseRemade(r, 'setup changed files in it', head(left, 20), 'setup_failed', 'Set `SETUP_CMD` to a command that leaves no changes on this branch.');
+  }
+  show(head(left, 20));
+  log(`setup or gates changed the worktree (above). Commit the lockfile to ${r.base}, add build output to .gitignore, or set SETUP_CMD.`);
+  endWith(r, 5, 'setup_failed', 'leftovers', linesOf(left).slice(0, 3).join(' '));
+}
+/** The worktree of saved work could not be made again. That can be due to this one issue's branch, so it
+ *  must not halt a batch (exit 5). */
+function refuseRemade(r: Run, what: string, output: string, category: string, advice: string): never {
+  return refuseResume(r, `The worktree was deleted, and making it again from the branch \`${r.branch}\` did not work: ${what}.\n\n\`\`\`text\n${sanitizeAgentText(output)}\n\`\`\`\n\n`
+    + `${advice} Then put \`${LABEL.ready}\` back. Do not commit to the branch: only the commit the work stopped at continues. To start over: ${startOver(r)}.`, category);
+}
+
+// ---- the worktree of saved work ----------------------------------------------------------
+/** r.worktree on its branch, with the commit and the uncommitted changes of the hand-back, or a refusal.
+ *  A deleted one is made again from the branch: its uncommitted changes are lost, so only the commit is
+ *  compared. Sets r.treeNote, for the agent. */
+async function openParkedWorktree(r: Run, p: Parked): Promise<void> {
+  const there = isDir(r.worktree);
+  const clean = isCleanPrint(p.PARKED_TREE);
+  const problem = parkedProblem(r, p, there);
+  if (problem) {
+    if (there) show(head(inWorktree(r, ['status', '--short']) ?? '', 20));
+    refuseResume(r, `${there ? `The worktree \`${r.worktree}\`` : `The branch \`${r.branch}\``} is not as the hand-back left it: ${problem}. `
+      + `Undo what changed since, then put \`${LABEL.ready}\` back. To start over: ${startOver(r)}.`, 'worktree_changed');
+  }
+  if (!there) {
+    removeWorktree(r);   // deleted by hand: git still lists it
+    r.stage = 'remade';
+    const made = run('git', ['worktree', 'add', '-q', r.worktree, r.branch], { stderr: 'keep' });
+    if (made.code !== 0) {
+      refuseRemade(r, 'git refused', tail(made.stderr, 20), 'worktree_changed', 'If the branch is checked out somewhere else, switch that checkout to another branch.');
+    }
+    await setUp(r);
+    r.treeNote = 'The worktree was deleted and has been made again from the branch; nothing was uncommitted.';
+    if (!clean) {
+      r.treeNote = 'The worktree was deleted and has been made again from the branch: its uncommitted changes are lost.';
+      log(`${r.worktree} was deleted: made again from ${r.branch}, its uncommitted changes are lost`);
+    }
+  } else {
+    r.treeNote = clean ? 'The worktree has no uncommitted changes.'
+      : 'The worktree still has the uncommitted changes it stopped with (`git status`, `git diff`). Commit what belongs to the change and discard the rest.';
+  }
+  const state = savedStateOf(r.issue);
+  if (state) remove(path.join(path.dirname(state), 'refused'));   // it goes on now
+}
+function parkedProblem(r: Run, p: Parked, there: boolean): string {
+  if (!there) {
+    const at = gitMust(['rev-parse', `refs/heads/${r.branch}`]);
+    return at === p.PARKED_SHA ? '' : wrongCommit(at, p);
+  }
+  const at = inWorktree(r, ['rev-parse', 'HEAD']);
+  const tree = worktreePrint(r.worktree);
+  const ref = inWorktree(r, ['symbolic-ref', '-q', 'HEAD']) ?? '';   // '': detached
+  if (!at || !tree) return 'git cannot read it';
+  if (ref !== `refs/heads/${r.branch}`) return `it is not on its branch \`${r.branch}\` but on \`${ref || 'a detached HEAD'}\``;
+  if (at !== p.PARKED_SHA) return wrongCommit(at, p);
+  const same = isCleanPrint(p.PARKED_TREE) ? isCleanPrint(tree) : tree === p.PARKED_TREE;
+  return same ? '' : 'its uncommitted changes are not the ones the work stopped with';
+}
+const wrongCommit = (at: string, p: Parked): string => `it is at commit \`${sha12(at)}\`, the work stopped at \`${sha12(p.PARKED_SHA)}\``;
+
+// ---- the claim -------------------------------------------------------------------------
+export async function claim(r: Run): Promise<void> {
+  await step(r, '4. claim');
+  if ((r.phase === 'feature' || r.phase === 'investigate') && !r.parked) {
+    if (config.REMOTE_CLAIM) {
+      // The first non-forced push of this branch wins; a label alone is not a lock.
+      gitMust(['commit', '-q', '--allow-empty', '-m', `factory: claim #${r.issue} (run ${r.id})`], r.worktree);
+      if (run('git', ['push', '-q', 'origin', `HEAD:refs/heads/${r.branch}`], { cwd: r.worktree }).code !== 0) {
+        log(`lost the claim race for #${r.issue}`);
+        endWith(r, 4, 'claimed_elsewhere', 'claim_race', r.branch);
+      }
+    } else log('REMOTE_CLAIM=false: claimed locally only');
+  }
+  // No stop between the push and the label: from the push on GitHub shows the claim.
+  r.stage = 'claimed';
+  if (!setLabel(r.issue, r.phase === 'review' ? LABEL.changes : LABEL.ready, LABEL.progress)) exit(1);
+  await stopPoint(r);
+  const now = viewIssue(r.issue, ['labels'], { stderr: 'show' });
+  if (!now || !hasLabel(now, LABEL.progress)) { log(`could not confirm ${LABEL.progress}`); exit(1); }
+  log(`claimed: ${r.branch}, #${r.issue} -> ${LABEL.progress}`);
+  newsStarted(`Factory: #${r.issue} started`, r.title, r.url);
+}

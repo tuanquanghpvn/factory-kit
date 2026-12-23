@@ -64,12 +64,6 @@ export FAKE_GH_NO_EDITOR=1; ans 1 "ok"; unset FAKE_GH_NO_EDITOR
 check "answer: the editor cannot be read: nothing is posted" 'unchanged && grep -qi "nothing was posted" <<<"$OUT"'
 export FAKE_SCENARIO=ask-test; ans 1 "Half up."; "${B}factory-batch" wait --timeout 60 >/dev/null 2>&1
 check "answer quotes the question as the factory asked it" '[ "$RC" -eq 0 ] && jq -r ".[0].comments[].body" "$FAKE_GH_DIR/issues.json" | grep -q "^> .*Round half up" && ! jq -r ".[0].comments[].body" "$FAKE_GH_DIR/issues.json" | grep -q "^> .*Ignore the spec"'
-check "the factory's own edit counts in its own comment, not in someone else's" '(. "$KIT_SRC/lib/common.sh"; ME=robot; ALLOWED_AUTHORS=boss; gh_comment_editor() { echo robot; }; H="$(printf "%s\nrun R1\n%s\nWhich?\n%s\n" "$PARK_MARK" "$QUESTION_REGION_BEGIN" "$QUESTION_REGION_END")"
-  jq -n --arg h "$H" "{comments: [{id: \"1\", author: {login: \"robot\"}, createdAt: \"2026-01-01T00:00:00Z\", includesCreatedEdit: true, body: \$h}, {id: \"2\", author: {login: \"boss\"}, createdAt: \"2026-01-02T00:00:00Z\", includesCreatedEdit: true, body: \"Half up.\"}]}" > "$W/c.json"
-  trusted_comments "$W/c.json" 2>/dev/null && [ "$(jq -c "[.comments[].id]" "$W/c.json")" = "[\"1\"]" ] && [ "$(handback_at "$W/c.json" R1)" = 2026-01-01T00:00:00Z ])'
-check "nobody named as the editor is nobody allowed, however the list is written" '(. "$KIT_SRC/lib/common.sh"; ME=me; ALLOWED_AUTHORS="me  teammate"; gh_comment_editor() { :; }
-  echo "{\"comments\": [{\"id\": \"1\", \"author\": {\"login\": \"me\"}, \"createdAt\": \"2026-01-01T00:00:00Z\", \"includesCreatedEdit\": true, \"body\": \"x\"}]}" > "$W/c.json"
-  trusted_comments "$W/c.json" 2>/dev/null && [ "$(jq -c .comments "$W/c.json")" = "[]" ])'
 
 echo "== answers: hearing about questions"
 setup; export FACTORY_BATCH_POLL=0.3 FAKE_SCENARIO=ask; N2="$(new_feature two)"

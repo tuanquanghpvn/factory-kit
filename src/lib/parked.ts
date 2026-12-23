@@ -204,7 +204,7 @@ export const allowedAuthors = (): string[] => words(config.ALLOWED_AUTHORS);
 // marker; before 4.1.0 some did not, and are known by their first line.
 export const isFactoryComment = (c: Pick<Comment, 'body'>): boolean => (c.body ?? '').includes('<!-- factory-')
   || /^\s*\*\*Factory (handed this issue back to you|could not start this issue|paused this issue|found no review comments)/.test(c.body ?? '');
-const isHandback = (c: Comment): boolean => (c.body ?? '').includes(PARK_MARK) || /^\s*\*\*Factory handed this issue back to you/.test(c.body ?? '');
+export const isHandback = (c: Comment): boolean => (c.body ?? '').includes(PARK_MARK) || /^\s*\*\*Factory handed this issue back to you/.test(c.body ?? '');
 const by = (c: Comment): string => c.author?.login ?? '';
 const fromHuman = (c: Comment): boolean => allowedAuthors().includes(by(c));
 const fromFactory = (c: Comment): boolean => isHandback(c) && (fromHuman(c) || (by(c) !== '' && by(c) === factoryAccount()));

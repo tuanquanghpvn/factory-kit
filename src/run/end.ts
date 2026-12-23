@@ -1,0 +1,46 @@
+// The end of every run, however it ends: what it leaves behind is tidy, and GitHub tells the truth.
+import { remove } from '../lib/files.ts';
+import { Exit, log } from '../lib/io.ts';
+import { git, shieldPrograms } from '../lib/proc.ts';
+import { parkClaimed } from './handback.ts';
+import { resetWorktree, stopReviewers } from './review.ts';
+import { finalize, hearSignals, inRun, outcome, removeWorktree, type Run } from './run.ts';
+
+/** Gives the exit code: that of the signal when the run was asked to stop. */
+export async function end(r: Run, result: number): Promise<number> {
+  await hearSignals();
+  const stopped = r.stop.code !== 0;
+  const code = stopped ? r.stop.code : result;
+  // A second stop signal must not cut the hand-back short.
+  r.stop.ending = true;
+  shieldPrograms();
+  // First of all: what reviewers leave behind must not be saved as the agent's work.
+  const reading = r.reviewers.reading;
+  if (reading) await step(async () => { await stopReviewers(r); resetWorktree(r, reading); });
+  await step(() => remove(inRun(r, 'mcp.json')));   // may hold tokens
+  if (code !== 0) await step(() => tidyUp(r, code, stopped));
+  // Stopped before the claim: nothing was written to GitHub, the issue is still ready.
+  if (stopped) await step(() => outcome(r, 'stopped', 'stopped_by_user', 'stopped before the issue was claimed; it is still ready'));
+  if (r.lock) await step(() => remove(r.lock));
+  if (r.active) await step(() => remove(r.active));
+  await step(() => finalize(r, code));
+  return code;
+}
+/** One that fails does not keep the next ones from running. */
+async function step(what: () => void | Promise<void>): Promise<void> {
+  try { await what(); } catch (e) {
+    if (!(e instanceof Exit)) log(`while the run ended: ${e instanceof Error ? e.message : String(e)}`);
+  }
+}
+
+function tidyUp(r: Run, code: number, stopped: boolean): void {
+  if (r.stage === 'local') {
+    log('cleaning up local worktree and branch');
+    removeWorktree(r);
+    git(['branch', '-D', r.branch]);
+  } else if (r.stage === 'remade') removeWorktree(r);
+  else if (r.stage === 'claimed') {
+    if (stopped) parkClaimed(r, 'Stopped by you while it was working (factory batch stop --now). The worktree and branch are kept.', 'stopped_by_user');
+    else parkClaimed(r, `The runner stopped unexpectedly (exit ${code}). See the log.`, 'runner_crashed');
+  }
+}

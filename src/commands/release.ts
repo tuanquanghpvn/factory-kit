@@ -1,0 +1,136 @@
+// factory-release - undo a claim so an issue can be run again, or parked for good.
+//
+//   factory-release 42              # back to factory:ready-to-implement
+//   factory-release 42 --to info    # park as factory:needs-info instead
+//   factory-release 42 --yes        # no confirmation prompt
+//
+// Removes the local worktree, the local branch and the remote branch
+// (factory/feat-42 or factory/fix-42), and what a hand-back or an investigation saved.
+// Commits on that branch are lost unless a PR or another ref holds them.
+//
+// If the branch has an open pull request (for example after a review run was
+// handed back), only the local worktree and lock are removed: the branch and the
+// PR stay, and the issue goes back to factory:awaiting-review (or --to info).
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { config, loadConfig, readEnv } from '../lib/config.ts';
+import { isDir, isFile, remove } from '../lib/files.ts';
+import { gh, ghJson, ghMust } from '../lib/github.ts';
+import { die, exit, log, out, readLine, say, usage } from '../lib/io.ts';
+import { branchExists, defaultBaseBranch, enterRepo, fcmd, inData, kit, LABEL, requireSetup, worktreeFor } from '../lib/kit.ts';
+import { dropParked } from '../lib/parked.ts';
+import { git, gitOk, requireCommands } from '../lib/proc.ts';
+
+interface Options { issue: string; to: string | null; yes: boolean }
+interface Place { branch: string; worktree: string }
+
+export default function release(args: string[]): number {
+  const o = parse(args);
+  if (!o) { out(usage(import.meta.filename)); return 0; }
+  loadConfig();
+  requireCommands('git', 'gh');
+  enterRepo();
+  requireSetup();
+  const places = ([[config.FEATURE_BRANCH_PREFIX, 'feat'], [config.BUG_BRANCH_PREFIX, 'fix']] as const).map(([prefix, name]): Place => {
+    const branch = `${prefix}${o.issue}`;
+    return { branch, worktree: worktreeFor(branch, path.join(kit.worktrees, `${name}-${o.issue}`)) };
+  });
+  const pr = openPullRequest(places);
+  if (pr) keepPullRequest(o, places, pr);
+  else removeAll(o, places);
+  return 0;
+}
+
+/** Null: --help. */
+function parse(args: string[]): Options | null {
+  const o: Options = { issue: '', to: null, yes: false };
+  for (let a = args.shift(); a !== undefined; a = args.shift()) {
+    if (a === '--to') o.to = args.shift() ?? die('--to needs ready or info');
+    else if (a === '--yes' || a === '-y') o.yes = true;
+    else if (a === '-h' || a === '--help') return null;
+    else if (/^[0-9]+$/.test(a)) o.issue = a;
+    else die(`unknown argument: ${a}`);
+  }
+  if (!o.issue) die('usage: factory-release ISSUE [--to ready|info] [--yes]');
+  if (o.to !== null && o.to !== 'ready' && o.to !== 'info') die('--to must be ready or info');
+  return o;
+}
+
+/** An open one on a branch of the issue: deleting that branch would close it. */
+function openPullRequest(places: readonly Place[]): string | null {
+  for (const { branch } of places) {
+    const url = ghJson<{ url: string }[]>(['pr', 'list', '--head', branch, '--state', 'open', '--json', 'url'])?.[0]?.url;
+    if (url) return url;
+  }
+  return null;
+}
+
+function keepPullRequest({ issue, to, yes }: Options, places: readonly Place[], url: string): void {
+  const label = to === 'info' ? LABEL.needsInfo : to === 'ready' ? LABEL.ready : LABEL.review;
+  say(`#${issue} has an open pull request: ${url}`);
+  say('Its branch and the PR are kept. This removes only the local worktree(s) and the lock,');
+  say(`and sets #${issue} to ${label}.`);
+  sayParked(issue, 'It also removes:');
+  if (!yes) confirm();
+  for (const { worktree } of places) git(['worktree', 'remove', '--force', worktree]);
+  remove(inData('bugs', `${issue}.lock`));
+  dropParked(issue);
+  setOnlyLabel(issue, label);
+  log(`#${issue} released -> ${label} (PR kept: ${url})`);
+}
+
+function removeAll({ issue, to, yes }: Options, places: readonly Place[]): void {
+  const label = to === 'info' ? LABEL.needsInfo : LABEL.ready;
+  const bug = inData('bugs', issue);
+  say('This will remove, where present:');
+  for (const { branch, worktree } of places) {
+    if (fs.existsSync(worktree)) say(`  worktree  ${worktree}`);
+    if (branchExists(branch)) say(`  branch    ${branch} (local)${lostCommits(branch)}`);
+    if (gitOk(['ls-remote', '--exit-code', '--heads', 'origin', branch])) say(`  branch    origin/${branch}`);
+  }
+  if (isFile(path.join(bug, 'investigation.env'))) {
+    say(`  bug state ${bug}, with a handed-back investigation (investigation.env).`);
+    say(`            To continue it with your answers instead: put ${LABEL.ready} back, then ${fcmd('run')} ${issue}`);
+  } else if (isDir(bug)) say(`  bug state ${bug} (regression test commit and root cause report)`);
+  sayParked(issue);
+  say(`and set #${issue} to ${label}.`);
+  if (!yes) confirm();
+  for (const { branch, worktree } of places) {
+    git(['worktree', 'remove', '--force', worktree]);
+    git(['branch', '-D', branch]);
+    git(['push', '-q', 'origin', '--delete', branch]);
+  }
+  remove(bug);
+  remove(`${bug}.lock`);
+  dropParked(issue);
+  setOnlyLabel(issue, label);
+  log(`#${issue} released -> ${label}`);
+}
+
+function lostCommits(branch: string): string {
+  const base = defaultBaseBranch();
+  const n = git(['rev-list', '--count', `refs/heads/${branch}`, '--not', `refs/remotes/origin/${base}`]);
+  return n === null ? '' : `: ${n} commit(s) not on ${base} will be lost`;
+}
+
+/** The saved work of a hand-back, and how to continue it instead. */
+function sayParked(issue: string, heading = ''): void {
+  const saved = readEnv(inData('parked', issue, 'state.env'), ['PARKED_AT', 'PARKED_REASON']);
+  if (!saved) return;
+  if (heading) say(heading);
+  say(`  saved work, handed back at ${saved.PARKED_AT} (${saved.PARKED_REASON}).`);
+  say(`            To continue it instead: answer on the issue, put ${LABEL.ready} back, then ${fcmd('run')} ${issue}`);
+}
+
+function confirm(): void {
+  out('Continue? [y/N] ');
+  if (!/^(y|Y|yes)$/.test(readLine())) { say('aborted'); exit(1); }
+}
+
+function setOnlyLabel(issue: string, label: string): void {
+  for (const l of [LABEL.progress, LABEL.needsInfo, LABEL.review, LABEL.fixReview, LABEL.ready, LABEL.changes]) {
+    if (l !== label) gh(['issue', 'edit', issue, '--remove-label', l], { stderr: 'drop' });
+  }
+  ghMust(['issue', 'edit', issue, '--add-label', label]);
+}

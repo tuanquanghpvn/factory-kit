@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import { config, words } from './config.ts';
 import { isFile, parseJson, readJson, readJsonLines, readText, writeJson } from './files.ts';
 import { kit, kitFile } from './kit.ts';
-import { oneLine, plural, quote, sanitizeAgentText, scrubSecrets } from './text.ts';
+import { lastJsonBlock, oneLine, plural, quote, sanitizeAgentText, scrubSecrets } from './text.ts';
 
 /** The names in REVIEWERS, as written. */
 export const reviewerNames = (): string[] => words(config.REVIEWERS);
@@ -77,8 +77,7 @@ function isReport(r: unknown): r is Report {
 export function readFindings(file: string): Report[] | null {
   const text = readText(file);
   if (text === null) return null;
-  const fenced = [...text.matchAll(/^```json[ \t]*\n([^]*?)^```[ \t]*$/gm)].at(-1)?.[1] ?? '';
-  const result = (parseJson(text) ?? parseJson(fenced)) as { findings?: unknown } | null;
+  const result = (parseJson(text) ?? parseJson(lastJsonBlock(text))) as { findings?: unknown } | null;
   if (!result || typeof result !== 'object' || Object.keys(result).join() !== 'findings') return null;
   if (!Array.isArray(result.findings) || !result.findings.every(isReport)) return null;
   const line = (t: string): string => t.split(/\s+/).filter(Boolean).join(' ');

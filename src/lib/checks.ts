@@ -4,8 +4,8 @@
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { config, globOf, isTestFile } from './config.ts';
-import { parseJson } from './files.ts';
-import { git, gitOk, run } from './proc.ts';
+import { parseJson, remove, tempDir } from './files.ts';
+import { git, gitOk, limitedCommand, run, start, type StartOptions } from './proc.ts';
 
 /** It configures the checks (CHECK_GLOBS). */
 export const isCheckFile = (file: string): boolean => globOf(file, config.CHECK_GLOBS) !== null;
@@ -43,6 +43,16 @@ function tomlTables(header: RegExp, toml: string): string {
     if (l.startsWith('[')) on = header.test(l);
     return on;
   }).join('\n');
+}
+
+/** Runs a command of the project's checks (a gate, tests) for at most CHECK_TIMEOUT seconds; its exit
+ *  code, 124 when it was stopped with everything it started. A test runner's own limit is not enough:
+ *  a test that never yields (a loop over resolved promises) keeps the runner's timers from firing. */
+export async function checkLimited(command: readonly string[], options: StartOptions = {}): Promise<number> {
+  const dir = tempDir();
+  const code = await start(...limitedCommand(config.CHECK_TIMEOUT, path.join(dir, 'status'), command), { stdout: 'inherit', stderr: 'inherit', ...options }).done;
+  remove(dir);
+  return code;
 }
 
 export interface CheckChange {

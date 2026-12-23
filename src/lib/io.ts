@@ -48,6 +48,21 @@ export function die(message: string, code = 1): never {
   throw new Exit(code);
 }
 
+/** One line that the user types (or a pipe gives), without its end; '' when there is no more. */
+export function readLine(): string {
+  const typed: number[] = [];
+  const byte = Buffer.alloc(1);
+  for (;;) {
+    try {
+      if (fs.readSync(0, byte) === 0 || byte[0] === 10) return Buffer.from(typed).toString();
+      typed.push(byte[0]!);
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'EAGAIN') throw e;
+      sleepSync(20);
+    }
+  }
+}
+
 /** The usage of a command: the comment at the top of its file, without the first line's marker. */
 export function usage(file: string): string {
   const lines = fs.readFileSync(file, 'utf8').split('\n');
@@ -55,6 +70,11 @@ export function usage(file: string): string {
   return lines.slice(0, end).map((l) => l.replace(/^\/\/ ?/, '')).join('\n') + '\n';
 }
 
+/** The next argument as a whole number; NEEDS says what is wrong when it is none. */
+export function numberOf(args: string[], needs: string): number {
+  const value = args.shift() ?? '';
+  return /^[0-9]+$/.test(value) ? Number(value) : die(needs);
+}
 /** The value of an option, or the end of the command when there is none. */
 export function valueOf(args: string[], option: string): string {
   const value = args.shift();

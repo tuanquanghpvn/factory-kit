@@ -1,0 +1,279 @@
+// What this run does with the issue: build it, investigate or fix a bug, answer a review, or go on
+// where an earlier run stopped.
+import fs from 'node:fs';
+import path from 'node:path';
+import { config, readEnv } from '../lib/config.ts';
+import { isFile, remove, writeJson } from '../lib/files.ts';
+import { commentOn, ghJson, lastLabeled, pages, repoName, repoVisibility, setLabel, type Comment, type PullRequest } from '../lib/github.ts';
+import { exit, log } from '../lib/io.ts';
+import { branchExists, defaultBaseBranch, kit, LABEL, worktreeFor } from '../lib/kit.ts';
+import { answersFrom, handbackAt, issueAnswers, validAnswersRange } from '../lib/parked.ts';
+import { dependencyState, prMarkerField } from '../lib/queue.ts';
+import { sha256 } from '../lib/text.ts';
+import { refuseResume, signature, startOver } from './handback.ts';
+import { allowed, bugDir, endWith, inRun, INVESTIGATED_KEYS, isResumedBuild, isResumedInvestigation, outcome, PARKED_KEYS, parkedDir, record, type ReviewItem, type Run } from './run.ts';
+
+/** Sets the phase, the branch, the base and what is known from before; refuses what cannot go on. */
+export function plan(r: Run): void {
+  const { kind, doneWhen, gateLevel, execution, spec, plan: planPath } = r.task;
+  r.base = r.trunk = r.task.base || config.BASE_BRANCH || defaultBaseBranch();
+  r.branch = `${kind === 'feature' ? config.FEATURE_BRANCH_PREFIX : config.BUG_BRANCH_PREFIX}${r.issue}`;
+  if (r.phase === 'review') planReview(r);
+  else if (kind === 'feature') planFeature(r);
+  else planBug(r);
+
+  // An existing worktree stays where it is.
+  r.worktree = worktreeFor(r.branch, path.join(kit.worktrees, `${kind === 'feature' ? 'feat' : 'fix'}-${r.issue}`));
+  record(r, { kind, phases: [r.phase], branch: r.branch, base: r.base, worktree: r.worktree });
+  log(`kind: ${kind} | phase: ${r.phase} | done_when: ${doneWhen}`);
+  log(`gate: ${gateLevel} | execution: ${execution} | base: ${r.base} | branch: ${r.branch}`);
+  if (kind === 'feature') log(`spec: ${spec} | plan: ${planPath}`);
+  if (r.parked && isResumedInvestigation(r)) log(`resumes the investigation handed back at ${r.parked.PARKED_AT} (run ${r.parked.PARKED_RUN})`);
+  if (r.parked && isResumedBuild(r)) log(`continues the work handed back at ${r.parked.PARKED_AT} (run ${r.parked.PARKED_RUN}, ${r.parked.PARKED_REASON})`);
+  if (r.phase === 'fix') log(`root cause ${r.bug.status} | locked regression tests: ${r.bug.locked.join(' ')}`);
+  if (r.human) record(r, { pr_url: r.pr, review: { items: r.human.items.length } });
+  if (isResumedBuild(r)) checkSavedWork(r);
+}
+
+// ---- a feature -------------------------------------------------------------------------
+function planFeature(r: Run): void {
+  if (isFile(path.join(parkedDir(r), 'state.env'))) { loadParked(r); return; }
+  if (!r.task.dependsOn) return;
+  // The tasks it depends on: merged (build on the trunk), an open PR (build on top of it: a stacked
+  // PR), or not ready (wait; nothing is claimed).
+  const deps = dependencyState(r.task.dependsOn);
+  if (deps.state === 'wait') {
+    log(`#${r.issue} waits for the tasks it depends on (${r.task.dependsOn}): ${deps.reason}`);
+    endWith(r, 8, 'waiting', 'dependency', deps.reason);
+  } else if (deps.state === 'stack') {
+    r.stackedOn = r.base = deps.branch;
+    r.stackedPr = deps.pr;
+    log(`stacked: builds on #${deps.issue}'s open pull request ${deps.pr} (\`${deps.branch}\`); its PR will target that branch`);
+  } else if (deps.state === 'merged') log(`the tasks it depends on are merged: builds on ${r.base}`);
+}
+
+/** The saved state of a handed-back feature or fix, to continue it on the base it was built on, whatever
+ *  its dependencies and the configuration say now. Answers count from SINCE, or from its first
+ *  hand-back. */
+function loadParked(r: Run, since?: string): void {
+  const p = readEnv(path.join(parkedDir(r), 'state.env'), PARKED_KEYS) ?? exit(1);
+  r.parked = p;
+  r.base = p.SAVED_BASE;
+  r.trunk = p.SAVED_TRUNK;
+  r.stackedOn = p.SAVED_STACKED_ON;
+  r.stackedPr = p.SAVED_STACKED_PR;
+  config.SPEC_IN_PR = p.SAVED_SPEC_IN_PR === 'true';
+  r.answersFrom = answersFrom(r.source, p.FIRST_RUN, since ?? p.FIRST_AT);
+  r.answers = issueAnswers(r.source, '', r.answersFrom);
+  // Not answersFrom: that can be the time of the root cause, or from a clock that is behind.
+  r.handedBackAt = p.SAVED_HANDED_BACK_AT || handbackAt(r.source, p.PARKED_RUN);
+  // The reviewers' passes start over; what they found and what was answered does not.
+  r.reviewers.sha = p.SAVED_REVIEWED_SHA;
+  const store = path.join(parkedDir(r), 'findings.json');
+  if (isFile(store)) fs.copyFileSync(store, r.reviewers.store);
+}
+
+/** Saved work continues only for the approved content it was built from, and a question needs its
+ *  answer. Its worktree is compared once the lock is taken (openParkedWorktree). */
+function checkSavedWork(r: Run): void {
+  const p = r.parked!;
+  if (p.SAVED_HASH !== r.task.hash) {
+    refuseResume(r, `The approved content is not the one this work was built from. To build the new one, start over: ${startOver(r)}.`, 'content_changed');
+  }
+  const asked = p.PARKED_REASON.startsWith('agent_blocked');
+  if (asked) {
+    // It would only ask again. An answer from before its last question does not count. Nor does one that
+    // GitHub's times, in whole seconds, put together with that question.
+    const said = issueAnswers(r.source, p.PARKED_RUN, p.PARKED_AT);
+    if (!said.slice(Math.max(0, said.findLastIndex((s) => s.kind === 'question'))).some((s) => s.kind === 'answer')) {
+      refuseResume(r, `The agent stopped with a question, and nobody in \`ALLOWED_AUTHORS\` has answered it since.${r.leftOut} Answer in a comment on this issue, then put \`${LABEL.ready}\` back. To start over: ${startOver(r)}.`, 'no_answer');
+    }
+  }
+  // The run before may have ended just after it opened the pull request. When that holds the commit the
+  // work stopped at, nothing is left for an agent: this run only finishes. Not when the agent had a
+  // question: then the answer still has to go in.
+  const open = openPrs(r);
+  if (!open) { log(`could not read whether ${r.branch} has an open pull request, so nothing was started. Run it again.`); return exit(1); }
+  const pr = open[0];
+  if (pr && !asked && isCleanPrint(p.PARKED_TREE) && pr.headRefOid === p.PARKED_SHA && pr.body?.includes('<!-- factory-pr:v1 ')) {
+    r.finishOnly = true;
+    r.pr = pr.url;
+    log(`its pull request is open already and holds this work: ${r.pr}. Only what was left is done, without an agent`);
+  }
+}
+/** A saved worktreePrint without uncommitted changes; an older version saved none, and resumed only a
+ *  clean worktree. */
+export const isCleanPrint = (print: string): boolean => print === '' || print === sha256('');
+
+type OpenPr = Pick<PullRequest, 'number' | 'url' | 'body' | 'headRefOid' | 'isCrossRepository'>;
+/** The open pull requests of the branch in this repository: a fork can have a branch of the same name.
+ *  Null when GitHub cannot be asked. */
+export const openPrs = (r: Run): OpenPr[] | null =>
+  ghJson<OpenPr[]>(['pr', 'list', '--head', r.branch, '--state', 'open', '--json', 'number,url,body,headRefOid,isCrossRepository'], { stderr: 'show' })
+    ?.filter((p) => !p.isCrossRepository) ?? null;
+
+// ---- a bug -----------------------------------------------------------------------------
+function planBug(r: Run): void {
+  if (isFile(path.join(bugDir(r), 'state.env'))) { planFix(r); return; }
+  r.phase = 'investigate';
+  const saved = path.join(bugDir(r), 'investigation.env');
+  if (!isFile(saved)) return;
+  if (!branchExists(r.branch)) {
+    log(`the branch ${r.branch} of the handed-back investigation is gone: investigating from the start`);
+    if (!r.dry) dropInvestigation(r, 'refused');
+    return;
+  }
+  const p = readEnv(saved, PARKED_KEYS) ?? exit(1);
+  r.parked = p;
+  r.bug.investigateBase = p.INVESTIGATE_BASE;
+  r.bug.askedRun = p.FIRST_RUN || p.PARKED_RUN;   // an older version saved no FIRST_*
+  r.bug.askedAt = answersFrom(r.source, r.bug.askedRun, p.FIRST_AT || p.PARKED_AT);
+}
+export function dropInvestigation(r: Run, ...more: string[]): void {
+  for (const f of ['investigation.env', 'question.md', 'reason.md', 'summary.md', ...more]) remove(path.join(bugDir(r), f));
+}
+
+/** The fix of an investigated bug: only after the root cause was approved, which is the ready label that
+ *  someone in ALLOWED_AUTHORS put back after the investigation. */
+function planFix(r: Run): void {
+  r.phase = 'fix';
+  const saved = readEnv(path.join(bugDir(r), 'state.env'), INVESTIGATED_KEYS) ?? exit(1);
+  r.bug = {
+    investigateBase: saved.INVESTIGATE_BASE, baseSha: saved.SAVED_BASE_SHA, sha: saved.INVESTIGATED_SHA, at: saved.INVESTIGATED_AT,
+    locked: saved.LOCKED_TESTS.split('\n').filter(Boolean), repro: saved.REPRO_LINE, status: '', askedRun: saved.ASKED_RUN, askedAt: saved.ASKED_AT,
+  };
+  let since = r.bug.at;
+  if (isFile(path.join(parkedDir(r), 'state.env'))) {
+    // The fix was handed back. What steered it before that stays in, so answers count from the root
+    // cause; with this Mac's clock ahead, from GitHub's time of the hand-back.
+    loadParked(r, r.bug.at);
+    since = r.answersFrom;
+  }
+  // Only now: an answer in the investigation is no approval of the root cause it led to.
+  if (r.bug.askedAt) addInvestigationAnswers(r);
+
+  const last = lastLabeled(r.issue, LABEL.ready);
+  if (last && last.at > since && allowed(last.by)) {
+    // Putting back a fix that stopped answers it; who approved the root cause stays as it was.
+    r.bug.status = r.parked?.SAVED_ROOTCAUSE_STATUS || `approved by @${last.by}`;
+    return;
+  }
+  const why = !last ? 'GitHub does not say who put it back'
+    : !allowed(last.by) ? `it was put back by \`${last.by}\`, who is not in \`ALLOWED_AUTHORS\`, at ${last.at}`
+      : `it was put back by \`${last.by}\` at ${last.at}, before the factory stopped for you (${since})`;
+  if (r.parked) {
+    refuseResume(r, `A fix continues only after someone in \`ALLOWED_AUTHORS\` has put \`${LABEL.ready}\` back, and ${why}. To continue, someone in \`ALLOWED_AUTHORS\` puts it back.`, 'approval_missing');
+  }
+  log(`#${r.issue} was investigated at ${r.bug.at}, but ${LABEL.ready} was not put back by someone in ALLOWED_AUTHORS since: ${why}. Refusing.`);
+  endWith(r, 6, 'refused', 'approval_missing', 'ready label not re-applied by an allowed user');
+}
+
+/** Answers count from the first hand-back of the bug's investigation. r.handedBackAt stays that of the
+ *  fix, so they allow no test to change. */
+export function addInvestigationAnswers(r: Run): void {
+  const from = answersFrom(r.source, r.bug.askedRun, r.bug.askedAt);
+  if (!r.answersFrom || from < r.answersFrom) r.answersFrom = from;
+  r.answers = issueAnswers(r.source, '', r.answersFrom);
+}
+
+// ---- a review of the open pull request ---------------------------------------------------
+type ReviewedPr = Pick<PullRequest, 'number' | 'url' | 'body' | 'createdAt' | 'baseRefName'>;
+const shaIn = (text: string): string => /^[0-9a-f]*/.exec(text)?.[0] ?? '';
+
+function planReview(r: Run): void {
+  // Asking for changes is a decision: it counts only from someone in ALLOWED_AUTHORS.
+  const by = lastLabeled(r.issue, LABEL.changes)?.by;
+  if (by === undefined || !allowed(by)) {
+    log(`#${r.issue}: ${LABEL.changes} was not applied by someone in ALLOWED_AUTHORS (by '${by || '?'}'). Refusing.`);
+    endWith(r, 6, 'refused', 'untrusted_requester', by || 'unknown');
+  }
+  const list = ghJson<ReviewedPr[]>(['pr', 'list', '--head', r.branch, '--state', 'open', '--json', 'number,url,body,createdAt,baseRefName'], { stderr: 'show' }) ?? exit(1);
+  const pr = list[0];
+  if (!pr) {
+    log(`#${r.issue} has no open pull request from ${r.branch}: nothing to revise. Refusing.`);
+    return endWith(r, 6, 'refused', 'no_open_pr', r.branch);
+  }
+  r.pr = pr.url;
+  const body = pr.body ?? '';
+  readMarker(r, pr);
+  const since = lastLabeled(r.issue, LABEL.review)?.at || pr.createdAt;
+  const { items, from } = gatherReview(pr, since);
+  r.human = { items, from, prBody: body, head: '', markImplBase: shaIn(prMarkerField(body, 'impl_base')), markBaseSha: shaIn(prMarkerField(body, 'base_sha')), answers: new Map() };
+  writeJson(inRun(r, 'review-items.json'), items);
+  log(`PR ${r.pr}: ${items.length} review item(s) since ${since}, comments from: ${from} (requested by @${by})`);
+  if (!items.length) nothingToAddress(r, from, since);
+}
+
+/** The factory wrote in the PR body when it opened it what a review round needs. */
+function readMarker(r: Run, pr: ReviewedPr): void {
+  const mark = (key: string): string => prMarkerField(pr.body ?? '', key);
+  r.bug.locked = mark('locked_tests').split(',').filter(Boolean);
+  // A stacked PR builds on the branch it targets now; the trunk is where it lands.
+  if (pr.baseRefName) r.base = pr.baseRefName;
+  r.trunk = mark('trunk') || r.trunk;
+  r.stackedOn = mark('stacked_on');
+  // What the human answered while the PR was built: the same range is read again.
+  const range = mark('answers');
+  if (validAnswersRange(range)) {
+    const [from = '', to = ''] = range.split('..');
+    r.answers = issueAnswers(r.source, '', from, to);
+    const at = mark('handed_back');
+    r.handedBackAt = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(at) ? at : '';
+  } else if (range) {
+    log(`ignored in the PR's factory marker: answers=${range} is not a range of two times, so this round gets no earlier answers`);
+  }
+}
+
+type Reviewer = Comment['author'] & { is_bot?: boolean };
+interface Reviews {
+  reviews?: { state: string; author: Reviewer | null; authorAssociation?: string; submittedAt: string; body?: string }[];
+  comments?: { author: Reviewer | null; authorAssociation?: string; createdAt: string; body?: string }[];
+}
+interface Inline {
+  user: { login: string; type?: string } | null; author_association?: string; created_at: string;
+  path: string; line?: number | null; original_line?: number | null; diff_hunk?: string; body?: string;
+}
+type Found = Omit<ReviewItem, 'id' | 'trusted'>;
+
+/** The review of the open PR by the people that count, written after SINCE (when the factory last handed
+ *  the PR over), numbered R1..Rn: review summaries, inline comments and conversation. */
+function gatherReview(pr: ReviewedPr, since: string): { items: ReviewItem[]; from: string } {
+  let from = ['everyone', 'collaborators'].includes(config.REVIEW_COMMENTS_FROM) ? config.REVIEW_COMMENTS_FROM : 'allowed';
+  // On a public repository anyone can comment: never take instructions from everyone there.
+  if (from === 'everyone' && repoVisibility() === 'PUBLIC') {
+    from = 'collaborators';
+    log('public repository: review comments from collaborators only (REVIEW_COMMENTS_FROM=everyone applies to private repositories)');
+  }
+  const said = ghJson<Reviews>(['pr', 'view', pr.url, '--json', 'reviews,comments'], { stderr: 'show' }) ?? exit(1);
+  const inline = pages<Inline>([`repos/${repoName()}/pulls/${pr.number}/comments`], { stderr: 'drop' }) ?? [];
+  const person = (a: Reviewer | null, assoc = 'NONE'): Pick<Found, 'by' | 'assoc' | 'bot'> => ({ by: a?.login ?? '', assoc, bot: a?.is_bot ?? false });
+  const found: Found[] = [
+    ...(said.reviews ?? []).map((v) => ({ kind: v.state === 'CHANGES_REQUESTED' ? 'review, changes requested' : 'review',
+      ...person(v.author, v.authorAssociation), at: v.submittedAt, where: null, hunk: null, body: v.body ?? '' })),
+    ...(said.comments ?? []).map((c) => ({ kind: 'comment', ...person(c.author, c.authorAssociation), at: c.createdAt, where: null, hunk: null, body: c.body ?? '' })),
+    ...inline.map((c) => ({ kind: 'inline', by: c.user?.login ?? '', assoc: c.author_association ?? 'NONE', bot: c.user?.type === 'Bot',
+      at: c.created_at, where: `${c.path}:${c.line ?? c.original_line ?? '?'}`, hunk: c.diff_hunk ?? null, body: c.body ?? '' })),
+  ];
+  // Bots ([bot] logins are GitHub Apps, which only repository admins install) count with REVIEW_BOTS=true
+  // in any mode; people as REVIEW_COMMENTS_FROM says.
+  const counts = (i: Omit<ReviewItem, 'id'>): boolean => i.trusted
+    || (i.bot ? config.REVIEW_BOTS : from === 'everyone' || (from === 'collaborators' && ['OWNER', 'MEMBER', 'COLLABORATOR'].includes(i.assoc)));
+  const items = found.map((i) => ({ ...i, bot: i.bot || i.by.endsWith('[bot]'), trusted: allowed(i.by) }))
+    .filter((i) => i.at >= since && i.body.trim() !== '' && !i.body.includes('<!-- factory-') && counts(i))
+    .sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0))
+    .map((i, k): ReviewItem => ({ ...i, id: `R${k + 1}` }));
+  return { items, from };
+}
+
+function nothingToAddress(r: Run, from: string, since: string): never {
+  log(`nothing to address: no review comments (from: ${from}) since the factory handed the PR over`);
+  outcome(r, 'refused', 'no_review_comments', `since ${since}`);
+  if (!r.dry) {
+    const f = inRun(r, 'no-review.md');
+    fs.writeFileSync(f, `<!-- factory-no-review:v1 -->\n**Factory found no review comments to address** on ${r.pr} since it handed the PR over (${since}).\n\n`
+      + `Leave your comments on the PR (a review, inline comments or a comment), then put \`${LABEL.changes}\` back.\n\n${signature(r)}`);
+    commentOn(r.issue, f);
+    setLabel(r.issue, LABEL.changes, LABEL.review);
+  }
+  return exit(6);
+}

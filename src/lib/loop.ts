@@ -2,7 +2,7 @@
 import path from 'node:path';
 import fs from 'node:fs';
 import { config, readEnv } from './config.ts';
-import { names, now, parseJson, readJson, readText, remove, tempDir } from './files.ts';
+import { names, now, parseJson, readJson, readText, remove, tempDir, withLock } from './files.ts';
 import { kit } from './kit.ts';
 import { mcpManaged } from './mcp.ts';
 import { limitedCommand, pidRunning, run } from './proc.ts';
@@ -46,6 +46,18 @@ export function loopsIn(key: string): boolean {
 export function runningPid(file: string): number | null {
   const pid = readText(file)?.trim();
   return pidRunning(pid) ? Number(pid) : null;
+}
+/** Takes the folder DIR for this process, whose id is then in DIR/pid, unless the process named there
+ *  still runs. PREPARE fills it first: who finds the pid finds the rest too. */
+export function claimFolder(dir: string, prepare: () => void = () => {}): boolean {
+  return withLock(dir, () => {
+    if (runningPid(path.join(dir, 'pid')) !== null) return false;
+    remove(dir);
+    fs.mkdirSync(dir, { recursive: true });
+    prepare();
+    fs.writeFileSync(path.join(dir, 'pid'), `${process.pid}\n`);
+    return true;
+  });
 }
 /** The session or terminal that runs the loop of a repository (factory loop run) is named in
  *  <data>/loop-runner/: pid, and info (since when, seconds between checks, its folder). */

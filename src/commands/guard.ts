@@ -1,0 +1,97 @@
+// guard.sh - PreToolUse guard for unattended factory runs: reads the tool call as JSON on standard
+// input. Exit 2 blocks it and shows the reason to the agent. Roles: implementer (feature),
+// investigator and fixer (bug), verifier and reviewer (read-only), reader (code review of a PR whose
+// code must not run: reads files, runs nothing).
+//
+// This is defense in depth: the runner re-checks the finished diff deterministically, and GitHub
+// branch protection is the merge boundary.
+import fs from 'node:fs';
+import { parseJson } from '../lib/files.ts';
+import { err, exit } from '../lib/io.ts';
+
+interface ToolCall { tool_name?: string; tool_input?: { command?: unknown; file_path?: unknown; notebook_path?: unknown } }
+
+const role = process.env['FACTORY_ROLE'] || 'implementer';
+const readOnly = role === 'verifier' || role === 'reviewer';
+
+function block(why: string): never {
+  err(`BLOCKED by factory guard (${role}): ${why}\n`);
+  return exit(2);
+}
+const needed = (name: string): string => process.env[name] || block(`${name} is not set`);
+const textOf = (value: unknown): string => (typeof value === 'string' ? value : value ? JSON.stringify(value) : '');
+
+/** Each line by itself, as a command starts at the start of a line. */
+const starts = (command: string, what: string): boolean => {
+  const re = new RegExp(`(^|[;&|(\`\\s])${what}`);
+  return command.split('\n').some((l) => re.test(l));
+};
+
+function checkCommand(command: string): void {
+  if (starts(command, 'git\\s+push')) block('git push is done by the runner, not the agent');
+  if (starts(command, 'gh\\s')) block('GitHub access is done by the runner, not the agent');
+  if (starts(command, 'git\\s+(merge|rebase|worktree|switch|checkout\\s+-[bB])')) block('stay on the claimed branch; no merge, rebase, worktree or branch switching');
+  if (starts(command, 'git\\s+branch\\s+-[dDmMf]')) block('branch deletion or renaming');
+  if (command.includes('--no-verify')) block("--no-verify skips the repository's own hooks");
+  if (starts(command, 'rm\\s') && command.includes('..')) block("rm with '..' in the command");
+  if (readOnly && starts(command, 'git\\s+(add|commit|reset|checkout|restore|stash|clean|rm|mv|apply|am|cherry-pick|revert|tag)')) {
+    block('the verifier reads and runs; it never changes the branch');
+  }
+}
+
+/** The path in the worktree, which may be named by its real path too. */
+function inWorktree(file: string, worktree: string): string {
+  const full = file.startsWith('/') ? file : `${worktree}/${file}`;
+  if (/\/\.\.(\/|$)/.test(full)) block(`path with '..': ${full}`);
+  const root = [worktree, fs.realpathSync(worktree)].find((r) => full.startsWith(`${r}/`));
+  return root === undefined ? block(`outside the worktree: ${full}`) : full.slice(root.length + 1);
+}
+
+async function checkEdit(target: string): Promise<void> {
+  if (readOnly) block('the verifier does not edit files');
+  if (!target) return;
+  const worktree = needed('FACTORY_WORKTREE');
+  const base = needed('FACTORY_BASE_SHA');
+  const file = inWorktree(target, worktree);
+  // Loaded only here: finding the repository and reading its settings takes most of the guard's time.
+  const [{ config, isTestFile, loadConfig, protectedMatch }, { isCheckFile }, { gitOk }] =
+    await Promise.all([import('../lib/config.ts'), import('../lib/checks.ts'), import('../lib/proc.ts')]);
+  loadConfig();
+  const listed = (name: string): boolean => (process.env[name] ?? '').split('\n').includes(file);
+  const existing = (): boolean => gitOk(['cat-file', '-e', `${base}:${file}`], worktree);
+  const context = process.env['FACTORY_CONTEXT_DIR'] || '.factory-context';
+
+  if (role === 'investigator') {
+    // Investigation writes only: new test files, its report, scratch files, and the superpowers
+    // workspace. Product code waits for the fix stage.
+    if (file === `${context}/rootcause.md` || file.startsWith(`${context}/scratch/`) || file.startsWith('.superpowers/sdd/')) return;
+    if (!isTestFile(file)) block(`investigation stage: only new test files, ${context}/rootcause.md and ${context}/scratch/ may be written; the fix comes later`);
+  }
+  if (file.startsWith(`${context}/`)) block(`${file} is approved input (spec, plan, bug report, root cause); it is read-only`);
+  if (listed('FACTORY_LOCKED_FILES')) block(`${file} is a locked regression test: it must pass unchanged after the fix`);
+  const glob = protectedMatch(file);
+  if (glob) block(`${file} is protected (${glob}); this needs a human`);
+  if (isCheckFile(file) && !listed('FACTORY_TEST_CHANGES') && existing()) {
+    block(`${file} decides the checks this work must pass; make the code pass them as they are`);
+  }
+  // The approved issue may list existing tests that this change may edit.
+  const allowed = (role === 'implementer' || role === 'fixer') && listed('FACTORY_TEST_CHANGES');
+  if (config.TESTS_ARE_LOAD_BEARING && isTestFile(file) && !allowed && existing()) {
+    block(`${file} is an existing test file; add a new test file instead`);
+  }
+}
+
+export default async function guard(): Promise<void> {
+  if (process.env['FACTORY_RUN'] !== '1') return;
+  // A reader reviews code it must not run: no shell at all, no edits.
+  if (role === 'reader') block('this review only reads files; nothing from this pull request may run or change');
+  let text = '';
+  for await (const part of process.stdin.setEncoding('utf8')) text += part;
+  const call = parseJson<ToolCall>(text) ?? block('the tool call could not be read');
+  const input = call.tool_input;
+  switch (call.tool_name) {
+    case 'Bash': checkCommand(textOf(input?.command)); break;
+    case 'Edit': case 'Write': case 'MultiEdit': case 'NotebookEdit':
+      await checkEdit(textOf(input?.file_path ?? input?.notebook_path));
+  }
+}
