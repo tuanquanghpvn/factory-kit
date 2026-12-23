@@ -22,18 +22,22 @@ The repository is the plugin, and its own marketplace.
 
 | Path | What it holds |
 |---|---|
-| `bin/factory-run` | **The core:** takes one issue from claim to draft pull request |
+| `bin/factory-run` | **The core:** takes one issue from claim to draft pull request. Read it top to bottom: its steps are numbered |
+| `lib/run/` | The functions of `factory-run`: `agent.sh` (calls Claude), `checks.sh`, `review.sh` (verifier, reviewers, summary), `handback.sh` |
 | `bin/factory-*` | The other commands. Line 2 of each says what it does; `factory` lists them |
-| `lib/common.sh` | Shared by all: paths, config, GitHub, rendering |
+| `lib/common.sh` | Shared by all: constants, paths, locks. It loads the other `lib/*.sh`, one per subject; line 3 of most says which |
+| `lib/config.sh`, `lib/text.sh`, `lib/issues.sh` | Settings; rendering and scrubbing; what an issue body holds |
+| `lib/github.sh`, `lib/queue.sh`, `lib/loop.sh`, `lib/news.sh` | GitHub reads; which issues can run; budgets and the loop; news and notifications |
+| `lib/tools.sh`, `lib/superpowers.sh` | Granted read-only tools; the superpowers copy in use |
 | `lib/parked.sh`, `lib/reviewers.sh` | Handed-back work and answers; independent reviewers |
 | `lib/checks.sh` | What decides the checks (configuration, scripts), and whether a change touches it |
 | `lib/mcp.sh` | Which MCP servers an agent's session loads |
 | `lib/contracts.mjs`, `lib/limited.pl` | Task contracts; a command with a time limit |
-| `gates.sh`, `prove-test.sh` | The project's checks; the proof that new tests fail without the change |
+| `scripts/gates.sh`, `scripts/prove-test.sh` | The project's checks; the proof that new tests fail without the change |
 | `hooks/guard.sh`, `settings/` | What an agent may do, per role |
-| `prompts/`, `templates/` | What agents are told; what issues look like |
+| `prompts/`, `templates/` | What agents are told; what issues look like. A line `{{> name}}` in a prompt puts in `prompts/partials/name.md`, for text that several prompts share |
 | `reviewers/` | The reviewer `codex`, and the format of a reviewer's result |
-| `skills/` | The `/factory:*` commands: a short `SKILL.md`, and files it reads when needed |
+| `skills/` | The `/factory:*` commands: a short `SKILL.md`, and the files it reads when needed in `references/` |
 | `tests/` | `run.sh`, one file per subject in `suites/`, stand-ins for `gh`, `claude` and `codex` in `fake/` |
 | `docs/` | `guide.html`, published as the [online guide](https://tuanquanghpvn.github.io/factory-kit/guide.html), and four pages to look things up |
 
@@ -63,7 +67,7 @@ They use real git, node and worktrees in a throwaway repository, and fake `gh`, 
 Also run, before you open a pull request:
 
 ```bash
-shellcheck -x -S warning bin/* lib/*.sh reviewers/*.sh gates.sh prove-test.sh hooks/guard.sh tests/*.sh tests/suites/*.sh tests/fake/* tests/evals/run.sh tests/evals/claude
+shellcheck -x -S warning bin/* lib/*.sh lib/run/*.sh scripts/*.sh reviewers/*.sh hooks/guard.sh tests/*.sh tests/suites/*.sh tests/fake/* tests/evals/run.sh tests/evals/claude
 claude plugin validate --strict .
 python3 tests/release/release.py check
 python3 tests/docs/check-links.py

@@ -4,13 +4,11 @@ Talk with the human first, then start the work in the background with `factory-b
 watch it, and report the results. Each issue runs in its own worktree with its own Claude
 sessions; this session only starts, watches and reports.
 
-**Never run `factory-run` without `--dry-run` from this session.** A run takes
-from minutes to an hour and would block or time out here. Always go through
-`factory-batch`.
+Always go through `factory-batch`, never `factory-run` without `--dry-run`: a run takes from
+minutes to an hour and would block or time out here.
 
 ## Contents
 
-- Steps
 - 1. Look before proposing
 - 2. Agree on what to run
 - 3. Check the issues

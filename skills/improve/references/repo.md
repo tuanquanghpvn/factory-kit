@@ -68,7 +68,8 @@ change you may propose, all inside this repository's data folder:
 
 - `config.conf`: limits, gates, `PROTECTED_GLOBS`, `TEST_FILES_CMD`, models, `BUG_FIX_REVIEW`.
 - `prompts/<name>.md` overrides: copy the kit's prompt from `<kit>/prompts/` and add the
-  repo-specific rule or convention the agents keep missing.
+  repo-specific rule or convention the agents keep missing. Keep its `{{> name}}` lines: they
+  put in the parts that several prompts share, from `prompts/partials/`.
 - `settings/implementer.json` override: a legitimate command the agents keep being denied.
 - Read-only tools: suggest `/factory:init`, which records them with `factory-tools`.
 - **Work to stop sending:** kinds of issues with a poor success rate. Say what to do

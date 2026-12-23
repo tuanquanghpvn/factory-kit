@@ -1,6 +1,6 @@
 ---
 name: init
-description: Prepares this repository for the factory on this machine, and is safe to run again - checks the tools it needs, registers the repository and its data folder, creates the GitHub labels, uses the team's shared factory files or (for the first person) writes them for the team to commit (.factory/config.conf with the gates of the detected language - Node, Go, Rust or Python - the task contract format in docs/plans/, a section in AGENTS.md), gets the gates green, offers read-only access to MCP tools and CLI commands (Sentry, logs, metrics), and offers Codex as an independent reviewer when it is installed. Use when the human types /factory:init or /factory:init tools, when another factory command says the repository is not set up, when the gates are MISCONFIGURED, or when the human asks to let the factory read Sentry, logs or metrics.
+description: Sets this repository up for the factory on this machine - tools, registration, labels, the team's shared config, green gates, read-only access to Sentry, logs or metrics, and Codex as a reviewer. Safe to run again. Use when the human types /factory:init, when a factory command says the repository is not set up, when the gates are MISCONFIGURED, or when the human wants the factory to read Sentry, logs or metrics.
 argument-hint: "[tools]"
 disable-model-invocation: true
 allowed-tools: Bash(factory-status *) Bash(factory-init *) Bash(factory-gates *) Bash(factory-plan *) Bash(factory-tools show *) Bash(factory-tools check *) Bash(command -v *) Bash(claude --version) Bash(gh auth status) Bash(gh repo view *) Bash(git --version) Bash(git status *) Bash(git diff *) Bash(git check-ignore *) Bash(jq --version) Bash(node --version) Bash(uname *) Read Glob Grep Edit
@@ -27,7 +27,7 @@ straight to it:
 
 | The human asks for | Read and follow |
 |---|---|
-| `tools`, "let the factory read Sentry, logs, metrics" | [tools.md](tools.md) |
+| `tools`, "let the factory read Sentry, logs, metrics" | [references/tools.md](references/tools.md) |
 | Running by itself, budgets, notifications | Say: `/factory:loop start` |
 
 ## Steps
@@ -79,7 +79,7 @@ straight to it:
 6. **Plans.** If `docs/plans/` holds plans, `factory-plan validate` and show the errors
    with their file and line. Plans written for software-factory validate as they are.
 
-7. **Read-only tools (optional).** Offer them; if wanted, follow [tools.md](tools.md).
+7. **Read-only tools (optional).** Offer them; if wanted, follow [references/tools.md](references/tools.md).
 
 8. **Codex as a reviewer (optional).** Only when `command -v codex` finds it, and
    `.reviewers` in `factory-status --paths` is empty (else say which reviewers are in use,

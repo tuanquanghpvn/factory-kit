@@ -4,6 +4,30 @@ All notable changes, newest first. Versions follow [semver](https://semver.org/)
 version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 `factory--v<version>`.
 
+## Unreleased
+
+### Changed
+
+- **The prompts share their common parts.** The hard rules, the build steps and the steps for
+  answering a review are one text each, in `prompts/partials/`, instead of a copy in each prompt.
+  A prompt names a part with a line like `{{> hard-rules}}`, and you can override a part like any
+  prompt. Your existing prompt overrides work as before.
+- The `/factory:*` skills are easier to follow: shorter descriptions, one heading per step, and
+  their longer files in `references/`.
+- `/factory:status N` shows the question of an issue that was handed back.
+
+### Fixed
+
+- `/factory:new` showed examples that the scripts refuse, or that the shell would have run: a test
+  command or a name in backticks. It also looked up the size limits without the repository's
+  `.factory/config.conf`.
+
+### For contributors
+
+- `gates.sh` and `prove-test.sh` are in `scripts/`, `lib/common.sh` is split into one file per
+  subject, and the functions of `factory-run` are in `lib/run/`. If you call `gates.sh` by its
+  path in the plugin, use `factory gates` instead.
+
 ## 7.2.0 - 2026-12-22
 
 ### Added

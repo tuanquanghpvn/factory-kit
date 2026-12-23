@@ -14,8 +14,8 @@
 
 set -uo pipefail
 
-KIT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# shellcheck source=lib/common.sh
+KIT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=../lib/common.sh
 . "$KIT/lib/common.sh"
 load_config
 PATH="$KIT/bin:$PATH"   # the kit's own helpers (factory-test-files) for TEST_FILES_CMD

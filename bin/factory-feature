@@ -172,7 +172,7 @@ GLANCE="$(
   tests_for_people ${TEST_CHANGES[@]+"${TEST_CHANGES[@]}"}
 )"
 
-# The layout comes from templates/issue-feature.md (or local/templates/ to override);
+# The layout comes from templates/issue-feature.md (or its override in the data folder);
 # the handoff block, the spec and plan between their markers, and the hash do not.
 fill_template "$TEMPLATE" "HANDOFF=$HANDOFF" "SPEC=$SPEC_BLOCK" "PLAN=$PLAN_BLOCK" \
   "TITLE=$TITLE" "DONE_WHEN=$DONE_WHEN" "GATE=$GATE" "EXECUTION=$EXECUTION" \

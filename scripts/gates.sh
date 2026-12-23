@@ -27,8 +27,8 @@ for key in ${FACTORY_TOOLS_ENV:-}; do
   if [ -n "${!outer+x}" ]; then export "$key=${!outer}"; else unset "$key"; fi
 done
 
-KIT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# shellcheck source=lib/common.sh
+KIT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=../lib/common.sh
 . "$KIT/lib/common.sh"
 load_config
 

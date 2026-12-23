@@ -110,11 +110,11 @@ for d in "$SK"/*/; do
   check "$n: frontmatter on line 1, name matches folder (a-z, 0-9, -, max 64)" '[ -n "$fm" ] && [ "$(sed -n "s/^name: //p" <<<"$fm")" = "$n" ] && grep -Eq "^[a-z0-9-]{1,64}$" <<<"$n"'
   check "$n: description says what and when, under 1024 characters, no angle brackets" '[ -n "$desc" ] && [ "${#desc}" -le 1024 ] && grep -q "Use " <<<"$desc" && ! grep -q "[<>]" <<<"$desc"'
   check "$n: SKILL.md under 500 lines" '[ "$(wc -l < "$f")" -lt 500 ]'
-  missing=""; for l in $(grep -o "](\([a-z0-9-]*\.md\))" "$f" | sed "s/^](//; s/)$//" | sort -u); do [ -f "$d/$l" ] || missing="$missing $l"; done
+  missing=""; for l in $(grep -o "](\([a-z0-9/-]*\.md\))" "$f" | sed "s/^](//; s/)$//" | sort -u); do [ -f "$d/$l" ] || missing="$missing $l"; done
   check "$n: every linked file exists" '[ -z "$missing" ]'
-  unlinked=""; for g in "$d"*.md; do b="$(basename "$g")"; [ "$b" = SKILL.md ] && continue; grep -q "]($b)" "$f" || unlinked="$unlinked $b"; done
-  check "$n: every supporting file is linked from SKILL.md (one level deep)" '[ -z "$unlinked" ]'
-  nested=""; for g in "$d"*.md; do b="$(basename "$g")"; [ "$b" = SKILL.md ] && continue; [ "$(head -n 1 "$g")" = "---" ] && nested="$nested $b"; [ "$(wc -l < "$g")" -le 100 ] || grep -q "^## Contents" "$g" || nested="$nested $b(no contents)"; done
+  unlinked=""; for g in "$d"*.md "$d"references/*.md; do [ -f "$g" ] || continue; b="${g#"$d"}"; [ "$b" = SKILL.md ] && continue; grep -q "](references/${b#references/})" "$f" || unlinked="$unlinked $b"; done
+  check "$n: every supporting file is in references/ and linked from SKILL.md" '[ -z "$unlinked" ]'
+  nested=""; for g in "$d"references/*.md; do [ -f "$g" ] || continue; b="$(basename "$g")"; [ "$(head -n 1 "$g")" = "---" ] && nested="$nested $b"; [ "$(wc -l < "$g")" -le 100 ] || grep -q "^## Contents" "$g" || nested="$nested $b(no contents)"; done
   check "$n: supporting files are plain markdown; long ones start with contents" '[ -z "$nested" ]'
 done
 check "run, loop, code-review, improve and init are only started by the human; new and status may be suggested" 'for n in run loop code-review improve init; do grep -qx "disable-model-invocation: true" "$SK/$n/SKILL.md" || exit 1; done && ! grep -q "disable-model-invocation" "$SK/new/SKILL.md" "$SK/status/SKILL.md"'
@@ -123,15 +123,15 @@ check "code-review: prepares, reviews with the built-in /code-review at high eff
 check "code-review: posting is not allowed ahead of time, so Claude Code asks the human each time" '! grep -q "post" <<<"$CRA" && ! grep -q "Bash(factory-code-review \*)" <<<"$CRA" && ! grep -qw "Write" <<<"$CRA" && ! grep -q "gh " <<<"$CRA"'
 check "code-review: every finding is explained and the human chooses; the label only when asked; else discard" 'grep -q -- "--post-review" "$CR" && grep -q -- "--changes-requested" "$CR" && grep -q -- "--discard" "$CR" && grep -q "AskUserQuestion" <<<"$CRA" && grep -qi "never post" "$CR"'
 check "code-review: Codex failing never stops the review" 'grep -q "status=failed" "$CR" && grep -qi "go on with Claude" "$CR"'
-check "skills call the scripts by name (the plugin puts bin/ on PATH), never .factory/bin" '! grep -rq "\.factory/bin/factory-" "$SK" && grep -q "factory-feature --spec" "$SK/new/feature.md" && grep -q "factory-batch start" "$SK/run/run.md" && grep -q "factory-status --check" "$SK/run/SKILL.md"'
+check "skills call the scripts by name (the plugin puts bin/ on PATH), never .factory/bin" '! grep -rq "\.factory/bin/factory-" "$SK" && grep -q "factory-feature --spec" "$SK/new/references/feature.md" && grep -q "factory-batch start" "$SK/run/references/run.md" && grep -q "factory-status --check" "$SK/run/SKILL.md"'
 check "skills name each other as /factory:<name>" '! grep -rqE "(^|[^a-zA-Z])/factory-(new|run|stats|status|review|code-review|improve|setup)\b" "$SK"'
 check "no skill names a command that no longer exists (/factory:stats, /factory:review)" '! grep -rqE "/factory:(stats|review)([^a-z-]|$)" "$SK" "$KIT_SRC/bin" "$KIT_SRC/defaults.conf"'
-check "run only runs: no progress or stop in it; status only reads" '! grep -qiE "^\| *.(progress|stop)" "$SK/run/SKILL.md" && ! grep -q "factory-batch stop" "$SK/run/run.md" "$SK/status/SKILL.md" && grep -q "factory-loop status" "$SK/status/SKILL.md" && ! grep -q "factory-stats" "$SK/status/SKILL.md" && grep -q "factory-stats" "$SK/improve/SKILL.md"'
+check "run only runs: no progress or stop in it; status only reads" '! grep -qiE "^\| *.(progress|stop)" "$SK/run/SKILL.md" && ! grep -q "factory-batch stop" "$SK/run/references/run.md" "$SK/status/SKILL.md" && grep -q "factory-loop status" "$SK/status/SKILL.md" && ! grep -q "factory-stats" "$SK/status/SKILL.md" && grep -q "factory-stats" "$SK/improve/SKILL.md"'
 check "every skill names /factory:init, none the old /factory:setup" '! grep -rq "factory:setup" "$SK" && grep -q "/factory:init" "$SK/run/SKILL.md"'
-check "run: waits for questions, answers only with the human's words" 'grep -q "factory-batch wait --question" "$SK/run/run.md" && grep -q "factory-batch answer" "$SK/run/questions.md" && grep -qi "never answer" "$SK/run/questions.md"'
+check "run: waits for questions, answers only with the human's words" 'grep -q "factory-batch wait --question" "$SK/run/references/run.md" && grep -q "factory-batch answer" "$SK/run/references/questions.md" && grep -qi "never answer" "$SK/run/references/questions.md"'
 check "loop start makes the checks and keeps listening, in this session" 'grep -q "factory-loop run" "$SK/loop/SKILL.md" && grep -q "factory-loop wait --news" "$SK/loop/SKILL.md" && grep -q "^## Monitor" "$SK/loop/SKILL.md" && grep -q "factory-batch answer" "$SK/loop/SKILL.md"'
 check "status shows questions and stays read-only" 'grep -q "factory-batch questions" "$SK/status/SKILL.md" && ! grep -q "factory-batch answer" "$SK/status/SKILL.md"'
-check "words go through a quoted heredoc, and the skills say what to do when it would end early" '(for f in run/questions.md loop/SKILL.md; do grep -q "file - <<'"'ANSWER'"'" "$SK/$f" && grep -q "another end word" "$SK/$f" || exit 1; done)'
+check "words go through a quoted heredoc, and the skills say what to do when it would end early" '(for f in run/references/questions.md loop/SKILL.md; do grep -q "file - <<'"'ANSWER'"'" "$SK/$f" && grep -q "another end word" "$SK/$f" || exit 1; done)'
 check "loop: start and stop through factory-loop; run points to it for everything ready" 'grep -q "factory-loop start" "$SK/loop/SKILL.md" && grep -q "factory-loop stop --now" "$SK/loop/SKILL.md" && grep -q "/factory:loop start" "$SK/run/SKILL.md"'
 
 echo "== SPEC_IN_PR=false + REMOTE_CLAIM=false: only the code change leaves the machine"
@@ -160,6 +160,16 @@ mkdir -p $ST/prompts
 { echo "REPO-SPECIFIC RULE: prefer pure functions."; cat "$KIT_SRC/prompts/feature-implement.md"; } > $ST/prompts/feature-implement.md
 run good
 check "override used" '[ "$RC" -eq 0 ] && grep -q "REPO-SPECIFIC RULE" "$FAKE_CLAUDE_DIR/implementer-1.prompt"'
+check "the parts that prompts share are put in" 'grep -q "do not merge, rebase or change branches" "$FAKE_CLAUDE_DIR/implementer-1.prompt" && ! grep -q "{{" "$FAKE_CLAUDE_DIR/implementer-1.prompt" "$FAKE_CLAUDE_DIR/verifier-1.prompt"'
+check "every part that a prompt names exists, and every part is used" '[ "$(grep -rhoE "^\{\{> [a-z-]+\}\}$" "$KIT_SRC/prompts" | tr -d "{}> " | sort -u)" = "$(cd "$KIT_SRC/prompts/partials" && ls | sed "s/\.md$//" | sort)" ]'
+render_in() { bash -c ". \"$KIT_SRC/lib/common.sh\"; render \"\$1\" \"A=\$2\"" _ "$@" 2>&1; }
+mkdir -p "$ST/prompts/partials"; echo "Ours: {{A}}" > "$ST/prompts/partials/hard-rules.md"; printf 'x\n{{> hard-rules}}\n' > "$W/p.md"; printf '{{> no-such}}\n' > "$W/q.md"
+check "a part can be overridden too, and gets the values; a value cannot name a part" '[ "$(render_in "$W/p.md" "{{> build-steps}}")" = "x
+Ours: {{> build-steps}}" ]'
+check "a part that does not exist, or shares its line, is an error" '! OUT="$(render_in "$W/q.md" 1)" && grep -q "does not exist" <<<"$OUT" && echo "see {{> hard-rules}}" > "$W/q.md" && ! OUT="$(render_in "$W/q.md" 1)" && grep -q "on a line of its own" <<<"$OUT"'
+printf "Ours, no newline" > "$ST/prompts/partials/hard-rules.md"; printf '{{> hard-rules}} \nnext\n' > "$W/p.md"
+check "a part without a last newline does not run into the next line" '[ "$(render_in "$W/p.md" 1)" = "Ours, no newline
+next" ]'
 
 echo "== guard: approved spec/plan context is read-only"
 setup

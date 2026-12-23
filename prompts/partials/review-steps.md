@@ -1,0 +1,16 @@
+Use `superpowers:receiving-code-review`:
+
+1. **Read every point before changing anything.** For each, work out what it actually asks
+   for. If one is ambiguous, pick the most sensible reading and say which in your answer:
+   nobody will reply to a question.
+2. **Check each point against the code.** Reviewers can be wrong. If a point is technically
+   incorrect, would break something, or contradicts the approved task (spec, contract, bug
+   report), decline it and give the evidence. Do not implement something you believe is
+   wrong just to agree, and do not agree performatively.
+3. **Work through the accepted points one at a time.** A change in behavior starts with a
+   failing test (`superpowers:test-driven-development`). Commit per point or small group,
+   and start the message with its number (`F2: ...`, `R2: ...`).
+4. **Nothing beyond what the points ask.** No extra refactors, renames or formatting.
+5. Before you report done, use `superpowers:verification-before-completion`: after a change,
+   run `bash "{{GATES}}" {{GATE_LEVEL}}` until its last line reads `status=GREEN`, and claim
+   only what the output shows. Leave a clean working tree.

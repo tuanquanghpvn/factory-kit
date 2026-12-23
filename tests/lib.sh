@@ -110,7 +110,7 @@ approve() { # issue [actor]
 }
 last_run_dir() { ls -td $ST/runs/* | head -n 1; }
 
-KIT_GATES="$(cd "$KIT_SRC" && pwd -P)/gates.sh"
+KIT_GATES="$(cd "$KIT_SRC" && pwd -P)/scripts/gates.sh"
 link_kit() { mkdir -p "$W/Application Support"; ln -s "$KIT_SRC" "$W/Application Support/kit"; B="$W/Application Support/kit/bin/"; }
 allows() { jq -e '$ARGS.positional - .permissions.allow == []' "$1" --args "${@:2}" >/dev/null; } # SETTINGS RULE... : every rule is there
 tc_issue() { # extra factory-feature args -> TC_N

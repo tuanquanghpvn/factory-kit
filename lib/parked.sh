@@ -21,7 +21,7 @@ save_env() {
 
 # resume_env N : the saved state of issue N, or 1 when there is none.
 resume_env() {
-  local st f; st="$(factory_state_dir)"
+  local st f; st="$FACTORY_STATE_DIR"
   for f in "$st/parked/$1/state.env" "$st/bugs/$1/investigation.env"; do
     if [ -f "$f" ]; then printf '%s\n' "$f"; return 0; fi
   done
@@ -39,7 +39,7 @@ with_saved_work() {
 # saved_with_label LABEL : the open issues with LABEL and saved state on this machine, oldest
 # first. Without any saved state GitHub is not asked.
 saved_with_label() {
-  local st f; st="$(factory_state_dir)"
+  local st f; st="$FACTORY_STATE_DIR"
   for f in "$st"/parked/*/state.env "$st"/bugs/*/investigation.env; do
     [ -f "$f" ] || continue
     gh_issue_numbers_with_label "$1" | with_saved_work
@@ -86,7 +86,7 @@ claim_issue_lock() {
 not_locked() {
   local n l
   while IFS= read -r n; do
-    l="$(factory_state_dir)/bugs/$n.lock"
+    l="$FACTORY_STATE_DIR/bugs/$n.lock"
     if [ ! -e "$l" ] || lock_abandoned "$l"; then printf '%s\n' "$n"; fi
   done
 }
@@ -105,7 +105,7 @@ question_run() {
   # shellcheck source=/dev/null
   if [ -s "$(dirname "$f")/refused" ]; then rid="$(sed -n 1p "$(dirname "$f")/refused")"
   else rid="$(. "$f"; printf '%s' "$PARKED_RUN")" || return 1; fi
-  active="$(factory_state_dir)/active/$1.json"
+  active="$FACTORY_STATE_DIR/active/$1.json"
   if jq -e --arg r "$rid" '.dry_run != true and .run_id != $r' "$active" >/dev/null 2>&1 \
      && pid_running "$(jq -r .pid "$active")"; then return 1; fi
   printf '%s\n' "$rid"
@@ -114,7 +114,7 @@ question_run() {
 # unseen_questions SEEN : "N RUN" for each issue whose question_run is not in the list SEEN.
 # Local files only.
 unseen_questions() {
-  local st f n rid; st="$(factory_state_dir)"
+  local st f n rid; st="$FACTORY_STATE_DIR"
   for f in "$st"/parked/*/state.env "$st"/bugs/*/investigation.env; do
     [ -f "$f" ] || continue
     n="$(basename "$(dirname "$f")")"
@@ -214,7 +214,7 @@ decisions_waiting() {
 }
 
 # drop_parked N : forgets the saved state of a feature or a fix.
-drop_parked() { rm -rf "$(factory_state_dir)/parked/${1:?}"; }
+drop_parked() { rm -rf "$FACTORY_STATE_DIR/parked/${1:?}"; }
 
 # worktree_print DIR : one hash of everything uncommitted in DIR: the diff against HEAD, and
 # path and content of each untracked file that is not ignored. A clean tree gives the hash

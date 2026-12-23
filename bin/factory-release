@@ -41,7 +41,7 @@ case "$TO" in ready) NEW="$LABEL_READY" ;; info) NEW="$LABEL_NEEDS_INFO" ;; *) d
 require_cmd git gh jq
 ROOT="$(main_root)"; cd "$ROOT"
 require_setup
-ST="$(factory_state_dir)"
+ST="$FACTORY_STATE_DIR"
 PAIRS="${FEATURE_BRANCH_PREFIX}${ISSUE}|$(worktree_for "${FEATURE_BRANCH_PREFIX}${ISSUE}" "$FACTORY_WORKTREES/feat-$ISSUE")
 ${BUG_BRANCH_PREFIX}${ISSUE}|$(worktree_for "${BUG_BRANCH_PREFIX}${ISSUE}" "$FACTORY_WORKTREES/fix-$ISSUE")"
 

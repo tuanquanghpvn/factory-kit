@@ -1,6 +1,6 @@
 ---
 name: loop
-description: Lets the factory work by itself in this repository, or stops it - with the loop on, this Claude session checks GitHub every few minutes and runs the ready issues (in dependency order, as stacked PRs), the review changes and the requested code reviews, moves stacked PRs after a merge, and holds back while too many PRs wait for the human, past a budget or at a Claude usage limit. This session then tells by itself what started, what is ready and what needs an answer; monitor shows the same news in another session. Sets budgets and phone notifications on start. Use when the human types /factory:loop start, /factory:loop monitor or /factory:loop stop, or asks the factory to keep working by itself, to run everything, or to stop.
+description: Lets the factory work by itself in this repository, or stops it - this session checks GitHub every few minutes, runs what is ready, and tells what started, what is ready and what needs an answer. Use when the human types /factory:loop start, monitor or stop, or asks the factory to keep working by itself, to run everything, or to stop.
 argument-hint: "start | monitor | stop"
 disable-model-invocation: true
 allowed-tools: Bash(factory-loop *) Bash(factory-status) Bash(factory-status *) Bash(factory-history stats *) Bash(factory-batch status *) Bash(factory-batch questions *) Bash(factory-batch answer *) Read
@@ -48,22 +48,8 @@ between.
      Claude usage limit pauses it until the limit resets;
    - it works while this session is open. Closing it ends the checks; issues that run finish;
    - it never merges.
-3. **The first time on this machine, budgets and notifications** (skip what is set):
-   - `MAX_COST_PER_DAY` (nothing new starts once the last 24 hours cost more, every
-     repository on this machine) and `MAX_COST_PER_RUN` (a run that costs more is handed
-     back). Suggest values from `factory-history stats --json --hub`, fields
-     `cost_usd.per_day_max` and `cost_usd.per_run_p90`: about twice each, rounded. No
-     history yet: suggest leaving them off for the first week. With a Claude subscription
-     the dollars are what the same use would cost on the API, not a bill: still the right
-     measure of how much of the plan the factory takes.
-   - `NOTIFY_WEBHOOK` for a phone: an [ntfy](https://ntfy.sh) topic URL (a hard-to-guess
-     topic: anyone who knows it can read it) or a Slack incoming webhook. It hears about
-     draft PRs, hand-backs, root causes, code reviews and the loop pausing: titles and
-     links only, scrubbed of secrets.
-   - Telegram instead: the human runs `factory telegram setup` in a terminal of their own. It asks
-     for a bot token: never ask for it here, and never run the command for them.
-   - The first three go in the hub's `config.conf` (`factory-status --paths` prints where): edit
-     it only with the values the human agrees to.
+3. **The first time on this machine:** offer budgets and phone notifications, as
+   [references/budgets.md](references/budgets.md) says.
 4. On a yes: `factory-loop start`. If it says that the loop runs already, another session
    (named there) looks after this repository: say so, and stop here.
 5. `factory-loop run --session` as a **background** command (run_in_background;

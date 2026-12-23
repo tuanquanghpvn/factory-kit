@@ -72,7 +72,7 @@ refuse_marker_comments "$REPORT_ABS"
 for tc in ${TEST_CHANGES[@]+"${TEST_CHANGES[@]}"}; do check_test_change "$tc" "$BASE"; done
 TESTS_SECTION="$(test_changes_block ${TEST_CHANGES[@]+"${TEST_CHANGES[@]}"})"
 
-# The report follows templates/bug-report.md (or local/templates/ to override).
+# The report follows templates/bug-report.md (or its override in the data folder).
 # Sections whose guidance comment starts with "required:" must be present and
 # filled in. Expected behavior is the one field the factory cannot invent.
 REPORT_TEMPLATE="$(issue_template bug-report.md)"

@@ -46,7 +46,7 @@ done
 ROOT="$(main_root)" || exit 1
 require_setup
 cd "$ROOT"
-ST="$(factory_state_dir)"
+ST="$FACTORY_STATE_DIR"
 LOCKD="$ST/restack.lock"
 mkdir "$LOCKD" 2>/dev/null || {
   if [ -f "$LOCKD/pid" ] && pid_running "$(cat "$LOCKD/pid")"; then log "another restack is running"; exit 0; fi
@@ -94,7 +94,7 @@ replay() {
   if [ "$k" -eq 0 ]; then NEW_IMPL="$onto"
   else NEW_IMPL="$(git -C "$wt" rev-list --reverse "$onto..$NEW_HEAD" | sed -n "${k}p")"; [ -n "$NEW_IMPL" ] || NEW_IMPL="$onto"; fi
   install_deps "$wt" "$TMP/setup.log" >/dev/null || log "  dependency install failed (see the gates)"
-  (cd "$wt" && bash "$KIT/gates.sh" full) > "$TMP/gates.log" 2>&1 || true
+  (cd "$wt" && bash "$KIT/scripts/gates.sh" full) > "$TMP/gates.log" 2>&1 || true
   GATES_LINE="$(grep '^FACTORY_GATES:' "$TMP/gates.log" | tail -n 1)"
   [ -n "$GATES_LINE" ] || GATES_LINE="FACTORY_GATES: status=ERROR (no verdict)"
   if ! git -C "$wt" push -q --force-with-lease="refs/heads/$br:$old" origin "$NEW_HEAD:refs/heads/$br" 2> "$TMP/push.err"; then

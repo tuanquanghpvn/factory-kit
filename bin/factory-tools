@@ -11,8 +11,8 @@
 #   factory-tools check          # run the preflight commands now
 #   factory-tools clear
 #
-# Stored in tools.json in the repository's data folder (~/.factory-hub/repos/<owner__repo>/): local to this machine, never committed
-# (the kit's .gitignore excludes local/).
+# Stored in tools.json in the repository's data folder (~/.factory-hub/repos/<owner__repo>/):
+# local to this machine, never committed.
 # Every session (feature implementer, bug investigator, bug fixer, verifier)
 # gets exactly these, on top of its normal permissions:
 #   - MCP tools by full name. No server-wide wildcards: list each read tool.

@@ -204,7 +204,7 @@ tick)
 __repo)
   main_root >/dev/null || exit 1
   require_setup
-  ST="$(factory_state_dir)"
+  ST="$FACTORY_STATE_DIR"
   SLOTS="${WATCH_SLOTS:-0}"
   out() { jq -n -c --arg k "$FACTORY_REPO_KEY" --arg s "$1" --argjson st "${2:-[]}" --argjson sl "$SLOTS" \
             '{key: $k, state: $s, started: $st, slots_left: $sl}'; }

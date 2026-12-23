@@ -76,7 +76,7 @@ ROOT="$(main_root)" || exit 1
 require_setup
 cd "$ROOT"
 ensure_state_dirs
-ST="$(factory_state_dir)"
+ST="$FACTORY_STATE_DIR"
 [ -n "$ALLOWED_AUTHORS" ] || ALLOWED_AUTHORS="$(gh_me)"   # empty: the signed-in gh user
 
 if [ "$PENDING" -eq 1 ]; then
@@ -427,7 +427,7 @@ if [ "$TRUSTED" -eq 1 ]; then
   make_self_ignoring "$CTXD"
   if cmd="$(install_deps "$WT" "$RD/setup.log")"; then
     [ -z "$cmd" ] || log "setup: $cmd"
-    (cd "$WT" && bash "$KIT/gates.sh" full) > "$RD/gates.log" 2>&1 || true
+    (cd "$WT" && bash "$KIT/scripts/gates.sh" full) > "$RD/gates.log" 2>&1 || true
     GATES_LINE="$(grep '^FACTORY_GATES:' "$RD/gates.log" | tail -n 1 || true)"
     [ -n "$GATES_LINE" ] || GATES_LINE="FACTORY_GATES: no verdict (see the gates log)"
   else
@@ -435,7 +435,7 @@ if [ "$TRUSTED" -eq 1 ]; then
   fi
   log "  $GATES_LINE"
   ROLE=reviewer; SETTINGS_TPL=settings/verifier.json
-  MODE_NOTE="You may run code: @$AUTHOR is in ALLOWED_AUTHORS and the PR is from this repository. The current folder is the repository at the PR's commit; run the narrowest tests that show a suspected problem, or \`bash \"$KIT/gates.sh\" full\`. Do not edit, commit or install anything."
+  MODE_NOTE="You may run code: @$AUTHOR is in ALLOWED_AUTHORS and the PR is from this repository. The current folder is the repository at the PR's commit; run the narrowest tests that show a suspected problem, or \`bash \"$KIT/scripts/gates.sh\" full\`. Do not edit, commit or install anything."
   EVIDENCE_NOTE="The runner ran the gates on the PR's commit: \`$GATES_LINE\`. A red gate is a finding."
 else
   WORK="$RD/review"; mkdir -p "$WORK/code"; CTXD="$WORK"; REL=""
@@ -504,7 +504,7 @@ render "$(kit_file prompts/code-review.md)" "PR=$PR" "PR_TITLE=$TITLE" "PR_AUTHO
   "HEAD_SHA=${HEAD_SHA:0:12}" "DIFF_PATH=${REL}pr.diff" "DIFF_STATS=$DIFF_STATS" "PR_BODY_PATH=${REL}pr-body.md" \
   "SPEC_NOTE=$SPEC_NOTE" "MODE_NOTE=$MODE_NOTE" "SIZE_NOTE=$SIZE_NOTE" "EVIDENCE_NOTE=$EVIDENCE_NOTE" \
   "REVIEW_CHECKLIST=$REVIEW_CHECKLIST" > "$RD/review.prompt.md"
-render "$(kit_file "$SETTINGS_TPL")" "GATES=$KIT/gates.sh" "HOOK=$KIT/hooks/guard.sh" \
+render "$(kit_file "$SETTINGS_TPL")" "GATES=$KIT/scripts/gates.sh" "HOOK=$KIT/hooks/guard.sh" \
   | jq '.enabledPlugins = ((.enabledPlugins // {}) + {"factory@factory-kit": false, "factory@inline": false})' \
   > "$RD/settings.json"
 

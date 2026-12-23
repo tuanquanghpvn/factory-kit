@@ -57,7 +57,7 @@ ROOT="$(main_root)" || exit 1
 require_setup
 cd "$ROOT"
 ensure_state_dirs
-ST="$(factory_state_dir)"
+ST="$FACTORY_STATE_DIR"
 BATCHES="$ST/batch"
 mkdir -p "$BATCHES" "$ST/active"
 WLOCK="$BATCHES/worker.lock"

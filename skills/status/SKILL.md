@@ -1,8 +1,8 @@
 ---
 name: status
-description: Shows the factory's state right now, read-only - what needs the human (PRs to review, root causes to approve, issues handed back), what runs on this machine and at which step, the loop (on or off, paused, its last check), stacked PRs and issues waiting for a dependency, and where one issue is and why. Changes nothing. Use when the human types /factory:status, or asks what is going on, what is running, what needs them, how an issue is going or why it was handed back.
+description: Shows the factory's state right now, read-only - what needs the human, what runs and at which step, the loop, and where one issue is and why. Use when the human types /factory:status, or asks what is going on, what is running, what needs them, how an issue is going or why it was handed back.
 argument-hint: "[issue number]"
-allowed-tools: Bash(factory-restack --dry-run*) Bash(factory-status) Bash(factory-status *) Bash(factory-batch status *) Bash(factory-batch log *) Bash(factory-batch questions *) Bash(factory-loop status *) Bash(factory-history list *) Bash(factory-history show *) Read
+allowed-tools: Bash(factory-restack --dry-run*) Bash(factory-status) Bash(factory-status *) Bash(factory-batch status *) Bash(factory-batch log *) Bash(factory-batch questions *) Bash(factory-loop status *) Bash(factory-history list *) Bash(factory-history show *) Bash(gh issue view *) Read
 ---
 
 # Factory: status
@@ -62,6 +62,10 @@ machine: say so.
 `factory-batch log N` (add `--lines 200` for more) for an issue that runs or ran in the
 latest batch, and `factory-history list` / `factory-history show RUN_ID` for its runs.
 Say where it is or how it ended, and why, in two or three lines.
+
+Handed back? `factory-batch questions --json` has its question: show it, and say how to answer,
+as in Now. Not listed there: the reason is in the last factory comment
+(`gh issue view N --comments`).
 
 ## Other commands
 
