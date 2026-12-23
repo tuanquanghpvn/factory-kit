@@ -1,0 +1,50 @@
+'use strict';
+// limited.cjs SECONDS STATUS_FILE COMMAND [ARG...] : runs COMMAND in a process group of its own,
+// for at most SECONDS, and ends that whole group with it. Only a child that made a session of its
+// own can go on. A process of its own, in the group of who called it: as long as the command
+// runs, that group is seen to be alive, also when the caller itself was killed.
+// While it runs its own pid is in STATUS_FILE.pid: TERM, INT or HUP to that pid stops the
+// command too. At the end STATUS_FILE holds "RC SECONDS_TAKEN": RC is the command's own
+// (128 + N when signal N ended it), 124 after the time limit, 143 when stopped.
+const { spawn } = require('node:child_process');
+const fs = require('node:fs');
+const os = require('node:os');
+
+const [seconds, status, ...command] = process.argv.slice(2);
+if (!command.length) { process.stderr.write('usage: limited.cjs SECONDS STATUS_FILE COMMAND [ARG...]\n'); process.exit(2); }
+const writeFile = (file, text) => { fs.writeFileSync(file + '.tmp', text + '\n'); fs.renameSync(file + '.tmp', file); };
+
+// The first end counts.
+let rc = null;
+let ending = false;
+const start = Date.now();
+fs.rmSync(status, { force: true });
+for (const s of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(s, () => end(143));
+writeFile(status + '.pid', process.pid);
+
+const child = spawn(command[0], command.slice(1), { stdio: 'inherit', detached: true });
+child.on('error', () => { rc ??= 127; finish(); });
+child.on('exit', (code, signal) => end(code ?? 128 + os.constants.signals[signal]));
+const timer = setTimeout(() => end(124), Number(seconds) * 1000);
+
+const alive = () => { try { process.kill(-child.pid, 0); return true; } catch { return false; } };
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// After a normal end too: what the command left running. TERM, then KILL to what is left after 5 s.
+async function end(code) {
+  rc ??= code;
+  if (ending || !child.pid) return;
+  ending = true;
+  clearTimeout(timer);
+  for (const signal of ['SIGTERM', 'SIGKILL']) {
+    if (!alive()) break;
+    try { process.kill(-child.pid, signal); } catch { break; }
+    for (let i = 0; i < 100 && alive(); i++) await wait(i < 10 ? 5 : 50);
+  }
+  finish();
+}
+function finish() {
+  writeFile(status, rc + ' ' + Math.floor((Date.now() - start) / 1000));
+  fs.rmSync(status + '.pid', { force: true });
+  process.exit(rc);
+}

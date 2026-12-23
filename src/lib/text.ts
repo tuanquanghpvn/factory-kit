@@ -1,0 +1,141 @@
+// Text: rendering prompts, scrubbing secrets, the summary of a pull request.
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import { die, log } from './io.ts';
+import { isFile } from './files.ts';
+import { kitFile } from './kit.ts';
+
+export const sha256 = (data: string | Uint8Array): string => createHash('sha256').update(data).digest('hex');
+export const chomp = (text: string): string => text.replace(/\n+$/, '');
+/** The lines of a text; the newline at its end does not start another one. */
+export const linesOf = (text: string): string[] => (text === '' ? [] : text.replace(/\n$/, '').split('\n'));
+export const oneLine = (text: string): string => text.replace(/[\r\n]/g, ' ').replace(/ {2,}/g, ' ').replace(/^ | $/g, '');
+export const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
+
+/** A template with each line `{{> NAME}}` replaced by prompts/partials/NAME.md (an override in the
+ *  data folder first). Partials do not nest. */
+export function withPartials(file: string): string {
+  return linesOf(fs.readFileSync(file, 'utf8')).map((line) => {
+    if (!line.includes('{{>')) return line;
+    const name = /^\s*\{\{> *([a-z0-9-]+) *\}\}\s*$/.exec(line)?.[1];
+    if (!name) die(`${file}: a part is named on a line of its own, as {{> name}}, not: ${line}`);
+    const part = kitFile(`prompts/partials/${name}.md`);
+    if (!isFile(part)) die(`${file} names a part that does not exist: ${name}`);
+    return chomp(fs.readFileSync(part, 'utf8'));
+  }).join('\n') + '\n';
+}
+
+/** Puts the partials in, then replaces each {{KEY}} with its value, in the order of VALUES. */
+export function render(file: string, values: Record<string, string | number>): string {
+  let text = withPartials(file);
+  for (const [k, v] of Object.entries(values)) text = text.replaceAll(`{{${k}}}`, () => String(v));
+  return text;
+}
+
+/** Everything the runner posts to GitHub goes through this first: agents may have read production
+ *  data through the read-only tools, and an issue comment or PR body is far more visible than a log
+ *  line. Pattern-based, so it is a net, not a guarantee. */
+export function scrubSecrets(text: string): string {
+  let n = 0;
+  const swap = (re: RegExp, by: string): void => {
+    text = text.replace(re, (_, keep) => { n++; return by.replace('$1', () => (typeof keep === 'string' ? keep : '')); });
+  };
+  swap(/-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----/gs, '[REDACTED PRIVATE KEY]');
+  swap(/\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g, '[REDACTED AWS KEY]');
+  swap(/\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36,}\b/g, '[REDACTED TOKEN]');
+  swap(/\bgithub_pat_[A-Za-z0-9_]{20,}/g, '[REDACTED TOKEN]');
+  swap(/\bxox[abprs]-[A-Za-z0-9-]{10,}/g, '[REDACTED TOKEN]');
+  swap(/\b[0-9]{8,12}:[A-Za-z0-9_-]{35}\b/g, '[REDACTED TOKEN]');
+  swap(/\bsk-(?:ant-)?[A-Za-z0-9_-]{20,}/g, '[REDACTED TOKEN]');
+  swap(/\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g, '[REDACTED JWT]');
+  swap(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/-]{16,}=*/g, '$1 [REDACTED]');
+  swap(/\b((?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key)["']?\s*[:=]\s*["']?)[^\s"',;]{6,}/gi, '$1[REDACTED]');
+  swap(/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, '[REDACTED EMAIL]');
+  if (n) log(`  scrubbed ${n} secret-like value(s)`);
+  return text;
+}
+
+/** Text of an agent must not be able to forge the runner's machine-readable lines or close a marker
+ *  block early. Also scrubbed, and at most about 20000 characters. */
+export function sanitizeAgentText(text: string): string {
+  let size = 0;
+  const kept = linesOf(text).filter((l) => !/^(FACTORY_[A-Z]+:|PROVE_TEST:|REPRODUCE:|<!-- \/?factory-)/.test(l)).filter((l) => {
+    if (size + l.length >= 20000) return false;
+    size += l.length + 1;
+    return true;
+  });
+  return chomp(scrubSecrets(kept.join('\n')));
+}
+
+/** Conventional Commits title: keeps one the human already wrote. */
+export const conventionalTitle = (type: 'feat' | 'fix', title: string): string =>
+  /^[a-z][^]*: /i.test(title) ? title : `${type}: ${title}`;
+
+// --- blocks in an agent's reply -------------------------------------------------
+// The last complete block wins (agents redraft).
+const blocks = (name: string): RegExp => new RegExp(`^FACTORY_${name}: begin[ \\t]*\\r?\\n([^]*?)^FACTORY_${name}: end[ \\t]*\\r?(?:\\n|$(?![^]))`, 'gm');
+export type ReplyBlock = 'SUMMARY' | 'QUESTION';
+export const replyBlock = (name: ReplyBlock, reply: string): string => [...reply.matchAll(blocks(name))].at(-1)?.[1] ?? '';
+export const withoutBlock = (name: ReplyBlock, reply: string): string => reply.replace(blocks(name), '');
+
+// --- the PR summary -----------------------------------------------------------
+// An accepting verifier ends its reply with a summary for the human reviewer, in a fixed shape
+// (FACTORY_SUMMARY). The runner puts what it builds from it between the region markers of the PR
+// body, and rebuilds that region after every review round.
+export const PR_REGION: readonly [string, string] = ['<!-- factory-summary:begin -->', '<!-- factory-summary:end -->'];
+
+/** The first line, cut at a word boundary with an ellipsis. */
+export function shorten(text: string, limit: number): string {
+  const s = [...(text.split('\n')[0] ?? '').replace(/\s+/g, ' ').trim()];
+  if (s.length <= limit) return s.join('');
+  const cut = s.slice(0, limit - 1).join('');
+  return (/\s/.test(cut) ? cut.replace(/\s+\S*$/, '') : cut) + '…';
+}
+/** The TITLE line of a summary, without a Conventional Commits type. */
+export function summaryTitle(block: string): string {
+  const title = /^TITLE:[ \t]*(.*)$/m.exec(block)?.[1] ?? '';
+  return shorten(title.replace(/^[a-z]+(\([^)]*\))?!?:\s+/, ''), 72);
+}
+/** The text under the heading NAME, up to the next heading, without blank lines around it. Headings
+ *  of any level, or a line that is only **NAME**; case and a trailing colon are ignored. */
+export function summarySection(name: string, block: string): string {
+  const key = (s: string): string => s.replace(/^[ \t]*#+[ \t]*/, '').replaceAll('**', '').replace(/[ \t:]+$/, '').trimStart().toLowerCase();
+  let on = false;
+  const found: string[] = [];
+  for (const l of linesOf(block)) {
+    if (/^[ \t]*#+[ \t]/.test(l) || /^[ \t]*\*\*[^*]+\*\*:?[ \t]*$/.test(l)) on = key(l) === name.toLowerCase();
+    else if (on) found.push(l);
+  }
+  return trimBlankLines(found).join('\n');
+}
+export function trimBlankLines(lines: readonly string[]): string[] {
+  const first = lines.findIndex((l) => l.trim());
+  return first < 0 ? [] : lines.slice(first, lines.findLastIndex((l) => l.trim()) + 1);
+}
+/** The items of a list as "- item" lines, each at most 400 characters; an indented line continues
+ *  the one before. Past MAX, one last line says how many more there are and where. */
+export function bullets(text: string, max: number, where: string): string {
+  const items: string[] = [];
+  let open = false;
+  for (const l of linesOf(text)) {
+    const item = /^[ \t]*(?:[-*+]|[0-9]+[.)])[ \t]+(.*)$/s.exec(l);
+    if (item) { items.push(item[1]!); open = true; }
+    else if (open && /^[ \t]+[^ \t]/.test(l)) items[items.length - 1] += ' ' + l.trimStart();
+    else open = false;
+  }
+  const kept = items.filter((i) => i !== '');
+  return [...kept.slice(0, max).map((i) => `- ${shorten(i, 400)}`), ...(kept.length > max ? [`- ... ${kept.length - max} more: ${where}`] : [])].join('\n');
+}
+/** BODY with the text between the region markers, and the markers, replaced; null without a region. */
+export function replaceRegion(body: string, region: string): string | null {
+  const b = body.indexOf(PR_REGION[0]);
+  const e = body.indexOf(PR_REGION[1]);
+  return b < 0 || e < b ? null : body.slice(0, b) + region + body.slice(e + PR_REGION[1].length);
+}
+
+/** A collapsed block; the empty lines keep markdown inside it working. */
+export const detailsBlock = (summary: string, body: string): string => `<details><summary>${summary}</summary>\n\n${body}\n\n</details>`;
+/** Text as a markdown quote, so that no line of it passes for one of the kit's own. */
+export const quote = (text: string): string => text.split('\n').map((l) => (l === '' ? '>' : `> ${l}`)).join('\n');
+/** Without the control characters that a terminal would obey; tab and newline stay. */
+export const cleanControls = (text: string): string => text.replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, '');

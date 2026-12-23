@@ -1,0 +1,132 @@
+// Other programs and processes.
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { die, err } from './io.ts';
+
+export interface Result { code: number; stdout: string; stderr: string }
+export interface RunOptions {
+  cwd?: string | undefined;
+  env?: Record<string, string | undefined>;   // on top of this process's
+  input?: string | Uint8Array;
+  /** What happens to its stderr: shown (the default), dropped, or only in the result. */
+  stderr?: 'show' | 'drop' | 'keep';
+}
+
+const signals: Record<string, number> = { SIGHUP: 1, SIGINT: 2, SIGQUIT: 3, SIGABRT: 6, SIGKILL: 9, SIGPIPE: 13, SIGALRM: 14, SIGTERM: 15 };
+/** The exit code as a shell gives it: 128 + N when signal N ended the program. */
+export const exitCode = (code: number | null, signal: string | null): number =>
+  code ?? 128 + (signals[signal ?? ''] ?? 1);
+
+const merged = (env?: Record<string, string | undefined>): NodeJS.ProcessEnv => (env ? { ...process.env, ...env } : process.env);
+
+/** Runs a program to its end. Never throws: 127 when it is not there, 126 when it cannot run. */
+export function run(command: string, args: readonly string[], options: RunOptions = {}): Result {
+  const r = spawnSync(command, args, {
+    cwd: options.cwd, env: merged(options.env), encoding: 'utf8', maxBuffer: 2 ** 30,
+    ...(options.input === undefined ? { stdio: ['ignore', 'pipe', 'pipe'] as const } : { input: options.input }),
+  });
+  const failed = r.error as NodeJS.ErrnoException | undefined;
+  let stderr = r.stderr ?? '';
+  let code = exitCode(r.status, r.signal);
+  if (failed && r.status === null && r.signal === null) {
+    code = failed.code === 'ENOENT' ? 127 : 126;
+    stderr += `${command}: ${failed.message}\n`;
+  }
+  if (stderr && (options.stderr ?? 'show') === 'show') err(stderr);
+  return { code, stdout: r.stdout ?? '', stderr };
+}
+
+const chomp = (text: string): string => text.replace(/\n+$/, '');
+
+/** Its output without the last newlines; null when it failed. */
+export function capture(command: string, args: readonly string[], options: RunOptions = {}): string | null {
+  const r = run(command, args, options);
+  return r.code === 0 ? chomp(r.stdout) : null;
+}
+/** The same for a program that must not fail: the command ends when it does. */
+export function must(command: string, args: readonly string[], options: RunOptions = {}): string {
+  const r = run(command, args, options);
+  if (r.code !== 0) die(`${command} ${args.slice(0, 3).join(' ')} failed (exit ${r.code})`);
+  return chomp(r.stdout);
+}
+export const succeeds = (command: string, args: readonly string[], options: RunOptions = {}): boolean =>
+  run(command, args, { stderr: 'drop', ...options }).code === 0;
+
+/** git, in DIR (default: the current folder). git: its output or null, quiet. gitMust: ends the command. */
+export const git = (args: readonly string[], cwd?: string): string | null => capture('git', args, { cwd, stderr: 'drop' });
+export const gitOk = (args: readonly string[], cwd?: string): boolean => succeeds('git', args, { cwd });
+export const gitMust = (args: readonly string[], cwd?: string): string => must('git', args, { cwd });
+
+/** Where a program is on PATH, or null. */
+export function which(command: string): string | null {
+  const dirs = command.includes('/') ? [''] : (process.env['PATH'] ?? '').split(':');
+  for (const d of dirs) {
+    const f = command.includes('/') ? command : path.join(d || '.', command);
+    try {
+      fs.accessSync(f, fs.constants.X_OK);
+      if (fs.statSync(f).isFile()) return f;
+    } catch { /* the next one */ }
+  }
+  return null;
+}
+export function requireCommands(...commands: string[]): void {
+  for (const c of commands) if (!which(c)) die(`missing command: ${c} (macOS: brew install ${c})`);
+}
+
+export interface StartOptions {
+  cwd?: string | undefined;
+  env?: Record<string, string | undefined>;
+  /** A path to read or write, 'null' (the default for stdin), or 'inherit'. */
+  stdin?: string;
+  stdout?: string;
+  stderr?: string;   // default: where stdout goes
+  append?: boolean;
+  /** In a session (and process group) of its own: a stop of this process does not reach it. */
+  detached?: boolean;
+}
+export interface Started { child: ChildProcess; pid: number | undefined; done: Promise<number> }
+
+/** Starts a program and does not wait: `done` gives its exit code. */
+export function start(command: string, args: readonly string[], options: StartOptions = {}): Started {
+  const open: number[] = [];
+  const target = (where: string | undefined, flags: string): 'ignore' | 'inherit' | number => {
+    if (where === undefined || where === 'null') return 'ignore';
+    if (where === 'inherit') return 'inherit';
+    const fd = fs.openSync(where, flags);
+    open.push(fd);
+    return fd;
+  };
+  const write = options.append ? 'a' : 'w';
+  const stdin = target(options.stdin, 'r');
+  const stdout = target(options.stdout, write);
+  const stderr = options.stderr === undefined ? stdout : target(options.stderr, write);
+  const child = spawn(command, args, { cwd: options.cwd, env: merged(options.env), stdio: [stdin, stdout, stderr], detached: options.detached ?? false });
+  for (const fd of open) fs.closeSync(fd);
+  const done = new Promise<number>((resolve) => {
+    child.on('error', (e: NodeJS.ErrnoException) => resolve(e.code === 'ENOENT' ? 127 : 126));
+    child.on('exit', (code, signal) => resolve(exitCode(code, signal)));
+  });
+  return { child, pid: child.pid, done };
+}
+
+/** The command line that runs COMMAND for at most SECONDS, and ends everything it started
+ *  (src/limited.cjs, which also describes the status file). */
+export const limitedCommand = (seconds: number | string, statusFile: string, command: readonly string[]): [string, string[]] =>
+  [process.execPath, [path.join(import.meta.dirname, '..', 'limited.cjs'), String(seconds), statusFile, ...command]];
+
+/** Alive and not a zombie (a finished child that waits to be reaped still answers a signal). */
+export function pidRunning(pid: number | string | null | undefined): boolean {
+  if (!/^[1-9][0-9]*$/.test(String(pid ?? ''))) return false;
+  const state = capture('ps', ['-o', 'stat=', '-p', String(pid)], { stderr: 'drop' })?.trim();
+  return !!state && !state.startsWith('Z');
+}
+/** Whether a process, or with -N a process group, exists; also when it belongs to someone else. */
+export function exists(pid: number): boolean {
+  try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === 'EPERM'; }
+}
+/** Sends a signal; false when there is nothing to send it to. */
+export function signal(pid: number, name: NodeJS.Signals): boolean {
+  try { process.kill(pid, name); return true; } catch { return false; }
+}
+export const sleep = (ms: number): Promise<void> => new Promise((r) => { setTimeout(r, ms); });
