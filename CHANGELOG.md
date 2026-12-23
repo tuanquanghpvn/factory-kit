@@ -4,7 +4,7 @@ All notable changes, newest first. Versions follow [semver](https://semver.org/)
 version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 `factory--v<version>`.
 
-## Unreleased
+## 8.0.0 - 2026-12-24
 
 ### Breaking
 
@@ -28,7 +28,6 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 - `--help` works in every command, also outside a repository.
 - The run and review folders hold fewer working files. `run.json`, reports, prompts and transcripts
   stay.
-
 - **The prompts share their common parts.** The hard rules, the build steps and the steps for
   answering a review are one text each, in `prompts/partials/`, instead of a copy in each prompt.
   A prompt names a part with a line like `{{> hard-rules}}`, and you can override a part like any
