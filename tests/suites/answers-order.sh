@@ -5,7 +5,7 @@
 . "$(dirname "$0")/../lib.sh"
 
 echo "== answers: usage limit, order and back-pressure"
-runnable() { bash -c ". \"$KIT_SRC/lib/common.sh\"; load_config; runnable_ready_issues" 2>/dev/null; }
+runnable() { "$HERE/unit/ask" runnable 2>/dev/null; }
 finished() { batch_status | jq -c "[.batch.finished[] | [.issue, .outcome]]"; }
 setup; run limit-mid; run limit-mid
 check "after a usage limit the feature continues, no question asked" '[ "$RC" -eq 0 ] && grep -q -- "--resume sess-fake" "$FAKE_CLAUDE_DIR/implementer-2.args" && ! grep -q "handed this issue back" "$FAKE_GH_DIR/comments/1.md"'
@@ -18,9 +18,9 @@ check "a review round goes back as it was, without saved state" '[ "$RC" -eq 7 ]
 setup; make_bug; run bug-good 2; approve 2; run usage-limit 2
 check "a fix keeps its work and waits for the label" '[ "$RC" -eq 7 ] && [ "$(labels_of 2)" = "factory:needs-info" ] && (. "$ST/parked/2/state.env"; [ "$PARKED_PHASE" = fix ] && [ "$PARKED_REASON" = usage_limit ])'
 setup; : > "$FAKE_GH_DIR/calls.log"
-check "no saved state here: no open questions, and GitHub is not asked" '[ -z "$(bash -c ". \"$KIT_SRC/lib/common.sh\"; load_config; open_questions" 2>&1)" ] && [ ! -s "$FAKE_GH_DIR/calls.log" ]'
+check "no saved state here: no open questions, and GitHub is not asked" 'OUT="$("$HERE/unit/ask" open-questions 2>&1)" && [ -z "$OUT" ] && [ ! -s "$FAKE_GH_DIR/calls.log" ]'
 git push -q origin main:refs/heads/factory/feat-1
-check "ready, branch on origin, no state here: not runnable" '[ -z "$(bash -c ". \"$KIT_SRC/lib/common.sh\"; load_config; runnable_ready_issues" 2>/dev/null)" ]'
+check "ready, branch on origin, no state here: not runnable" 'OUT="$(runnable)" && [ -z "$OUT" ]'
 N2="$(new_feature two)"; run good
 check "a run without a number skips it and takes the next one" '[ "$RC" -eq 0 ] && [ "$(labels_of "$N2")" = "factory:awaiting-review" ] && [ "$(labels_of 1)" = "factory:ready-to-implement" ]'
 git remote set-url origin "$W/nowhere"
@@ -62,7 +62,7 @@ check "an issue that already runs is skipped, the next one starts" '[ "$(finishe
 setup; NS=""; for t in two three four five six; do NS="$NS $(new_feature "$t")"; done; N6="${NS##* }"
 FAKE_SLEEP=60 "${B}factory-batch" start 1 >/dev/null 2>&1; until_running 1 7.; QL="$ST/batch/$(cat "$ST/batch/current")/queue.lock"
 # Another command holds the queue for 3 s, and is killed the second time.
-hold_queue() { rm -f "$W/held"; perl -MFcntl=:flock -e 'open(my $l, ">", $ARGV[0]) or die; flock($l, LOCK_EX) or die; open(my $h, ">", $ARGV[1]) or die; close($h); sleep $ARGV[2]; unlink $ARGV[1]' "$QL" "$W/held" "$1" & HOLDER=$!; for _ in $(seq 1 60); do [ -e "$W/held" ] && break; sleep 0.1; done; }
+hold_queue() { rm -f "$W/held"; node --disable-warning=ExperimentalWarning -e 'const [lock, held, s] = process.argv.slice(1), fs = require("fs"), db = new (require("node:sqlite").DatabaseSync)(lock + ".db"); db.exec("PRAGMA busy_timeout = 60000; BEGIN EXCLUSIVE"); fs.writeFileSync(held, ""); setTimeout(() => { fs.unlinkSync(held); db.close(); }, s * 1000)' "$QL" "$W/held" "$1" & HOLDER=$!; for _ in $(seq 1 60); do [ -e "$W/held" ] && break; sleep 0.1; done; }
 hold_queue 3; "${B}factory-batch" add "$N6" "$N6" >/dev/null 2>&1
 check "the queue is changed only once the one who holds it is done; an issue is queued once" '[ ! -e "$W/held" ] && [ "$(batch_status | jq -c .batch.queued)" = "[$N6]" ]'
 hold_queue 60; kill -9 "$HOLDER"; wait "$HOLDER" 2>/dev/null

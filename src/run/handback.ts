@@ -1,0 +1,228 @@
+// Stopping: hands an issue back with its work saved, or refuses it before it is claimed.
+import fs from 'node:fs';
+import path from 'node:path';
+import { config, readEnv } from '../lib/config.ts';
+import { isFile, parseJson, readText, remove, utc, writeAtomic } from '../lib/files.ts';
+import { commentOn, setLabel } from '../lib/github.ts';
+import { exit, log } from '../lib/io.ts';
+import { handbackHeadline, stripMarkerLines } from '../lib/issues.ts';
+import { fcmd, LABEL, PARK_MARK } from '../lib/kit.ts';
+import { notify } from '../lib/news.ts';
+import { dropParked, questionRegion, saveEnv, savedStateOf, worktreePrint } from '../lib/parked.ts';
+import { git } from '../lib/proc.ts';
+import { detailsBlock, linesOf, sanitizeAgentText, scrubSecrets, trimBlankLines } from '../lib/text.ts';
+import { bugDir, inContext, inRun, inWorktree, outcome, parkedDir, record, textOf, type Run } from './run.ts';
+
+const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+/** What to tell the human when no agent asked something. */
+export function handbackQuestion(category: string): string {
+  if (/^check:(protected_path|investigation_protected_path|proposed_fix_protected|.*too_large)$/.test(category)) {
+    return 'An answer cannot allow this: change the setting or narrow the work. You can still give guidance, or put the label back to continue.';
+  }
+  return ['budget_exceeded', 'stopped_by_user', 'runner_crashed', 'usage_limit', 'claude_call_failed'].includes(category)
+    ? 'Nothing to decide: put the label back to continue.'
+    : 'Give guidance on how to go on, or put the label back to continue.';
+}
+
+/** The issue goes from LABEL to needs-info. run.json says so only when GitHub took the label. */
+function backToHuman(r: Run, label: string): void {
+  if (setLabel(r.issue, label, LABEL.needsInfo)) record(r, { back_to_human: true });
+}
+/** When this issue has saved work, `refused` next to it says that it did not continue: the run id,
+ *  then the reason. */
+function writeRefused(r: Run, reason: string): void {
+  const state = savedStateOf(r.issue);
+  if (!state) return;
+  const f = path.join(path.dirname(state), 'refused');
+  try { writeAtomic(f, `${r.id}\n${reason}\n`); } catch { log(`could not write ${f}`); }
+}
+function comment(r: Run, name: string, text: string): void {
+  fs.writeFileSync(inRun(r, name), text);
+  commentOn(r.issue, inRun(r, name));
+}
+export const signature = (r: Run): string => `<sub>run ${r.id}</sub>\n`;
+
+// ---- before the claim ------------------------------------------------------------------
+/** The issue itself is not valid. */
+export function refuseIssue(r: Run, reason: string, category = 'invalid_issue'): never {
+  log(`parking #${r.issue}: ${reason}`);
+  outcome(r, 'invalid_issue', category, reason);
+  if (r.dry) exit(6);
+  writeRefused(r, reason);
+  comment(r, 'park.md', `<!-- factory-invalid:v1 -->\n**Factory could not start this issue.**\n\n${reason}\n\n`
+    + `Fix the issue (or recreate it with \`${fcmd('feature')}\` or \`${fcmd('bug')}\`), then put the \`${LABEL.ready}\` label back.\n\n${signature(r)}`);
+  backToHuman(r, LABEL.ready);
+  notify(`Factory: #${r.issue} could not start`, r.title, { link: r.url });
+  return exit(6);
+}
+
+/** The saved work cannot continue. Nothing is claimed and the state stays, with the refusal next to
+ *  it. The issue says why, and is no longer ready, or the loop would try it again at every check. The
+ *  label goes first, as in parkClaimed. */
+export function refuseResume(r: Run, why: string, category: string): never {
+  const reason = scrubSecrets(why);   // it may hold a command and its output
+  log(`#${r.issue} cannot continue: ${reason}`);
+  outcome(r, 'refused', category, reason);
+  if (r.dry) exit(6);
+  writeRefused(r, reason);
+  backToHuman(r, LABEL.ready);
+  comment(r, 'refused.md', `<!-- factory-resume-refused:v1 -->\n**Factory could not continue this issue.**\n\n${reason}\n\n${signature(r)}`);
+  notify(`Factory: #${r.issue} could not continue`, r.title, { link: r.url });
+  return exit(6);
+}
+export const startOver = (r: Run): string => `\`${fcmd('release')} ${r.issue} --to ready\``;
+
+// ---- saving where the work stopped -------------------------------------------------------
+/** The working agent's Claude session. A run stopped inside its first call has it only in that call's
+ *  transcript. */
+function parkedSession(r: Run): string {
+  const known = r.agent.session || r.agent.lastSession;
+  if (known) return known;
+  const newest = fs.readdirSync(r.dir).filter((n) => /^(implementer|fixer)-.*\.stream\.jsonl$/.test(n))
+    .map((n) => ({ n, at: fs.statSync(inRun(r, n)).mtimeMs })).sort((a, b) => b.at - a.at)[0]?.n;
+  for (const line of newest ? linesOf(textOf(inRun(r, newest))) : []) {
+    const id = parseJson<{ session_id?: string } | null>(line)?.session_id;
+    if (id) return id;
+  }
+  return '';
+}
+
+/** What both kinds of saved state share, plus VALUES, with the question, the reason and the summary
+ *  next to it. The first hand-back's run and time are kept: answers count from there. False when it
+ *  could not be saved. */
+function saveHandback(r: Run, file: string, phase: string, category: string, values: Record<string, string>): boolean {
+  const head = inWorktree(r, ['rev-parse', 'HEAD']);
+  const tree = head && worktreePrint(r.worktree);
+  if (!head || !tree) return false;
+  const at = utc();
+  const dir = path.dirname(file);
+  const earlier = savedStateOf(r.issue);
+  const first = earlier ? readEnv(earlier, ['FIRST_RUN', 'FIRST_AT', 'PARKED_RUN', 'PARKED_AT']) : null;
+  const { question, summary, feedback } = r.agent;
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'question.md'), question + '\n');
+    // A run that ended before its agent replied keeps the earlier summary, and the earlier reason: no
+    // agent has dealt with the findings in it yet.
+    if (summary || !isFile(path.join(dir, 'summary.md'))) fs.writeFileSync(path.join(dir, 'summary.md'), summary + '\n');
+    if (summary || feedback || !isFile(path.join(dir, 'reason.md'))) {
+      // Feedback that is still set was never answered (readReply clears it): it goes along.
+      const reason = r.agent.reason.includes(feedback) ? r.agent.reason
+        : `${r.agent.reason}\n\nFindings of the round before, not dealt with yet:\n\n${feedback}`;
+      fs.writeFileSync(path.join(dir, 'reason.md'), sanitizeAgentText(reason) + '\n');
+    }
+    saveEnv(file, {
+      PARKED_PHASE: phase, PARKED_RUN: r.id, PARKED_AT: at,
+      // A state saved by an older version has no FIRST_*: its own hand-back is the first known.
+      FIRST_RUN: first ? first.FIRST_RUN || first.PARKED_RUN : r.id, FIRST_AT: first ? first.FIRST_AT || first.PARKED_AT : at,
+      PARKED_SHA: head, PARKED_TREE: tree, PARKED_REASON: category, ...values,
+    });
+    remove(path.join(dir, 'refused'));
+    return true;
+  } catch (e) {
+    log(`could not save where the work stopped: ${message(e)}`);
+    return false;
+  }
+}
+
+/** Where a handed-back investigation continues. */
+function saveInvestigation(r: Run, category: string): boolean {
+  const head = inWorktree(r, ['rev-parse', 'HEAD']);
+  if (!head) return false;
+  removeProbes(r);
+  return saveHandback(r, path.join(bugDir(r), 'investigation.env'), 'investigate', category,
+    { INVESTIGATE_BASE: r.bug.investigateBase || head, SAVED_BASE_SHA: r.baseSha });
+}
+
+/** Where a handed-back feature or fix continues. False when nothing is saved: a review round, nothing
+ *  built yet, or a worktree that cannot be trusted (then an older state must not resume it either). The
+ *  findings go last: without the latest ones the reviewers repeat themselves, but no answer is there
+ *  without its commit. */
+export function saveParked(r: Run, category: string): boolean {
+  if (r.phase === 'review' || !r.implBase) return false;
+  if (category === 'verifier_changed_branch' || category === 'check:prove_restore_failed') { dropParked(r.issue); return false; }
+  const dir = parkedDir(r);
+  const saved = saveHandback(r, path.join(dir, 'state.env'), r.phase, category, {
+    PARKED_SESSION: parkedSession(r), SAVED_BASE: r.base, SAVED_BASE_SHA: r.baseSha, SAVED_IMPL_BASE: r.implBase, SAVED_TRUNK: r.trunk,
+    SAVED_STACKED_ON: r.stackedOn, SAVED_STACKED_PR: r.stackedPr, SAVED_HASH: r.task.hash, SAVED_SPEC_IN_PR: String(config.SPEC_IN_PR),
+    SAVED_ROOTCAUSE_STATUS: r.bug.status, SAVED_HANDED_BACK_AT: r.handedBackAt, SAVED_REVIEWED_SHA: r.reviewers.sha,
+  });
+  const store = readText(r.reviewers.store);
+  if (saved && store !== null) {
+    try { writeAtomic(path.join(dir, 'findings.json'), store); } catch { log(`could not save the reviewers' findings in ${dir}`); }
+  }
+  return saved;
+}
+
+/** Deletes untracked *.factory-probe.* files, the name the investigator gives a probe that must sit in
+ *  the test tree to run (it may not delete files itself). */
+export function removeProbes(r: Run): void {
+  for (const f of (git(['ls-files', '-z', '--others', '--exclude-standard'], r.worktree) ?? '').split('\0')) {
+    if (!/\.factory-probe\./.test(path.basename(f))) continue;
+    remove(path.join(r.worktree, f));
+    log(`  removed probe file ${f}`);
+  }
+}
+
+// ---- after the claim -------------------------------------------------------------------
+/** Hands the issue back (REASON is markdown) and saves where it stopped, with the agent's question (a
+ *  text by category when no agent asked) and its summary. */
+export function parkClaimed(r: Run, reason: string, category: string): void {
+  const asked = r.agent.question;
+  log(`handing #${r.issue} back to a human`);
+  outcome(r, 'parked', category, reason);
+  // The label first: the queue reads it, and whatever ends this run early must not leave the issue in
+  // progress.
+  backToHuman(r, LABEL.progress);
+  r.stage = 'parked';
+  r.agent.question ||= handbackQuestion(category);
+  r.agent.reason = reason;
+  const investigation = r.task.kind === 'bug' && r.phase === 'investigate';
+  const saved = investigation ? saveInvestigation(r, category) : saveParked(r, category);
+  if (saved) record(r, { question: r.agent.question });
+  // An older state stays with the run before: who has seen that one must hear of this one.
+  else writeRefused(r, scrubSecrets(`It went on, and stopped again:\n\n${reason}\n\nWhere it stopped could not be saved. The hand-back comment on the issue says how to go on.`));
+  comment(r, 'park.md', scrubSecrets(handbackComment(r, reason, asked, saved, investigation)));
+  notify(`Factory: #${r.issue} needs you`, r.title, { link: r.url });
+}
+/** The same, and the run ends. */
+export function handBack(r: Run, reason: string, category: string, code = 6): never {
+  parkClaimed(r, reason, category);
+  return exit(code);
+}
+
+function handbackComment(r: Run, fullReason: string, asked: string, saved: boolean, investigation: boolean): string {
+  // The reason comes after the question region, and readers take the last begin marker: factory marker
+  // lines an agent quoted in it are dropped.
+  const reason = stripMarkerLines(fullReason);
+  const headline = handbackHeadline(reason);
+  // Not saved and nothing asked, or a review round: the reason stands open.
+  const plain = !saved && (r.phase === 'review' || !asked);
+  const parts = [plain ? `${PARK_MARK}\n**Factory handed this issue back to you.**\n\n${reason}` : `${PARK_MARK}\n**Factory handed this issue back to you.** ${headline}`];
+  if (saved) {
+    const goesOn = investigation ? 'the investigation resumes from its branch with your answers' : 'the work continues from where it stopped';
+    parts.push(`**What it needs from you:**\n\n${questionRegion(r.agent.question)}`,
+      `**How to answer:** Answer on this issue, then put \`${LABEL.ready}\` back and run \`${fcmd('run')} ${r.issue}\`: ${goesOn}. `
+      + `Or, on this machine, in one step: \`${fcmd('batch')} answer ${r.issue} "your answer"\`, or \`/factory:run\` in Claude Code.`);
+  } else {
+    if (!plain) parts.push(`**What it asked:**\n\n${asked}`);   // no region: there is nothing to resume
+    parts.push(`**To retry:** Retry after fixing the cause: ${startOver(r)} then \`${fcmd('run')} ${r.issue}\``);
+  }
+  // The full reason, unless it is open above or the headline already says all of it.
+  const more: string[] = [];
+  if (!plain && headline !== trimBlankLines(linesOf(reason.replaceAll('\r', ''))).join('\n')) more.push(detailsBlock('Why it stopped', reason));
+  // The Logs line holds the run id: handbackAt finds this comment by it.
+  more.push(detailsBlock('Where the work is', [
+    `- Branch \`${r.branch}\` (${config.REMOTE_CLAIM ? 'pushed to origin' : 'local only'}) and worktree \`${r.worktree}\` were kept for inspection.`,
+    `- Logs: \`${r.dir}\``,
+    ...(saved ? [`- To start over instead: ${startOver(r)}.`] : []),
+  ].join('\n')));
+  if (saved && investigation) {
+    // A resumed run that ends before its own report keeps the earlier one: the next resume reads the
+    // questions from this comment.
+    const report = textOf(inContext(r, 'rootcause.md')) || textOf(inContext(r, 'previous-rootcause.md'));
+    if (report) more.push(detailsBlock('Investigation report', sanitizeAgentText(report)));
+  }
+  return `${[...parts, more.join('\n')].join('\n\n')}\n`;
+}

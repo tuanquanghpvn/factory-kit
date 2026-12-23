@@ -42,7 +42,6 @@ check "the agent uses receiving-code-review" 'grep -q "superpowers:receiving-cod
 check "the verifier is told about the review and the answers" 'grep -q "addresses the human.s review" "$FAKE_CLAUDE_DIR/verifier-1.prompt" && grep -q "review-responses.md" "$FAKE_CLAUDE_DIR/verifier-1.prompt"'
 check "each item answered on the PR, with the runner's evidence" 'C="$FAKE_GH_DIR/prs/comments-100.md"; grep -q "\*\*R1\*\*.*document mul" "$C" && grep -q "→ fixed" "$C" && grep -q "\*\*R3\*\*.*clearer name" "$C" && grep -q "→ declined — out of scope" "$C" && grep -q "status=GREEN" "$C" && head -n 1 "$C" | grep -q "factory-review-response"'
 check "the PR description is rebuilt for the whole PR; the rest of it is kept" 'E="$FAKE_GH_DIR/prs/body-edit-100.md"; [ -f "$E" ] && grep -q "Updated after review" "$E" && grep -q "so callers can multiply without a loop" "$E" && grep -qx "Closes #1" "$E" && grep -Eq "factory-pr:v1 impl_base=[0-9a-f]{40}" "$E" && [ "$(grep -c "factory-summary:begin" "$E")" = 1 ] && grep -q "<summary>Evidence, as the runner recorded it when it opened this PR" "$E"'
-check "a PR body without the region (an older factory) is left as it is" 'printf "old body\n" > "$W/old.md"; ! bash -c ". \"$KIT_SRC/lib/common.sh\"; echo x | replace_region \"$W/old.md\"" >/dev/null'
 check "recorded as pr_updated with the answers" 'RJ="$(last_run_dir)/run.json"; [ "$(jq -r .outcome "$RJ")" = pr_updated ] && [ "$(jq -c "[.phases[0], .review.items, .review.fixed, .review.declined]" "$RJ")" = "[\"review\",3,1,2]" ]'
 request_changes
 run good

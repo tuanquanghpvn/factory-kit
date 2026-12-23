@@ -122,7 +122,7 @@ check "--test-change refuses a non-test path, and an empty reason" '! "${B}facto
 tc_issue --test-change "test/add.test.js: the old add cases move to a new file"
 body_of "$TC_N" > "$W/tc-body.md"
 check "the issue lists the test with its reason, between markers, under its own heading" 'grep -q "^## Tests that may change" "$W/tc-body.md" && grep -Fxq "<!-- factory-tests:begin -->" "$W/tc-body.md" && grep -Fxq -- "- \`test/add.test.js\`: the old add cases move to a new file" "$W/tc-body.md"'
-check "the list is part of the approved hash" 'bash -c ". \"$KIT_SRC/lib/common.sh\"; [ \"\$(content_hash_of_body feature \"$W/tc-body.md\")\" = \"\$(sed -n \"s/^content_sha256: //p\" \"$W/tc-body.md\")\" ]" && sed "s/move to a new file/are deleted/" "$W/tc-body.md" > "$W/tc-body2.md" && bash -c ". \"$KIT_SRC/lib/common.sh\"; [ \"\$(content_hash_of_body feature \"$W/tc-body2.md\")\" != \"\$(content_hash_of_body feature \"$W/tc-body.md\")\" ]"'
+check "the list is part of the approved hash" 'H="$("$HERE/unit/ask" content-hash feature "$W/tc-body.md")" && [ "$H" = "$(sed -n "s/^content_sha256: //p" "$W/tc-body.md")" ] && sed "s/move to a new file/are deleted/" "$W/tc-body.md" > "$W/tc-body2.md" && H2="$("$HERE/unit/ask" content-hash feature "$W/tc-body2.md")" && [ "$H2" != "$H" ]'
 run modify-test "$TC_N"
 RD="$(last_run_dir)"
 check "an approved test may change: accepted in round 1" '[ "$RC" -eq 0 ] && [ "$(cat "$FAKE_CLAUDE_DIR/implementer.count")" = 1 ]'
@@ -147,10 +147,10 @@ check "prove-test stopped: TIMEOUT, not PROVEN, fixed in round 2" '[ "$RC" -eq 0
 check "the agent is told what hung" 'grep -q "never ended" "$FAKE_CLAUDE_DIR/implementer-2.prompt"'
 setup; echo 'TEST_FILES_CMD="no-such-test-runner"' >> "$ST/config.conf"; run good
 check "a test command that cannot run proves nothing: handed back" '[ "$RC" -eq 6 ] && [ "$(jq -r .reason_category "$(last_run_dir)/run.json")" = check:prove_error ]'
-setup; printf 'CHECK_TIMEOUT=2\nGATE_CMD_TEST="sleep 61; true"\n' >> "$ST/config.conf"; T0="$(date +%s)"; G="$("$KIT_SRC/gates.sh" full 2>&1)"; RC=$?
+setup; printf 'CHECK_TIMEOUT=2\nGATE_CMD_TEST="sleep 61; true"\n' >> "$ST/config.conf"; T0="$(date +%s)"; G="$("$KIT_SRC/scripts/gates.sh" full 2>&1)"; RC=$?
 check "a gate that hangs is RED and says why" '[ "$RC" -eq 1 ] && grep -q "status=RED.*failing=test " <<<"$G" && grep -q "stopped after 2 s (CHECK_TIMEOUT)" <<<"$G" && [ $(( $(date +%s) - T0 )) -lt 30 ]'
 check "nothing it started is left" '! pgrep -f "sleep 61" >/dev/null'
-setup; echo 'CHECK_TIMEOUT=soon' >> "$ST/config.conf"; G="$("$KIT_SRC/gates.sh" fast 2>&1)"
+setup; echo 'CHECK_TIMEOUT=soon' >> "$ST/config.conf"; G="$("$KIT_SRC/scripts/gates.sh" fast 2>&1)"
 check "a CHECK_TIMEOUT that is no number: the default, with a note" 'grep -q "CHECK_TIMEOUT must be" <<<"$G" && grep -q "status=GREEN" <<<"$G"'
 
 echo "== test that passes without the fix -> NOT_PROVEN, fixed in round 2"

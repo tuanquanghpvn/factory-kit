@@ -1,6 +1,6 @@
 ---
 name: code-review
-description: Reviews a pull request, anyone's, in this session - Claude Code's own /code-review at high effort reads it, Codex reads it at the same time when the human turned that on, then every finding is checked against the code, explained with its priority, and the human chooses which ones are posted on the PR as comments. Runs the PR's code (dependencies, gates) only for authors in ALLOWED_AUTHORS on a branch of this repository; anything else is read only. Never posts a comment or changes a label without the human's answer, and never approves, requests changes or merges. Use when the human types /factory:code-review with a PR number, or asks the factory to review a pull request.
+description: Reviews any pull request together with the human - Claude and, when turned on, Codex read it, each finding is checked against the code, and the human chooses which ones are posted as comments. Never approves, requests changes or merges. Use when the human types /factory:code-review with a PR number, or asks the factory to review a pull request.
 argument-hint: "<PR number>"
 disable-model-invocation: true
 allowed-tools: Bash(factory-code-review * --prepare) Bash(factory-code-review --codex *) Bash(factory-code-review --discard *) Bash(factory-status --check) Read Grep Glob Skill AskUserQuestion

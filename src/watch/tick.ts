@@ -1,0 +1,155 @@
+// One check of the loop, of every repository where it is on, or of one.
+import fs from 'node:fs';
+import path from 'node:path';
+import { config } from '../lib/config.ts';
+import { onEnd, parseJson, readText, remove, tempDir, utc, writeJson } from '../lib/files.ts';
+import { issueNumbers } from '../lib/github.ts';
+import { say } from '../lib/io.ts';
+import { enterRepo, inData, inKit, kit, LABEL, requireSetup } from '../lib/kit.ts';
+import { activeIn, claimFolder, hubRepos, overBudget, pauseWatch, reviewLockHeld, spentLastDay, usageLimitReset, type HubRepo } from '../lib/loop.ts';
+import { notify } from '../lib/news.ts';
+import { decisionsWaiting, resumableReady } from '../lib/parked.ts';
+import { run, sleep, start } from '../lib/proc.ts';
+import { runnableReadyIssues } from '../lib/queue.ts';
+import { cleanUpWhenStopped } from '../lib/stop.ts';
+import { chomp, linesOf } from '../lib/text.ts';
+import { workerPid } from '../batch/state.ts';
+import { inWatch, pausedNow, watchLog } from './control.ts';
+import { lastCheck, type Check } from './status.ts';
+
+/** What the check of one repository prints, as one line of JSON. */
+interface RepoCheck extends Check { slots_left: number | null }
+
+/** ONLY: the key of one repository. */
+export async function tick(only = ''): Promise<void> {
+  // One check at a time on this machine: two would both see a free slot. Each repository has its own
+  // session, so another check waits its turn instead of being skipped.
+  const lock = inWatch('tick.lock');
+  cleanUpWhenStopped();
+  for (let i = 0; !claimFolder(lock); i++) {
+    if (i === 600) return;
+    await sleep(500);
+  }
+  onEnd(() => remove(lock));
+
+  const paused = pausedNow();
+  if (paused) { record(`paused: ${paused.reason}`); return; }
+  remove(inWatch('paused-until'));
+  const spent = spentLastDay();
+  if (overBudget(config.MAX_COST_PER_DAY, spent)) { stopForBudget(spent); return; }
+
+  const repos = hubRepos();
+  let slots = Math.max(config.WATCH_MAX_ACTIVE - repos.reduce((sum, r) => sum + activeIn(r.data), 0), 0);
+  const checks: Check[] = [];
+  for (const repo of repos) {
+    if (only && repo.key !== only) continue;
+    const { slots_left, ...check } = await checkApart(repo, slots);
+    slots = slots_left ?? slots;
+    checks.push({ ...check, at: utc() });
+    tellHold(repo, check.state);
+    if (check.started?.length) watchLog(`${repo.key}: started ${check.started.join(', ')}`);
+  }
+  record(null, checks);
+}
+/** The repositories checked now replace their entries. */
+function record(skipped: string | null, checks: Check[] = []): void {
+  const others = (lastCheck()?.repos ?? []).filter((r) => !checks.some((c) => c.key === r.key));
+  writeJson(inWatch('last-tick.json'), { at: utc(), skipped, repos: [...others, ...checks] });
+}
+function stopForBudget(spent: number): void {
+  const limit = `MAX_COST_PER_DAY=$${config.MAX_COST_PER_DAY}`;
+  record(`budget: $${spent} in the last 24 h, ${limit}`);
+  const d = new Date();
+  const today = [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
+  if (readText(inWatch('budget-notified'))?.trim() === today) return;
+  fs.writeFileSync(inWatch('budget-notified'), today + '\n');
+  watchLog(`daily budget reached: $${spent}`);
+  notify('Factory watch: daily budget reached', `$${spent} in the last 24 h (${limit})`, { everywhere: true });
+}
+/** The check of a repository runs in a process of its own, with that repository's settings. */
+async function checkApart({ key, checkout }: HubRepo, slots: number): Promise<RepoCheck> {
+  try { fs.readdirSync(checkout); } catch {
+    const hint = process.platform === 'darwin' ? ' (macOS: allow the app that runs the loop in System Settings, Privacy & Security, Files and Folders)' : '';
+    const why = `cannot read ${checkout}${hint}`;
+    watchLog(`${key}: ${why}`);
+    return { key, state: why, slots_left: null };
+  }
+  const answer = path.join(tempDir('factory-check'), 'answer');
+  await start(inKit('bin', 'factory-watch'), ['__repo'], {
+    cwd: checkout, env: { FACTORY_REPO: checkout, WATCH_SLOTS: String(slots) }, stdout: answer, stderr: inWatch('watch.log'), append: true,
+  }).done;
+  return parseJson<RepoCheck>(linesOf(readText(answer) ?? '').at(-1) ?? null) ?? { key, state: 'error (see watch.log)', slots_left: null };
+}
+/** The first time a check finds that something holds the loop back, it is news; not again at every
+ *  check while it stays so. */
+function tellHold({ key, data }: HubRepo, state: string): void {
+  const file = path.join(data, 'loop-hold');
+  const hold = /^(waiting for you|cannot read|could not start|error)/.test(state) ? state.replace(/[:0-9(].*/s, '') : '';
+  if (hold === chomp(readText(file) ?? '')) return;
+  fs.writeFileSync(file, hold + '\n');
+  if (!hold) return;
+  const here = { key: kit.key, data: kit.data };
+  Object.assign(kit, { key, data });   // the news belongs to that repository
+  try { notify('Factory: the loop starts nothing new', state); } finally { Object.assign(kit, here); }
+}
+
+// ---- one repository ---------------------------------------------------------------------------
+/** From tick, in a process of its own: starts what can start here, and prints a RepoCheck. */
+export async function checkRepo(): Promise<void> {
+  enterRepo();
+  requireSetup();
+  const c: Required<Omit<RepoCheck, 'at'>> = { key: kit.key, state: 'not watched', started: [], slots_left: Number(process.env['WATCH_SLOTS'] || 0) };
+  if (config.WATCH) {
+    startReviews(c);
+    c.state = await startWork(c);
+  }
+  say(JSON.stringify(c));
+}
+type Slots = { started: string[]; slots_left: number | null };
+function took(c: Slots, what: string): void {
+  c.started.push(what);
+  c.slots_left = (c.slots_left ?? 0) - 1;
+}
+const free = (c: Slots): boolean => (c.slots_left ?? 0) > 0;
+
+/** The code reviews you asked for with the label. */
+function startReviews(c: Slots): void {
+  fs.mkdirSync(inData('reviews', 'active'), { recursive: true });
+  if (!free(c)) return;
+  const command = inKit('bin', 'factory-code-review');
+  for (const pr of linesOf(run(command, ['--pending'], { stderr: 'drop' }).stdout).filter(Boolean)) {
+    if (!free(c)) return;
+    if (reviewLockHeld(inData('reviews', 'active', pr))) continue;
+    start(command, [pr, '--post'], { stdout: inData('reviews', `watch-pr${pr}.log`), detached: true }).child.unref();
+    took(c, `code review #${pr}`);
+  }
+}
+/** Starts a batch when there is something to run and room for it. The state of this repository. */
+async function startWork(c: Slots): Promise<string> {
+  if (workerPid() !== null) return 'batch running';
+  // Stacked PRs whose base moved or merged: replayed before new work starts on top of them.
+  if (config.STACKING) await start(inKit('bin', 'factory-restack'), [], { stdout: inData('restack.log'), append: true }).done;
+  // Ready issues that wait for a task they depend on, or that another machine has claimed, do not
+  // count: no batch for them.
+  const changes = issueNumbers(LABEL.changes).length;
+  const saved = resumableReady().length;
+  const ready = runnableReadyIssues().length;
+  if (!changes && !ready) return c.started.length ? 'reviewing' : 'idle';
+  // Review changes and saved work finish what is in flight: the limit does not hold them.
+  const pending = decisionsWaiting();
+  if (!changes && !saved && pending >= config.MAX_REVIEW) return `waiting for you: ${pending} decisions (MAX_REVIEW=${config.MAX_REVIEW}), ${ready} ready`;
+  if (!free(c)) return `${changes + ready} to run, waiting for a free slot (WATCH_MAX_ACTIVE=${config.WATCH_MAX_ACTIVE})`;
+
+  const log = inData('batch', 'watch-start.log');
+  fs.mkdirSync(path.dirname(log), { recursive: true });
+  if (await start(inKit('bin', 'factory-batch'), ['start', '--all'], { stdout: log }).done === 0) {
+    took(c, `batch: ${changes + ready} issue(s)`);
+    return 'batch started';
+  }
+  const text = readText(log) ?? '';
+  if (/usage limit|limit reached|rate.limit/i.test(text)) {
+    pauseWatch(usageLimitReset(log) ?? Math.floor(Date.now() / 1000) + 3600, `Claude usage limit (${kit.key})`);
+    notify('Factory paused: Claude usage limit', 'the loop starts again after it resets', { everywhere: true });
+  }
+  return `could not start a batch: ${linesOf(text).filter(Boolean).slice(-2).join(' ')}`;
+}

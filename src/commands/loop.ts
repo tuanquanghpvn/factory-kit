@@ -1,0 +1,123 @@
+// factory-loop - let the factory work by itself in this repository, or stop it.
+//
+//   factory loop start                  the loop is on in this repository
+//   factory loop run [--interval S] [--session]
+//                                       make the checks of this repository: now, then every S
+//                                       seconds (default WATCH_INTERVAL), until the loop is off
+//                                       here. It needs this terminal or session open. --session:
+//                                       end when news waits and no session listens (wait --news)
+//   factory loop stop [--now] [--all]   off here; what runs finishes (--now: stopped
+//                                       and handed back). --all: every repository, every run
+//   factory loop status [--json]        on or off, who runs it, paused, the last check, cost of the day
+//   factory loop wait [--json] [--timeout S] [--seen RUN_ID]...
+//                                       block until an issue waits for your answer (other than
+//                                       the runs you name), or until the loop is off here
+//   factory loop wait --news [--after ID] [--now] [--timeout S] [--seen RUN_ID]...
+//                                       block until there is news (an issue started, a PR is
+//                                       ready, ...) or a question, and print it as JSON. --after:
+//                                       you told the news up to that .cursor. --now: do not
+//                                       wait, print how things are
+//   factory loop pause [MINUTES]        start nothing new for a while (every repository)
+//   factory loop resume
+//
+// /factory:loop start in a Claude session does start, run and wait: each session looks after
+// its own repository. Closing it ends the checks there; issues that run finish.
+// /factory:loop monitor in any session only listens (wait --news).
+//
+// Each check: code reviews requested with the
+// factory:review-requested label, stacked PRs moved onto what they build on (restack), then
+// a batch: review changes first, then saved work that is ready again, then new ready issues
+// whose dependencies allow it. It starts nothing new while the decisions waiting for you
+// reach MAX_REVIEW, and nothing while WATCH_MAX_ACTIVE jobs run on this machine, past
+// MAX_COST_PER_DAY, or while paused; a Claude usage limit pauses it until the limit resets.
+// One check is factory-watch tick.
+
+import { stopBatch } from '../batch/control.ts';
+import { currentBatch, workerPid } from '../batch/state.ts';
+import { config, loadConfig } from '../lib/config.ts';
+import { isFile } from '../lib/files.ts';
+import { die, numberOf, out, say, usage } from '../lib/io.ts';
+import { enterRepo, fcmd, kit, requireSetup } from '../lib/kit.ts';
+import { loopRunner } from '../lib/loop.ts';
+import { requireCommands } from '../lib/proc.ts';
+import { runLoop, runnerText } from '../loop/run.ts';
+import { waitForNews, waitForQuestion } from '../loop/wait.ts';
+import { inWatch, pause, resume, turnOff, turnOffEverywhere, turnOn } from '../watch/control.ts';
+import { printWatchStatus } from '../watch/status.ts';
+import { stopEverything } from '../watch/stop.ts';
+import { tick } from '../watch/tick.ts';
+
+export default function loop([command = 'status', ...args]: string[]): void | Promise<void> {
+  if (['-h', '--help', 'help'].includes(command)) return out(usage(import.meta.filename));
+  loadConfig();
+  switch (command) {
+    case 'start': return startLoop(args);
+    case 'run': return runHere(args);
+    case 'stop': return stopLoop(args);
+    case 'wait': return wait(args);
+    case 'status': return printWatchStatus(args[0] === '--json');
+    case 'pause': return pause(args[0]);
+    case 'resume': return resume();
+    case 'tick': return tick();   // one check
+    default: die(`unknown command: ${command} (start, run, stop, status, wait, pause, resume)`);
+  }
+}
+
+function startLoop(args: readonly string[]): void {
+  if (args.length) die(`unknown argument: ${args[0]} (how often it checks: ${fcmd('loop')} run --interval S)`);
+  turnOn();
+  // Starting is a decision: it lifts a pause (factory loop stop --all, factory stop, pause).
+  if (isFile(inWatch('paused-until'))) resume();
+  if (loopRunner(kit.data) !== null) say(`loop: on in ${kit.key}; it runs already (${runnerText()})`);
+  else say(`loop: on in ${kit.key}; nothing makes its checks yet: ${fcmd('loop')} run here (/factory:loop start in Claude Code does both)`);
+}
+
+function runHere(args: string[]): Promise<void> {
+  enterRepo();
+  requireSetup();
+  let interval = config.WATCH_INTERVAL;
+  let session = false;
+  for (let a = args.shift(); a !== undefined; a = args.shift()) {
+    if (a === '--interval') interval = numberOf(args, '--interval needs seconds');
+    else if (a === '--session') session = true;
+    else die(`unknown argument: ${a}`);
+  }
+  if (interval < 60) die('--interval: at least 60 seconds');
+  return runLoop(interval, session);
+}
+
+function stopLoop(args: readonly string[]): void {
+  const other = args.find((a) => a !== '--now' && a !== '--all');
+  if (other !== undefined) die(`unknown argument: ${other}`);
+  const now = args.includes('--now');
+  if (args.includes('--all')) {
+    turnOffEverywhere();
+    stopEverything(now);
+    return;
+  }
+  turnOff();
+  const batch = currentBatch();
+  if (batch && workerPid() !== null) stopBatch(batch, now);
+  say(`loop: off in ${kit.key}; ${now ? 'running issues stopped and handed back' : 'what runs now finishes, nothing new starts'}`);
+}
+
+function wait(args: string[]): Promise<void> {
+  const seen: string[] = [];
+  let timeout = 0;
+  let after: number | null = null;
+  const has = { json: false, news: false, now: false };
+  for (let a = args.shift(); a !== undefined; a = args.shift()) {
+    if (a === '--json') has.json = true;
+    else if (a === '--news') has.news = true;
+    else if (a === '--now') has.now = true;
+    else if (a === '--after') after = numberOf(args, '--after needs the .cursor of the news you told');
+    else if (a === '--timeout') timeout = numberOf(args, '--timeout needs seconds');
+    else if (a === '--seen') seen.push(args.shift() || die('--seen needs a run id'));
+    else die(`unknown argument: ${a}`);
+  }
+  enterRepo();
+  requireSetup();
+  requireCommands('gh');
+  if (!has.news && (has.now || after !== null)) die('--now and --after go with --news');
+  return has.news ? waitForNews({ timeout, seen }, after, has.now) : waitForQuestion({ timeout, seen }, has.json);
+}

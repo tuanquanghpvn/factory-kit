@@ -70,8 +70,8 @@ setup; run ask; jq '.[0].comments[0].body |= sub("- half down"; "\n<!-- a note -
 printf '%s\n' '> - half up (recommended)' '' '  That one; ask ops@example.com. Token: semicolon' '```js' 'f("<b>&amp;")' '```' > src/words.md
 export FAKE_CLAUDE_BROKEN=1; (cd src && "${B}factory-batch" answer 1 --file words.md --test-change "test/add.test.js: one: two" >/dev/null 2>&1); unset FAKE_CLAUDE_BROKEN
 { cat src/words.md; printf '\n- `test/add.test.js`: one: two\n'; } > "$W/want.md"
-check "read back: the quoted question goes, every byte of the words stays, the test line counts" '(. "$KIT_SRC/lib/common.sh"; . "$ST/parked/1/state.env"; ALLOWED_AUTHORS=me; ME=me; TEST_FILE_REGEX="\.test\.js$"; jq ".[0]" "$FAKE_GH_DIR/issues.json" > "$W/one.json"; A="$(issue_answers "$W/one.json" "$PARKED_RUN" "$PARKED_AT")"
-  jq -j ".[-1].body" <<<"$A" | cmp - "$W/want.md" && [ "$(answers_test_changes "$PARKED_AT" <<<"$A")" = "$(printf "test/add.test.js\tone: two")" ]) && grep -Fxq "> &lt;!-- a note -->" "$FAKE_GH_DIR/comments/1.md"'
+check "read back: the quoted question goes, every byte of the words stays, the test line counts" '(. "$ST/parked/1/state.env"; jq ".[0]" "$FAKE_GH_DIR/issues.json" > "$W/one.json"
+  "$HERE/unit/ask" answers "$W/one.json" "$PARKED_RUN" "$PARKED_AT" me | jq -j ".[-1].body" | cmp - "$W/want.md" && "$HERE/unit/ask" answered-tests "$W/one.json" "$PARKED_RUN" "$PARKED_AT" me | jq -e ". == [{path: \"test/add.test.js\", reason: \"one: two\"}]" >/dev/null) && grep -Fxq "> &lt;!-- a note -->" "$FAKE_GH_DIR/comments/1.md"'
 setup; make_bug; run bug-blocked 2; ans 2 "ok" --test-change "test/add.test.js: x"
 check "an investigation changes no existing test: refused" '[ "$RC" -ne 0 ] && grep -q investigation <<<"$OUT" && [ "$(n_comments 2)" = 1 ]'
 export FAKE_SCENARIO=bug-resume; ans 2 "Empty strings are 0."; "${B}factory-batch" wait --timeout 60 >/dev/null 2>&1

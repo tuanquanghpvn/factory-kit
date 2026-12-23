@@ -49,11 +49,7 @@ check "status (text): budget, repositories, last check" 'grep -q "^Budget: " "$W
 "${B}factory-stop" > "$W/stop.txt" 2>&1
 check "factory stop: pauses the loop until resumed" 'grep -q "loop paused" "$W/stop.txt" && [ "$(sed -n 1p "$FACTORY_HUB_DIR/watch/paused-until")" = 9999999999 ]'
 "${B}factory-watch" resume > /dev/null 2>&1
-mkdir -p "$W/denyls"; printf '#!/bin/sh
-[ "$1" = "%s" ] && { echo "ls: Operation not permitted" >&2; exit 1; }
-exec /bin/ls "$@"
-' "$(pwd -P)" > "$W/denyls/ls"; chmod +x "$W/denyls/ls"
-PATH="$W/denyls:$PATH" "${B}factory-watch" tick
+chmod a-r .; "${B}factory-watch" tick; chmod u+r .
 check "tick: a checkout it may not read is said in the last check" 'jq -e ".repos[0].state | startswith(\"cannot read /\")" "$FACTORY_HUB_DIR/watch/last-tick.json" >/dev/null'
 echo 'WATCH=false' >> "$ST/config.conf"; "${B}factory-watch" tick
 check "a repository with WATCH=false is not touched" 'jq -e ".repos[0].state == \"not watched\"" "$FACTORY_HUB_DIR/watch/last-tick.json" >/dev/null'

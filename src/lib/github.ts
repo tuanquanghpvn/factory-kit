@@ -1,0 +1,117 @@
+// GitHub: every call goes through gh.
+import { die, exit } from './io.ts';
+import { run, type RunOptions } from './proc.ts';
+import { parseJson } from './files.ts';
+import { config } from './config.ts';
+
+export interface Named { name: string }
+export interface Login { login: string }
+export interface Comment { id: string; author: Login | null; body: string | null; createdAt: string; includesCreatedEdit?: boolean; authorAssociation?: string }
+export interface Issue {
+  number: number; title: string; body: string | null; url: string; state: string; createdAt: string; updatedAt: string;
+  author: Login | null; labels: Named[]; comments: Comment[];
+}
+export interface PullRequest {
+  number: number; url: string; title: string; body: string | null; state: 'OPEN' | 'CLOSED' | 'MERGED'; isDraft: boolean;
+  headRefName: string; headRefOid: string; baseRefName: string; isCrossRepository: boolean;
+  author: Login | null; labels: Named[]; createdAt: string; mergedAt: string | null; closedAt: string | null;
+}
+
+/** The output of gh, or null when it failed (its message is shown unless told otherwise). */
+export function gh(args: readonly string[], options: RunOptions = {}): string | null {
+  const r = run('gh', args, options);
+  return r.code === 0 ? r.stdout : null;
+}
+/** As gh, for a call that must work: the command ends when it does not. */
+export function ghMust(args: readonly string[], options: RunOptions = {}): string {
+  return gh(args, options) ?? exit(1);
+}
+const quiet: RunOptions = { stderr: 'drop' };
+export const ghJson = <T>(args: readonly string[], options: RunOptions = quiet): T | null => parseJson<T>(gh(args, options));
+
+type Listed<K extends keyof Issue> = Pick<Issue, K>[];
+/** The open issues with a label, oldest first; null when GitHub could not be asked. */
+export function issuesWithLabel<K extends keyof Issue>(label: string, fields: readonly K[]): Listed<K | 'number' | 'createdAt'> | null {
+  const list = ghJson<Listed<K | 'number' | 'createdAt'>>(['issue', 'list', '--state', 'open', '--label', label, '--limit', '100',
+    '--json', [...new Set(['number', 'createdAt', ...fields])].join(',')]);
+  return list?.sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0)) ?? null;
+}
+export const issueNumbers = (label: string): number[] => (issuesWithLabel(label, []) ?? []).map((i) => i.number);
+
+export const viewIssue = <K extends keyof Issue>(n: number | string, fields: readonly K[], options?: RunOptions): Pick<Issue, K> | null =>
+  ghJson(['issue', 'view', String(n), '--json', fields.join(',')], options);
+export const viewPr = <K extends keyof PullRequest>(n: number | string, fields: readonly K[], options?: RunOptions): Pick<PullRequest, K> | null =>
+  ghJson(['pr', 'view', String(n), '--json', fields.join(',')], options);
+/** The last pull request of a branch, open or not. */
+export function prOfBranch<K extends keyof PullRequest>(branch: string, fields: readonly K[]): Pick<PullRequest, K | 'number'> | null {
+  const list = ghJson<Pick<PullRequest, K | 'number'>[]>(['pr', 'list', '--head', branch, '--state', 'all', '--json', [...new Set(['number', ...fields])].join(',')]);
+  return list?.sort((a, b) => a.number - b.number).at(-1) ?? null;
+}
+export const hasLabel = (item: { labels: Named[] }, label: string): boolean => item.labels.some((l) => l.name === label);
+
+/** Swaps an issue's label; false when GitHub refused. */
+export const setLabel = (issue: number | string, remove: string | null, add: string): boolean =>
+  gh(['issue', 'edit', String(issue), ...(remove ? ['--remove-label', remove] : []), '--add-label', add]) !== null;
+export const commentOn = (issue: number | string, bodyFile: string): boolean => gh(['issue', 'comment', String(issue), '--body-file', bodyFile]) !== null;
+
+export const me = (): string => ghJson<Login>(['api', 'user'], { stderr: 'show' })?.login ?? die('could not read who gh is signed in as');
+export const repoName = (): string => ghJson<{ nameWithOwner: string }>(['repo', 'view', '--json', 'nameWithOwner'], { stderr: 'show' })?.nameWithOwner ?? exit(1);
+export const repoVisibility = (): string => ghJson<{ visibility?: string }>(['repo', 'view', '--json', 'visibility'], { stderr: 'show' })?.visibility || 'UNKNOWN';
+
+/** Who last edited the issue body; '' when never edited. Null when it cannot be read. */
+export function issueEditor(issue: number | string): string | null {
+  const [owner, name] = repoName().split('/') as [string, string];
+  const r = ghJson<{ data: { repository: { issue: { editor: Login | null } } } }>(['api', 'graphql',
+    '-f', 'query=query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){issue(number:$n){editor{login}}}}',
+    '-f', `o=${owner}`, '-f', `r=${name}`, '-F', `n=${issue}`], { stderr: 'show' });
+  const found = r?.data?.repository?.issue;
+  return found ? (found.editor?.login ?? '') : null;
+}
+/** Who last edited an issue comment (its GraphQL id); '' when GitHub names nobody, null when it
+ *  cannot be read. */
+export function commentEditor(id: string): string | null {
+  const r = ghJson<{ data: { node: { editor?: Login | null } | null } }>(['api', 'graphql',
+    '-f', 'query=query($id:ID!){node(id:$id){... on IssueComment{editor{login}}}}', '-f', `id=${id}`], { stderr: 'show' });
+  const node = r?.data?.node;
+  return node && typeof node === 'object' ? (node.editor?.login ?? '') : null;
+}
+
+interface Labeled { event: string; label?: Named; actor: Login; created_at: string }
+/** The JSON arrays that gh api --paginate prints one after the other, as one. */
+export function pages<T>(args: readonly string[], options: RunOptions = {}): T[] | null {
+  const text = gh(['api', ...args, '--paginate'], options);
+  if (text === null) return null;
+  const found: T[] = [];
+  let depth = 0, from = 0, inText = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (inText) { if (c === '\\') i++; else if (c === '"') inText = false; }
+    else if (c === '"') inText = true;
+    else if (c === '[' || c === '{') { if (depth++ === 0) from = i; }
+    else if ((c === ']' || c === '}') && --depth === 0) {
+      const page = parseJson<T[]>(text.slice(from, i + 1));
+      if (!Array.isArray(page)) return null;
+      found.push(...page);
+    }
+  }
+  return found;
+}
+/** The latest time a label was added to an issue or pull request, and by whom; null when it never was.
+ *  The command ends when GitHub cannot be asked: that is not the same as nobody. */
+export function lastLabeled(issue: number | string, label: string): { by: string; at: string } | null {
+  const e = (pages<Labeled>([`repos/${repoName()}/issues/${issue}/events`]) ?? exit(1)).filter((x) => x.event === 'labeled' && x.label?.name === label).at(-1);
+  return e ? { by: e.actor.login, at: e.created_at } : null;
+}
+
+export const isFactoryBranch = (branch: string): boolean =>
+  branch.startsWith(config.FEATURE_BRANCH_PREFIX) || branch.startsWith(config.BUG_BRANCH_PREFIX);
+
+/** N may be an issue or the factory's pull request for it (they share GitHub's numbering): the
+ *  issue's number; null for a pull request that the factory did not open. */
+export function resolveIssueNumber(n: string): string | null {
+  const head = viewPr(n, ['headRefName'])?.headRefName;
+  if (!head) return n;
+  const prefix = [config.FEATURE_BRANCH_PREFIX, config.BUG_BRANCH_PREFIX].find((p) => head.startsWith(p));
+  const issue = prefix === undefined ? '' : head.slice(prefix.length);
+  return /^[0-9]+$/.test(issue) ? issue : null;
+}

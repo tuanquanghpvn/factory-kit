@@ -1,0 +1,70 @@
+// Which ready issues can run now: dependencies between tasks, and stacked pull requests.
+//
+// A feature issue built from a task contract names the tasks it depends on (handoff `depends_on`,
+// task ids). Each one is found by its issue (`task_id`) and that issue's pull request (branch
+// FEATURE_BRANCH_PREFIX<n>):
+//   merged into the trunk              satisfied
+//   open (a draft PR waiting for you)  the issue builds on top of it: a stacked PR
+//                                      (STACKING=true; with false, it waits for the merge)
+//   anything else                      it waits: not built yet, handed back, closed
+// At most one dependency may still be open; with more, the issue waits.
+import { config } from './config.ts';
+import { isFile } from './files.ts';
+import { ghJson, isFactoryBranch, issueNumbers, prOfBranch, viewIssue } from './github.ts';
+import { block, handoffField } from './issues.ts';
+import { inData, LABEL } from './kit.ts';
+import { notLocked, savedStateOf } from './parked.ts';
+import { git } from './proc.ts';
+
+export type Dependency =
+  | { state: 'none' | 'merged' }
+  | { state: 'stack'; branch: string; pr: string; issue: number }
+  | { state: 'wait'; reason: string };
+
+export function dependencyState(dependsOn: string): Dependency {
+  const tasks = dependsOn.split(/[\s,]+/).filter(Boolean);
+  if (!tasks.length) return { state: 'none' };
+  const issues = ghJson<{ number: number; body: string | null }[]>(
+    ['issue', 'list', '--state', 'all', '--label', LABEL.feature, '--limit', '500', '--json', 'number,body']) ?? [];
+  const waits: string[] = [];
+  const open: { branch: string; pr: string; issue: number }[] = [];
+  for (const t of tasks) {
+    const issue = issues.filter((i) => (i.body ?? '').split(/\r?\n/).includes(`task_id: ${t}`)).sort((a, b) => a.number - b.number).at(-1)?.number;
+    if (issue === undefined) { waits.push(`\`${t}\` has no factory issue yet`); continue; }
+    const branch = `${config.FEATURE_BRANCH_PREFIX}${issue}`;
+    const pr = prOfBranch(branch, ['url', 'state', 'baseRefName', 'mergedAt']);
+    if (!pr) waits.push(`#${issue} (\`${t}\`) has no pull request yet`);
+    else if (pr.state === 'OPEN') open.push({ branch, pr: pr.url, issue });
+    else if (pr.state !== 'MERGED') waits.push(`#${issue} (\`${t}\`): its pull request was closed without merging`);
+    else if (isFactoryBranch(pr.baseRefName ?? '')) waits.push(`#${issue} (\`${t}\`) was merged into \`${pr.baseRefName}\`, not the trunk`);
+  }
+  if (waits.length) return { state: 'wait', reason: waits.join('; ') };
+  const [only] = open;
+  if (!only) return { state: 'merged' };
+  if (open.length > 1) return { state: 'wait', reason: `${open.length} of its dependencies are still open pull requests; a PR stacks on one at most` };
+  return config.STACKING ? { state: 'stack', ...only } : { state: 'wait', reason: `#${only.issue} is not merged yet (STACKING=false)` };
+}
+
+/** The issues labeled ready that can run here now. First those whose saved work continues, then the
+ *  others whose dependencies allow it, each oldest first. Left out, since a run would only exit 4, at
+ *  every check: saved work that is locked, and an issue with its branch on origin and nothing saved
+ *  here, which another machine has claimed. */
+export function runnableReadyIssues(): number[] {
+  const ready = issueNumbers(LABEL.ready);
+  if (!ready.length) return [];
+  const heads = new Set((git(['ls-remote', '--heads', 'origin']) ?? '').split('\n').map((l) => l.split('\t')[1]));   // not readable: nothing is left out
+  const claimed = (n: number): boolean => !isFile(inData('bugs', String(n), 'state.env'))   // else the branch is this machine's
+    && [config.FEATURE_BRANCH_PREFIX, config.BUG_BRANCH_PREFIX].some((p) => heads.has(`refs/heads/${p}${n}`));
+  const saved = ready.filter((n) => savedStateOf(n));
+  return [...saved.filter(notLocked), ...ready.filter((n) => {
+    if (saved.includes(n) || claimed(n)) return false;
+    const deps = handoffField('depends_on', block('handoff', viewIssue(n, ['body'])?.body ?? ''));
+    return !deps || dependencyState(deps).state !== 'wait';
+  })];
+}
+
+/** A value of the factory-pr:v1 marker of a PR body; '' without it. */
+export function prMarkerField(body: string, key: string): string {
+  const marker = body.match(/<!-- factory-pr:v1 [^>\n]*-->/g)?.at(-1) ?? '';
+  return marker.split(' ').find((w) => w.startsWith(`${key}=`))?.slice(key.length + 1) ?? '';
+}

@@ -1,0 +1,213 @@
+// Those who read the work: the independent reviewers (REVIEWERS), between the checks and the verifier,
+// and the verifier.
+import fs from 'node:fs';
+import path from 'node:path';
+import { config } from '../lib/config.ts';
+import { names, readText, remove } from '../lib/files.ts';
+import { log } from '../lib/io.ts';
+import { inKit } from '../lib/kit.ts';
+import { git, limitedCommand, signal, sleep, start, type Started } from '../lib/proc.ts';
+import { cleanText, mergeFindings, readFindings, readPasses, reviewerNames, reviewerSource, type Severity } from '../lib/reviewers.ts';
+import { superpowersFile } from '../lib/superpowers.ts';
+import { chomp, linesOf, replyBlock, sanitizeAgentText, withoutBlock } from '../lib/text.ts';
+import { callClaude, checkBudget, launch, prompt, readCall, stopForUsageLimit, type Call } from './agent.ts';
+import { committedSinceReview, giveFindings, passesFile, recordFindings } from './findings.ts';
+import { handBack } from './handback.ts';
+import { contextFile } from './inputs.ts';
+import { headOf, inContext, inRun, lastLine, sha12, stopPoint, textOf, uncommitted, type Run } from './run.ts';
+
+// ---- the worktree around those who only read -----------------------------------------------------
+/** The branch, the commit and what is uncommitted, to compare. */
+const worktreeState = (r: Run): string => [['symbolic-ref', '-q', 'HEAD'], ['rev-parse', 'HEAD'], ['status', '--porcelain']]
+  .map((args) => git(args, r.worktree)).filter(Boolean).join('\n');
+
+/** The worktree on its branch, at SHA, without anything uncommitted. Ignored files stay (dependencies,
+ *  CONTEXT_DIR). Works from any branch, and when the branch was deleted. Only while nothing else works in
+ *  it: it removes the lock that a killed git leaves behind. The second f: a folder that is a git
+ *  repository of its own goes too. Never ends the run. */
+export function resetWorktree(r: Run, sha: string): void {
+  const gitDir = git(['rev-parse', '--absolute-git-dir'], r.worktree);
+  if (gitDir) remove(path.join(gitDir, 'index.lock'));
+  git(['symbolic-ref', 'HEAD', `refs/heads/${r.branch}`], r.worktree);
+  git(['reset', '-q', '--hard', sha], r.worktree);
+  git(['clean', '-q', '-ffd'], r.worktree);
+  if (worktreeState(r) !== `refs/heads/${r.branch}\n${sha}`) log(`  could not put the worktree back to ${sha12(sha)}: see git status in ${r.worktree}`);
+}
+
+// ---- the reviewers -----------------------------------------------------------------------------
+const roundsMax = (): number => Number(config.REVIEWER_ROUNDS);
+
+/** There are reviewers, passes are left, and none of this run saw this commit. After REVIEWER_ROUNDS
+ *  passes there is one more, for the last fixes. A review round that changed nothing has nothing to
+ *  read. */
+export function reviewersDue(r: Run): boolean {
+  if (!reviewerNames().length || r.reviewers.pass > roundsMax()) return false;
+  return r.reviewers.pass > 0 ? committedSinceReview(r) : r.phase !== 'review' || headOf(r) !== r.human!.head;
+}
+/** The last commit that a reviewer of this run has read; a pass that failed read nothing. */
+const lastRead = (r: Run): string => readPasses(passesFile(r)).findLast((p) => p.status === 'reviewed')?.sha ?? '';
+/** REVIEWER_ROUNDS are used up, so the next pass reads only what no pass has seen. */
+const lastFixes = (r: Run): boolean => r.reviewers.pass >= roundsMax() && lastRead(r) !== '';
+export const passTitle = (r: Run): string => (lastFixes(r) ? 'the last fixes'
+  : r.reviewers.pass >= roundsMax() ? 'one more pass: none has read the change' : `pass ${r.reviewers.pass + 1}/${roundsMax()}`);
+
+/** What a reviewer is told about earlier findings and the last pass. */
+function passNote(r: Run): string {
+  const parts: string[] = [];
+  const findings = contextFile('findings.md');
+  if (textOf(inContext(r, 'findings.md'))) {
+    parts.push(`## Earlier findings\n\n\`${findings}\` holds every earlier finding with its number and the author's latest answer. An answer is a claim, not a fact.
+
+- Check the fixes first: does each one work, and does it bring a new defect? When it does not work, report the finding again with its number in \`repeats\`.
+- Do not raise a declined finding again without new evidence. When there is some, set \`repeats\` to its number and say in \`new_evidence\` what is new.
+- Do not report any other finding from that file again, unless it is worse than the file says: then set \`repeats\` to its number.`);
+  }
+  if (lastFixes(r)) {
+    parts.push(`**This pass is only for the last fixes.** The change itself has been read. Read only \`git diff ${lastRead(r)}..HEAD\`, and the code it touches: does each fix work, and does it break something? Report nothing else.`);
+  } else if (r.reviewers.sha) {
+    parts.push(`The last pass was started at commit \`${r.reviewers.sha}\`: \`git diff ${r.reviewers.sha}..HEAD\` shows what changed since. You still judge the whole change.`);
+  }
+  return parts.join('\n\n');
+}
+
+/** Every reviewer reads the change at HEAD, all at the same time; what they find goes to the store. One
+ *  that fails stops nothing: it is recorded with the reason. Needs green checks before it: what is
+ *  uncommitted then is only what the gates left behind, and it is removed. Ends the run when Claude is at
+ *  its usage limit: the verifier would be too. */
+export async function reviewPass(r: Run, inputs: string): Promise<void> {
+  const sha = headOf(r);
+  r.reviewers.reading = sha;
+  resetWorktree(r, sha);
+  const before = worktreeState(r);
+  giveFindings(r);
+  const note = passNote(r);
+  const pass = ++r.reviewers.pass;
+  const dir = inRun(r, 'reviewers', String(pass));
+  fs.mkdirSync(dir, { recursive: true });
+  const promptFile = prompt(r, 'review-change.md', `reviewers/${pass}/prompt.md`, { INPUTS: inputs, REVIEW_NOTE: r.notes.review, PASS_NOTE: note });
+
+  const claudeOut = inRun(r, `reviewer-${pass}.json`);   // with the other calls of the run
+  const all = reviewerNames();
+  const started = all.map((name) => (name === 'claude'
+    ? launch(r, 'reviewer', promptFile, claudeOut, { status: path.join(dir, 'claude.status') })
+    : startReviewer(r, name, dir, promptFile, sha)));
+  for (const s of started) {
+    r.reviewers.working.add(s);
+    s.done.then(() => r.reviewers.working.delete(s));
+  }
+  // A stop does not wait for them: the end of the run stops them first.
+  await Promise.race([Promise.all(started.map((s) => s.done)), r.stop.signal]);
+  await stopPoint(r);
+  // A limit that was killed leaves its pid, which can be another process by the next pass.
+  for (const n of names(dir)) if (n.endsWith('.pid')) remove(path.join(dir, n));
+
+  const spoiled = worktreeState(r) !== before;
+  if (spoiled) resetWorktree(r, sha);
+  r.reviewers.reading = '';
+  r.reviewers.sha = sha;
+  let call: Call | null = null;
+  if (all.includes('claude')) {
+    call = readCall(r, 'reviewer', claudeOut);
+    fs.writeFileSync(path.join(dir, 'claude.json'), call.result + '\n');
+    // The last line is the reason when the call failed.
+    fs.writeFileSync(path.join(dir, 'claude.log'), `it gave no reply\n${textOf(`${claudeOut}.err`)}${call.ok ? '' : `${call.result}\n`}`);
+  }
+  for (const name of all) takeReview(r, name, dir, sha, spoiled, name === 'claude' ? call : null);
+  giveFindings(r);
+  recordFindings(r);
+  if (call && !call.ok) stopForUsageLimit(r, claudeOut, `${claudeOut}.err`);
+}
+
+function startReviewer(r: Run, name: string, dir: string, promptFile: string, sha: string): Started {
+  const codex = name === 'codex';
+  const [node, args] = limitedCommand(config.REVIEWER_TIMEOUT, path.join(dir, `${name}.status`), ['bash', reviewerSource(name) ?? '']);
+  return start(node, args, { cwd: r.worktree, stdout: path.join(dir, `${name}.log`), env: {
+    FACTORY_REVIEW_PROMPT: promptFile, FACTORY_REVIEW_SCHEMA: inKit('reviewers', 'findings.schema.json'), FACTORY_REVIEW_OUT: path.join(dir, `${name}.json`),
+    FACTORY_REVIEW_BASE: r.implBase, FACTORY_REVIEW_HEAD: sha,
+    FACTORY_REVIEW_MODEL: codex ? config.REVIEWER_CODEX_MODEL : '', FACTORY_REVIEW_EFFORT: codex ? config.REVIEWER_CODEX_EFFORT : '',
+  } });
+}
+
+/** Adds what one reviewer found to the store, or records why it did not review. */
+function takeReview(r: Run, name: string, dir: string, sha: string, spoiled: boolean, call: Call | null): void {
+  const pass = r.reviewers.pass;
+  const [status = '1', taken = '0'] = (readText(path.join(dir, `${name}.status`)) ?? '').trim().split(' ').filter(Boolean);
+  const seconds = Number(taken);
+  // As for every call of Claude Code, the reply counts, not the exit code.
+  const code = call && status !== '124' ? (call.ok ? 0 : 1) : Number(status);
+  const limit = Number(config.REVIEWER_TIMEOUT);
+  let reason = '';
+  if (spoiled) reason = 'it changed the worktree';
+  else if (code === 124) reason = `timed out after ${limit < 60 ? `${limit} s` : `${Math.floor(limit / 60)} min`}`;
+  else if (code !== 0) {
+    const said = cleanText(linesOf(textOf(path.join(dir, `${name}.log`))).findLast((l) => l.trim()) ?? '', 200);
+    reason = said.trim() ? said : `exit ${code}`;
+  }
+  const found = reason ? [] : readFindings(path.join(dir, `${name}.json`));
+  if (found === null) reason = 'its result was not valid';
+  else if (!reason) mergeFindings(r.reviewers.store, pass, name, found);
+  const count = (s: Severity): number => (found ?? []).filter((f) => f.severity === s).length;
+  fs.appendFileSync(passesFile(r), JSON.stringify({ name, pass, sha, status: reason ? 'failed' : 'reviewed', reason: reason || null, seconds,
+    findings: { critical: count('critical'), important: count('important'), minor: count('minor') } }) + '\n');
+  log(reason ? `  ${name} did not review: ${reason}` : `  ${name}: ${found?.length ?? 0} finding(s), ${seconds} s`);
+}
+
+/** Ends the reviewers that still work, with their process groups: that is what src/limited.cjs does when
+ *  TERM goes to the pid in its .pid file. Looks again until none is left: one that has only just been
+ *  started has not written its pid yet. */
+export async function stopReviewers(r: Run): Promise<void> {
+  const root = inRun(r, 'reviewers');
+  let left: (number | undefined)[] = [];
+  for (let i = 0; i < 100; i++) {
+    left = [...r.reviewers.working].map((s) => s.pid);
+    for (const f of names(root).flatMap((pass) => names(path.join(root, pass)).filter((n) => n.endsWith('.pid')).map((n) => path.join(root, pass, n)))) {
+      const pid = Number(readText(f)?.trim());
+      if (pid > 1 && signal(pid, 'SIGTERM')) left.push(pid);
+    }
+    if (!left.length) return;
+    await sleep(100);
+  }
+  log(`  a reviewer did not stop: process ${left.join(' ')}`);
+}
+
+// ---- the verifier -------------------------------------------------------------------------------
+/** The code reviewer checklist of superpowers:requesting-code-review, when installed, is copied into the
+ *  context folder: the verifier may read only inside the worktree. */
+function reviewChecklist(r: Run): string {
+  const text = readText(superpowersFile('requesting-code-review/code-reviewer.md'));
+  if (text === null) return '';
+  fs.writeFileSync(inContext(r, 'code-reviewer.md'), text);
+  log('  verifier also uses superpowers\' code-reviewer checklist');
+  return `Also review against the checklist in \`${contextFile('code-reviewer.md')}\` (the code reviewer of \`superpowers:requesting-code-review\`). Use it as a checklist only: reply in the format below, and edit nothing.`;
+}
+
+export interface Verdict { accepted: boolean; findings: string; summary: string }
+/** A fresh session judges the change; hands back on anomalies. */
+export async function verify(r: Run, template: string, values: Record<string, string>): Promise<Verdict> {
+  const before = headOf(r);
+  const promptFile = prompt(r, template, `verify-${r.round}.prompt.md`, { REVIEW_CHECKLIST: reviewChecklist(r), ...values });
+  let line = '';
+  let reply = '';
+  const outs: string[] = [];
+  for (const attempt of [1, 2]) {
+    const out = inRun(r, `verify-${r.round}-${attempt}.json`);
+    outs.push(out);
+    reply = (await callClaude(r, 'verifier', promptFile, out)).result;
+    line = lastLine(reply, 'FACTORY_VERIFY:');
+    if (line) break;
+    log(`  no verdict from the verifier (attempt ${attempt})`);
+    checkBudget(r);
+  }
+  if (headOf(r) !== before || uncommitted(r)) {
+    handBack(r, 'The verifier changed the branch or left files behind. That should be impossible; inspect the worktree.', 'verifier_changed_branch');
+  }
+  if (!line) {
+    stopForUsageLimit(r, ...outs, ...outs.map((o) => `${o}.err`));
+    handBack(r, 'The verifier produced no verdict twice. See the logs.', 'verifier_no_verdict');
+  }
+  log(`  ${line}`);
+  // The summary for the PR description is kept apart from the findings.
+  const summary = sanitizeAgentText(replyBlock('SUMMARY', reply));
+  fs.writeFileSync(inRun(r, `summary-${r.round}.md`), summary + '\n');
+  return { accepted: line.includes('verdict=accepted'), findings: chomp(sanitizeAgentText(withoutBlock('SUMMARY', reply))), summary };
+}

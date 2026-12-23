@@ -1,0 +1,75 @@
+// The part of the PR description a reviewer reads first, between the region markers: what and why, the
+// main changes, what is out of scope, what to check, and how it was checked. Written by the verifier (a
+// session that did not write the change); built from the diff when it gave no usable summary.
+import path from 'node:path';
+import { readText } from '../lib/files.ts';
+import { findingsAsked } from '../lib/reviewers.ts';
+import { bullets, linesOf, PR_REGION, summarySection, summaryTitle } from '../lib/text.ts';
+import type { Build } from './build.ts';
+import { inRun, inWorktree, textOf, type Run } from './run.ts';
+
+const REPORT = 'the verifier\'s report below';
+
+/** TITLE is '' without a usable summary. */
+export function summaryRegion(r: Run, b: Build, note = ''): { title: string; region: string } {
+  const s = written(r) ?? fromDiff(r, b, note);
+  const scope = outOfScope(r);
+  const section = (name: string, text: string): string => `## ${name}\n\n${text}\n`;
+  const region = [PR_REGION[0], [
+    section('What & why', s.why),
+    section('Changes', s.changes),
+    ...(scope ? [section('Out of scope', scope)] : []),
+    section('What to check', s.check || 'Nothing flagged.'),
+    section('How it was checked', howChecked(r)),
+    ...(s.note ?? note ? [`<sub>${s.note ?? note}</sub>\n`] : []),
+  ].join('\n') + PR_REGION[1]].join('\n');
+  return { title: s.title, region };
+}
+
+interface Summary { title: string; why: string; changes: string; check: string; note?: string }
+function written(r: Run): Summary | null {
+  const block = textOf(inRun(r, `summary-${r.round}.md`));
+  const why = summarySection('What & why', block) || summarySection('What and why', block);
+  const changes = bullets(summarySection('Changes', block), 5, REPORT);
+  if (!why || !changes) return null;
+  return { title: summaryTitle(block), why, changes, check: bullets(summarySection('What to check', block), 6, REPORT) };
+}
+function fromDiff(r: Run, b: Build, note: string): Summary {
+  const { task, issue, title } = r;
+  const files = linesOf(inWorktree(r, ['diff', '--numstat', `${r.implBase}..HEAD`, '--']) ?? '').map((l) => {
+    const [adds = '', dels = '', file = ''] = l.split('\t');
+    return { size: (Number(adds) || 0) + (Number(dels) || 0), line: `- \`${file}\`: +${adds}/-${dels}` };
+  }).sort((x, y) => y.size - x.size || (x.line < y.line ? -1 : 1));
+  const minor = linesOf(b.verdict).filter((l) => /\[minor\]/i.test(l)).join('\n');
+  return {
+    title: '',
+    why: task.kind === 'bug' ? `Fixes #${issue}, *${title}*. The root cause is below.`
+      : `Implements #${issue}, *${title}*, as the approved spec \`${task.spec}\` and plan \`${task.plan}\` describe.`,
+    changes: bullets(files.map((f) => f.line).join('\n'), 5, 'the diff'),
+    check: bullets(minor, 6, REPORT),
+    note: `${note && note + ' '}The verifier gave no summary; this one is built from the diff and its minor findings.`,
+  };
+}
+
+function outOfScope({ task, worktree }: Run): string {
+  const nonGoals = bullets((task.contract?.content.non_goals ?? []).map((g) => `- ${g}`).join('\n'), 8, 'the task contract below');
+  if (nonGoals || task.kind !== 'feature') return nonGoals;
+  const spec = readText(path.join(worktree, task.spec)) ?? '';
+  const from = (name: string): string => bullets(summarySection(name, spec), 5, `\`${task.spec}\``);
+  return from('Non-goals') || from('Out of scope');
+}
+
+function howChecked(r: Run): string {
+  const { checks: c, task: { contract, kind, doneWhen } } = r;
+  const saw = findingsAsked(r.reviewers.store) ? 'saw nothing of the author\'s reasoning but the answers to the reviewers\' findings' : 'never saw the author\'s reasoning';
+  return [
+    ...(kind === 'bug' ? [`Reproduced on the unfixed code: \`${r.bug.repro}\``] : []),
+    `Gates, run by the runner (not the agent): \`${c.gates}\``,
+    ...(c.contract ? [`The task contract's verification commands, run by the runner: \`${c.contract}\``] : []),
+    `The new tests fail without the change: \`${c.proof}\``,
+    `A separate verifier, which ${saw}, accepted it: fresh session, round ${r.round} of ${r.roundLimit}`,
+    ...(contract ? [`Task contract \`${contract.id}\` (risk: ${contract.content.risk}): the verifier checked each of its ${contract.content.acceptance.length} acceptance criteria`] : []),
+    `Done when: ${doneWhen}`,
+    `Diff: ${c.diff}`,
+  ].map((l) => `- ${l}`).join('\n');
+}

@@ -323,6 +323,7 @@ prompts/feature-implement.md    # conventions for the implementer
 prompts/bug-investigate.md      # this repository's debugging hints
 prompts/verify-bug.md           # extra review criteria for bugs
 prompts/review-change.md        # what independent reviewers are told
+prompts/partials/hard-rules.md  # a part that several prompts share
 reviewers/codex.sh              # another way to call Codex as reviewer
 settings/implementer.json       # a wider allowlist, e.g. Bash(make:*)
 ```
@@ -332,6 +333,9 @@ In the two issue templates, `{{OVERVIEW}}` and `{{AT_A_GLANCE}}` are optional: t
 Overrides survive plugin updates. After an update, compare them with the new kit files
 (`diff -u <kit>/prompts/feature-implement.md <data>/prompts/feature-implement.md`): an
 override replaces the whole file, so it does not pick up the kit's improvements.
+
+A line such as `{{> hard-rules}}` in a prompt puts in `prompts/partials/hard-rules.md`. Keep these
+lines in your copy: those parts then still follow the plugin, or your override of the part.
 
 Start a template override from a copy of the kit's file, so it keeps the placeholders the
 scripts need ([the issue: templates](running.md#issues-and-task-contracts)); the scripts

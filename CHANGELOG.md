@@ -4,6 +4,52 @@ All notable changes, newest first. Versions follow [semver](https://semver.org/)
 version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 `factory--v<version>`.
 
+## Unreleased
+
+### Breaking
+
+- **The factory needs Node 22.18 or later.** It is now written in TypeScript, which Node runs
+  directly: there is nothing to build or install. An older Node stops with a message that says so.
+  `jq` and `perl` are no longer needed; only the commands shown for reading a transcript use `jq`.
+- **Let a running batch finish before you update** (`factory batch status`). The queue has a new kind
+  of lock, which the old version does not see: with both at work, a change to the queue can get lost.
+  Saved work, history and settings of the old version are read as before.
+- If you call the kit's `lib/*.sh` from your own scripts: they are gone. `scripts/gates.sh`,
+  `scripts/prove-test.sh` and `hooks/guard.sh` stay.
+
+### Changed
+
+- Stopping a code review also stops the Claude, Codex or gates it started.
+- `factory restack` skips a pull request whose branch it cannot fetch, and says so. Before, it could
+  report a conflict that was not there.
+- When a tool call cannot be checked, the guard now always blocks it, for example when `node` is
+  missing. Some errors let the call through before.
+- A base that git cannot compare is an error of the proof that new tests fail, no longer a skip.
+- `--help` works in every command, also outside a repository.
+- The run and review folders hold fewer working files. `run.json`, reports, prompts and transcripts
+  stay.
+
+- **The prompts share their common parts.** The hard rules, the build steps and the steps for
+  answering a review are one text each, in `prompts/partials/`, instead of a copy in each prompt.
+  A prompt names a part with a line like `{{> hard-rules}}`, and you can override a part like any
+  prompt. Your existing prompt overrides work as before.
+- The `/factory:*` skills are easier to follow: shorter descriptions, one heading per step, and
+  their longer files in `references/`.
+- `/factory:status N` shows the question of an issue that was handed back.
+
+### Fixed
+
+- `/factory:new` showed examples that the scripts refuse, or that the shell would have run: a test
+  command or a name in backticks. It also looked up the size limits without the repository's
+  `.factory/config.conf`.
+
+### For contributors
+
+- The code is in `src/`, one file per command and per subject; CONTRIBUTING.md says what is where.
+  `tsc` checks the types in CI, and `tests/unit/` holds the unit tests.
+- `gates.sh` and `prove-test.sh` are in `scripts/`. If you call `gates.sh` by its
+  path in the plugin, use `factory gates` instead.
+
 ## 7.2.0 - 2026-12-22
 
 ### Added

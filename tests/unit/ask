@@ -1,0 +1,3 @@
+#!/bin/sh
+# What the library says about the world of a suite: see ask.ts.
+exec node --disable-warning=ExperimentalWarning "$(dirname "$0")/ask.ts" "$@"

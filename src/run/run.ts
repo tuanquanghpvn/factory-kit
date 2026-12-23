@@ -1,0 +1,294 @@
+// One run: what it knows and where it stands, what it records of itself, and how a stop reaches it.
+import fs from 'node:fs';
+import path from 'node:path';
+import { gzipSync } from 'node:zlib';
+import { checkLimited } from '../lib/checks.ts';
+import { config } from '../lib/config.ts';
+import type { Contract } from '../lib/contracts.ts';
+import { isDir, isFile, names, now, readText, remove, utc, writeAtomic, writeJson } from '../lib/files.ts';
+import type { Issue } from '../lib/github.ts';
+import type { Kind, TestChange } from '../lib/issues.ts';
+import { exit, log, say } from '../lib/io.ts';
+import { inData, inKit, kit, kitVersion } from '../lib/kit.ts';
+import type { Said } from '../lib/parked.ts';
+import { git, gitMust, run, sleep, start, type StartOptions, type Started } from '../lib/proc.ts';
+import type { RunJson } from '../lib/run-json.ts';
+import { superpowers } from '../lib/superpowers.ts';
+import { linesOf, sha256 } from '../lib/text.ts';
+import { tools, type Tools } from '../lib/tools.ts';
+
+/** What a run that fails or is stopped has to tidy up:
+ *    local    only a fresh local worktree and branch exist: they are removed
+ *    remade   a saved branch got its worktree back: only the worktree is removed
+ *    claimed  GitHub shows the claim: the issue is handed back */
+export type Stage = 'none' | 'local' | 'remade' | 'claimed' | 'parked' | 'requeued' | 'done';
+export type Phase = 'feature' | 'investigate' | 'fix' | 'review';
+
+/** What the approved issue asks for. */
+export interface Task {
+  kind: Kind; doneWhen: string; gateLevel: string; base: string; hash: string;
+  spec: string; plan: string; execution: string; skill: string; requiresTest: boolean;
+  dependsOn: string; origin: string;
+  contract: { id: string; path: string; yaml: string; content: Contract } | null;
+}
+
+/** What a hand-back saved: the keys of parked/N/state.env and bugs/N/investigation.env. An older
+ *  version saved fewer of them. */
+export const PARKED_KEYS = ['PARKED_PHASE', 'PARKED_RUN', 'PARKED_AT', 'FIRST_RUN', 'FIRST_AT', 'PARKED_SHA', 'PARKED_TREE', 'PARKED_REASON',
+  'PARKED_SESSION', 'SAVED_BASE', 'SAVED_BASE_SHA', 'SAVED_IMPL_BASE', 'SAVED_TRUNK', 'SAVED_STACKED_ON', 'SAVED_STACKED_PR', 'SAVED_HASH',
+  'SAVED_SPEC_IN_PR', 'SAVED_ROOTCAUSE_STATUS', 'SAVED_HANDED_BACK_AT', 'SAVED_REVIEWED_SHA', 'INVESTIGATE_BASE'] as const;
+export type Parked = Record<(typeof PARKED_KEYS)[number], string>;
+/** An accepted investigation: the keys of bugs/N/state.env. */
+export const INVESTIGATED_KEYS = ['INVESTIGATED_SHA', 'INVESTIGATED_AT', 'INVESTIGATE_BASE', 'SAVED_BASE_SHA', 'LOCKED_TESTS', 'REPRO_LINE',
+  'ASKED_RUN', 'ASKED_AT'] as const;
+
+export interface ReviewItem {
+  id: string; kind: string; by: string; assoc: string; bot: boolean; trusted: boolean; at: string;
+  where: string | null; hunk: string | null; body: string;
+}
+/** The human's review of an open pull request, which a review round answers. */
+export interface HumanReview {
+  items: ReviewItem[]; from: string; prBody: string; head: string;
+  markImplBase: string; markBaseSha: string;
+  /** Its latest answer to each item: "R1: fixed ...". */
+  answers: Map<string, string>;
+}
+
+/** What the deterministic checks of a round said. */
+export interface Checks {
+  result: 'pass' | 'fix' | 'fatal' | ''; categories: string[]; fatal: string; report: string;
+  gates: string; proof: string; contract: string; diff: string;   // the lines that the PR quotes
+  /** What the verifier is told about the checks themselves. */
+  note: string;
+  /** The existing tests and check files that changed, and may. */
+  approved: { change: string; path: string; reason: string }[];
+}
+
+export interface Run {
+  readonly id: string; readonly dir: string; readonly dry: boolean; readonly json: RunJson; readonly tools: Tools;
+  stage: Stage;
+  stop: { code: number; ending: boolean; readonly signal: Promise<void>; readonly raise: () => void };
+  lock: string; active: string;   // what to remove at the end; '' until they are there
+
+  issue: number; title: string; url: string; body: string;
+  source: Pick<Issue, 'comments'>;   // its comments, only those that count
+  leftOut: string;                   // says which were left out
+  task: Task; phase: Phase;
+  testChanges: TestChange[]; testChangesFrom: string;   // the existing tests that may change
+
+  branch: string; worktree: string;
+  base: string; trunk: string; stackedOn: string; stackedPr: string;   // a stacked PR builds on another one's branch
+  baseSha: string; implBase: string;   // the change is measured from implBase
+  treeNote: string;
+
+  parked: Parked | null;   // the saved work that this run continues: an investigation, or a build (the others)
+  finishOnly: boolean;     // its pull request is open already: only what comes after that is left
+  answers: Said[]; answersFrom: string;
+  handedBackAt: string;    // GitHub's time of the first hand-back: only an answer after it can allow a test to change
+  bug: {
+    investigateBase: string; baseSha: string; sha: string; at: string;   // the commits and the time of the investigation
+    locked: string[]; repro: string; status: string;                     // its regression tests, and who approved the root cause
+    askedRun: string; askedAt: string;                                   // its first hand-back: its answers count for the fix too
+  };
+  human: HumanReview | null;
+  pr: string;              // its link
+
+  /** What the working agent said last; a hand-back needs it at any moment. */
+  agent: { role: string; session: string; lastSession: string; question: string; feedback: string; summary: string; reason: string };
+  round: number; roundLimit: number; reviewTurns: number;
+  /** What the agent's turn is for: revise (checks or verifier), findings (reviewers). A findings turn
+   *  uses up no round: it raises roundLimit by one. */
+  turn: 'first' | 'revise' | 'findings';
+  checks: Checks;
+  reviewers: {
+    store: string; pass: number;   // what they found, with the agent's answers; passes of this run so far
+    sha: string;                   // the commit of their last pass, also one of the run that this one continues
+    reading: string;               // while a pass goes on: its commit
+    working: Set<Started>;
+  };
+  /** Texts for the prompts (rules.ts); review: also for the reviewers, spec: for the PR. */
+  notes: { testRule: string; lockedTestRule: string; testChanges: string; tools: string; review: string; spec: string };
+  mcpArgs: string[];
+}
+
+export const isResumedBuild = (r: Run): boolean => r.parked !== null && r.phase !== 'investigate';
+export const isResumedInvestigation = (r: Run): boolean => r.parked !== null && r.phase === 'investigate';
+export const answerCount = (r: Run): number => r.answers.filter((s) => s.kind === 'answer').length;
+export const inRun = (r: Run, ...parts: string[]): string => path.join(r.dir, ...parts);
+/** The folder in the worktree with what the agents read. */
+export const inContext = (r: Run, ...parts: string[]): string => path.join(r.worktree, config.CONTEXT_DIR, ...parts);
+export const bugDir = (r: Run): string => inData('bugs', String(r.issue));
+export const parkedDir = (r: Run): string => inData('parked', String(r.issue));
+export const allowed = (login: string): boolean => config.ALLOWED_AUTHORS.split(/\s+/).includes(login);
+
+// ---- run.json ------------------------------------------------------------------------
+// Every run, whatever its end, leaves a run.json in its folder and one line in history/runs.jsonl, so
+// that later reviews (factory history, /factory:improve) see what happened across many runs.
+
+/** This repository's own prompts, settings and templates. */
+function overrides(): { file: string; sha: string }[] {
+  const files = (rel: string): string[] => names(inData(rel)).flatMap((n) => {
+    const f = path.join(rel, n);
+    return isDir(inData(f)) ? files(f) : isFile(inData(f)) ? [f] : [];
+  });
+  return ['prompts', 'settings', 'templates'].flatMap(files).map((f) => ({ file: f, sha: sha256(fs.readFileSync(inData(f))).slice(0, 12) }));
+}
+
+function newRunJson(id: string): RunJson {
+  const c = config;
+  return {
+    schema: 1, run_id: id, started_at: utc(), kit: { commit: kitVersion(), overrides: overrides() },
+    repo: git(['remote', 'get-url', 'origin']) ?? '',
+    config: {
+      MAX_ROUNDS: c.MAX_ROUNDS, MAX_CHANGED_LINES: c.MAX_CHANGED_LINES, MAX_TEST_LINES: c.MAX_TEST_LINES, MAX_DELETED_LINES: c.MAX_DELETED_LINES,
+      MAX_REVIEW: c.MAX_REVIEW, BUG_FIX_REVIEW: c.BUG_FIX_REVIEW, SPEC_IN_PR: String(c.SPEC_IN_PR), REMOTE_CLAIM: String(c.REMOTE_CLAIM),
+      TESTS_ARE_LOAD_BEARING: String(c.TESTS_ARE_LOAD_BEARING), IMPLEMENT_MODEL: c.IMPLEMENT_MODEL, VERIFY_MODEL: c.VERIFY_MODEL,
+      IMPLEMENT_EFFORT: c.IMPLEMENT_EFFORT, VERIFY_EFFORT: c.VERIFY_EFFORT, REVIEWERS: c.REVIEWERS,
+      REVIEWER_ROUNDS: /^[0-9]+$/.test(c.REVIEWER_ROUNDS) ? Number(c.REVIEWER_ROUNDS) : c.REVIEWER_ROUNDS,
+      REVIEWER_CODEX_EFFORT: c.REVIEWER_CODEX_EFFORT,
+    },
+    superpowers: superpowers(),
+    issue: null, title: null, kind: null, phases: [], outcome: null, reason_category: null, reason: null,
+    rounds: [], claude: { calls: [], cost_usd: 0, turns: 0, denied: [] },
+  };
+}
+/** Changes run.json. */
+export function record(r: Run, values: Partial<RunJson> = {}): void {
+  Object.assign(r.json, values);
+  writeJson(inRun(r, 'run.json'), r.json);
+}
+/** How this run ended (the first call wins). */
+export function outcome(r: Run, how: string, category: string, reason: string): void {
+  if (r.json.outcome !== null) return;
+  record(r, { outcome: how, reason_category: category, reason: [...(reason.split('\n')[0] ?? '')].slice(0, 300).join('') });
+}
+/** Ends the run, with how it ended. */
+export function endWith(r: Run, code: number, how: string, category: string, reason: string): never {
+  outcome(r, how, category, reason);
+  return exit(code);
+}
+
+/** Shows what a program said, when it said something. */
+export const show = (text: string): void => { if (text) say(text); };
+
+export const noChecks = (): Checks => ({ result: '', categories: [], fatal: '', report: '', gates: '', proof: '', contract: '', diff: '', note: '', approved: [] });
+export function newRun(dry: boolean): Run {
+  const id = `${utc().replace(/[-:]/g, '')}-${process.pid}`;
+  const dir = inData('runs', id);
+  fs.mkdirSync(dir, { recursive: true });
+  const { promise, resolve } = Promise.withResolvers<void>();
+  const r: Run = {
+    id, dir, dry, json: newRunJson(id), tools: tools(), stage: 'none', stop: { code: 0, ending: false, signal: promise, raise: resolve },
+    lock: '', active: '',
+    issue: 0, title: '', url: '', body: '', source: { comments: [] }, leftOut: '',
+    task: { kind: 'feature', doneWhen: '', gateLevel: '', base: '', hash: '', spec: '', plan: '', execution: '-', skill: '', requiresTest: true, dependsOn: '', origin: '', contract: null },
+    phase: 'feature', testChanges: [], testChangesFrom: 'the approved issue',
+    branch: '', worktree: '', base: '', trunk: '', stackedOn: '', stackedPr: '', baseSha: '', implBase: '', treeNote: '',
+    parked: null, finishOnly: false, answers: [], answersFrom: '', handedBackAt: '',
+    bug: { investigateBase: '', baseSha: '', sha: '', at: '', locked: [], repro: '', status: '', askedRun: '', askedAt: '' },
+    human: null, pr: '',
+    agent: { role: 'implementer', session: '', lastSession: '', question: '', feedback: '', summary: '', reason: '' },
+    round: 1, roundLimit: config.MAX_ROUNDS, reviewTurns: 0, turn: 'first',
+    checks: noChecks(),
+    reviewers: { store: path.join(dir, 'findings.json'), pass: 0, sha: '', reading: '', working: new Set() },
+    notes: { testRule: '', lockedTestRule: '', testChanges: '', tools: '', review: '', spec: '' },
+    mcpArgs: [],
+  };
+  record(r);
+  return r;
+}
+
+/** The end of every run: run.json is completed, the transcripts are packed, the history gets its line. */
+export async function finalize(r: Run, code: number): Promise<void> {
+  if (code === 0) outcome(r, 'unknown', 'unknown', '');
+  else outcome(r, 'error', `exit_${code}`, `the runner stopped with exit ${code}`);
+  record(r, { exit_code: code, ended_at: utc(), duration_s: now() - Math.floor(Date.parse(r.json.started_at) / 1000) });
+  for (const n of names(r.dir).filter((f) => f.endsWith('.stream.jsonl'))) {
+    fs.writeFileSync(inRun(r, `${n}.gz`), gzipSync(fs.readFileSync(inRun(r, n))));
+    remove(inRun(r, n));
+  }
+  if (r.json.outcome === 'nothing_to_do' || r.json.outcome === 'dry_run') return;
+  // Parallel runs (factory batch --parallel) finish at the same time: one at a time here. Held while
+  // GitHub is asked, so it is a folder and not withLock; one that is left behind goes after 2 minutes.
+  const lock = inData('history', '.lock');
+  fs.mkdirSync(path.dirname(lock), { recursive: true });
+  for (let tries = 1; ; tries++) {
+    try { fs.mkdirSync(lock); break; } catch { if (tries < 120) await sleep(1000); else remove(lock); }
+  }
+  fs.appendFileSync(inData('history', 'runs.jsonl'), JSON.stringify(r.json) + '\n');
+  // Read-only GitHub calls: what happened to earlier pull requests. Never fails the run.
+  if (config.AUTO_SYNC && run(inKit('bin', 'factory-history'), ['sync', '--quiet']).code !== 0) {
+    log('history sync failed (run `factory history sync` to see why)');
+  }
+  remove(lock);
+}
+
+// ---- stops ---------------------------------------------------------------------------
+// Asked to stop (factory batch stop --now, Ctrl-C, terminal closed): the programs in this process
+// group got the signal too. Node runs a signal handler only while the run waits, so the handler just
+// notes the stop, and it takes effect at the next stopPoint, once the program at work has ended.
+
+const STOPS = { SIGTERM: 143, SIGINT: 130, SIGHUP: 129 } as const;
+export function listenForStops(r: Run): void {
+  for (const [name, code] of Object.entries(STOPS)) {
+    process.on(name, () => {
+      // A second signal, or one while the run ends, must not cut the hand-back short.
+      if (r.stop.ending || r.stop.code) return;
+      r.stop.code = code;
+      log('stop requested');
+      r.stop.raise();
+    });
+  }
+}
+/** Lets the handler of a signal run that has come by now. */
+export async function hearSignals(): Promise<void> {
+  // Twice: only a whole turn of the event loop surely looks for signals.
+  for (let i = 0; i < 2; i++) await new Promise<void>((done) => { setImmediate(done); });
+}
+/** Ends the run here when it was asked to stop. */
+export async function stopPoint(r: Run): Promise<void> {
+  await hearSignals();
+  if (r.stop.code && !r.stop.ending) exit(r.stop.code);
+}
+
+/** Each step is also written to `stage` in the run's folder, so that factory batch status (and the
+ *  /factory:run skill) can say where a run is while it works. */
+export async function step(r: Run, title: string): Promise<void> {
+  await stopPoint(r);
+  say(`\n[factory] == ${title}`);
+  writeAtomic(inRun(r, 'stage'), `${utc()}\t${title}\n`);
+}
+
+// ---- programs that take long ---------------------------------------------------------
+/** Runs a program to its end, in this process group. */
+export async function program(r: Run, command: string, args: readonly string[], options: StartOptions): Promise<number> {
+  const code = await start(command, args, options).done;
+  await stopPoint(r);
+  return code;
+}
+/** One command of the project's checks (tests), in the worktree, within CHECK_TIMEOUT; its output is
+ *  added to LOG. */
+export async function checkCommand(r: Run, command: readonly string[], logFile: string): Promise<number> {
+  const code = await checkLimited(['env', 'CI=1', ...command], { cwd: r.worktree, stdout: logFile, stderr: logFile, append: true });
+  await stopPoint(r);
+  return code;
+}
+/** The last line of a file that starts with PREFIX. */
+export const lastLine = (text: string, prefix: string): string => linesOf(text).findLast((l) => l.startsWith(prefix)) ?? '';
+export const tail = (text: string, count: number): string => linesOf(text).slice(-count).join('\n');
+export const head = (text: string, count: number): string => linesOf(text).slice(0, count).join('\n');
+export const textOf = (file: string): string => readText(file) ?? '';
+export const fence = (text: string, language = ''): string => `\`\`\`${language}\n${text}\n\`\`\``;
+
+/** gates.sh at LEVEL in the worktree: its verdict line. */
+export async function runGates(r: Run, level: string, logFile: string): Promise<string> {
+  await program(r, 'bash', [inKit('scripts', 'gates.sh'), level], { cwd: r.worktree, stdout: logFile });
+  return lastLine(textOf(logFile), 'FACTORY_GATES:');
+}
+
+export const sha12 = (sha: string): string => sha.slice(0, 12);
+export const inWorktree = (r: Run, args: readonly string[]): string | null => git(args, r.worktree);
+export const headOf = (r: Run): string => gitMust(['rev-parse', 'HEAD'], r.worktree);
+/** What is uncommitted, as git status --porcelain says it. */
+export const uncommitted = (r: Run): string => gitMust(['status', '--porcelain'], r.worktree);
+export const removeWorktree = (r: Run): void => { git(['worktree', 'remove', '--force', r.worktree], kit.repo); };

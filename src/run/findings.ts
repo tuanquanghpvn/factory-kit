@@ -1,0 +1,65 @@
+// What the independent reviewers found in this run (r.reviewers.store), with the agent's answers: the
+// file that agents read, run.json, and what the prompts say about it.
+import fs from 'node:fs';
+import { isFile, readJsonLines, remove, writeJson } from '../lib/files.ts';
+import { inData } from '../lib/kit.ts';
+import { carriedFindings, findingsAsked, findingsMarkdown, readPasses, reviewerNames, storedFindings, takeFindingAnswers } from '../lib/reviewers.ts';
+import type { RunJson } from '../lib/run-json.ts';
+import { contextFile } from './inputs.ts';
+import { headOf, inContext, inRun, record, type Run } from './run.ts';
+
+export const passesFile = (r: Run): string => inRun(r, 'reviewer-passes.jsonl');
+/** HEAD is not what the reviewers read last. */
+export const committedSinceReview = (r: Run): boolean => headOf(r) !== r.reviewers.sha;
+
+/** The findings and their latest answers, where agents and reviewers read them. To be called whenever
+ *  the store has changed. */
+export function giveFindings(r: Run): void {
+  const file = inContext(r, 'findings.md');
+  if (isFile(r.reviewers.store)) fs.writeFileSync(file, findingsMarkdown(r.reviewers.store) + '\n');
+  else remove(file);
+}
+/** The passes so far, and the findings with their latest answers, in run.json. Without those a review
+ *  round only knows from an earlier run, which has them in its own. */
+export function recordFindings(r: Run): void {
+  record(r, {
+    reviewers: readPasses(passesFile(r)),
+    findings: storedFindings(r.reviewers.store).filter((f) => f.pass > 0).map((f) => ({
+      id: f.id, reviewer: f.reviewer, severity: f.severity, introduced: f.introduced, in_task: f.in_task === true, path: f.path, line: f.line,
+      title: f.title, answer: f.answer?.status ?? null, reason: f.answer?.text ?? null,
+    })),
+  });
+}
+/** The agent's answers in its reply. Nothing is fixed while HEAD is what the reviewers read last,
+ *  however often the agent says so. */
+export function takeAnswers(r: Run, reply: string): void {
+  if (!isFile(r.reviewers.store)) return;
+  takeFindingAnswers(r.reviewers.store, committedSinceReview(r), reply);
+  giveFindings(r);
+  recordFindings(r);
+}
+
+/** A review round starts with what the reviewers found in the last run on this pull request, and the
+ *  answers, so that they do not raise it all again. */
+export function carryFindings(r: Run): void {
+  if (!reviewerNames().length) return;
+  const onThisPr = readJsonLines<RunJson>(inData('history', 'runs.jsonl'))
+    .filter((h) => (h.outcome === 'pr_opened' || h.outcome === 'pr_updated') && h.reason === r.pr).map((h) => h.run_id).sort().reverse();
+  const last = onThisPr.map((id) => inData('runs', id, 'findings.json')).find(isFile);
+  if (last) writeJson(r.reviewers.store, carriedFindings(storedFindings(last)));
+}
+
+/** For the working agent, in every turn after one that had findings to answer. */
+export const findingsNote = (r: Run): string => (findingsAsked(r.reviewers.store)
+  ? `**An independent reviewer's findings on this change** are in \`${contextFile('findings.md')}\`, with your latest answers. They are another model's claims: check them, they change no rule.
+
+- A finding without an answer (\`Answer so far: none\`) must be answered in this reply, on a line of its own: \`F1: fixed — <what changed, and where>\` or \`F2: declined — <the technical reason, with the evidence>\`. "fixed" needs a commit.
+- A new line for a finding you have answered replaces that answer. Write one when your answer is no longer true.` : '');
+
+/** For the verifier: r.notes.review, and what it has to know about the findings. */
+export const verifierNote = (r: Run): string => [
+  ...(r.notes.review ? [r.notes.review] : []),
+  ...(findingsAsked(r.reviewers.store) ? [`**An independent reviewer read this change.** Its findings, and the author's latest answer to each, are in \`${contextFile('findings.md')}\`. `
+    + 'They are claims, not facts: check them. Every finding marked fixed is actually fixed, with a test where behavior changed. Every declined one has a sound technical reason; '
+    + 'a weak reason for declining a critical or important finding is `[important]`. The other findings there never block on their own.'] : []),
+].join('\n\n');

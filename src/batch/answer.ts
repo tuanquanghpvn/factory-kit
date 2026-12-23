@@ -1,0 +1,164 @@
+// factory-batch answer: posts the human's words on an issue that was handed back, puts its label back
+// and runs it next. Everything is checked before the first write.
+import fs from 'node:fs';
+import path from 'node:path';
+import { config, readEnv } from '../lib/config.ts';
+import { tempDir } from '../lib/files.ts';
+import { commentOn, ghJson, hasLabel, setLabel, viewIssue, type Comment, type Login } from '../lib/github.ts';
+import { checkTestChange } from '../lib/issues.ts';
+import { die, err, say } from '../lib/io.ts';
+import { fcmd, inData, LABEL } from '../lib/kit.ts';
+import { allowedAuthors, answersTestChanges, dropEditedComments, handbackAt, isFactoryComment, issueAnswers, savedStateOf, setFactoryAccount } from '../lib/parked.ts';
+import { sleep } from '../lib/proc.ts';
+import { linesOf, oneLine, scrubSecrets } from '../lib/text.ts';
+import { startBatch } from './control.ts';
+import { queueAnswered } from './queue.ts';
+import { currentBatch, has, isActive, textOf, workerPid } from './state.ts';
+
+export interface Answer { text: string; testChanges: string[] }
+type Commented = { comments: Comment[] };
+
+/** The options after the issue number. FOLDER: where the command was called. */
+export function parseAnswer(args: string[], folder: string): Answer {
+  const testChanges: string[] = [];
+  let read: (() => string) | null = null;
+  for (let a = args.shift(); a !== undefined; a = args.shift()) {
+    if (a === '--test-change') { testChanges.push(oneLine(args.shift() ?? die(`${a} needs "PATH: REASON"`))); continue; }
+    if (a !== '--file' && a.startsWith('--')) die(`unknown argument: ${a.split(/\s/)[0]} (a text that starts with -- goes through --file -)`);
+    const text = a;
+    const from = a === '--file' ? args.shift() || die(`${a} needs a path, or - for standard input`) : null;
+    if (read) die('the answer is one text: put it in quotes, or use --file');
+    read = from === null ? () => text : () => {
+      try { return fs.readFileSync(from === '-' ? 0 : path.resolve(folder, from), 'utf8'); }
+      catch { return die(`could not read ${from}: nothing was posted`); }
+    };
+  }
+  return { text: read?.() ?? '', testChanges };
+}
+
+export async function answer(n: number, { text, testChanges }: Answer): Promise<void> {
+  let issue = waitingIssue(n);
+  // Its run sets the label first. Until it has ended, the question may not be on the issue yet, and a
+  // batch would skip the issue as already running.
+  if (stillEnding(n)) {
+    for (let i = 0; i < 30 && stillEnding(n); i++) await sleep(1000);
+    if (stillEnding(n)) die(`the run that handed #${n} back is still ending: nothing was posted. Try again in a moment`);
+    issue = waitingIssue(n);
+  }
+  const file = savedStateOf(n);
+  const saved = file === null ? null : readEnv(file, ['PARKED_RUN', 'PARKED_AT', 'SAVED_HANDED_BACK_AT', 'SAVED_IMPL_BASE']);
+  if (file === null || !saved) {
+    return die(`no saved work of #${n} on this machine, so an answer would not continue it: nothing was posted. If another machine handed it back, answer there; to start over: ${fcmd('release')} ${n} --to ready`);
+  }
+  requireCountedAuthor();
+  if (dropEditedComments(issue) === null) die(`could not read who edited a comment on #${n}: nothing was posted. Try again`);
+
+  const words = /\S/.test(text) ? text : testChanges.length ? '' : die('the answer is empty: nothing was posted');
+  if (isFactoryComment({ body: words })) {
+    die("the text holds a factory marker (<!-- factory-...) or starts like one of the factory's comments, so it would not count as yours. Nothing was posted");
+  }
+  if (testChanges.length) requireAsked(n, issue, file, saved.SAVED_HANDED_BACK_AT || handbackAt(issue, saved.PARKED_RUN));
+  const testLines = testLinesOf(n, testChanges, saved.SAVED_IMPL_BASE);
+  refuseCredentials(words + '\n' + testLines);
+
+  // The question as it stands on the issue, so that the runner knows the quote and drops it (see
+  // issueAnswers).
+  const asked = issueAnswers(issue, saved.PARKED_RUN, saved.PARKED_AT).filter((s) => s.kind === 'question').at(-1)?.body.split('\n')
+    ?? linesOf(scrubSecrets(readQuestion(file), { quiet: true }));
+  const body = commentText(asked, words, testLines);
+  // The lines read back as the runner will.
+  if (countedChanges(body) - countedChanges(words) !== testChanges.length) {
+    die('the text leaves a code fence open, so the --test-change lines after it would not count: close the fence. Nothing was posted');
+  }
+
+  // The comment goes first: whatever sees the label finds the answer.
+  const bodyFile = path.join(tempDir('factory-answer'), 'body.md');
+  fs.writeFileSync(bodyFile, body);
+  if (!commentOn(n, bodyFile)) die(`could not post the answer on #${n}; its label was not changed`);
+  if (!setLabel(n, LABEL.needsInfo, LABEL.ready)) {
+    die(`the answer is on the issue, but the label could not be changed. Do not answer again: replace ${LABEL.needsInfo} with ${LABEL.ready} on #${n}, then ${fcmd('batch')} start ${n}`);
+  }
+  say(`#${n}: your answer is on the issue (${LABEL.ready})`);
+
+  if (await runNextInBatch(n)) return;
+  const problem = await startBatch({ all: false, parallel: 1, issues: [n] });
+  if (problem === null) return;
+  err(`[factory] error: ${problem}\n`);
+  // A batch can also have started in between (the loop sees the label), and then start refuses.
+  if (await runNextInBatch(n)) return;
+  die(`no batch was started, but the answer is on the issue and #${n} stays ready: it runs with the loop, or with ${fcmd('batch')} start ${n}`);
+}
+
+// ---- checks ----------------------------------------------------------------------------
+function waitingIssue(n: number): Commented {
+  const issue = viewIssue(n, ['state', 'labels', 'comments'], { stderr: 'show' }) ?? die(`could not read #${n} on GitHub`);
+  if (issue.state !== 'OPEN') die(`#${n} is not open on GitHub: nothing was posted`);
+  if (!hasLabel(issue, LABEL.needsInfo)) die(`#${n} is not waiting for an answer (it is not labeled ${LABEL.needsInfo}): nothing was posted`);
+  return issue;
+}
+function stillEnding(n: number): boolean {
+  const b = currentBatch();
+  return isActive(n) || (workerPid() !== null && b !== null && has(b, `running/${n}`));
+}
+/** The answer counts only from someone in ALLOWED_AUTHORS. */
+function requireCountedAuthor(): void {
+  const me = ghJson<Login>(['api', 'user'], { stderr: 'show' })?.login ?? die('gh is not authenticated (gh auth login)');
+  setFactoryAccount(me);
+  config.ALLOWED_AUTHORS ||= me;
+  if (!allowedAuthors().includes(me)) {
+    die(`gh is signed in as '${me}', who is not in ALLOWED_AUTHORS (${config.ALLOWED_AUTHORS}): the answer would not count. Nothing was posted`);
+  }
+}
+/** The runner counts test changes only after a question of the hand-back (see answersTestChanges). */
+function requireAsked(n: number, issue: Commented, state: string, askedAt: string): void {
+  if (path.basename(state) === 'investigation.env') die(`--test-change: #${n} stopped in its investigation, which changes no existing test. Nothing was posted`);
+  if (!askedAt || !issueAnswers(issue, '', askedAt).some((s) => s.kind === 'question')) {
+    die(`--test-change: the factory's question is not on #${n} (it could not be posted), and only an answer after it can allow a test to change. Nothing was posted. Answer without --test-change: the factory asks again if it needs that test`);
+  }
+}
+/** The --test-change options as the lines that the runner reads. */
+function testLinesOf(n: number, testChanges: readonly string[], base: string): string {
+  const locked = readEnv(inData('bugs', String(n), 'state.env'), ['LOCKED_TESTS'])?.LOCKED_TESTS.split('\n') ?? [];
+  return testChanges.map((entry) => {
+    const change = checkTestChange(entry, base);
+    if (locked.includes(change.path)) die(`--test-change ${change.path}: the locked regression test of this bug; an answer cannot allow it to change`);
+    return `- \`${change.path}\`: ${change.reason}\n`;
+  }).join('');
+}
+/** Your words are never altered, so a credential in them is refused, not scrubbed. Only what has the
+ *  form of one: an email address or "token: comma" is ordinary text. */
+function refuseCredentials(text: string): void {
+  const credentials = (t: string): number => t.match(/\[REDACTED (PRIVATE KEY|AWS KEY|TOKEN|JWT)\]/g)?.length ?? 0;
+  if (credentials(scrubSecrets(text, { quiet: true })) > credentials(text)) {
+    die('the answer holds what looks like a key or token, and the issue would show it: nothing was posted');
+  }
+}
+const countedChanges = (body: string): number =>
+  answersTestChanges([{ kind: 'question', at: '1', by: '', body: '' }, { kind: 'answer', at: '2', by: '', body }], '1').length;
+
+// ---- the comment -------------------------------------------------------------------------
+function readQuestion(state: string): string {
+  try { return fs.readFileSync(path.join(path.dirname(state), 'question.md'), 'utf8'); } catch { return ''; }
+}
+function commentText(asked: readonly string[], words: string, testLines: string): string {
+  // An HTML comment in the question must not pass for a factory marker.
+  const quoted = asked.length ? asked.map((l) => `> ${l.replaceAll('<!--', '&lt;!--')}\n`).join('') + '\n' : '';
+  const gap = !testLines || !words ? '' : words.endsWith('\n') ? '\n' : '\n\n';
+  return quoted + words + gap + testLines;
+}
+
+// ---- the batch -----------------------------------------------------------------------------
+/** False when no batch is running; else it is queued, runs, or the output says why not. */
+async function runNextInBatch(n: number): Promise<boolean> {
+  const b = workerPid() === null ? null : currentBatch();
+  if (!b) return false;
+  const how = queueAnswered(b, n);
+  if (how === 'queued') { say(`#${n} runs next, in batch ${b.id}`); return true; }
+  if (how === 'running') { say(`#${n} runs already, in batch ${b.id}`); return true; }   // its worker saw the label first
+  if (has(b, 'closed')) {   // its worker is gone in a moment
+    for (let i = 0; i < 20; i++) { if (workerPid() === null) return false; await sleep(500); }
+  }
+  const why = textOf(b, 'halt');
+  say(`batch ${b.id} starts nothing new${why ? ` (${why})` : ''}, so #${n} stays ready: it runs with the loop, or once that batch has ended with ${fcmd('batch')} start ${n}`);
+  return true;
+}

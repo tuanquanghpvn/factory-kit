@@ -1,0 +1,87 @@
+// factory-status - the control room: what needs you first, then what is queued.
+//
+//   factory status            the state of this repository's factory
+//   factory status --paths    where everything is, as JSON (for skills: they never build paths themselves)
+//   factory status --check    exit 0 when this repository is set up, 3 with a one-line reason when not
+
+import { batchStatus, statusLines } from '../batch/status.ts';
+import { config, loadConfig } from '../lib/config.ts';
+import { ghJson, isFactoryBranch, type Issue, type PullRequest } from '../lib/github.ts';
+import { exit, log, out, say, usage } from '../lib/io.ts';
+import { enterRepo, isSetUp, kit, kitVersion, LABEL, repoProblem, requireSetup } from '../lib/kit.ts';
+import { decisionsWaiting, questionLines, questions, type Question } from '../lib/parked.ts';
+import { git, requireCommands } from '../lib/proc.ts';
+import { reviewerList } from '../lib/reviewers.ts';
+import { SUPERPOWERS, superpowers, superpowersInstalled } from '../lib/superpowers.ts';
+import { tools } from '../lib/tools.ts';
+
+export default function status([option = '']: string[]): number | void {
+  if (option === '-h' || option === '--help') return out(usage(import.meta.filename));
+  loadConfig();
+  if (option === '--paths') return say(JSON.stringify(paths(), null, 2));
+  if (option === '--check') return check();
+  requireCommands('gh');
+  enterRepo();
+  requireSetup();
+  return printStatus();
+}
+
+function paths() {
+  const sp = superpowers();
+  return {
+    kit: kit.dir, version: kitVersion(), repo: kit.repo, key: kit.key, hub: kit.hub, data: kit.data, worktrees: kit.worktrees,
+    docs: { specs: `${kit.data}/docs/specs`, plans: `${kit.data}/docs/plans`, bugs: `${kit.data}/docs/bugs` },
+    superpowers: {
+      found: sp !== null, version: sp?.version ?? '', id: sp?.id ?? '', skills: sp?.skills ?? '',
+      dependency: SUPERPOWERS, installed: superpowersInstalled(),
+    },
+    reviewers: reviewerList(), set_up: isSetUp(),
+  };
+}
+function check(): number {
+  const problem = repoProblem() ?? (isSetUp() ? null : `not set up: run /factory:init in Claude Code (or \`factory init\`) in ${kit.repo}`);
+  say(problem ?? `set up: ${kit.key} (${kit.repo}), data in ${kit.data}`);
+  return problem === null ? 0 : 3;
+}
+
+function printStatus(): void {
+  const sp = superpowers();
+  say(`Factory ${kitVersion()} · ${kit.key} · ${sp ? `superpowers ${sp.version || 'unknown'}` : `superpowers NOT FOUND (claude plugin install ${SUPERPOWERS})`}\n`);
+  const waiting = decisionsWaiting();
+  const full = waiting >= config.MAX_REVIEW ? '  <- FULL: no new work starts (review changes and answered issues still do)' : '';
+  say(`Decisions waiting for you: ${waiting} / ${config.MAX_REVIEW}${full}`);
+  section('On this machine', statusLines(batchStatus()).map((l) => `  ${l}`));
+
+  issues(LABEL.review, 'Draft PRs waiting for your review');
+  issues(LABEL.fixReview, 'Bug root causes waiting for your approval (put ready-to-implement back to approve)');
+  issues(LABEL.needsInfo, 'Handed back to you', openQuestions());
+  issues(LABEL.changes, 'Review changes requested (the factory will address them, before new work)');
+  issues(LABEL.progress, 'In progress');
+  issues(LABEL.ready, 'Ready to run');
+
+  const prs = ghShown<Pick<PullRequest, 'number' | 'title' | 'headRefName' | 'isDraft' | 'url'>[]>(
+    ['pr', 'list', '--state', 'open', '--limit', '50', '--json', 'number,title,headRefName,isDraft,url']);
+  section('Open factory PRs', prs.filter((p) => isFactoryBranch(p.headRefName)).map((p) => `  #${p.number}  ${p.isDraft ? '[draft] ' : ''}${p.title}  ${p.url}`));
+  const worktrees = (git(['worktree', 'list']) ?? '').split('\n').filter((l) => l.includes(`${kit.worktrees}/`)).map((l) => `  ${l}`);
+  section('Local worktrees', worktrees.length ? worktrees : ['  (none)']);
+  const t = tools();
+  section('Read-only tools for every session', [`  MCP tools: ${t.mcp.length}  CLI prefixes: ${t.bash.length}  env: ${Object.keys(t.env).sort().join(', ')}`]);
+}
+const section = (heading: string, lines: readonly string[]): void => say(['', heading, ...lines].join('\n'));
+const ghShown = <T>(args: readonly string[]): T => ghJson<T>(args, { stderr: 'show' }) ?? exit(1);
+
+/** The open issues with a label, the one that waits longest first; each question under its issue. */
+function issues(label: string, heading: string, asked: readonly Question[] = []): void {
+  const list = ghShown<Pick<Issue, 'number' | 'title' | 'updatedAt'>[]>(
+    ['issue', 'list', '--state', 'open', '--label', label, '--limit', '100', '--json', 'number,title,updatedAt']);
+  list.sort((a, b) => (a.updatedAt < b.updatedAt ? -1 : a.updatedAt > b.updatedAt ? 1 : 0));
+  section(`${heading} (${list.length})`, list.flatMap((i) => [
+    `  #${i.number}  ${i.title}  (updated ${i.updatedAt.slice(0, 10)})`,
+    ...asked.filter((q) => q.issue === i.number).flatMap(questionLines),
+  ]));
+}
+function openQuestions(): Question[] {
+  const found = questions([]);
+  if (!found) log('could not read the open questions on GitHub');
+  return found ?? [];
+}

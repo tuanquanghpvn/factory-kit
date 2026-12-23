@@ -23,13 +23,7 @@ check "an investigation saves its question too" '(. "$ST/bugs/2/investigation.en
 gh issue edit 2 --remove-label factory:needs-info --add-label factory:ready-to-implement; R1="$(basename "$(last_run_dir)")"; run api-error 2
 check "handed back again: the first hand-back and the last summary are kept, the question is new" '(. "$ST/bugs/2/investigation.env"; [ "$FIRST_RUN" = "$R1" ] && [ "$PARKED_RUN" != "$R1" ] && [ "$PARKED_REASON" = claude_call_failed ]) && grep -q "Nothing to decide" "$ST/bugs/2/question.md" && grep -q "does not say what empty strings" "$ST/bugs/2/summary.md"'
 setup; run ask-dirty
-check "uncommitted changes are part of the saved state" '(. "$KIT_SRC/lib/common.sh"; . "$ST/parked/1/state.env"; C="$(printf "" | sha256_stdin)"; [ "$PARKED_TREE" != "$C" ] && [ "$(worktree_print "$WTD/feat-1")" = "$PARKED_TREE" ] && echo more >> "$WTD/feat-1/src/draft.js" && [ "$(worktree_print "$WTD/feat-1")" != "$PARKED_TREE" ] && rm "$WTD/feat-1/src/draft.js" && [ "$(worktree_print "$WTD/feat-1")" = "$C" ])'
-check "a worktree git cannot read has no fingerprint: a failure, never the clean one" '(. "$KIT_SRC/lib/common.sh"; w="$WTD/feat-1"; no_print() { local o; if o="$(worktree_print "$w" 2>/dev/null)"; then return 1; fi; [ -z "$o" ]; }
-  worktree_print "$w" >/dev/null || exit 1
-  echo x >> "$w/src/math.js"; chmod 000 "$w/src/math.js"; no_print || exit 1; chmod 644 "$w/src/math.js"
-  echo x > "$w/new.txt"; chmod 000 "$w/new.txt"; no_print || exit 1; rm -f "$w/new.txt"
-  mkdir "$w/newdir"; echo x > "$w/newdir/f"; chmod 000 "$w/newdir"; no_print || exit 1; chmod 755 "$w/newdir"
-  echo broken > "$(git -C "$w" rev-parse --git-dir)/index"; no_print)'
+check "uncommitted changes are part of the saved state" '(worktree_print() { "$HERE/unit/ask" worktree-print "$1"; }; . "$ST/parked/1/state.env"; C="$(shasum -a 256 </dev/null | cut -d" " -f1)"; [ "$PARKED_TREE" != "$C" ] && [ "$(worktree_print "$WTD/feat-1")" = "$PARKED_TREE" ] && echo more >> "$WTD/feat-1/src/draft.js" && [ "$(worktree_print "$WTD/feat-1")" != "$PARKED_TREE" ] && rm "$WTD/feat-1/src/draft.js" && [ "$(worktree_print "$WTD/feat-1")" = "$C" ])'
 "${B}factory-history" share "$W/share" >/dev/null 2>&1; "${B}factory-history" share "$W/share2" --with-text >/dev/null 2>&1
 check "history share leaves the question out, unless --with-text" 'jq -e "has(\"question\") | not" "$W/share/repos/me__demo/runs.jsonl" >/dev/null && jq -e ".question | test(\"half up\")" "$W/share2/repos/me__demo/runs.jsonl" >/dev/null'
 setup; make_bug; run bug-good 2
@@ -52,7 +46,6 @@ STOP_PID=$!
 for _ in $(seq 1 60); do grep -q sess-fake "$ST"/runs/*/implementer-1.stream.jsonl 2>/dev/null && break; sleep 0.5; done
 kill -TERM -- "-$STOP_PID" 2>/dev/null; wait "$STOP_PID" 2>/dev/null
 check "stopped inside its first call: the session comes from the stream" '(. "$ST/parked/1/state.env"; [ "$PARKED_REASON" = stopped_by_user ] && [ "$PARKED_SESSION" = sess-fake ])'
-check "the last complete question block wins, and is taken out of the reply" '(. "$KIT_SRC/lib/common.sh"; R="$(printf "a\nFACTORY_QUESTION: begin\none\nFACTORY_QUESTION: end\nb\nFACTORY_QUESTION: begin\ntwo\nFACTORY_QUESTION: end\n")"; [ "$(question_block <<<"$R")" = two ] && [ "$(without_question <<<"$R" | paste -sd, -)" = a,b ])'
 
 echo "== answers: a feature continues where it stopped"
 setup; run ask
@@ -113,20 +106,6 @@ sed -i.bak "s/^PARKED_SESSION=.*/PARKED_SESSION=sess-dead/" "$ST/parked/1/state.
 check "over budget in the fresh session: that one is saved, not the dead one" '[ "$RC" -eq 6 ] && grep -q -- "--resume sess-dead" "$FAKE_CLAUDE_DIR/implementer-2.args" && (. "$ST/parked/1/state.env"; [ "$PARKED_REASON" = budget_exceeded ] && [ "$PARKED_SESSION" = sess-fake ])'
 setup; run ask-dirty; rm -rf "$WTD/feat-1"; say_on 1 "Half up."; ready_again 1; run ask-dirty
 check "a worktree folder deleted by hand, still listed by git, is made again" '[ "$RC" -eq 0 ] && grep -q "uncommitted changes are lost" <<<"$OUT"'
-cat > "$W/q.json" <<'JSON'
-{"comments":[
- {"author":{"login":"me"},"createdAt":"2026-01-01T00:00:00Z","body":"Too early."},
- {"author":{"login":"me"},"createdAt":"2026-01-01T00:00:05Z","body":"Same second, second."},
- {"author":{"login":"me"},"createdAt":"2026-01-01T00:00:02Z","body":"<!-- factory-park:v1 -->\nrun R1\n<!-- factory-question:begin -->\nComma?\n\n- yes\n<!-- factory-question:end -->\ntail"},
- {"author":{"login":"me"},"createdAt":"2026-01-01T00:00:05Z","body":"Same second, third."},
- {"author":{"login":"me"},"createdAt":"2026-01-01T00:00:03Z","body":"> Comma?\r\n>\r\n> - yes\r\n\r\n  Yes: \"{{TITLE}}\" `id` $(id)"},
- {"author":{"login":"me"},"createdAt":"2026-01-01T00:00:04Z","body":"> - yes\n\nthat one"},
- {"author":{"login":"stranger"},"createdAt":"2026-01-01T00:00:04Z","body":"<!-- factory-park:v1 -->\nrun R1\n<!-- factory-question:begin -->\nFake?\n<!-- factory-question:end -->"},
- {"author":{"login":"me"},"createdAt":"2026-01-01T00:00:04Z","body":" \n"},
- {"author":{"login":"me"},"createdAt":"2026-01-01T00:00:09Z","body":"Too late."}]}
-JSON
-check "answers in order, only the exact quoted question dropped, the human's words untouched, time limits" '(. "$KIT_SRC/lib/common.sh"; ALLOWED_AUTHORS=me; ME=me; A="$(issue_answers "$W/q.json" R1 2099-01-01T00:00:00Z 2026-01-01T00:00:08Z)"
-  jq -e "map(.kind) == [\"question\", \"answer\", \"answer\", \"answer\", \"answer\"] and .[0].body == \"Comma?\n\n- yes\" and (.[2].body | startswith(\"> - yes\")) and .[3].body == \"Same second, second.\"" <<<"$A" >/dev/null && answers_md <<<"$A" | grep -Fxq "  Yes: \"{{TITLE}}\" \`id\` \$(id)" && [ "$(issue_answers "$W/q.json" "" 2099-01-01T00:00:00Z)" = "[]" ])'
 
 echo "== answers: a resume that cannot go on is refused, and says so"
 setup; run ask
