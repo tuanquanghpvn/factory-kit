@@ -3,7 +3,7 @@ name: init
 description: Sets this repository up for the factory on this machine - tools, registration, labels, the team's shared config, green gates, read-only access to Sentry, logs or metrics, and Codex as a reviewer. Safe to run again. Use when the human types /factory:init, when a factory command says the repository is not set up, when the gates are MISCONFIGURED, or when the human wants the factory to read Sentry, logs or metrics.
 argument-hint: "[tools]"
 disable-model-invocation: true
-allowed-tools: Bash(factory-status *) Bash(factory-init *) Bash(factory-gates *) Bash(factory-plan *) Bash(factory-tools show *) Bash(factory-tools check *) Bash(command -v *) Bash(claude --version) Bash(gh auth status) Bash(gh repo view *) Bash(git --version) Bash(git status *) Bash(git diff *) Bash(git check-ignore *) Bash(jq --version) Bash(node --version) Bash(uname *) Read Glob Grep Edit
+allowed-tools: Bash(factory-status *) Bash(factory-init *) Bash(factory-gates *) Bash(factory-plan *) Bash(factory-tools show *) Bash(factory-tools check *) Bash(command -v *) Bash(claude --version) Bash(gh auth status) Bash(gh repo view *) Bash(git --version) Bash(git status *) Bash(git diff *) Bash(git check-ignore *) Bash(node --version) Bash(uname *) Read Glob Grep Edit
 ---
 
 # Factory: init
@@ -32,7 +32,7 @@ straight to it:
 
 ## Steps
 
-1. **Check the machine.** `git --version`, `jq --version`, `node --version`,
+1. **Check the machine.** `git --version`, `node --version` (22.18 or later),
    `claude --version`, `gh auth status`. Anything missing or signed out: say how to fix
    it (macOS: `brew install <name>`; `gh auth login`) and stop until it is fixed.
    Superpowers is a dependency of the factory plugin, so installing the factory installs

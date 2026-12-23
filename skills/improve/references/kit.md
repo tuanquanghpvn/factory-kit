@@ -71,7 +71,7 @@ Old run folders keep only `run.json` (`RUN_RETENTION_DAYS`).
 ## 3. Propose
 
 One message, numbered proposals. Each has: **what** (kit file and exact change: `prompts/`,
-`settings/`, `scripts/gates.sh`, `scripts/prove-test.sh`, checks in `lib/run/checks.sh`,
+`settings/`, `scripts/gates.sh`, `scripts/prove-test.sh`, checks in `src/run/checks.ts`,
 `defaults.conf`, skills), **why** (the pattern, the repositories it appears in, run ids and counts),
 **expected effect**, and **how we will know** (which `by_kit` number should move after the
 next version has enough runs). Never propose loosening a safety constraint (protected paths,

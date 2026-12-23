@@ -20,7 +20,7 @@
 - [A code review was read only](#a-code-review-was-read-only)
 - [A code review says the pull request is already being reviewed](#a-code-review-says-the-pull-request-is-already-being-reviewed)
 - [Codex did not take part in a code review](#codex-did-not-take-part-in-a-code-review)
-- [A syntax error on macOS](#a-syntax-error-on-macos)
+- [Node 22.18 or later is required](#node-2218-or-later-is-required)
 
 ## An issue was handed back
 
@@ -301,7 +301,9 @@ not in the repository's. `not installed`: install the Codex CLI and sign in. Any
 else is the last line Codex printed (a usage limit, for one); its whole output is in
 `reviews/<id>/codex.log` in the data folder.
 
-## A syntax error on macOS
+## Node 22.18 or later is required
 
-The scripts are written for bash 3.2, the bash that ships with macOS, but the test suite
-runs on bash 5 (Linux). If you hit a syntax error on a Mac, please report it.
+The factory is written in TypeScript, which Node runs directly since 22.18. `node --version` says
+which one you have; on macOS `brew upgrade node` gets a newer one. The loop runs outside your
+terminal, so with a version manager (nvm, fnm, asdf) make that version the default one, then run
+`/factory:loop start` again.

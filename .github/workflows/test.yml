@@ -46,6 +46,24 @@ jobs:
       - name: End-to-end tests
         run: bash tests/run.sh --shard ${{ matrix.part }}/4 --jobs 2
 
+  types:
+    name: types, and the oldest Node
+    runs-on: ubuntu-latest
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22.18.0   # the oldest that src/boot.cjs accepts
+      - name: Types
+        run: |
+          npm install --no-save --no-package-lock --silent typescript@5.9.3 @types/node@22
+          npx tsc -p .
+      - name: Unit tests and two suites on the oldest Node
+        run: bash tests/run.sh unit features watch
+
   shellcheck:
     name: shellcheck and actionlint
     runs-on: ubuntu-latest
@@ -55,7 +73,7 @@ jobs:
         with:
           persist-credentials: false
       - name: shellcheck
-        run: shellcheck -x -S warning bin/* lib/*.sh lib/run/*.sh scripts/*.sh reviewers/*.sh hooks/guard.sh tests/*.sh tests/suites/*.sh tests/fake/* tests/evals/run.sh tests/evals/claude
+        run: shellcheck -x -S warning bin/factory scripts/*.sh reviewers/*.sh hooks/guard.sh tests/*.sh tests/suites/*.sh tests/unit/ask tests/fake/* tests/evals/run.sh tests/evals/claude
       - name: actionlint (the workflows, and shellcheck on their scripts)
         run: pipx run --spec actionlint-py==1.7.12.25 actionlint
 

@@ -29,8 +29,7 @@ The [guide](https://tuanquanghpvn.github.io/factory-kit/guide.html) draws all of
 
 ## Quick start
 
-You need macOS or Linux, `git`, `jq`, `node`, `perl`, `gh` (signed in) and Claude Code (signed
-in).
+You need macOS or Linux, `git`, Node 22.18 or later, `gh` (signed in) and Claude Code (signed in).
 
 **1. Install the plugin**, once per machine, in a terminal:
 
