@@ -12,7 +12,9 @@ PASS=0; FAIL=0; LOCKFILE=""
 
 ok()   { printf '  ok    %s\n' "$1"; PASS=$((PASS + 1)); }
 bad()  { printf '  FAIL  %s\n' "$1"; FAIL=$((FAIL + 1)); }
-check() { if eval "$2"; then ok "$1"; else bad "$1"; fi; }
+# Without pipefail: grep -q ends at the first match, and what still writes to it then fails (SIGPIPE).
+# "long text | grep -q x" would fail now and then, and with ! before it pass although x is there.
+check() { local rc; set +o pipefail; eval "$2"; rc=$?; set -o pipefail; if [ "$rc" -eq 0 ]; then ok "$1"; else bad "$1"; fi; }
 # The last command of every suite: without its line, tests/run.sh says the suite did not finish.
 finish() { printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"; [ "$FAIL" -eq 0 ]; }
 # next_second : waits until the clock shows another second, for what must come later than

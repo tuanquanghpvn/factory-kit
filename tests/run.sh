@@ -19,10 +19,10 @@ if [ "${1:-}" = --one ]; then
   OUT="$2"; n="$3"; t="$(date +%s)"
   if [ -e "$OUT/live" ]; then bash "$HERE/suites/$n.sh" 2>&1 | tee "$OUT/$n.log"
   else bash "$HERE/suites/$n.sh" > "$OUT/$n.log" 2>&1; fi
-  until mkdir "$OUT/.print" 2>/dev/null; do sleep 0.1; done
+  until (set -C; : > "$OUT/.print") 2>/dev/null; do sleep 0.1; done   # not mkdir: see tests/fake/gh
   [ -e "$OUT/live" ] || { printf '\n#### %s\n' "$n"; cat "$OUT/$n.log"; }
   printf -- '---- %s: %s s\n' "$n" "$(( $(date +%s) - t ))"
-  rmdir "$OUT/.print"
+  rm -f "$OUT/.print"
   exit 0   # the log says how it went
 fi
 
