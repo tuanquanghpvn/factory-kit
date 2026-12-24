@@ -1,11 +1,10 @@
 // Which issue this run works on, and whether its text and comments may be acted on.
 import fs from 'node:fs';
-import { groupOf, whoIs } from '../lib/alive.ts';
 import { config } from '../lib/config.ts';
-import { utc, writeJson } from '../lib/files.ts';
+import { writeJson } from '../lib/files.ts';
 import { hasLabel, issueEditor, issueNumbers, resolveIssueNumber, viewIssue } from '../lib/github.ts';
 import { die, exit, log } from '../lib/io.ts';
-import { inData, LABEL } from '../lib/kit.ts';
+import { LABEL } from '../lib/kit.ts';
 import { notify } from '../lib/news.ts';
 import { decisionsWaiting, dropEditedComments, resumableReady, savedStateOf } from '../lib/parked.ts';
 import { runnableReadyIssues } from '../lib/queue.ts';
@@ -32,9 +31,6 @@ export async function pick(r: Run, asked: string): Promise<void> {
   const issue = inFlight || runnableReadyIssues()[0] || issueNumbers(LABEL.ready)[0];
   if (!issue) { log(`nothing labeled ${LABEL.ready}`); return endWith(r, 0, 'nothing_to_do', 'none', ''); }
   r.issue = issue;
-  // Visible to factory batch status and factory status while this run works on the issue.
-  r.active = inData('active', `${issue}.json`);
-  writeJson(r.active, { issue, run_id: r.id, run_dir: r.dir, pid: process.pid, who: whoIs(), group: groupOf(), started_at: utc(), dry_run: r.dry });
   readIssue(r);
 }
 

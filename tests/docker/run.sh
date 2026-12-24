@@ -9,8 +9,9 @@ cd "$(dirname "$0")/../.." || exit 1
 [ $# -gt 0 ] || set -- unit loop-watched
 
 P="factory-kit-test-$$"; export FACTORY_IMAGE="$P"
+SECRETS="$(mktemp -d)"
 dc() { docker compose -p "$P" -f docker/compose.yaml -f tests/docker/compose.yaml "$@"; }
-trap 'dc down -v --timeout 5 >/dev/null 2>&1; [ -n "${KEEP_IMAGE:-}" ] || docker image rm "$P" >/dev/null 2>&1' EXIT
+trap 'rm -rf "$SECRETS" "docker/$P.env" ".env.$P"; dc down -v --timeout 5 >/dev/null 2>&1; [ -n "${KEEP_IMAGE:-}" ] || docker image rm "$P" >/dev/null 2>&1' EXIT
 PASS=0; FAIL=0
 check() { if eval "$2"; then echo "  ok    $1"; PASS=$((PASS + 1)); else echo "  FAIL  $1"; FAIL=$((FAIL + 1)); fi; }
 until_so() { local i; for i in $(seq 1 120); do eval "$1" && return 0; sleep 1; done; return 1; }
@@ -20,13 +21,29 @@ state() { docker inspect -f '{{.State.Health.Status}}' "$BOX"; }
 working() { box "jq -e '.pid' /data/hub/repos/me__demo/active/$1.json" >/dev/null 2>&1 && box "ls world/claude/implementer-*.args" >/dev/null 2>&1; }
 
 echo "== docker: the image"
+echo secret > "docker/$P.env"; echo secret > ".env.$P"
 docker build -q -f docker/Dockerfile -t "$P" . >/dev/null || exit 1
 inside() { docker run --rm "$P" "$@"; }
 check "not root, and no token in it" '[ "$(inside id -u)" != 0 ] && ! docker image inspect -f "{{.Config.Env}}" "$P" | grep -Ei "token|api_key" >/dev/null'
+check "no env file of this checkout in it, only the example" '[ "$(inside bash -c "cd /opt/factory-kit && ls -A | grep -c ^.env; ls docker/*.env*" | tr "\n" " ")" = "0 docker/factory.env.example " ]'
+check "the agents cannot write to the kit and the plugins" '[ -z "$(inside find /opt -writable -not -type l)" ] && ! inside bash -c "echo >> /opt/factory-kit/hooks/guard.sh" 2>/dev/null'
+for s in "" "{" "[]"; do
+  check "a settings file with '$s' in the volume: it warns, leaves it, and goes on" 'docker run --rm --entrypoint bash "$P" -c "printf %s \"\$1\" > /data/claude/settings.json; /opt/factory-kit/docker/entrypoint.sh echo went on; printf %s \"\$1\" | cmp - /data/claude/settings.json && echo same" - "$s" 2>&1 | tr "\n" " " | grep "empty or broken.* went on same" >/dev/null'
+done
 check "the plugin, superpowers and the tools are there" 'inside bash -c "command -v git gh claude ps flock tini && cd /tmp && git init -q r && cd r && git remote add origin https://github.com/me/demo.git && factory status --paths | jq -e .superpowers.found" >/dev/null'
 check "Claude Code loads the plugin in the volume config" 'inside claude plugin list | grep "factory@factory-kit" >/dev/null'
 docker run --rm -w /opt/factory-kit "$P" bash tests/run.sh --jobs 2 "$@" > "/tmp/$P.log" 2>&1; RC=$?
 check "in the container: the suites $*" '[ "$RC" -eq 0 ]'; [ "$RC" -eq 0 ] || grep -v "^  ok" "/tmp/$P.log" | tail -n 60; rm -f "/tmp/$P.log"
+
+echo "== docker: tokens as files"
+echo not-a-gh-token > "$SECRETS/gh_token"; echo not-a-claude-token > "$SECRETS/claude_token"; chmod 644 "$SECRETS"/*; chmod 755 "$SECRETS"
+sc() { FACTORY_SECRETS="$SECRETS" docker compose -p "$P-s" -f docker/compose.yaml -f docker/compose.secrets.yaml "$@"; }
+sc up -d >/dev/null 2>&1; BOX="$(sc ps -q factory)"
+loop_has() { sc exec -T factory bash -c 'cat "/proc/$(pgrep -o node)/environ"' | tr '\0' '\n' | grep -x "$1" >/dev/null; }
+shell_has() { sc exec -T factory bash -ic 'env' 2>/dev/null | grep -x "$1" >/dev/null; }
+check "the loop and a shell have them" 'until_so "loop_has CLAUDE_CODE_OAUTH_TOKEN=not-a-claude-token" && loop_has GH_TOKEN=not-a-gh-token && shell_has GH_TOKEN=not-a-gh-token'
+check "docker inspect shows none" '[ -n "$BOX" ] && ! docker inspect "$BOX" | grep not-a- >/dev/null'
+sc down -v --timeout 20 >/dev/null 2>&1
 
 echo "== docker: a container that works"
 dc run --rm -T --no-deps factory bash /opt/factory-kit/tests/docker/world.sh >/dev/null 2>&1
@@ -34,6 +51,7 @@ dc up -d >/dev/null 2>&1; BOX="$(dc ps -q factory)"
 check "it starts the loop by itself, and an agent works" 'until_so "working 1" && label 1 in-progress'
 check "healthy" 'until_so "[ \"\$(state)\" = healthy ]"'
 check "a second container on the same volumes is refused" '! dc run --rm -T --no-deps factory loop > "/tmp/$P.txt" 2>&1 && grep -q "another container works" "/tmp/$P.txt"'; rm -f "/tmp/$P.txt"
+check "whatever it runs, and the first one's work goes on" '! dc run --rm -T --no-deps factory true >/dev/null 2>&1 && working 1 && label 1 in-progress'
 
 PIDS="$(box "jq .pid /data/hub/repos/me__demo/active/1.json; cat /data/hub/repos/me__demo/loop-runner/pid /data/hub/repos/me__demo/batch/worker.lock/pid")"
 docker kill "$BOX" >/dev/null; docker run --rm --volumes-from "$BOX" "$P" bash -c 'touch world/claude/go; rm -rf world/gh/.lock; ls /data/hub/repos/me__demo/active/1.json /data/hub/repos/me__demo/batch/worker.lock/pid' >/dev/null

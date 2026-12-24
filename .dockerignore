@@ -2,7 +2,9 @@
 .git
 .github
 **/node_modules
-docker/factory.env
+**/.env*
+docker/*.env
+docker/secrets
 docs/superpowers
 .superpowers
 .claude/settings.local.json

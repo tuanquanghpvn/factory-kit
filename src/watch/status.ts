@@ -3,9 +3,9 @@ import { config } from '../lib/config.ts';
 import { readJson, utc } from '../lib/files.ts';
 import { out, say } from '../lib/io.ts';
 import { kit } from '../lib/kit.ts';
-import { activeIn, hubRepos, loopsIn, runnerOf, spentLastDay, type HubRepo } from '../lib/loop.ts';
+import { activeIn, goneRepos, hubRepos, loopsIn, runnerOf, spentLastDay, type HubRepo } from '../lib/loop.ts';
 import { inWatch, pausedNow } from './control.ts';
-import { checksStopped } from './health.ts';
+import { checkoutGone, checksStopped } from './health.ts';
 
 /** What a check found in one repository; last-tick.json keeps the latest one of each. */
 export interface Check { key: string; state: string; started?: string[]; at?: string }
@@ -13,10 +13,10 @@ export interface LastCheck { at: string; skipped: string | null; repos: Check[] 
 export const lastCheck = (): LastCheck | null => readJson<LastCheck>(inWatch('last-tick.json'));
 
 const dollars = (limit: string): number | null => (limit === '' ? null : Number(limit));
-function repoStatus(repo: HubRepo) {
+function repoStatus(repo: HubRepo, gone: boolean) {
   const { key, checkout, data } = repo;
   const watched = loopsIn(key);
-  return { key, checkout, watched, runner: runnerOf(data), stopped: watched ? checksStopped(repo) : null, active: activeIn(data) };
+  return { key, checkout, watched, runner: runnerOf(data), stopped: watched ? (gone ? checkoutGone : checksStopped)(repo) : null, active: activeIn(data), gone };
 }
 function watchStatus() {
   const paused = pausedNow();
@@ -26,7 +26,8 @@ function watchStatus() {
     pause_reason: paused?.reason || null,
     budget: { spent_last_24h: spentLastDay(), max_per_day: dollars(config.MAX_COST_PER_DAY), max_per_run: dollars(config.MAX_COST_PER_RUN) },
     max_active: config.WATCH_MAX_ACTIVE,
-    repositories: hubRepos().map(repoStatus),
+    // One that is gone matters only while its loop is on.
+    repositories: [...hubRepos().map((r) => repoStatus(r, false)), ...goneRepos().filter((r) => loopsIn(r.key)).map((r) => repoStatus(r, true))],
     last_check: lastCheck(),
   };
 }
@@ -45,7 +46,7 @@ export function printWatchStatus(asJson: boolean): void {
   for (const r of s.repositories) {
     lines.push(`  ${r.key}  ${r.watched ? 'on' : 'off'}${r.active ? `, ${r.active} running` : ''}`
       + (r.runner ? `, a check every ${r.runner.interval} s (pid ${r.runner.pid}, in ${r.runner.folder})` : ''));
-    if (r.watched && !r.runner) {
+    if (r.watched && !r.runner && !r.gone) {
       lines.push('    NOT RUNNING: nothing makes its checks, the session that did is closed. /factory:loop start there, or factory loop run');
     } else if (r.stopped) lines.push(`    CHECKS STOPPED: ${r.stopped}`);
   }

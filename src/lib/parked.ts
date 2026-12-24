@@ -46,15 +46,14 @@ export function lockAbandoned(lock: string): boolean {
 }
 /** Takes the lock for this process; with TAKEOVER also an abandoned one. Only inside withLock: of
  *  several runs that find the same abandoned lock one gets it, and the others then see a live
- *  process in it. */
-export function claimIssueLock(lock: string, takeOver: boolean): boolean {
+ *  process in it. GROUP: null for a process that starts no agent on the issue. */
+export function claimIssueLock(lock: string, takeOver: boolean, group = groupOf()): boolean {
   try { fs.mkdirSync(lock); } catch {
     if (!takeOver || !lockAbandoned(lock)) return false;
     log(`taking over ${lock} from process ${readText(path.join(lock, 'pid'))?.trim()}, which is gone`);
   }
   try {
     // The group first: with the new pid the old one would be wrong.
-    const group = groupOf();
     if (group) writeAtomic(path.join(lock, 'pgid'), group + '\n');
     else remove(path.join(lock, 'pgid'));
     writePid(path.join(lock, 'pid'));

@@ -2,7 +2,8 @@
 node_modules/
 
 # The tokens of the container (docker/factory.env.example).
-docker/factory.env
+docker/*.env
+docker/secrets/
 
 # Design notes and plans written while working with superpowers, and its scratch folder: local only.
 docs/superpowers/

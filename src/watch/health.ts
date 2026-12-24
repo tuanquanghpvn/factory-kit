@@ -1,13 +1,14 @@
 // Whether the checks of the loop go on where it is on: after each one its runner leaves a beat,
 // <data>/loop-beat ("EPOCH INTERVAL"). Checks that stopped are told once: <data>/loop-stopped holds
-// since when that is known, and "told".
+// "SINCE LAST GAPS": since when that is known, the last look, and how many long gaps lay between looks;
+// then "told".
 import fs from 'node:fs';
 import path from 'node:path';
 import { config } from '../lib/config.ts';
 import { isFile, now, readText, remove, utc, withLock, writeAtomic } from '../lib/files.ts';
 import { say } from '../lib/io.ts';
 import { fcmd, inData } from '../lib/kit.ts';
-import { hubRepos, loopsIn, runnerOf, type HubRepo } from '../lib/loop.ts';
+import { goneRepos, hubRepos, loopsIn, runnerOf, type HubRepo } from '../lib/loop.ts';
 import { notifyFor } from '../lib/news.ts';
 
 export const beat = (interval: number): void => writeAtomic(inData('loop-beat'), `${now()} ${interval}\n`);
@@ -30,8 +31,16 @@ export function checksStopped({ data }: HubRepo): string | null {
 
 export interface Health { repo: HubRepo; stopped: string | null }
 /** Every repository of this machine where the loop is on. */
-export const loopHealth = (): Health[] => hubRepos().filter((r) => loopsIn(r.key)).map((repo) => ({ repo, stopped: checksStopped(repo) }));
+export const loopHealth = (): Health[] => [
+  ...hubRepos().filter((r) => loopsIn(r.key)).map((repo) => ({ repo, stopped: checksStopped(repo) })),
+  ...goneRepos().filter((r) => loopsIn(r.key)).map((repo) => ({ repo, stopped: checkoutGone(repo) })),
+];
+export const checkoutGone = ({ checkout, data }: HubRepo): string =>
+  `its checkout ${checkout} is not there, or cannot be read. Moved: factory init --relink in the new place. Deleted: WATCH=false in ${path.join(data, 'config.conf')}`;
 
+/** Looks come every minute (docker/Dockerfile, loop/all.ts). After a longer gap the machine probably slept, and
+ *  the grace starts again; but only twice, or who looks every five minutes would never be told. */
+const GAP = 180, GAPS = 2;
 /** Tells what stopped, once until the checks go on again; only when a later look still finds it so, as a
  *  machine that wakes up needs a moment. */
 export function tellStopped(all: readonly Health[]): void {
@@ -41,11 +50,14 @@ export function tellStopped(all: readonly Health[]): void {
     if (stopped === null) { if (isFile(file)) remove(file); continue; }
     // Several can look at the same time: one of them tells.
     const tell = withLock(file, () => {
-      const [since = '', told] = (readText(file) ?? '').trim().split(' ');
-      if (!since) { fs.writeFileSync(file, `${now()}\n`); return false; }
-      if (told || now() - Number(since) < grace) return false;
-      fs.writeFileSync(file, `${since} told\n`);
-      return true;
+      const [first, last = 0, gaps = 0, told] = (readText(file) ?? '').trim().split(' ');
+      if (told) return false;
+      const slept = !!first && now() - Number(last) > GAP && Number(gaps) < GAPS;
+      const again = !!first && !slept;
+      const since = again ? Number(first) : now();
+      const tellNow = again && now() - since >= grace;
+      fs.writeFileSync(file, `${since} ${now()} ${Number(gaps) + (slept ? 1 : 0)}${tellNow ? ' told' : ''}\n`);
+      return tellNow;
     });
     if (tell) notifyFor(repo, 'Factory: the loop has stopped', `${stopped}. See: ${fcmd('loop')} status`);
   }

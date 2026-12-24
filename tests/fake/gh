@@ -35,10 +35,12 @@ opts() { # opts NAME args... -> every value of --NAME, one per line
   done
 }
 
-add_label() { # issue label
+add_label() { # issue label. Like GitHub: one that is there already leaves no event.
   save --argjson n "$1" --arg l "$2" --arg a "$ACTOR" --arg t "$NOW" \
-    'map(if .number == $n then .labels = ((.labels | map(select(.name != $l))) + [{name: $l}])
-         | .events = ((.events // []) + [{event: "labeled", label: {name: $l}, actor: {login: $a}, created_at: $t}])
+    '(([.[] | (.events // []) | length] | add) // 0) as $before
+     | map(if .number == $n then ([.labels[].name] | index($l)) as $there
+         | .labels = ((.labels | map(select(.name != $l))) + [{name: $l}])
+         | if $there == null then .events = ((.events // []) + [{id: ($before + 1), event: "labeled", label: {name: $l}, actor: {login: $a}, created_at: $t}]) else . end
          else . end)'
 }
 

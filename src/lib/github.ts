@@ -76,7 +76,7 @@ export function commentEditor(id: string): string | null {
   return node && typeof node === 'object' ? (node.editor?.login ?? '') : null;
 }
 
-interface Labeled { event: string; label?: Named; actor: Login; created_at: string }
+interface Labeled { id?: number; event: string; label?: Named; actor: Login; created_at: string }
 /** The JSON arrays that gh api --paginate prints one after the other, as one. */
 export function pages<T>(args: readonly string[], options: RunOptions = {}): T[] | null {
   const text = gh(['api', ...args, '--paginate'], options);
@@ -101,6 +101,13 @@ export function pages<T>(args: readonly string[], options: RunOptions = {}): T[]
 export function lastLabeled(issue: number | string, label: string): { by: string; at: string } | null {
   const e = (pages<Labeled>([`repos/${repoName()}/issues/${issue}/events`]) ?? exit(1)).filter((x) => x.event === 'labeled' && x.label?.name === label).at(-1);
   return e ? { by: e.actor.login, at: e.created_at } : null;
+}
+
+/** The id of the latest event that added a label, null when there was none, undefined when GitHub
+ *  could not be asked. */
+export function lastLabelEvent(issue: number | string, label: string): number | null | undefined {
+  const events = pages<Labeled>([`repos/{owner}/{repo}/issues/${issue}/events`], quiet);
+  return events ? (events.filter((x) => x.event === 'labeled' && x.label?.name === label).at(-1)?.id ?? null) : undefined;
 }
 
 export const isFactoryBranch = (branch: string): boolean =>

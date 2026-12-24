@@ -7,7 +7,7 @@ services:
     build:
       context: ..
       dockerfile: docker/Dockerfile
-    # The tokens, and who commits. Read at run time, never part of the image.
+    # Who commits, and the tokens unless compose.secrets.yaml gives them. Never part of the image.
     env_file:
       - path: factory.env
         required: false

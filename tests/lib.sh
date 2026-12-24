@@ -106,6 +106,7 @@ EOF
 }
 approve() { # issue [actor]
   next_second
+  gh issue edit "$1" --remove-label factory:ready-to-implement   # who puts it back counts, not who adds what is there
   FAKE_GH_ACTOR="${2:-me}" gh issue edit "$1" --remove-label factory:fix-review --add-label factory:ready-to-implement
 }
 last_run_dir() { ls -td $ST/runs/* | head -n 1; }

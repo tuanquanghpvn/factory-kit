@@ -29,15 +29,19 @@ export function pauseWatch(until: number, reason: string): void {
 }
 
 export interface HubRepo { key: string; checkout: string; data: string }
-/** The repositories set up on this machine. */
-export function hubRepos(): HubRepo[] {
+const registered = (): HubRepo[] => {
   const all = path.join(kit.hub, 'repos');
   return names(all).flatMap((key) => {
     const data = path.join(all, key);
     const checkout = readText(path.join(data, 'checkout'))?.trim();
-    return checkout && fs.existsSync(path.join(checkout, '.git')) ? [{ key, checkout, data }] : [];
+    return checkout ? [{ key, checkout, data }] : [];
   });
-}
+};
+const isThere = ({ checkout }: HubRepo): boolean => fs.existsSync(path.join(checkout, '.git'));
+/** The repositories set up on this machine. */
+export const hubRepos = (): HubRepo[] => registered().filter(isThere);
+/** Those whose checkout was moved or deleted, or cannot be read: nothing can work there. */
+export const goneRepos = (): HubRepo[] => registered().filter((r) => !isThere(r));
 /** Whether the loop is on in that repository, as its config says now. */
 export function loopsIn(key: string): boolean {
   const last = [path.join(kit.hub, 'repos', key, 'config.conf'), path.join(kit.hub, 'config.conf')]

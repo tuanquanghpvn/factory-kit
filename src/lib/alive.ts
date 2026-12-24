@@ -15,12 +15,12 @@ function startOf(pid: number): string {
 /** This boot of the machine. A container shares the boot id of its host and gets new process ids when
  *  it restarts, so the start of its first process belongs to it. '' when it cannot be read. */
 function readBoot(): string {
-  if (process.platform === 'linux') {
-    const id = readText('/proc/sys/kernel/random/boot_id')?.trim();
-    return id ? `${id}/${linuxStart(1)}` : '';
-  }
+  if (process.platform === 'linux') return linuxBoot(readText('/proc/sys/kernel/random/boot_id')?.trim() ?? '', linuxStart(1));
   return capture('/usr/sbin/sysctl', ['-n', 'kern.bootsessionuuid'], { stderr: 'drop' })?.trim() ?? '';
 }
+/** Without the start of the first process, which /proc mounted with hidepid does not show to every user,
+ *  the boot id alone would call another container's boot this one. */
+export const linuxBoot = (id: string, first: string): string => (id && first ? `${id}/${first}` : '');
 let boot: string | null = null;
 const thisBoot = (): string => (boot ??= readBoot());
 

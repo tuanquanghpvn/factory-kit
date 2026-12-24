@@ -34,10 +34,12 @@ export const textOf = (b: Batch, name: string): string => readText(fileOf(b, nam
 
 export const workerFolder = (data = kit.data): string => path.join(data, 'batch', 'worker.lock');
 export const workerPid = (data = kit.data): number | null => runningPid(path.join(workerFolder(data), 'pid'));
-/** <data>/active/N.json, which a run writes when it takes issue N: its process with who it is (alive.ts)
- *  and its group. Older versions wrote neither of those two. */
+/** <data>/active/N.json, which a run writes once it holds the lock of issue N: its process with who it is
+ *  (alive.ts), its group, and with `claim` the event on GitHub by which it took the issue. Older versions
+ *  wrote none of those three. */
 export interface Active {
   issue: number; pid: number; who?: string; group?: number | null; run_id: string; run_dir: string; started_at: string; dry_run?: boolean;
+  claim?: number;
 }
 /** A run works on issue N, from a batch or started by hand. */
 export function isActive(n: number): boolean {

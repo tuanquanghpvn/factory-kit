@@ -243,12 +243,15 @@ Claude usage limit). It runs only in a session or terminal that you keep open, o
 
 [The container](linux-docker.md#in-a-container) adds a border that the tool rules are not: an agent
 reaches the container and its four volumes, not your home folder, your keychain or the Docker socket.
-It runs without root and cannot gain rights. The border has gaps to know:
+It runs without root and cannot gain rights, and the kit with its guard and checks belongs to root. The border has gaps to know:
 
-- **The tokens are inside.** They come at run time and are not in the image, but every process in the
+- **The tokens are inside.** They come at run time and are not in the image, and as
+  [files](linux-docker.md#in-a-container) `docker inspect` does not show them. But every process in the
   container can read `GH_TOKEN` and Claude's token, agents included. Use a fine-grained token for only
   the repositories that it builds, and protect their main branch.
   For [auto mode](#auto-mode) these are credentials that matter: the container alone does not make it safe.
+- **Claude's config and the hub can be written** by an agent, as on any machine: they are in volumes that
+  the same user needs.
 - **The network is open,** so what an agent can read it could also send.
 - **All repositories share the container.** An agent of one can read the checkout of another. For
   repositories that must not see each other, start a second project (`docker compose -p other ...`) with

@@ -35,7 +35,7 @@ The repository is the plugin, and its own marketplace.
 | `reviewers/` | The reviewer `codex`, and the format of a reviewer's result |
 | `skills/` | The `/factory:*` commands: a short `SKILL.md`, and the files it reads when needed in `references/` |
 | `tests/` | `run.sh`, one file per subject in `suites/`, unit tests of `src/lib/` in `unit/`, stand-ins for `gh`, `claude` and `codex` in `fake/` |
-| `docker/` | The image of the factory, and its compose file. `tests/docker/run.sh` builds it and kills it at work |
+| `docker/` | The image of the factory, and its compose files. `tests/docker/run.sh` builds it and kills it at work |
 | `docs/` | `guide.html`, published as the [online guide](https://tuanquanghpvn.github.io/factory-kit/guide.html), and the pages to look things up |
 
 Nothing is ever written inside the plugin, since an update replaces it. Data goes to the

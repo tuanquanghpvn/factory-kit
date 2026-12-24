@@ -4,9 +4,10 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { allGone, groupOf, runningPid, stillRuns, whoIs, writePid } from '../../src/lib/alive.ts';
+import { allGone, groupOf, linuxBoot, runningPid, stillRuns, whoIs, writePid } from '../../src/lib/alive.ts';
 import { claimFolder } from '../../src/lib/loop.ts';
 import { claimIssueLock, lockAbandoned } from '../../src/lib/parked.ts';
+import { pidRunning } from '../../src/lib/proc.ts';
 
 const me = process.pid;
 const [boot = '', start = ''] = whoIs().split(' ');
@@ -72,3 +73,30 @@ test('a folder with a pid too: worker, loop, check', () => {
   write(path.join(dir, 'pid.who'), `${me} ${otherBoot}\n`);
   assert.ok(claimFolder(dir));
 });
+test('a lock without a group, as the loop takes it: its process alone counts', () => {
+  const lock = inWorld('loop.lock');
+  assert.ok(claimIssueLock(lock, false, null));
+  assert.equal(lockAbandoned(lock), false);
+  write(path.join(lock, 'pid'), `${gone}\n`);
+  assert.equal(lockAbandoned(lock), true);
+});
+
+test('a boot is known only with the start of its first process', () => {
+  assert.equal(linuxBoot('id', '42'), 'id/42');
+  assert.equal(linuxBoot('id', ''), '');   // /proc with hidepid
+  assert.equal(linuxBoot('', '42'), '');
+});
+for (const [name, script] of [['no ps', null], ['a ps that knows no -p', '#!/bin/sh\necho "ps: unknown option" >&2; exit 1\n']] as const) {
+  test(`${name}: a process that lives still holds its lock`, () => {
+    const dir = inWorld(name);
+    const before = process.env['PATH'];
+    write(path.join(dir, 'ps'), script ?? '');   // not executable: not there
+    if (script) fs.chmodSync(path.join(dir, 'ps'), 0o755);
+    process.env['PATH'] = dir;
+    try {
+      assert.equal(pidRunning(me), true);
+      assert.equal(pidRunning(gone), false);
+      assert.ok(claimFolder(path.join(dir, 'lock')) && !claimFolder(path.join(dir, 'lock')));
+    } finally { process.env['PATH'] = before; }
+  });
+}

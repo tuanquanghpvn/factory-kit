@@ -21,8 +21,8 @@ export async function end(r: Run, result: number): Promise<number> {
   if (code !== 0) await step(() => tidyUp(r, code, stopped));
   // Stopped before the claim: nothing was written to GitHub, the issue is still ready.
   if (stopped) await step(() => outcome(r, 'stopped', 'stopped_by_user', 'stopped before the issue was claimed; it is still ready'));
-  if (r.lock) await step(() => remove(r.lock));
   if (r.active) await step(() => remove(r.active));
+  if (r.lock) await step(() => remove(r.lock));   // after what only its holder writes
   await step(() => finalize(r, code));
   return code;
 }
