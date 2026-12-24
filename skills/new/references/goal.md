@@ -69,6 +69,12 @@ first, or be written by the factory.
   end-to-end tests or a script that checks the memory or the bundle size. Types, lint and the tests run anyway. Ask:
   "what would make you say no to a faster version?" What no command can check goes in the brief: the verifier reads it.
 
+**What these commands run is locked too.** The command finds the files of the repository that `--measure` and
+`--must-pass` name, also behind a script of `package.json`, and locks them. It cannot see what those files call:
+name that with `--check-file <path>` (a module, a `Makefile`, a config), and act on every warning that it prints. When
+a command names the product itself, such as `node src/cli.js --check`, add `--unlock <path>`, or no attempt may
+change it. Tell the human which files are locked, and which you unlocked and why.
+
 ## 4. Limits
 
 - **`--max-cost`** in US dollars, always the human's own figure: once the goal has cost that much, no attempt
@@ -97,7 +103,7 @@ Wait for the human's approval. Then:
 ```bash
 factory-goal --brief <docs.goals>/<file>.md --title "<title>" \
   --metric "<what, unit>" --measure "<command>" --measure-file <path> [--measure-file <path> ...] [--to-write] \
-  --better lower --target 10x [--samples 5] [--noise 5%] [--must-pass "<command>" ...] \
+  --better lower --target 10x [--samples 5] [--noise 5%] [--must-pass "<command>" ...] [--check-file <path> ...] [--unlock <path> ...] \
   --max-cost <USD> [--max-stalled 5] [--max-lines N] --overview "$(cat <<'OVERVIEW'
 <overview>
 OVERVIEW

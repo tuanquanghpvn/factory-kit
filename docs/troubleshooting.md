@@ -58,8 +58,8 @@ comment on the issue (where one is needed) and then `factory:ready-to-implement`
 | `not_approved` | [The factory's own account](running.md#a-github-account-for-the-factory), or a [routine](running.md#routines-looking-for-work), wrote the issue, and no person approved its title and text as they are now, or one took the approval back: read it on GitHub, then put `factory:ready-to-implement` on it |
 | `goal_no_gain` | No attempt at the [goal](running.md#goals) made the number better; the comment lists them. Put the label back for as many attempts again, best with an idea in a comment, or close the issue |
 | `goal_met_already`, `goal_too_noisy`, `goal_target_unclear` | Found with the first measurement, before any attempt: the target is reached already, lies within the noise, or is a factor of 0. Create the goal again with another target, more samples or a quieter measurement |
-| `goal_not_measurable` | The command of the goal failed, gave no number, or its checkout could not be set up; the comment has the output. Correct the cause on this machine or on the base branch, then put the label back |
-| `goal_check_fails` | A command that must pass for every attempt fails already. Make it pass on the base branch, release and run again |
+| `goal_not_measurable` | The command of the goal failed, gave no number, or its checkout could not be set up; the comment has the output. When the cause is on this machine, correct it and put the label back. When it needs a change on the base branch, `factory release N --to ready` after it: the saved work stays on the state it began with |
+| `goal_check_fails` | A command that must pass for every attempt fails already. Make it pass on the base branch, then `factory release N --to ready`: the label alone would check the old state again |
 | `rounds_exhausted` with `goal_lost` or `goal_broken` | What a reviewer, the verifier or you asked for costs the whole gain, or breaks what must pass. Continue with guidance on which of them matters more |
 | `goal_not_restored` | An attempt could not be taken back. Look at the worktree, or release and start over |
 | `hash_mismatch` | The issue was edited after approval: create it again with `/factory:new` |
@@ -69,7 +69,7 @@ comment on the issue (where one is needed) and then `factory:ready-to-implement`
 | `proposal_without_spec` | The proposal of a feature or a goal has no approved spec, or no target and measurement: `/factory:new N` settles that with you |
 | `budget_exceeded` | The run cost more than `MAX_COST_PER_RUN`. Look at the log for a loop (the same failure round after round), then continue, with guidance if it was one: the next run has its own budget. Or raise the limit, or split the issue |
 | `usage_limit` | A bug's run hit Claude's usage limit: continue after the reset (a feature or a goal goes back to the queue by itself, and continues) |
-| `verifier_changed_branch`, `check:prove_restore_failed` | The worktree cannot be trusted, so nothing was saved: release and run again |
+| `verifier_changed_branch`, `check:prove_restore_failed` | The worktree cannot be trusted, or a goal's branch is not at the commit that was measured. Nothing was saved or pushed: release and run again |
 | `branch_moved` | Someone pushed to the PR while the factory revised it. Release (the PR is kept) and put `factory:changes-requested` back |
 
 ## Run it again

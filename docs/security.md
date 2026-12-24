@@ -143,8 +143,11 @@ affected: nothing is ever pushed to it.
   their comments reach the fixer. The measurement that the factory writes for a goal needs the same, whatever
   `BUG_FIX_REVIEW` says.
 - **A goal's number is the runner's.** It measures each attempt in a checkout that no agent works in, with the
-  measuring files as you approved them, and never uses a number that an agent reports. The measured code itself runs on
-  this machine, like your tests: code written to fool the measurement is for the verifier, and you, to find.
+  locked files put back as you approved them before every command, and never uses a number that an agent reports. What
+  a session left running is ended first, as far as it can be found, and the pull request gets exactly the commit that was
+  measured. The limits: only files that the goal names or that its commands name are locked (`--check-file` for
+  more), and the measured code itself runs on this machine, like your tests, with your rights. An attempt that recognises
+  the measurement is not found by any of this: that is for the verifier, and you.
 - **Only `ALLOWED_AUTHORS` can answer.** When the factory hands an issue back with a
   question, only their comments on it count as answers, for the agent and for the verifier.
   An answer is binding on what it answers, also over the approved spec, so it has the same

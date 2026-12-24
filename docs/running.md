@@ -304,17 +304,25 @@ noticing". `/factory:new` settles with you, in one issue (`factory:goal`) that y
 | Target | A number, or a factor such as `10x` of the first measurement; lower or higher is better |
 | Noise | How many samples (5, their median counts) and which difference counts as none (5%, or how far the samples lie apart, when that is more) |
 | What must not get worse | Commands that must pass for every attempt that stays, beside the gates |
+| Locked | What measures, and the files that these commands name. What those files call in turn is not found: name it with `--check-file`. `--unlock` frees a file that a command names and that is the product itself |
 | Limits | US dollars, attempts one after the other without progress (5), and changed lines of code of the whole pull request (instead of `MAX_CHANGED_LINES`) |
 
 **The runner measures, never the agent.** It checks each commit out in a place of its own, sets it up, runs
-what must not get worse, and takes the samples with the measuring files as you approved them. No agent may change
-these files. The commands run as the gates do: on this machine, without a GitHub sign-in and with `CHECK_TIMEOUT` each.
+what must not get worse, and takes the samples. No agent may change the locked files, and they are put back as you
+approved them before each command and each sample, since these run code of the attempt. A locked folder then holds
+what you approved and nothing else: let the setup write elsewhere, or lock the files instead of the folder. An attempt
+may not add or change a script that a `package.json` runs at the install. The commands run as the gates do: on this
+machine, without a GitHub sign-in and with `CHECK_TIMEOUT` each.
 
 **The attempts.** Where the number stands is measured first. Then a fresh session makes one change, and gets
 one more turn when the usual checks find something it can correct. When the change is better beyond the noise, what
 stood before is measured again, so that a machine that was busy a moment ago is not taken for a gain. If it is
 still better, it stays, as one commit with its numbers. Otherwise it is taken back, its patch stays in the folder of the run, and the
 journal that the next session reads says what it was and why it went.
+
+**Before it ends**, the state before any attempt and what stands are measured once more, one right after the other. The
+numbers of the pull request come from this pair, and a factor such as `10x` is one of its first number. When the target is
+not reached after all, the attempts go on.
 
 **It ends** at the target, at the cost limit, or after so many attempts without progress. You get one draft pull
 request that says what was reached, what more would take, and every attempt with its effect; to leave one out, revert its
@@ -336,7 +344,11 @@ as what measures it.
   that is none: code that recognises the measurement, or work moved to where nobody measures. The number is measured again
   after every later change; one that costs all of the gain goes back to the agent.
 - **When you ask for changes**, the number is measured before and after them, and the answer on the pull request
-  shows both. A worse number does not stop your change, a command that must pass does.
+  shows both. The description gets the new number too, and both say when the target is missed now. A worse number does
+  not stop your change, a command that must pass does.
+- **What this cannot stop.** The runner makes sure that the approved files measured the commit you get. It cannot know why
+  that commit is faster: an attempt that recognises the measurement, or does less while it runs, gives a real
+  number that means nothing. Only the verifier and you can find that, so read the change, not only the table.
 - **Several machines.** Attempts are compared on one machine only, the one that began.
 
 ## Asking for changes on a pull request
