@@ -135,7 +135,7 @@ this work continues its workstream; otherwise write a new one with:
 | `spec_refs` | The spec path and heading anchors the issue implements |
 | `depends_on` | For a split, the id of the part before (part 1: `[]`); also any task of an earlier workstream that must be merged first |
 | `non_goals` | What this issue must not do, from the spec's out-of-scope items and the other parts' work ("Excel export (t02)") |
-| `acceptance` | Observable conditions, one per line, each one a reviewer or a test can check. These replace `done_when` unless the human wants a shorter one |
+| `acceptance` | Observable conditions, one per line, each one a reviewer or a test can check. Where a user can see it, write what they do and what they then see ("An empty name shows 'Name is required' and nothing is saved"), not how the code does it: the factory's tester tries each one in the running app. These replace `done_when` unless the human wants a shorter one |
 | `verification` | Commands that only read or test and prove the acceptance, such as the new test file (`npm test -- test/export.test.ts`, `go test ./internal/export/`). The runner runs each one itself after the gates. Nothing that reaches outside the worktree (`gh`, `git push`, `curl`, `sudo`): such steps are done by hand |
 | `risk` | `low`, `medium` or `high` |
 | `scope`, `invariants`, `edge_cases` | Optional, when they help; `scope` is the paths from the size estimate |

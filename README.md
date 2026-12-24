@@ -19,7 +19,8 @@ new to you.
 2. **Claude writes the code**, in its own copy of your project.
 3. **Scripts check it:** types, lint, tests, and whether the new tests really fail without the change.
 4. **Fresh eyes read it:** [reviewers](docs/configuration.md#independent-reviewers) such as Codex if
-   you turned them on, then always a verifier, a Claude session that did not write the change.
+   you turned them on, [a tester](docs/configuration.md#the-tester) that uses the running app if your
+   project says how, then always a verifier, a Claude session that did not write the change.
 5. **You review the draft pull request** and merge it, or ask for changes.
 
 Whatever fails goes back to Claude, at most 3 rounds. When Claude is stuck it asks you, and

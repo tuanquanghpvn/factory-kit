@@ -186,6 +186,23 @@ keeps the first rule, and is weaker on the other two. Know what you take on:
   is told that it changes no rule, and the runner checks the result as strictly as ever. In the
   PR, HTML, images, links and mentions in it do not work.
 
+## The tester
+
+[The tester](configuration.md#the-tester) is off until the base branch has its skill, and:
+
+- **It may read files, and use what you grant in `TESTER_TOOLS`** in the hub: no edits, commits,
+  pushes or web search, whatever you grant. The repository's shared settings cannot give it tools, a
+  model or time. A browser tool can open any address, not only the app's: grant one that is limited to
+  `localhost` where it can be.
+- **It gets no production access:** neither the [read-only tools](configuration.md#read-only-tools)
+  nor their environment. The app is started by the runner, with your rights and your environment, like
+  a gate command: `APP_START_CMD` must never deploy or point to production.
+- **`APP_START_CMD` and the skill are the humans' text.** The runner reads the settings from your
+  checkout and the skill from the base commit, and `.factory/**` and `.claude/**` are protected paths,
+  so a change cannot rewrite how it is tried.
+- **What it leaves in the worktree is thrown away**, and when it moved the branch its result does not
+  count. In the PR, HTML, images, links and mentions in its report do not work.
+
 ## The loop
 
 The loop runs work without anyone at the machine, so it adds nothing that a run does not
@@ -228,6 +245,6 @@ user; `factory loop stop` stops it, `factory loop stop --all` (or
 - Text in issues, comments and logs is treated as data, and the prompts say so, but prompt
   instructions are not a security boundary. The author checks are.
 - Each bug takes at least three Claude sessions (investigate, fix, verify), all on your
-  Claude plan's usage. Reviewers add to that, and `MAX_COST_PER_RUN` does not see what Codex
+  Claude plan's usage. The tester and reviewers add to that, and `MAX_COST_PER_RUN` does not see what Codex
   uses, nor a Claude reviewer stopped at its time limit. Background sessions in parallel use
   the plan proportionally faster.

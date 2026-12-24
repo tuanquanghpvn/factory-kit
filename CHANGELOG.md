@@ -4,6 +4,18 @@ All notable changes, newest first. Versions follow [semver](https://semver.org/)
 version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 `factory--v<version>`.
 
+## Unreleased
+
+### Added
+
+- **The tester** uses the running app before the verifier: a fresh Claude session tries each acceptance
+  criterion as a person would, and what fails goes back to the agent with the steps to see it again.
+  It is on once your base branch has `.claude/skills/verify/SKILL.md`; `APP_START_CMD` and
+  `APP_READY_CMD` say how the app starts, and `TESTER_TOOLS` in the hub what the tester may use.
+  `/factory:init` drafts all three. Without the skill nothing changes. ([The tester](docs/configuration.md#the-tester))
+- `factory app` starts your app the way the tester does, and stops it again.
+- `bash tests/evals/run.sh --role tester` measures the tester with planted defects.
+
 ## 8.0.0 - 2026-12-24
 
 ### Breaking

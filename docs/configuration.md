@@ -9,6 +9,7 @@ Every setting, where the factory keeps its data, and how to fit it to one projec
 - [Languages](#languages)
 - [Independent reviewers](#independent-reviewers)
 - [A reviewer of your own](#a-reviewer-of-your-own)
+- [The tester](#the-tester)
 - [Read-only tools](#read-only-tools)
 - [Where everything lives](#where-everything-lives)
 - [What reaches GitHub](#what-reaches-github)
@@ -55,6 +56,12 @@ for machine settings such as `WORKTREE_ROOT`, in `~/.factory-hub/config.conf`.
 | `REVIEWER_CODEX_MODEL` | empty | Model for `codex`; empty: Codex's own default, since your Codex settings are not read |
 | `REVIEWER_CODEX_EFFORT` | `high` | How much `codex` thinks, also in a code review: `low`, `medium`, `high`, `xhigh` or what your model knows. Lower is faster and cheaper, and overlooks more. Empty: the model's own default |
 | `REVIEWER_CLAUDE_MODEL` | empty | Model for `claude`; empty: as `VERIFY_MODEL` |
+| `TESTER` | `auto` | [The tester](#the-tester), a session that uses the running app before the verifier. `auto`: on when the base commit has `.claude/skills/verify/SKILL.md`; `off`: never |
+| `APP_START_CMD` / `APP_READY_CMD` | empty | How the tester's app starts, in the foreground and on `$PORT`, and a command that gives 0 once it is ready. Without the second: ready once something listens on that port. Never a deploy |
+| `APP_READY_TIMEOUT` | 120 | Seconds until the app must be ready |
+| `TESTER_MODEL` / `TESTER_EFFORT` | empty | For the tester; empty: as `VERIFY_MODEL` and `VERIFY_EFFORT` |
+| `TESTER_TIMEOUT` | 1800 | Seconds the tester's session may take; then it is stopped, and what it was to try counts as not checked |
+| `TESTER_TOOLS` | empty | What the tester may use besides reading files: Claude Code permission rules, separated by spaces, such as `"Bash(curl:*) mcp__playwright"`. Never edits or web search. Only in the hub, like every row about the tester but the two commands |
 | `CLAUDE_PREFLIGHT` / `CLAUDE_PREFLIGHT_MODEL` | `true` / `haiku` | A tiny `claude -p` call before claiming, so a sign-in or limit problem never leaves an issue stuck |
 | `SUPERPOWERS_SCRIPT_DIRS` | empty (from the installed superpowers) | Folders of superpowers helper scripts, to override the ones found |
 | `RUN_RETENTION_DAYS` | 90 | After this, a run folder keeps only `run.json` |
@@ -96,10 +103,10 @@ machine:
 `MAX_DELETED_LINES`, `GENERATED_GLOBS`, `MAX_ROUNDS`, `PROTECTED_GLOBS`, `CHECK_GLOBS`, `TEST_FILE_REGEX`,
 `TEST_FILES_CMD`, `REQUIRED_FAST`, `REQUIRED_FULL`, `GATE_CMD_TYPES`, `GATE_CMD_LINT`,
 `GATE_CMD_TEST`, `GATE_CMD_BUILD`, `BASELINE_GATES`, `SETUP_CMD`, `CHECK_TIMEOUT`, `SPEC_IN_PR`,
-`CONTRACT_GLOBS`, `STACKING`.
+`CONTRACT_GLOBS`, `STACKING`, `APP_START_CMD`, `APP_READY_CMD`.
 
 Any other key is ignored with a note: who may queue work (`ALLOWED_AUTHORS`), whose review
-comments count, tools, reviewers, budgets, models and the loop stay in each person's hub, so a
+comments count, tools, reviewers, what the tester may do, budgets, models and the loop stay in each person's hub, so a
 commit to the repository cannot widen what the factory trusts. `PROTECTED_GLOBS` there
 **adds** paths to the kit's protected list; it cannot remove one. The agents never change
 `.factory/**` (a protected path): a person does, in a normal pull request. The file is read
@@ -222,6 +229,47 @@ findings count.
 - At the time limit, and when it ends, what it started is stopped too, except a process that
   made a session of its own (`setsid`): end such a one yourself.
 
+## The tester
+
+Tests show that the code does what its author thought of. The tester uses the app as a person would:
+after green checks and the reviewers, before the verifier, a fresh Claude session tries every
+acceptance criterion in the running app. It is off until your base branch has the skill
+`.claude/skills/verify/SKILL.md`, which says how to use the app, which test data there is and what
+never to do. `/factory:init` drafts it with you, and the start command in `.factory/config.conf`:
+
+```bash
+APP_START_CMD='npm run dev'                                # stays in the foreground, listens on $PORT
+APP_READY_CMD='curl -fsS "http://localhost:$PORT/health"'  # optional
+```
+
+In the hub, on each machine that builds, you say what the tester may use:
+
+```bash
+TESTER_TOOLS="Bash(curl:*) mcp__playwright"
+```
+
+- **The runner starts the app** with the change in it, on a free port of its own (`PORT`, also
+  `FACTORY_APP_PORT`), and always stops it with everything it started, also when the run is stopped
+  or killed. Runs side by side do not meet, as long as the app listens on `$PORT` and shares no other
+  port or database. When it needs a second port or a database of its own, derive them from `$PORT`
+  in a script that starts it.
+- **No start command** (a command-line tool, a library, serverless handlers): the tester only follows
+  the skill.
+- **What is right comes from the approved spec and criteria**, never from the code. For each criterion
+  it reports `pass`, `fail` with the steps to see it again, or `could_not_check` with the reason.
+- **Only a `fail` goes back to the agent**, and uses one of `MAX_ROUNDS`. The next try is a fresh
+  session and tries everything again. `could_not_check` never blocks; neither does a tester that
+  fails, or takes too long.
+- **An app that does not start** is a `fail` only when it does start on the base commit.
+- **It looks again when the code changed** after it, for example because the verifier rejected it. The
+  verifier gets its report, and the PR has it as **Tried in the running app**. Screenshots stay in
+  `runs/<run-id>/tester/<n>/`, with what the app printed.
+- **It costs** one more call per try, which counts in `MAX_COST_PER_RUN`.
+
+`factory app` starts the app of your checkout the same way, waits until it is ready and stops it;
+`factory app -- COMMAND` runs a command in between, with its `PORT`. What the tester may do is in
+[security](security.md#the-tester).
+
 ## Read-only tools
 
 Finding a cause often means looking at production: Sentry, CloudWatch Logs, metrics. You grant
@@ -323,6 +371,7 @@ prompts/feature-implement.md    # conventions for the implementer
 prompts/bug-investigate.md      # this repository's debugging hints
 prompts/verify-bug.md           # extra review criteria for bugs
 prompts/review-change.md        # what independent reviewers are told
+prompts/try-app.md              # what the tester is told
 prompts/partials/hard-rules.md  # a part that several prompts share
 reviewers/codex.sh              # another way to call Codex as reviewer
 settings/implementer.json       # a wider allowlist, e.g. Bash(make:*)
