@@ -8,6 +8,14 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 
 ### Added
 
+- **Projects:** `/factory:new` also takes only an idea, or a whole system, with or without a repository. You approve one
+  document with the product, the architecture and milestones, and then the issues of each milestone once the one before is
+  merged. The desk asks whether to go on or to change the plan, and says when reality differs from it. Everything is read from
+  GitHub, and creating is safe to repeat (`factory:project`, `factory project`, `factory feature --project N`;
+  [running](docs/running.md#projects-from-an-idea-to-milestones)).
+- **What was too hard is kept:** issues given up with `rounds_exhausted` or `goal_no_gain` get the label `factory:too-hard`.
+  `factory status --too-hard` lists them with the model that gave up, and the loop suggests them once after the model changed
+  ([running](docs/running.md#what-was-too-hard)).
 - **Goals**, a third kind of work next to features and bugs: you set a number and its target ("make loading 10 times
   faster without users noticing"), and the factory finds the way. `/factory:new` settles the measurement, what must not
   get worse, and the limits for cost, attempts and size (`factory:goal`, `factory-goal`). The runner measures every
