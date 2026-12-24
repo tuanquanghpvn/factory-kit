@@ -318,6 +318,10 @@ TESTER_TOOLS="Bash(curl:*) mcp__playwright"
   `runs/<run-id>/tester/<n>/`, with what the app printed ([pictures](#pictures)).
 - **It costs** one more call per try, which counts in `MAX_COST_PER_RUN`.
 
+`factory app` starts the app of your checkout the same way, waits until it is ready and stops it;
+`factory app -- COMMAND` runs a command in between, with its `PORT`. What the tester may do is in
+[security](security.md#the-tester).
+
 ### Pictures
 
 A picture is made only where it says something faster than words, and each one has the words next to it.
@@ -345,10 +349,6 @@ change, and not in a clone. When that does not work, the pull request opens with
 
 "Explain PR 57", or `/factory:explain 57`, makes [a page](running.md#a-page-that-explains-a-pull-request) from all of this
 on your machine, and publishes nothing.
-
-`factory app` starts the app of your checkout the same way, waits until it is ready and stops it;
-`factory app -- COMMAND` runs a command in between, with its `PORT`. What the tester may do is in
-[security](security.md#the-tester).
 
 ## Read-only tools
 
