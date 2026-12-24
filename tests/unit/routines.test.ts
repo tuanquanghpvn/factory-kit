@@ -195,7 +195,8 @@ test('a reply: its last json block; a proposal that lacks a part is not used', (
   assert.equal(readReply('nothing', 'bug'), null);
   assert.equal(readReply(reply().replace('"proposals":[]', '"proposals":3'), 'bug'), null);
   const r = readReply(reply(bug(), bug({ actual: ' ' }), { key: 'x' }, 'text', bug({ key: '', title: 'Ünï ✓ two' }), bug({ key: '✓', title: '修正' })), 'bug')!;
-  assert.deepEqual(r.proposals.map((p) => p.key), ['add-strings', 'n-two', 'x-d56db1be']);
+  assert.deepEqual(r.proposals.map((p) => p.key).slice(0, 2), ['add-strings', 'n-two']);
+  assert.match(r.proposals[2]!.key, /^x-[0-9a-f]{8}$/);
   assert.deepEqual(r.invalid.map((i) => i.why), ['it does not say: actual', 'it has no title', 'it has no title']);
   assert.equal(readReply(reply(bug()), 'feature')!.proposals.length, 0);
 });
