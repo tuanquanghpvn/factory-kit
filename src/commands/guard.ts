@@ -7,6 +7,7 @@
 // branch protection is the merge boundary.
 import fs from 'node:fs';
 import { parseJson } from '../lib/files.ts';
+import { runsDenied } from '../lib/denied.ts';
 import { err, exit } from '../lib/io.ts';
 
 interface ToolCall { tool_name?: string; tool_input?: { command?: unknown; file_path?: unknown; notebook_path?: unknown } }
@@ -27,12 +28,16 @@ const starts = (command: string, what: string): boolean => {
   return command.split('\n').some((l) => re.test(l));
 };
 
+const listed = (name: string): string[] => (process.env[name] ?? '').split('\n').filter(Boolean);
+
 function checkCommand(command: string): void {
   if (starts(command, 'git\\s+push')) block('git push is done by the runner, not the agent');
   if (starts(command, 'gh\\s')) block('GitHub access is done by the runner, not the agent');
   if (starts(command, 'git\\s+(merge|rebase|worktree|switch|checkout\\s+-[bB])')) block('stay on the claimed branch; no merge, rebase, worktree or branch switching');
   if (starts(command, 'git\\s+branch\\s+-[dDmMf]')) block('branch deletion or renaming');
   if (command.includes('--no-verify')) block("--no-verify skips the repository's own hooks");
+  const denied = runsDenied(command, listed('FACTORY_DENIED_COMMANDS'));   // only set in auto mode
+  if (denied) block(`'${denied}' is denied, also when it is run by its path, by another program or in a shell`);
   if (starts(command, 'rm\\s') && command.includes('..')) block("rm with '..' in the command");
   if (readOnly && starts(command, 'git\\s+(add|commit|reset|checkout|restore|stash|clean|rm|mv|apply|am|cherry-pick|revert|tag)')) {
     block('the verifier reads and runs; it never changes the branch');
@@ -59,7 +64,7 @@ async function checkEdit(target: string): Promise<void> {
   const [{ config, isTestFile, loadConfig, protectedMatch }, { isCheckFile }, { gitOk }] =
     await Promise.all([import('../lib/config.ts'), import('../lib/checks.ts'), import('../lib/proc.ts')]);
   loadConfig();
-  const listed = (name: string): boolean => (process.env[name] ?? '').split('\n').includes(file);
+  const isListed = (name: string): boolean => listed(name).includes(file);
   const existing = (): boolean => gitOk(['cat-file', '-e', `${base}:${file}`], worktree);
   const context = process.env['FACTORY_CONTEXT_DIR'] || '.factory-context';
 
@@ -70,14 +75,14 @@ async function checkEdit(target: string): Promise<void> {
     if (!isTestFile(file)) block(`investigation stage: only new test files, ${context}/rootcause.md and ${context}/scratch/ may be written; the fix comes later`);
   }
   if (file.startsWith(`${context}/`)) block(`${file} is approved input (spec, plan, bug report, root cause); it is read-only`);
-  if (listed('FACTORY_LOCKED_FILES')) block(`${file} is a locked regression test: it must pass unchanged after the fix`);
+  if (isListed('FACTORY_LOCKED_FILES')) block(`${file} is a locked regression test: it must pass unchanged after the fix`);
   const glob = protectedMatch(file);
   if (glob) block(`${file} is protected (${glob}); this needs a human`);
-  if (isCheckFile(file) && !listed('FACTORY_TEST_CHANGES') && existing()) {
+  if (isCheckFile(file) && !isListed('FACTORY_TEST_CHANGES') && existing()) {
     block(`${file} decides the checks this work must pass; make the code pass them as they are`);
   }
   // The approved issue may list existing tests that this change may edit.
-  const allowed = (role === 'implementer' || role === 'fixer') && listed('FACTORY_TEST_CHANGES');
+  const allowed = (role === 'implementer' || role === 'fixer') && isListed('FACTORY_TEST_CHANGES');
   if (config.TESTS_ARE_LOAD_BEARING && isTestFile(file) && !allowed && existing()) {
     block(`${file} is an existing test file; add a new test file instead`);
   }
@@ -91,6 +96,8 @@ export default async function guard(): Promise<void> {
   for await (const part of process.stdin.setEncoding('utf8')) text += part;
   const call = parseJson<ToolCall>(text) ?? block('the tool call could not be read');
   const input = call.tool_input;
+  // Only in auto mode the hook is asked about these. Elsewhere, what is not granted is not allowed.
+  if (call.tool_name?.startsWith('mcp__') && !listed('FACTORY_GRANTED_MCP').includes(call.tool_name)) block(`${call.tool_name} was not granted (factory tools add-mcp)`);
   switch (call.tool_name) {
     case 'Bash': checkCommand(textOf(input?.command)); break;
     case 'Edit': case 'Write': case 'MultiEdit': case 'NotebookEdit':

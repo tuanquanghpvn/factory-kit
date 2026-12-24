@@ -10,6 +10,7 @@ import { agentMcp } from '../lib/mcp.ts';
 import { claudeDir, superpowersScriptDirs } from '../lib/superpowers.ts';
 import { render } from '../lib/text.ts';
 import { toolsConfigured } from '../lib/tools.ts';
+import { autoSettings, isAuto, type Settings } from './auto.ts';
 import { inRun, type Run } from './run.ts';
 import { decidesChecks } from './task.ts';
 
@@ -42,8 +43,6 @@ FACTORY_QUESTION: end
 export const questionNote = (r: Run): string => (r.phase === 'review' ? '' : QUESTION_NOTE);
 
 // ---- settings --------------------------------------------------------------------------
-interface Settings { enabledPlugins?: Record<string, boolean>; permissions?: { allow?: string[] }; [more: string]: unknown }
-
 /** The same base for the implementer, investigator and fixer; the guard narrows each role. The verifier
  *  and Claude as a reviewer only read, with the same settings. Read-only tools go to everyone. */
 export function writeSettings(r: Run): void {
@@ -64,7 +63,7 @@ function writeRole(r: Run, role: 'implementer' | 'verifier', allow: string[]): v
   // still load. "@inline" is a development copy loaded with `claude --plugin-dir`.
   s.enabledPlugins = { ...s.enabledPlugins, 'factory@factory-kit': false, 'factory@inline': false };
   s.permissions = { ...s.permissions, allow: [...s.permissions?.allow ?? [], ...allow] };
-  writeJson(inRun(r, `${role}-settings.json`), s);
+  writeJson(inRun(r, `${role}-settings.json`), role === 'implementer' && isAuto() ? autoSettings(s) : s);
 }
 function superpowersRules(r: Run): { rules: string[]; scripts: number } {
   const scripts = [...new Set(superpowersScriptDirs())].sort().flatMap((dir) => names(dir)
