@@ -4,10 +4,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { allowed, isFactoryAccount } from '../lib/accounts.ts';
 import { parseAgentAnswer } from '../lib/agent-answers.ts';
-import { approvedBy, rootCauseApproved } from '../lib/approval.ts';
+import { approvedBy, askedBy, rootCauseApproved } from '../lib/approval.ts';
 import { config, readEnv } from '../lib/config.ts';
 import { isFile, remove, writeJson } from '../lib/files.ts';
-import { commentOn, ghJson, lastLabeled, pages, repoName, repoVisibility, setLabel, type Comment, type PullRequest } from '../lib/github.ts';
+import { commentOn, ghJson, isLabeled, issueEvents, lastLabeled, pages, repoName, repoVisibility, setLabel, type Comment, type PullRequest } from '../lib/github.ts';
 import { exit, log } from '../lib/io.ts';
 import { branchExists, defaultBaseBranch, kit, LABEL, worktreeFor } from '../lib/kit.ts';
 import { answersFrom, byAgent, handbackAt, issueAnswers, validAnswersRange } from '../lib/parked.ts';
@@ -191,9 +191,12 @@ type ReviewedPr = Pick<PullRequest, 'number' | 'url' | 'body' | 'createdAt' | 'b
 const shaIn = (text: string): string => /^[0-9a-f]*/.exec(text)?.[0] ?? '';
 
 function planReview(r: Run): void {
-  // Asking for changes is a decision: it counts only from someone in ALLOWED_AUTHORS.
-  const by = lastLabeled(r.issue, LABEL.changes)?.by;
-  if (by === undefined || !allowed(by)) {
+  // Asking for changes is a decision: it counts only from someone in ALLOWED_AUTHORS. The factory may have
+  // put the label back since (a usage limit): what a person asked after the last hand-over still stands.
+  const events = issueEvents(r.issue) ?? exit(1);
+  const last = events.findLast((e) => isLabeled(e, LABEL.changes))?.actor?.login ?? '';
+  const by = allowed(last) ? last : askedBy(events.slice(events.findLastIndex((e) => isLabeled(e, LABEL.review)) + 1), LABEL.changes).by || last;
+  if (!allowed(by)) {
     log(`#${r.issue}: ${LABEL.changes} was not applied by someone in ALLOWED_AUTHORS (by '${by || '?'}'). Refusing.`);
     endWith(r, 6, 'refused', 'untrusted_requester', by || 'unknown');
   }
@@ -206,7 +209,7 @@ function planReview(r: Run): void {
   r.pr = pr.url;
   const body = pr.body ?? '';
   readMarker(r, pr);
-  const since = lastLabeled(r.issue, LABEL.review)?.at || pr.createdAt;
+  const since = events.findLast((e) => isLabeled(e, LABEL.review))?.created_at || pr.createdAt;
   const { items, from } = gatherReview(pr, since);
   r.human = { items, from, prBody: body, head: '', markImplBase: shaIn(prMarkerField(body, 'impl_base')), markBaseSha: shaIn(prMarkerField(body, 'base_sha')), answers: new Map() };
   writeJson(inRun(r, 'review-items.json'), items);

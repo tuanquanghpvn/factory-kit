@@ -3,9 +3,9 @@
 // and with their source. Everything is checked before the first write.
 import fs from 'node:fs';
 import path from 'node:path';
-import { allowed, isFactoryAccount, knowAccounts } from '../lib/accounts.ts';
+import { allowed, isFactoryAccount, knowAccounts, signedIn } from '../lib/accounts.ts';
 import { agentAnswerComment, type Source } from '../lib/agent-answers.ts';
-import { distrusted, rootCauseApproved } from '../lib/approval.ts';
+import { distrusted, notApproved, rootCauseApproved } from '../lib/approval.ts';
 import { config, readEnv } from '../lib/config.ts';
 import { tempDir } from '../lib/files.ts';
 import { commentOn, hasLabel, setLabel, viewIssue, type Issue } from '../lib/github.ts';
@@ -22,7 +22,7 @@ import { currentBatch, has, isActive, textOf, workerPid } from './state.ts';
 
 /** AGENT: the source of an answer that the agent of the conversation gives by itself; null for a person's. */
 export interface Answer { text: string; testChanges: string[]; agent: Source | null }
-type Waiting = Pick<Issue, 'comments' | 'body' | 'author'>;
+type Waiting = Pick<Issue, 'comments' | 'title' | 'body' | 'author'>;
 
 /** The options after the issue number. FOLDER: where the command was called. */
 export function parseAnswer(args: string[], folder: string): Answer {
@@ -75,6 +75,9 @@ export async function answer(n: number, { text, testChanges, agent }: Answer): P
   }
   if (testChanges.length) requireAsked(n, issue, file, saved.SAVED_HANDED_BACK_AT || handbackAt(issue, saved.PARKED_RUN));
   const testLines = testLinesOf(n, testChanges, saved.SAVED_IMPL_BASE);
+  // The label approves an issue of the factory's own account: not what this person has not seen.
+  const unseen = agent ? null : notApproved(n);
+  if (unseen) die(`${unseen} Nothing was posted: read the issue on GitHub, answer there in a comment, then put ${LABEL.ready} on it`);
   if (agent) {
     requireAgentMay(n, issue, saved);
     if (countedChanges(words)) die('the text names a test that may change, which only a person can allow: nothing was posted');
@@ -112,7 +115,7 @@ export async function answer(n: number, { text, testChanges, agent }: Answer): P
 
 // ---- checks ----------------------------------------------------------------------------
 function waitingIssue(n: number): Waiting {
-  const issue = viewIssue(n, ['state', 'labels', 'comments', 'body', 'author'], { stderr: 'show' }) ?? die(`could not read #${n} on GitHub`);
+  const issue = viewIssue(n, ['state', 'labels', 'comments', 'title', 'body', 'author'], { stderr: 'show' }) ?? die(`could not read #${n} on GitHub`);
   if (issue.state !== 'OPEN') die(`#${n} is not open on GitHub: nothing was posted`);
   if (!hasLabel(issue, LABEL.needsInfo)) die(`#${n} is not waiting for an answer (it is not labeled ${LABEL.needsInfo}): nothing was posted`);
   return issue;
@@ -124,7 +127,8 @@ function stillEnding(n: number): boolean {
 /** A person's answer counts only from someone in ALLOWED_AUTHORS; that of the agent also from the
  *  factory's own account. */
 function requireCountedAuthor(byAgent: boolean): void {
-  const me = knowAccounts();
+  const me = signedIn();
+  knowAccounts();
   if (allowed(me) || (byAgent && isFactoryAccount(me))) return;
   die(isFactoryAccount(me)
     ? `gh is signed in as '${me}', the factory's own account (FACTORY_ACCOUNT), which decides nothing: the answer would not count. Nothing was posted. A person answers on the issue, or here with gh signed in as themselves`

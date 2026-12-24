@@ -9,7 +9,7 @@ import { inData, LABEL } from '../lib/kit.ts';
 import { notify } from '../lib/news.ts';
 import { decisionsWaiting, dropEditedComments, resumableReady, savedStateOf } from '../lib/parked.ts';
 import { runnableReadyIssues } from '../lib/queue.ts';
-import { refuseIssue } from './handback.ts';
+import { askApproval, refuseIssue } from './handback.ts';
 import { endWith, inRun, outcome, record, step, type Run } from './run.ts';
 
 /** ASKED: the issue the human named, or the factory's pull request for it; '' for the next one. */
@@ -78,7 +78,10 @@ function readIssue(r: Run): void {
   const doubt = distrusted(n, issue);
   // The factory's own issue that waits for an approval says so, and is ready no longer: the label that
   // approves it can then be put on.
-  if (doubt?.category === 'not_approved' && r.phase !== 'review') refuseIssue(r, doubt.why, doubt.category);
+  if (doubt?.category === 'not_approved') {
+    if (r.phase !== 'review') refuseIssue(r, doubt.why, doubt.category);
+    askApproval(r, doubt, issue.comments ?? []);
+  }
   if (doubt) {
     log(`${doubt.why.replace(/\.$/, '')}. Refusing.`);
     endWith(r, 6, 'refused', doubt.category, doubt.by);

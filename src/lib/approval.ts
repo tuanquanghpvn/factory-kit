@@ -1,30 +1,76 @@
 // Whether the text of an issue may be acted on: who wrote it, who edited it last, and for an issue of the
-// factory's own account who approved it.
-import { allowed, isFactoryAccount } from './accounts.ts';
+// factory's own account who approved it. And what the people still ask for with a label.
+import { allowed, isFactoryAccount, knowAccounts } from './accounts.ts';
 import { config } from './config.ts';
-import { issueEdit, timesLabeled, type Issue } from './github.ts';
+import { isLabeled, issueEdit, issueEvents, viewIssue, type Issue, type IssueEvent } from './github.ts';
 import { exit, log } from './io.ts';
 import { LABEL } from './kit.ts';
 
-export interface Distrust { category: 'untrusted_author' | 'untrusted_editor' | 'not_approved'; by: string; why: string }
+/** SINCE: when what is not approved came to be, '' for from the start. */
+export interface Distrust { category: 'untrusted_author' | 'untrusted_editor' | 'not_approved'; by: string; why: string; since: string }
+type Text = Pick<Issue, 'author' | 'title' | 'body'>;
 
-/** Why the text of issue N may not be acted on; null when it may. ISSUE is as it was read before this
- *  is called. The command ends when GitHub cannot be asked. */
-export function distrusted(n: number | string, issue: Pick<Issue, 'author' | 'body'>): Distrust | null {
+/** The factory takes a label off with the one that says it claimed the issue, in one command: GitHub has the
+ *  two within seconds, in either order. */
+const CLAIM_SECONDS = 10;
+const isClaim = (events: readonly IssueEvent[], off: IssueEvent): boolean => events.some((e) => isLabeled(e, LABEL.progress)
+  && e.actor?.login === off.actor?.login && Math.abs(Date.parse(e.created_at) - Date.parse(off.created_at)) <= CLAIM_SECONDS * 1000);
+/** Who in ALLOWED_AUTHORS last put LABEL on after the time AFTER, unless one of them took it off again
+ *  since: that takes back what it said. A claim does not, also when gh is signed in as a person. */
+export function askedBy(events: readonly IssueEvent[], label: string, after = ''): { by: string; tookBack: string } {
+  let [by, tookBack] = ['', ''];
+  for (const e of events) {
+    const who = e.actor?.login ?? '';
+    if (e.label?.name !== label || !allowed(who)) continue;
+    if (e.event === 'labeled' && e.created_at > after) [by, tookBack] = [who, ''];
+    else if (e.event === 'unlabeled' && by && !isClaim(events, e)) [by, tookBack] = ['', e.created_at];
+  }
+  return { by, tookBack };
+}
+
+/** A text: why it cannot be told. */
+function judge(n: number | string, issue: Text): Distrust | null | string {
   const author = issue.author?.login ?? '';
   const own = isFactoryAccount(author);
-  if (!own && !allowed(author)) return { category: 'untrusted_author', by: author, why: `#${n} was written by '${author}', who is not in ALLOWED_AUTHORS` };
-  const edit = issueEdit(n) ?? exit(1);
+  if (!own && !allowed(author)) return { category: 'untrusted_author', by: author, since: '', why: `#${n} was written by '${author}', who is not in ALLOWED_AUTHORS` };
+  const edit = issueEdit(n);
+  if (!edit) return `could not read who edited #${n}`;
   if (edit.by && !allowed(edit.by) && !(own && isFactoryAccount(edit.by))) {
-    return { category: 'untrusted_editor', by: edit.by, why: `#${n} was last edited by '${edit.by}', who is not in ALLOWED_AUTHORS` };
+    return { category: 'untrusted_editor', by: edit.by, since: edit.at, why: `#${n} was last edited by '${edit.by}', who is not in ALLOWED_AUTHORS` };
   }
   if (!own) return null;
-  // Edited since it was read: a label that came after that edit approves another text than this one.
-  if (edit.body !== (issue.body ?? '')) { log(`#${n} was edited while it was read, so nothing was started. Run it again.`); return exit(1); }
-  // GitHub's times are in whole seconds: a label of the same second may be from before the edit.
-  if (timesLabeled(n, LABEL.ready).some((l) => allowed(l.by) && l.at > edit.at)) return null;
-  return { category: 'not_approved', by: author,
-    why: `The factory's own account (\`${author}\`) created this issue, and nobody in \`ALLOWED_AUTHORS\` has put \`${LABEL.ready}\` on it since its text was last written${edit.at && ` (${edit.at})`}. Putting that label on it approves it.` };
+  // Changed since it was read: a label that came after that approves another text than this one.
+  if (edit.body !== (issue.body ?? '') || edit.title !== issue.title) return `#${n} was edited while it was read`;
+  const events = issueEvents(n);
+  if (!events) return `could not read who approved #${n}`;
+  // GitHub's times are in whole seconds: a label of the same second may be from before the change.
+  const changed = [edit.at, ...events.filter((e) => e.event === 'renamed').map((e) => e.created_at)].sort().at(-1) ?? '';
+  const { by, tookBack } = askedBy(events, LABEL.ready, changed);
+  if (by) return null;
+  return { category: 'not_approved', by: author, since: tookBack || changed,
+    why: `The factory's own account (\`${author}\`) created this issue, and what it says now has not been approved: `
+      + (tookBack ? `someone in \`ALLOWED_AUTHORS\` took \`${LABEL.ready}\` off again (${tookBack})`
+        : `nobody in \`ALLOWED_AUTHORS\` has put \`${LABEL.ready}\` on it since its title or text was last written${changed && ` (${changed})`}`)
+      + '. Putting that label on it approves it.' };
+}
+/** Why the text of issue N may not be acted on; null when it may. ISSUE is as it was read before this
+ *  is called. The command ends when that cannot be told. */
+export function distrusted(n: number | string, issue: Text): Distrust | null {
+  const found = judge(n, issue);
+  if (typeof found !== 'string') return found;
+  log(`${found}, so nothing was started. Run it again.`);
+  return exit(1);
+}
+/** Before the factory puts the ready label on for somebody: why that would approve what nobody approved,
+ *  or null. Only an issue of the factory's own account needs the approval; nothing is asked without one. */
+export function notApproved(n: number | string): string | null {
+  if (!config.FACTORY_ACCOUNT) return null;
+  knowAccounts();
+  const issue = viewIssue(n, ['author', 'title', 'body']);
+  if (!issue) return `Could not read #${n}, so whether it is approved is not known.`;
+  if (!isFactoryAccount(issue.author?.login ?? '')) return null;
+  const found = judge(n, issue);
+  return typeof found === 'string' ? `Whether #${n} is approved is not known: ${found}.` : found?.why ?? null;
 }
 
 /** Who approved a root cause, as the state of its fix keeps it. */

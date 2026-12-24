@@ -612,8 +612,13 @@ What changes then:
 - **That account decides nothing**, also when `ALLOWED_AUTHORS` names it: it cannot approve a root
   cause, ask for changes, or answer as a person. Without anyone else in `ALLOWED_AUTHORS` nothing starts.
 - **An issue it creates waits for you.** It is not queued. Put `factory:ready-to-implement` on it: that
-  is the approval, and it holds until the text is edited. Edited later, by the factory or by you, the
-  issue needs the label again: a run says so on the issue and takes the label off.
+  is the approval, and it holds until the title or the text is edited, or until you take the label off
+  again before a run has started. After that the issue needs the label from you again. A run says so on the
+  issue and takes the label off; a review round waits and says so, and starts when you put the label on
+  next to `factory:changes-requested`.
+- **No command approves an edit that you have not seen.** While such an issue is not approved,
+  `factory batch answer` and `factory release` refuse to put the label on, and at a usage limit the issue is
+  handed back instead of queued again. Read it on GitHub, answer there, and put the label on.
 - **Your own words need your own sign-in.** `factory batch answer` and `factory batch review` refuse
   while gh is signed in as the factory. Run them with your account, or answer and label on GitHub.
 - A run that gh does while signed in as you works too. Its log says that the names do not match, and

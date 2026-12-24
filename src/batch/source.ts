@@ -13,6 +13,10 @@ import { git } from '../lib/proc.ts';
 
 const BLOCKS = ['spec', 'plan', 'contract', 'bug'] as const;
 const spaced = (text: string): string => text.replace(/\s+/g, ' ').trim();
+/** Stands where something was left out, so that no quote runs over it. */
+const GAP = '\u0000';
+/** Without HTML comments, which nobody sees on GitHub; one that is never closed hides the rest. */
+const visible = (text: string): string => text.replace(/<!--[\s\S]*?(?:-->|$)/g, GAP);
 
 /** --source "WHERE: QUOTE". */
 export function parseSource(given: string): Source {
@@ -27,7 +31,7 @@ export function parseSource(given: string): Source {
 
 /** Ends the command unless the quote is there. N, ISSUE: the issue that is answered; TRUNK: its branch. */
 export function checkSource({ where, quote }: Source, n: number, issue: Pick<Issue, 'body' | 'comments'>, trunk: string): void {
-  if (!spaced(textAt(where, n, issue, trunk)).includes(quote)) {
+  if (!spaced(visible(textAt(where, n, issue, trunk))).includes(quote)) {
     die(`--source: these words are not in ${where}: ${quote}. Nothing was posted. When the answer is not written anywhere, a person has to give it`);
   }
 }
@@ -45,14 +49,14 @@ function approvedBlock(name: (typeof BLOCKS)[number], body: string): string {
   if (handoffField('content_sha256', handoff) !== contentHash(kind, body)) die('--source: the approved content of the issue changed after it was created. Nothing was posted');
   return block(name, body);
 }
+const QUOTED = /^[\s\0]*(?:(?:[-*+]|\d+[.)])\s+)*>/;   // also in a list
 /** What people in ALLOWED_AUTHORS wrote on an issue, without what they quoted: that can be the factory's
  *  question. READ: the issue when its comments were read, and the edited ones dropped, before. */
 function decisionsOn(n: number, read: { comments: Comment[] } | null): string {
   const issue = read ?? viewIssue(n, ['comments']) ?? die(`--source: could not read #${n}. Nothing was posted`);
   if (!read && dropEditedComments(issue) === null) die(`--source: could not read who edited a comment on #${n}. Nothing was posted`);
-  // Each comment is looked at by itself: a line between two keeps a quote from running over both.
   return issue.comments.filter((c) => allowed(c.author?.login ?? '') && !isFactoryComment(c))
-    .map((c) => (c.body ?? '').split('\n').filter((l) => !/^\s*>/.test(l)).join('\n')).join('\n\u0000\n');
+    .map((c) => visible(c.body ?? '').split('\n').map((l) => (QUOTED.test(l) ? GAP : l)).join('\n')).join(`\n${GAP}\n`);
 }
 /** A principles document as it is on the branch that people merge to, never as an agent left it. */
 function documentAt(file: string, trunk: string): string {

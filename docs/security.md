@@ -125,9 +125,13 @@ affected: nothing is ever pushed to it.
   ([how](running.md#a-github-account-for-the-factory)), that account is never one of `ALLOWED_AUTHORS`,
   also when the list names it: its label approves no root cause and asks for no changes, and its
   comments answer nothing. An issue it wrote runs only when someone in `ALLOWED_AUTHORS` put
-  `factory:ready-to-implement` on it after its body was last edited, by GitHub's times; a label from
-  the same second as the edit does not count. The approval is of the text: who puts the label back
-  later does not matter while the text stays. Without `FACTORY_ACCOUNT` the account that runs is one of
+  `factory:ready-to-implement` on it after its title and body were last edited, by GitHub's times; a label
+  from the same second as the edit does not count. The approval is of the text: who puts the label back
+  later does not matter while the text stays. It ends when someone in `ALLOWED_AUTHORS` takes the label
+  off again before a run claimed the issue (a removal within 10 seconds of `factory:in-progress` by the
+  same account is the claim). Where gh is signed in as a person, the factory looks at this before it puts the
+  label on itself. A request for changes stands the same way, from when the pull request was last handed
+  over. Without `FACTORY_ACCOUNT` the account that runs is one of
   the people, and GitHub cannot tell the factory from you.
 - **What you approved is what runs.** The spec, plan and task contract, or the bug report,
   are pinned by a SHA-256 hash in the issue. Any later edit makes the hash mismatch and the issue is handed
@@ -158,7 +162,7 @@ affected: nothing is ever pushed to it.
   barrier. The comment is on the issue, where you can read it.
 - **An answer of the agent is marked, and decides nothing.** With `AGENT_ANSWERS=sourced` (only in the
   hub, default `off`) the agent of your conversation may answer what is
-  [written already](running.md#answers-by-the-agent). The command checks that the quote is in the source,
+  [written already](running.md#answers-by-the-agent). The command checks that the quote is in the source, in text that people see and in one piece,
   as people approved or merged it: the issue's approved text, a principles document on the base branch,
   or a comment of someone in `ALLOWED_AUTHORS`. The runner takes the answer only with its marker, source and quote,
   from someone in `ALLOWED_AUTHORS` or the factory's account. It never allows a test to change, and

@@ -81,7 +81,7 @@ function saveDiff(id: string, from: string, to: string): { diffStats: string; si
 /** Saves what the human approved in the issue, when it is a factory issue that nobody changed since.
  *  The names of the files. */
 function approvedSpec(id: string, issue: string): string[] {
-  const i = viewIssue(issue, ['number', 'body', 'author']);
+  const i = viewIssue(issue, ['number', 'title', 'body', 'author']);
   const body = i?.body ?? '';
   const author = i?.author?.login ?? '';
   if (!i || !hasBlock('handoff', body) || (isFactoryAccount(author) ? distrusted(issue, i) !== null : !allowed(author))) return [];

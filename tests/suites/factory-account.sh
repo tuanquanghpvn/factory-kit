@@ -4,15 +4,6 @@
 # shellcheck source=../lib.sh
 . "$(dirname "$0")/../lib.sh"
 
-# The factory runs as robot; me is the person who decides.
-robot() { setup; printf 'FACTORY_ACCOUNT=robot\nALLOWED_AUTHORS="me robot"\n' >> "$ST/config.conf"; export FAKE_GH_ACTOR=robot; }
-as() { local who="$1"; shift; FAKE_GH_ACTOR="$who" "$@"; }
-ready() { next_second; as "$1" gh issue edit "$2" --remove-label factory:needs-info --add-label factory:ready-to-implement; }
-rewritten() { # N LOGIN : the body was edited now
-  next_second; jq --argjson n "$1" --arg e "$2" --arg t "$(date -u +%Y-%m-%dT%H:%M:%SZ)" 'map(if .number == $n then .editor = $e | .edited_at = $t else . end)' \
-    "$FAKE_GH_DIR/issues.json" > "$W/i" && mv "$W/i" "$FAKE_GH_DIR/issues.json"
-}
-why() { jq -r .reason_category "$(last_run_dir)/run.json"; }
 built() { cat "$FAKE_CLAUDE_DIR/implementer.count" 2>/dev/null || echo 0; }
 waited() { "${B}factory-batch" wait --timeout 60 >/dev/null 2>&1; }
 agent() { ans "$1" --by-agent --source "$2" "$3"; }   # N SOURCE TEXT
@@ -39,7 +30,6 @@ check "one it opened from another branch is only read" 'grep -q "read-only (@rob
 run good 1; check "an issue that a person wrote runs as before" '[ "$RC" -eq 0 ]'
 
 echo "== factory account: asking for changes"
-swap() { as "$1" gh issue edit "${4:-1}" --remove-label "factory:$2" --add-label "factory:$3"; }
 swap robot awaiting-review changes-requested; run good 1
 check "its own label asks for no changes" '[ "$RC" -eq 6 ] && [ "$(why)" = untrusted_requester ]'
 swap robot changes-requested awaiting-review; OUT="$("${B}factory-batch" review 1 2>&1)"; RC=$?

@@ -18,13 +18,11 @@ export const allowed = (login: string): boolean => allowedAuthors().includes(log
 /** What this account writes with a factory marker is the factory's. */
 export const writesForFactory = (login: string): boolean => login !== '' && (isFactoryAccount(login) || login === signedIn());
 
-/** For a command that acts on what people decided: asks who gh is signed in as, and without
- *  ALLOWED_AUTHORS that account decides, unless it is the factory's own. */
-export function knowAccounts(): string {
-  const login = signedIn();
-  config.ALLOWED_AUTHORS ||= login;
+/** For a command that acts on what people decided: without ALLOWED_AUTHORS the account that gh is signed in
+ *  as decides, unless it is the factory's own. Only then GitHub is asked: a token of an app has no user. */
+export function knowAccounts(): void {
+  config.ALLOWED_AUTHORS ||= signedIn();
   if (config.FACTORY_ACCOUNT && !allowedAuthors().length) {
     die(`FACTORY_ACCOUNT is '${config.FACTORY_ACCOUNT}', and ALLOWED_AUTHORS names nobody else: write the GitHub logins of the people who decide in ALLOWED_AUTHORS, in the hub's config.conf`);
   }
-  return login;
 }

@@ -1,9 +1,11 @@
 // Stopping: hands an issue back with its work saved, or refuses it before it is claimed.
 import fs from 'node:fs';
 import path from 'node:path';
+import { allowed, writesForFactory } from '../lib/accounts.ts';
+import type { Distrust } from '../lib/approval.ts';
 import { config, readEnv } from '../lib/config.ts';
 import { isFile, parseJson, readText, remove, utc, writeAtomic } from '../lib/files.ts';
-import { commentOn, setLabel } from '../lib/github.ts';
+import { commentOn, setLabel, type Comment } from '../lib/github.ts';
 import { exit, log } from '../lib/io.ts';
 import { handbackHeadline, stripMarkerLines } from '../lib/issues.ts';
 import { fcmd, LABEL, PARK_MARK } from '../lib/kit.ts';
@@ -20,6 +22,7 @@ export function handbackQuestion(category: string): string {
   if (/^check:(protected_path|investigation_protected_path|proposed_fix_protected|.*too_large)$/.test(category)) {
     return 'An answer cannot allow this: change the setting or narrow the work. You can still give guidance, or put the label back to continue.';
   }
+  if (category === 'not_approved') return 'Read the issue as it is now on GitHub, and put the label back there: that approves it, and the work continues.';
   if (category === 'auto_mode_stopped') return 'Say how to go on without the refused action, or put the label back to try again.';
   return ['budget_exceeded', 'stopped_by_user', 'runner_crashed', 'usage_limit', 'claude_call_failed'].includes(category)
     ? 'Nothing to decide: put the label back to continue.'
@@ -56,6 +59,16 @@ export function refuseIssue(r: Run, reason: string, category = 'invalid_issue'):
   backToHuman(r, LABEL.ready);
   notify(`Factory: #${r.issue} could not start`, r.title, { link: r.url });
   return exit(6);
+}
+
+const NOT_APPROVED = '<!-- factory-not-approved:v1 -->';
+/** A review round waits until a person approves what the issue says now. Its label stays, so the loop comes
+ *  by again: the issue says it once for each change. */
+export function askApproval(r: Run, { why, since }: Distrust, comments: readonly Comment[]): void {
+  const said = comments.some((c) => (c.body ?? '').includes(NOT_APPROVED) && c.createdAt > since && (allowed(c.author?.login ?? '') || writesForFactory(c.author?.login ?? '')));
+  if (r.dry || said) return;
+  comment(r, 'not-approved.md', `${NOT_APPROVED}\n**Factory has not addressed your review yet.**\n\n${why} Leave \`${LABEL.changes}\` on it as well: the round then starts.\n\n${signature(r)}`);
+  notify(`Factory: #${r.issue} waits for your approval`, r.title, { link: r.url });
 }
 
 /** The saved work cannot continue. Nothing is claimed and the state stays, with the refusal next to
