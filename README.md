@@ -71,6 +71,54 @@ Then review the draft pull request on GitHub.
 **Update** with `claude plugin update factory@factory-kit`, then `/reload-plugins`. Your settings and
 history stay: they live in `~/.factory-hub`, not in the plugin.
 
+## What it can do
+
+Everything here is off, or changes nothing, until you use it or turn it on, except where the table says so.
+`/factory:init` offers most of it while it sets a project up. "The hub" is `config.conf` in
+`~/.factory-hub/repos/<owner__repo>/`, which only you can change.
+
+### Four kinds of work
+
+You start all of them with `/factory:new` and a sentence. It says which kind it understood, so you can correct it.
+
+| Kind | You say | What happens |
+|---|---|---|
+| **Feature** | "add export to CSV" | You plan it together and approve the issue. The factory builds it and opens a draft pull request |
+| **Bug** | "checkout fails with an empty cart" | It first writes a test that shows the bug and finds the cause. You approve the cause, then it fixes it |
+| **[Goal](docs/running.md#goals)** | "make loading 10 times faster without users noticing" | You approve how the number is measured, the target, what must not get worse and what it may cost. It tries one change after the other and measures each itself. What helps stays, and one pull request shows every attempt |
+| **[Project](docs/running.md#projects-from-an-idea-to-milestones)** | "an app where neighbors lend each other tools" | You approve a document with the product, the architecture and milestones, then the issues of one milestone at a time. The first milestone is a skeleton that already runs |
+
+### Let it work by itself
+
+| Feature | What it does | How to use it |
+|---|---|---|
+| **[The loop](docs/running.md#the-loop-working-by-itself)** | Checks GitHub every few minutes and builds what you marked ready | `/factory:loop start` |
+| **[The desk](docs/running.md#the-desk-every-repository-in-one-conversation)** | One conversation for all your repositories: what is new, what needs you first, and your answers put on the right issue | `/factory:desk` |
+| **[Routines](docs/running.md#routines-looking-for-work)** | Look for work on a schedule: failing checks, vulnerable or old dependencies, dead code, missing tests, slow CI, production errors and more, 17 in all. They only propose issues; you approve each one, unless you let a routine start its own bugs (`--auto`) | `/factory:routines`: see a preview, then turn one on. The loop runs it |
+| **[The steward](docs/running.md#the-steward-a-pull-request-stays-ready)** | Keeps an open pull request of the factory ready: resolves conflicts with the base and repairs checks that fail because of the change. It never merges and never pushes by force | `STEWARD=true` in the hub |
+| **[What was too hard](docs/running.md#what-was-too-hard)** | Remembers what it gave up on, and suggests it again when you use another model. Always on | `factory status --too-hard` |
+
+### Check the work harder
+
+| Feature | What it does | How to use it |
+|---|---|---|
+| **[The tester](docs/configuration.md#the-tester)** | A fresh Claude session uses your running app like a person and tries every acceptance criterion | Commit the skill `.claude/skills/verify/SKILL.md`, which says how to use your app; `/factory:init` drafts it |
+| **[Principles documents](docs/configuration.md#principles-documents)** | Your product, design and security rules, read by the agents they matter to | Commit `docs/PRODUCT.md`, `docs/DESIGN.md` or `docs/THREAT_MODEL.md`; `/factory:init principles` drafts them |
+| **[Independent reviewers](docs/configuration.md#independent-reviewers)** | Another model, such as Codex, or a second Claude reads each change | `REVIEWERS="codex"` in the hub |
+| **[Pictures](docs/configuration.md#pictures)** | A diagram when a change alters a flow, and a chart for a goal. These two are on. Screenshots of the tester stay on your machine | `PR_PICTURES=true` in the hub shows the screenshots in pull requests of a private repository |
+| **[Explain a pull request](docs/running.md#a-page-that-explains-a-pull-request)** | One page about a pull request, only on your machine | "explain PR 57" |
+
+### Run it on another machine
+
+| Feature | What it does | How to use it |
+|---|---|---|
+| **[A machine that builds](docs/linux-docker.md)** | The factory on a Mac mini, a Linux server or in a Docker container, and it tells you when it stops working | [Set it up](docs/linux-docker.md) |
+| **[A container for each run](docs/linux-docker.md#each-run-in-a-container)** | Agents and your project's code work in a fresh container without your GitHub token and with a limited network | `RUN_IN=container` in the hub, with Docker and a Claude token (`claude setup-token`) |
+| **[Auto mode](docs/security.md#auto-mode)** | Agents that write code are stopped less often by permissions. The verifier and the tester stay strict | `IMPLEMENT_PERMISSION_MODE=auto` in the hub; only in a container or a virtual machine |
+| **[Continue elsewhere](docs/running.md#continuing-on-another-machine)** | Work that stopped on one machine goes on at another | `SAVED_WORK=remote` in the hub of each machine |
+| **[An account for the factory](docs/running.md#a-github-account-for-the-factory)** | It writes on GitHub as its own user, whose word never counts as your approval | `FACTORY_ACCOUNT` in the hub |
+| **[Answers by the agent](docs/running.md#answers-by-the-agent)** | Your session answers a question by itself when the answer is already written in an approved document, and quotes it. Everything else still comes to you | `AGENT_ANSWERS=sourced` in the hub |
+
 ## Commands
 
 | Command | What it is for |
