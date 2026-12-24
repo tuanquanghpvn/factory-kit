@@ -70,8 +70,8 @@ function finish(b: Batch): void {
   remove(workerFolder());
   const results = readJsonLines<Finished>(fileOf(b, 'results.jsonl'));
   const good = results.filter((r) => ['pr_opened', 'pr_updated', 'root_cause_posted', 'measurement_posted'].includes(r.outcome)).length;
-  wlog(`batch done: ${results.length} issue(s), ${good} PR(s) or root cause(s)`);
-  notify('Factory batch done', `${results.length} issue(s): ${good} PR(s) or root cause(s) ready for you`, { quiet: true });
+  wlog(`batch done: ${results.length} issue(s), ${good} PR(s), root cause(s) or measurement(s)`);
+  notify('Factory batch done', `${results.length} issue(s): ${good} PR(s), root cause(s) or measurement(s) ready for you`, { quiet: true });
 }
 
 // ---- what runs next --------------------------------------------------------------------

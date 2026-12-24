@@ -157,7 +157,7 @@ export function kitFile(rel: string): string {
 /** Creates this repository's data folders and registers this checkout. */
 export function ensureDataDirs(): void {
   if (!kit.data) die('no repository to keep data for');
-  for (const d of ['runs', 'bugs', 'history', 'docs/specs', 'docs/plans', 'docs/bugs', 'prompts', 'settings', 'templates']) {
+  for (const d of ['runs', 'bugs', 'history', 'docs/specs', 'docs/plans', 'docs/bugs', 'docs/goals', 'prompts', 'settings', 'templates']) {
     fs.mkdirSync(inData(d), { recursive: true });
   }
   if (kit.worktrees) fs.mkdirSync(kit.worktrees, { recursive: true });

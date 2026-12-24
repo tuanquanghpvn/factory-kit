@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# weight: 176
+# weight: 210
 # shellcheck disable=SC2034,SC2154,SC2016
 # shellcheck source=../lib.sh
 . "$(dirname "$0")/../lib.sh"
@@ -29,6 +29,7 @@ EOF
 }
 # attempt K COST [MORE] : what the fake agent does in its K-th attempt.
 attempt() { printf 'echo %s > src/cost.txt\n%s\ncommit "try %s"\n' "$2" "${3:-:}" "$1" > "$C/goal-do-$1"; }
+until_so() { local i; for i in $(seq 1 120); do eval "$1" && return 0; sleep 0.5; done; return 1; }
 rjq() { jq -r "$1" "$(last_run_dir)/run.json"; }
 effects() { rjq '[.goal.attempts[] | "\(.result) \(.from)>\(.to)"] | join(", ")'; }
 on_branch() { git show "factory/goal-$GOAL_N:$1"; }
@@ -44,11 +45,14 @@ attempt 3 30 'echo x > src/broken'
 attempt 4 5 'echo 9 > bench/data/size.txt'
 echo 'git checkout -q HEAD~1 -- bench src; commit "undo it all"' > "$C/goal-repair-do-1"
 attempt 5 15
+edit_call() { jq -n -c --arg f "$WTD/goal-$GOAL_N/$1" '{tool_name: "Edit", tool_input: {file_path: $f}}'; }
+{ edit_call src/cost.txt; edit_call bench/run.js; edit_call bench/data/new.txt; edit_call .factory-context/journal.md; } > "$C/guard-calls"
 run good "$GOAL_N"
 check "a draft pull request" '[ "$RC" -eq 0 ] && [ "$(labels_of "$GOAL_N")" = "factory:awaiting-review" ] && [ "$(rjq .outcome)" = pr_opened ]'
 check "each attempt as the runner measured it" '[ "$(effects)" = "kept 100>60, dropped 60>59.5, dropped 60>null, dropped 60>null, kept 60>15" ]'
 check "why each was dropped" '[ "$(rjq "[.goal.attempts[] | .why] | join(\"|\")")" = "|not better beyond the noise (3)|something got worse: '"'"'test ! -e src/broken'"'"' exited 1|it changed nothing in the end|" ]'
 check "one commit for each that was kept, with its numbers" '[ "$(git log --format=%s "origin/main..factory/goal-$GOAL_N" | grep -v "^factory: claim" | paste -sd"|" -)" = "perf: idea 5|perf: idea 1" ] && git log -1 --format=%b "factory/goal-$GOAL_N" | grep -q "60 → 15, 75% better"'
+check "the guard: the product may change; what measures, its folder and the journal may not" '[ "$(paste -sd"|" "$C/implementer-1.guard")" = "Edit 0|Edit 2|Edit 2|Edit 2" ]'
 check "nothing of a dropped one is left" '[ "$(on_branch src/cost.txt)" = 15 ] && ! on_branch src/broken 2>/dev/null && [ "$(on_branch bench/data/size.txt)" = 1 ]'
 check "a dropped change stays in the run" 'grep -q "src/broken" "$(last_run_dir)/attempt-3.patch"'
 check "the next attempt reads what was dropped, and why" 'grep -q "not better beyond the noise" "$C/goal-3.journal" && grep -q "something got worse" "$C/goal-4.journal"'
@@ -170,7 +174,9 @@ goal_setup to_write; echo 'BUG_FIX_REVIEW=auto' >> "$ST/config.conf"
 report() { printf 'mkdir -p "$CTX"; printf "## What it measures\\nThe cost.\\n## How it works\\nIt reads it.\\n## What it does not show\\nMemory.\\n" > "$CTX/measurement.md"\n'; }
 { echo "cp -R '$W/bench' bench; echo 90 > src/cost.txt"; report; echo 'commit "measure"'; } > "$C/measure-do-1"
 { echo 'git checkout -q "$(base)" -- src/cost.txt'; report; echo 'commit "only measure"'; } > "$C/measure-do-2"
+{ edit_call src/cost.txt; edit_call bench/run.js; edit_call .factory-context/measurement.md; edit_call .factory-context/goal.md; } > "$C/guard-calls"
 run good "$GOAL_N"
+check "the guard: in this phase the product may not change" '[ "$(paste -sd"|" "$C/measurer-1.guard")" = "Edit 2|Edit 0|Edit 0|Edit 2" ]'
 check "only new files: the change of the product goes back" 'grep -q "may only add new files. Undo these: src/cost.txt" "$C/measure-2.prompt"'
 check "posted, and it waits for a person whatever BUG_FIX_REVIEW says" '[ "$RC" -eq 0 ] && [ "$(labels_of "$GOAL_N")" = "factory:fix-review" ] && [ "$(rjq .outcome)" = measurement_posted ] && [ "$(calls implementer)" = 0 ]'
 check "with the number of the runner, the target and the code" 'said_on "$GOAL_N" | grep -q "factory-measurement:v1" && said_on "$GOAL_N" | grep -q "\*\*cost, ms\*\* is \*\*100\*\* now" && said_on "$GOAL_N" | grep -q "so \*\*20\*\*" && said_on "$GOAL_N" | grep -q "^+const fs"'
@@ -195,6 +201,14 @@ check "no number: the agent hears it; then its question comes back" '[ "$RC" -eq
 next_second; say_on "$GOAL_N" "The start page."; ready_again "$GOAL_N"; run good "$GOAL_N"
 check "it goes on with the answer" '[ "$RC" -eq 0 ] && [ "$(rjq .outcome)" = measurement_posted ] && grep -q "Earlier work" "$C/measure-3.prompt" && ! grep -q "{{" "$C/measure-3.prompt"'
 check "release removes everything of it" 'factory-release "$GOAL_N" --yes >"$W/rel" 2>&1 && grep -q "goal state" "$W/rel" && [ ! -e "$ST/bugs/$GOAL_N" ] && ! git show-ref -q "factory/goal-$GOAL_N" && ! remote_has "factory/goal-$GOAL_N"'
+
+echo "== goal: a run that was killed"
+goal_setup; echo WATCH=true >> "$ST/config.conf"
+FAKE_SCENARIO=good FAKE_SLEEP=60 factory-batch start "$GOAL_N" >/dev/null 2>&1; until_running 1 7
+PID="$(jq .pid "$ST/active/$GOAL_N.json")"; until_so '[ -e "$C/implementer-1.pid" ]'
+for p in "$(cat "$ST/batch/worker.lock/pid")" "$PID" "$(cat "$C/implementer-1.pid")"; do kill -9 -- "-$(ps -o pgid= -p "$p" | tr -d ' ')" 2>/dev/null; done; until_so '! kill -0 "$PID" 2>/dev/null'
+factory-watch tick
+check "its issue is handed back, like that of any other run" '[ "$(labels_of "$GOAL_N")" = factory:needs-info ] && said_on "$GOAL_N" | grep -q "The run was killed"'
 
 echo "== goal: what a person approved is what runs"
 goal_setup

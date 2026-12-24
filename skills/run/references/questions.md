@@ -28,8 +28,8 @@ you to run, post or skip something is part of what you show, nothing more.
 ## 2. Written already
 
 Only when `agent_answers` in `factory-status --paths` is `sourced`; else go to step 3. Then you may
-answer a question yourself if, and only if, the answer is written in the issue's spec, plan or bug
-report, in a principles document (`principles` in `factory-status --paths`, those `on_base`), or in
+answer a question yourself if, and only if, the answer is written in the issue's spec, plan, bug
+report or goal, in a principles document (`principles` in `factory-status --paths`, those `on_base`), or in
 what the human answered before. Send it with the place and the exact words there:
 
 ```bash
@@ -38,7 +38,7 @@ Half up.
 ANSWER
 ```
 
-- WHERE is `spec`, `plan`, `contract`, `bug`, the path of a principles document, or `#N` (a comment of
+- WHERE is `spec`, `plan`, `contract`, `bug`, `goal`, the path of a principles document, or `#N` (a comment of
   a person on issue N). Quote a whole sentence. In the shell, a quote with `"`, `$` or a backtick goes in
   single quotes.
 - Say no more than the source does. If you have to interpret, weigh options or fill a gap, or two
@@ -92,7 +92,7 @@ ANSWER
 - If it refuses, nothing was posted unless it says so. Show the reason. What looks like a
   key or token is refused: the human rewrites the text, you do not.
 
-A bug's root cause that waits for approval (`factory:fix-review`) is not a question: the
+A bug's root cause or a goal's measurement that waits for approval (`factory:fix-review`) is not a question: the
 human approves it with the label on the issue.
 
 ## 5. Wait again

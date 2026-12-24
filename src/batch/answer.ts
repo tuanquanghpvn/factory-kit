@@ -158,7 +158,7 @@ function testLinesOf(n: number, testChanges: readonly string[], base: string): s
   const locked = readEnv(inData('bugs', String(n), 'state.env'), ['LOCKED_TESTS'])?.LOCKED_TESTS.split('\n') ?? [];
   return testChanges.map((entry) => {
     const change = checkTestChange(entry, base);
-    if (locked.includes(change.path)) die(`--test-change ${change.path}: the locked regression test of this bug; an answer cannot allow it to change`);
+    if (locked.includes(change.path)) die(`--test-change ${change.path}: the locked regression test of this bug, or what measures this goal; an answer cannot allow it to change`);
     return `- \`${change.path}\`: ${change.reason}\n`;
   }).join('');
 }
