@@ -28,6 +28,7 @@ if [ -n "${FAKE_GH_ROOT:-}" ]; then
   REPO="${GH_REPO:-}"
   case "$1 ${2:-}" in
     "repo view") REPO=""; case "${3:-}" in ''|-*) ;; *) REPO="$3" ;; esac ;;
+    "api repos/{owner}/{repo}/"*) ;;   # as the other calls: GH_REPO, or the origin
     "api repos/"*) REPO="$(cut -d/ -f2,3 <<<"$2")" ;;
     "api graphql") o=""; r=""; for a in "$@"; do case "$a" in o=*) o="${a#o=}" ;; r=*) r="${a#r=}" ;; esac; done; [ -z "$o" ] || REPO="$o/$r" ;;
     "api user"|"auth status") REPO=none ;;
