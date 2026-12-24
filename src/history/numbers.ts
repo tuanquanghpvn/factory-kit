@@ -30,7 +30,7 @@ export const costOf = (run: Run): number => run.claude?.cost_usd ?? 0;
 export const roundsOf = (runs: readonly Run[]): NonNullable<Run['rounds']> => runs.flatMap((r) => r.rounds ?? []);
 export const deniedIn = (runs: readonly Run[]): string[] => runs.flatMap((r) => (r.claude?.calls ?? []).flatMap((c) => c.denied ?? []));
 export const checksFailedIn = (runs: readonly Run[]): string[] => roundsOf(runs).flatMap((r) => r.categories ?? []);
-const JUDGES = ['verifier', 'reviewer'];
+const JUDGES = ['verifier', 'reviewer', 'tester'];
 /** The permission mode the agents that write code ran in: what Claude Code said, else the setting. Older
  *  versions recorded none and knew only dontAsk. */
 const modeOf = (run: Run): string => (run.claude?.calls ?? []).findLast((c) => !JUDGES.includes(c.role))?.permission_mode

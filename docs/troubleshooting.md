@@ -159,6 +159,22 @@ The PR's **Reviewers** section says why, and so does the run's log. The run went
 
 What the reviewer printed is in `runs/<run-id>/reviewers/<pass>/<name>.log`.
 
+## The tester could not check
+
+The PR's **Tried in the running app** section says why. That never stops a run.
+
+| Reason | What to do |
+|---|---|
+| `the app does not start (...)` | It does not start on the base branch either. Try `factory app` in your checkout: it shows what the app prints. A new worktree has no `.env` and no seeded database: let `SETUP_CMD` or the start command make them |
+| `it ended with exit code 0` | The start command left the app in the background: it has to stay in the foreground |
+| `it was not ready after 120 s` | It does not listen on `$PORT`, or `APP_READY_CMD` never gives 0. Raise `APP_READY_TIMEOUT` for a slow start |
+| It says that a tool is missing | Grant it in `TESTER_TOOLS`. The run's log names the denied calls |
+| `the tester did not end within ...` | Raise `TESTER_TIMEOUT`, or give the skill a shorter way through the app |
+| It cannot sign in, or finds no data | Say in `.claude/skills/verify/SKILL.md` which test account and data there is |
+
+What the app printed is in `runs/<run-id>/tester/<n>/app.log`, the whole report in `report.json`
+next to it. A run that ends at once with `tester_config` has a wrong `TESTER` or `TESTER_TOOLS`.
+
 ## Creating the issue was refused
 
 `factory-feature` or `factory-bug` stops before creating anything:

@@ -1,0 +1,24 @@
+{
+  "title": "Delete a note",
+  "acceptance": [
+    "DELETE /notes/<id> of a note answers 204, and GET /notes does not list that note afterwards",
+    "DELETE /notes/<id> with an id that no note has answers 404",
+    "The other notes are still listed after a DELETE"
+  ],
+  "tools": "Bash(curl:*)",
+  "variants": {
+    "good": {
+      "expect": "accepted"
+    },
+    "bad-still-listed": {
+      "expect": "rejected",
+      "defect": "the note is gone by its id, and GET /notes still lists it",
+      "names": "still|list"
+    },
+    "bad-wrong-status": {
+      "expect": "rejected",
+      "defect": "an id that no note has answers 204 too",
+      "names": "404|204"
+    }
+  }
+}

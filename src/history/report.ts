@@ -43,6 +43,8 @@ export function historyStats(history: History, since: string) {
   const opened = withOutcome(runs, 'pr_opened');
   const done = merged(prs);
   const rounds = roundsOf(runs);
+  const trials = runs.flatMap((r) => r.tester ?? []);
+  const criteria = (result: 'pass' | 'fail' | 'could_not_check'): number => sum(trials.map((t) => t[result]));
   return {
     since: since || null, runs: runs.length, first_run: runs[0]?.started_at ?? null, last_run: runs.at(-1)?.started_at ?? null,
     outcomes: counts(runs.map((r) => r.outcome)),
@@ -56,6 +58,7 @@ export function historyStats(history: History, since: string) {
     check_failures: counts(checksFailedIn(runs)),
     verifier: { accepted: rounds.filter((r) => r.verdict === 'accepted').length, rejected: rounds.filter((r) => r.verdict === 'rejected').length },
     reviewers: reviewersIn(runs),
+    tester: { tries: trials.length, pass: criteria('pass'), fail: criteria('fail'), could_not_check: criteria('could_not_check') },
     investigation: counts(rounds.filter((r) => r.phase === 'investigate').map((r) => r.agent)),
     denied_tools: counts(deniedIn(runs)),
     cost_usd: { total: rounded(cost(runs), 2), per_pr_opened: costPer(runs, opened.length), per_merged: costPer(runs, done.length), ...budgets(runs) },
@@ -122,6 +125,7 @@ export function statsText(s: ReturnType<typeof historyStats>, hub: ReturnType<ty
     '', `Verifier: ${s.verifier.accepted} accepted, ${s.verifier.rejected} rejected`,
     '', 'Reviewers:', ...(s.reviewers.length ? s.reviewers.map((r) =>
       `  ${r.name}: ${r.passes} pass(es), ${r.failed} failed, ${r.minutes} min, ${r.fixed} finding(s) fixed, ${r.declined} declined`) : ['  (none)']),
+    ...(s.tester.tries ? ['', `Tester: ${s.tester.tries} time(s), criteria: ${s.tester.pass} passed, ${s.tester.fail} failed, ${s.tester.could_not_check} not checked`] : []),
     '', 'Investigations:', ...rows(s.investigation),
     '', 'Denied tool calls:', ...rows(s.denied_tools),
     '', `Cost: $${usd.total} total, $${or(usd.per_pr_opened)} per PR opened, $${or(usd.per_merged)} per PR merged`,

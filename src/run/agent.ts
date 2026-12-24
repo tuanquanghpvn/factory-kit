@@ -10,9 +10,9 @@ import { fcmd, inData, kit, kitFile, LABEL } from '../lib/kit.ts';
 import { overBudget, pauseWatch, usageLimitReset } from '../lib/loop.ts';
 import { notify } from '../lib/news.ts';
 import { savedStateOf } from '../lib/parked.ts';
-import { limitedCommand, start, type Started } from '../lib/proc.ts';
+import { limitedCommand, NO_GITHUB, start, type Started } from '../lib/proc.ts';
 import type { RunJson } from '../lib/run-json.ts';
-import { chomp, linesOf, render, replyBlock, sanitizeAgentText, withoutBlock } from '../lib/text.ts';
+import { chomp, fence, linesOf, render, replyBlock, sanitizeAgentText, withoutBlock } from '../lib/text.ts';
 import { extraArgs } from '../lib/tools.ts';
 import { autoEnv, endedByAuto, handBackEarly, isAuto, refusedCalls, type Denial } from './auto.ts';
 import { findingsNote, takeAnswers } from './findings.ts';
@@ -20,10 +20,10 @@ import { handBack, handbackQuestion, saveParked, signature, startOver } from './
 import { contractNote, GATES, questionNote } from './rules.ts';
 import { inRun, lastLine, outcome, record, removeWorktree, stopPoint, tail, textOf, type Run } from './run.ts';
 
-export type Role = 'implementer' | 'investigator' | 'fixer' | 'verifier' | 'reviewer';
+export type Role = 'implementer' | 'investigator' | 'fixer' | 'verifier' | 'reviewer' | 'tester';
 /** It reads the work and does none of it: a session of its own every time, whose reply is never the
  *  author's. */
-const judges = (role: Role): boolean => role === 'verifier' || role === 'reviewer';
+const judges = (role: Role): boolean => role === 'verifier' || role === 'reviewer' || role === 'tester';
 
 /** Renders a prompt into a file of the run and gives its path. VALUES win over the shared ones. */
 export function prompt(r: Run, template: string, name: string, values: Record<string, string | number>): string {
@@ -40,21 +40,25 @@ export function prompt(r: Run, template: string, name: string, values: Record<st
 
 // ---- one call of Claude Code ---------------------------------------------------------------
 const modelOf = (role: Role): string => (role === 'verifier' ? config.VERIFY_MODEL
-  : role === 'reviewer' ? config.REVIEWER_CLAUDE_MODEL || config.VERIFY_MODEL : config.IMPLEMENT_MODEL);
-const effortOf = (role: Role): string => (judges(role) ? config.VERIFY_EFFORT : config.IMPLEMENT_EFFORT);
-const settingsOf = (role: Role): string => (judges(role) ? 'verifier' : 'implementer');
+  : role === 'reviewer' ? config.REVIEWER_CLAUDE_MODEL || config.VERIFY_MODEL
+  : role === 'tester' ? config.TESTER_MODEL || config.VERIFY_MODEL : config.IMPLEMENT_MODEL);
+const effortOf = (role: Role): string => (role === 'tester' ? config.TESTER_EFFORT || config.VERIFY_EFFORT : judges(role) ? config.VERIFY_EFFORT : config.IMPLEMENT_EFFORT);
+const settingsOf = (role: Role): string => (role === 'tester' ? 'tester' : judges(role) ? 'verifier' : 'implementer');
 const modeOf = (role: Role): string => (judges(role) ? 'dontAsk' : config.IMPLEMENT_PERMISSION_MODE);
 const streamOf = (out: string): string => out.replace(/\.json$/, '.stream.jsonl');
 
 /** What the guard and the gates in an agent's session know of the run. */
-function agentEnv(r: Run, role: Role): Record<string, string> {
-  const env: Record<string, string> = {
+function agentEnv(r: Run, role: Role): Record<string, string | undefined> {
+  const env: Record<string, string | undefined> = {
     FACTORY_RUN: '1', FACTORY_ROLE: role, FACTORY_WORKTREE: r.worktree, FACTORY_BASE_SHA: r.baseSha, FACTORY_CONTEXT_DIR: config.CONTEXT_DIR,
     FACTORY_LOCKED_FILES: r.bug.locked.join('\n'),
   };
   // Only the stages that change product code get the list.
   if (role === 'implementer' || role === 'fixer') env['FACTORY_TEST_CHANGES'] = r.testChanges.map((c) => c.path).join('\n');
   if (!judges(role) && isAuto()) Object.assign(env, autoEnv(r));
+  // The tester uses the app, not production: it gets neither the read-only tools nor their environment,
+  // and no credentials for GitHub.
+  if (role === 'tester') return { ...env, ...NO_GITHUB };
   // The tools' environment is for the tools: the gates undo it, so that the agent's gates see what the
   // runner's see (its names, and the runner's own values of them).
   for (const [key, value] of Object.entries(r.tools.env)) {
@@ -67,18 +71,18 @@ function agentEnv(r: Run, role: Role): Record<string, string> {
 }
 
 /** Starts Claude Code, in this process group. Its events go to a file next to OUT. With a STATUS file for
- *  at most REVIEWER_TIMEOUT seconds. */
-export function launch(r: Run, role: Role, promptFile: string, out: string, { resume = '', status = '' } = {}): Started {
+ *  at most SECONDS, in a process group of its own. */
+export function launch(r: Run, role: Role, promptFile: string, out: string, { resume = '', status = '', seconds = config.REVIEWER_TIMEOUT as number | string, env = {} } = {}): Started {
   // stream-json keeps every event (each tool call and its result), not only the final answer: the full
   // transcript stays with the run for later review.
-  const args = ['-p', '--output-format', 'stream-json', '--verbose', '--permission-mode', modeOf(role), '--settings', inRun(r, `${settingsOf(role)}-settings.json`), ...r.mcpArgs];
+  const args = ['-p', '--output-format', 'stream-json', '--verbose', '--permission-mode', modeOf(role), '--settings', inRun(r, `${settingsOf(role)}-settings.json`), ...(role === 'tester' ? r.tester.mcpArgs : r.mcpArgs)];
   if (modelOf(role)) args.push('--model', modelOf(role));
   if (effortOf(role)) args.push('--effort', effortOf(role));
   if (resume) args.push('--resume', resume);
   args.push(...extraArgs());
   log(`claude (${role}${resume && ', resumed'}) ... this can take a while`);
-  const [command, all] = status ? limitedCommand(config.REVIEWER_TIMEOUT, status, [config.CLAUDE_BIN, ...args]) : [config.CLAUDE_BIN, args];
-  return start(command, all, { cwd: r.worktree, env: agentEnv(r, role), stdin: promptFile, stdout: streamOf(out), stderr: `${out}.err` });
+  const [command, all] = status ? limitedCommand(seconds, status, [config.CLAUDE_BIN, ...args]) : [config.CLAUDE_BIN, args];
+  return start(command, all, { cwd: r.worktree, env: { ...agentEnv(r, role), ...env }, stdin: promptFile, stdout: streamOf(out), stderr: `${out}.err` });
 }
 
 interface ResultEvent {
@@ -111,7 +115,7 @@ export function readCall(r: Run, role: Role, out: string, resumed = ''): Call {
   else {
     log(`  done: ${e.subtype ?? '?'} turns=${e.num_turns ?? '?'} cost=$${cost} permission_denials=${denied.length}`);
     if (denied.length) {
-      log(`  denied tool calls (if legitimate: copy ${kit.dir}/settings/${settingsOf(role)}.json to ${kit.data}/settings/ and widen it, or grant a read-only tool with factory-tools): ${JSON.stringify([...new Set(denied)].sort())}`);
+      log(`  denied tool calls (if legitimate: ${role === 'tester' ? 'allow them in TESTER_TOOLS' : `copy ${kit.dir}/settings/${settingsOf(role)}.json to ${kit.data}/settings/ and widen it, or grant a read-only tool with factory-tools`}): ${JSON.stringify([...new Set(denied)].sort())}`);
     }
     if (e.is_error) log(`  error: ${(e.result || e.errors?.join('; ') || '?').slice(0, 300)}`);
   }
@@ -170,7 +174,7 @@ export async function agentTurn(r: Run, role: Role, promptFile: string, out: str
   if (call.early) return handBackEarly(r, call.early, call.refused);
   stopForUsageLimit(r, out, `${out}.err`);
   const said = [call.result.slice(0, 500), tail(textOf(`${out}.err`), 5)].filter(Boolean).join('\n');
-  return handBack(r, `The Claude Code call failed, so nothing was judged:\n\n\`\`\`\n${said}\n\`\`\`\n\n`
+  return handBack(r, `The Claude Code call failed, so nothing was judged:\n\n${fence(said)}\n\n`
     + 'Check `claude` works in a terminal (sign-in, usage limits), then run it again as described below.', 'claude_call_failed');
 }
 
