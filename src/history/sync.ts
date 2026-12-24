@@ -1,5 +1,6 @@
 // factory history sync: what became of the pull requests and root causes, from GitHub.
-import { config, words } from '../lib/config.ts';
+import { allowedAuthors, isFactoryAccount } from '../lib/accounts.ts';
+import { config } from '../lib/config.ts';
 import { now, utc, writeAtomic } from '../lib/files.ts';
 import { ghJson, me, viewIssue, type Login } from '../lib/github.ts';
 import { LABEL } from '../lib/kit.ts';
@@ -71,7 +72,7 @@ function rootCauseOutcome(run: Run, runs: readonly Run[], allowed: readonly stri
 /** Writes outcomes.jsonl anew; what it did, in one line. */
 export function sync(say: (message: string) => void): void {
   const { runs, outcomes: before } = readHistory();
-  const allowed = config.ALLOWED_AUTHORS ? words(config.ALLOWED_AUTHORS) : [me()];
+  const allowed = config.ALLOWED_AUTHORS ? allowedAuthors() : [me()].filter((login) => !isFactoryAccount(login));
   const at = utc();
   const outcomes: Outcome[] = [];
   let [prs, rootCauses, kept] = [0, 0, 0];

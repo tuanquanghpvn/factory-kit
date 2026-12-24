@@ -22,6 +22,7 @@ session: keep working, or close it. `/factory:status` shows what runs and what n
 - [Stopping](#stopping)
 - [Starting from inside a Claude session](#starting-from-inside-a-claude-session)
 - [History and improving](#history-and-improving)
+- [A GitHub account for the factory](#a-github-account-for-the-factory)
 - [Several machines](#several-machines)
 
 ## Labels
@@ -32,7 +33,7 @@ on, the machine that builds picks them up by itself.
 
 | Label | Means | Set by |
 |---|---|---|
-| `factory:ready-to-implement` | Allowed to run: its next phase, or on from where it stopped | `/factory:new`, you, `factory batch answer`, or the runner at a usage limit |
+| `factory:ready-to-implement` | Allowed to run: its next phase, or on from where it stopped. On an issue of [the factory's account](#a-github-account-for-the-factory), your approval | `/factory:new`, you, `factory batch answer`, or the runner at a usage limit |
 | `factory:in-progress` | A run holds this issue | the runner |
 | `factory:fix-review` | Bug: root cause posted, waiting for your approval | the runner, after the investigation |
 | `factory:awaiting-review` | Draft PR open, your turn | the runner, on success |
@@ -214,6 +215,29 @@ answer something, over the spec, the plan, the task contract or the bug report. 
 second time, the work still has your earlier answers. The draft PR lists them under
 "Answered during the run". A comment that someone outside `ALLOWED_AUTHORS` edited
 [does not count](security.md#who-can-make-the-factory-work).
+
+### Answers by the agent
+
+With `AGENT_ANSWERS=sourced` in the hub (default `off`), the agent of your conversation may answer a
+question by itself, but only when the answer is written already:
+
+```bash
+factory batch answer 12 --by-agent --source "docs/PRODUCT.md: Amounts are rounded half up." "Half up."
+```
+
+- **The source** is `WHERE: QUOTE`. WHERE is `spec`, `plan`, `contract` or `bug` (the approved text of this
+  issue), a [principles document](configuration.md#principles-documents) as it is on the base branch, or `#N` (what someone in `ALLOWED_AUTHORS` wrote
+  on issue N, without what they quoted). The command refuses when the quote is not there. Whether the
+  answer follows from the quote is a judgment: the verifier looks at it, and so can you.
+- **It is marked as the agent's** in the comment on the issue, and the draft PR lists it apart, under
+  "Answered by the agent, not by a person", with the source and the quote.
+- **It decides nothing.** It wins over nothing, allows no test to change, and approves neither a root
+  cause nor an issue. It is refused where there is no question of an agent (a budget, a limit, three
+  failed fixes), for a fix whose root cause no person approved, and for an issue of
+  [the factory's account](#a-github-account-for-the-factory) that is not approved.
+- The machine that builds reads the setting too: where it is `off`, such an answer does not count.
+
+### What else to know
 
 **Without an answer.** After a question of an agent (`agent_blocked`), a feature or a fix
 does not continue until there is one: the label alone brings a comment that says so. After
@@ -575,6 +599,38 @@ time: reverted or reworked PRs, rejected causes, hand-backs, expensive rounds, d
 proposes each change with the runs behind it, applies only what you approve, and writes it in
 `decisions.md` so that the next time it can check whether it worked. `/factory:improve kit` does the
 same for the kit itself, from what several repositories have in common.
+
+## A GitHub account for the factory
+
+By default the factory works as you: what it writes and what you write have the same name on GitHub,
+and GitHub does not let you approve a pull request that you opened. With an account of its own the two
+are apart, and you review its pull requests with GitHub's own **Approve** and **Request changes**.
+
+1. Create a user account for it (not a GitHub App), and give it write access to the repository.
+   Leave the branch protection on, so that it cannot push to the main branch.
+2. Sign gh in as that account where the factory runs. Beside your own sign-in, give it a folder of its
+   own and start the loop with it: `GH_CONFIG_DIR=~/.config/gh-factory gh auth login`, then
+   `GH_CONFIG_DIR=~/.config/gh-factory factory loop run`. `git push` uses git's own credentials: set
+   those for the account as well.
+3. In the hub's `config.conf`, on every machine: `FACTORY_ACCOUNT="its-login"`, and
+   `ALLOWED_AUTHORS="your-login"` with everyone who decides.
+
+What changes then:
+
+- **That account decides nothing**, also when `ALLOWED_AUTHORS` names it: it cannot approve a root
+  cause, ask for changes, or answer as a person. Without anyone else in `ALLOWED_AUTHORS` nothing starts.
+- **An issue it creates waits for you.** It is not queued. Put `factory:ready-to-implement` on it: that
+  is the approval, and it holds until the title or the text is edited, or until you take the label off
+  again before a run has started. After that the issue needs the label from you again. A run says so on the
+  issue and takes the label off; a review round waits and says so, and starts when you put the label on
+  next to `factory:changes-requested`.
+- **No command approves an edit that you have not seen.** While such an issue is not approved,
+  `factory batch answer` and `factory release` refuse to put the label on, and at a usage limit the issue is
+  handed back instead of queued again. Read it on GitHub, answer there, and put the label on.
+- **Your own words need your own sign-in.** `factory batch answer` and `factory batch review` refuse
+  while gh is signed in as the factory. Run them with your account, or answer and label on GitHub.
+- A run that gh does while signed in as you works too. Its log says that the names do not match, and
+  its pull request is then yours.
 
 ## Several machines
 

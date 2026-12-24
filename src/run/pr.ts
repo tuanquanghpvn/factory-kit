@@ -6,7 +6,7 @@ import { gh, ghMust, setLabel, viewPr } from '../lib/github.ts';
 import { exit, log, say } from '../lib/io.ts';
 import { fcmd, inData, LABEL } from '../lib/kit.ts';
 import { notify } from '../lib/news.ts';
-import { answersForPr, dropParked, issueAnswers } from '../lib/parked.ts';
+import { answersForPr, byAgent, dropParked, issueAnswers } from '../lib/parked.ts';
 import { gitMust, run } from '../lib/proc.ts';
 import { findingsForPr, readPasses } from '../lib/reviewers.ts';
 import type { RunJson } from '../lib/run-json.ts';
@@ -76,16 +76,20 @@ function prBase(r: Run): { base: string; note: string } {
 }
 
 const ANSWERS = '<!-- factory-answers -->';
+const AGENT_ANSWERS = '<!-- factory-agent-answers -->';
 const REVIEWERS = '<!-- factory-reviewers -->';
 
 function prBody(r: Run, b: Build, region: string, stackNote: string): string {
   const { task, checks: c } = r;
   const bug = task.kind === 'bug';
-  const answers = answerCount(r) ? answersForPr(r.answers, r.issue) : null;
+  const agents = byAgent(r.answers).length;
+  const answers = answerCount(r) > agents ? answersForPr(r.answers, r.issue) : null;
+  const agentAnswers = agents ? answersForPr(r.answers, r.issue, 'agent', 10000) : null;
   // The reviewers' section is outside the summary region, so a review round leaves it as it is.
   const reviewers = reviewersSection(r);
   const sections = [
     ...(answers === null ? [] : [`## Answered during the run\n\nQuestions the factory asked on #${r.issue}, and what the human wrote there.\n\n${ANSWERS}`]),
+    ...(agentAnswers === null ? [] : [`## Answered by the agent, not by a person\n\nThe agent in the conversation answered these questions on #${r.issue} from what is written already. Check that each answer follows from its source.\n\n${AGENT_ANSWERS}`]),
     ...(c.approved.length ? [approvedChanges(r)] : []),
     ...(reviewers ? [REVIEWERS] : []),
   ];
@@ -101,8 +105,9 @@ function prBody(r: Run, b: Build, region: string, stackNote: string): string {
   });
   // The answers and the reviewers' findings go in at the end: nothing is filled in or squeezed in them.
   const body = scrubSecrets(textOf(file).replace(/\n{3,}/g, '\n\n')
-    .replace(/^<!-- factory-(answers|reviewers) -->$/gm, (mark, name) => (name === 'answers' ? answers ?? mark : reviewers)));
-  if (answers === null) return body;
+    .replace(/^<!-- factory-(answers|agent-answers|reviewers) -->$/gm, (mark, name) =>
+      (name === 'answers' ? answers ?? mark : name === 'agent-answers' ? agentAnswers ?? mark : reviewers)));
+  if (!answerCount(r)) return body;
   // For review rounds: the saved state is gone by then. Set here, so that a repository's own template
   // gets it too.
   const handedBack = r.handedBackAt && ` handed_back=${r.handedBackAt}`;

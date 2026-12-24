@@ -1,14 +1,16 @@
 // Which issue this run works on, and whether its text and comments may be acted on.
 import fs from 'node:fs';
+import { distrusted } from '../lib/approval.ts';
 import { config } from '../lib/config.ts';
 import { writeJson } from '../lib/files.ts';
-import { hasLabel, issueEditor, issueNumbers, resolveIssueNumber, viewIssue } from '../lib/github.ts';
+import { hasLabel, issueNumbers, resolveIssueNumber, viewIssue } from '../lib/github.ts';
 import { die, exit, log } from '../lib/io.ts';
 import { LABEL } from '../lib/kit.ts';
 import { notify } from '../lib/news.ts';
 import { decisionsWaiting, dropEditedComments, resumableReady, savedStateOf } from '../lib/parked.ts';
 import { runnableReadyIssues } from '../lib/queue.ts';
-import { allowed, endWith, inRun, outcome, record, step, type Run } from './run.ts';
+import { askApproval, refuseIssue } from './handback.ts';
+import { endWith, inRun, outcome, record, step, type Run } from './run.ts';
 
 /** ASKED: the issue the human named, or the factory's pull request for it; '' for the next one. */
 export async function pick(r: Run, asked: string): Promise<void> {
@@ -70,15 +72,16 @@ function readIssue(r: Run): void {
 
   // Issue text becomes instructions to an agent with a shell on this Mac. Untrusted authors are refused
   // without the runner writing anything back.
-  const author = issue.author?.login ?? '';
-  if (!allowed(author)) {
-    log(`#${n} was written by '${author}', who is not in ALLOWED_AUTHORS. Refusing.`);
-    endWith(r, 6, 'refused', 'untrusted_author', author);
+  const doubt = distrusted(n, issue);
+  // The factory's own issue that waits for an approval says so, and is ready no longer: the label that
+  // approves it can then be put on.
+  if (doubt?.category === 'not_approved') {
+    if (r.phase !== 'review') refuseIssue(r, doubt.why, doubt.category);
+    askApproval(r, doubt, issue.comments ?? []);
   }
-  const editor = issueEditor(n) ?? exit(1);
-  if (editor && !allowed(editor)) {
-    log(`#${n} was last edited by '${editor}', who is not in ALLOWED_AUTHORS. Refusing.`);
-    endWith(r, 6, 'refused', 'untrusted_editor', editor);
+  if (doubt) {
+    log(`${doubt.why.replace(/\.$/, '')}. Refusing.`);
+    endWith(r, 6, 'refused', doubt.category, doubt.by);
   }
   // Comments become instructions too: from here on only those that count are there.
   const leftOut = dropEditedComments(issue);

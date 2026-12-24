@@ -40,7 +40,7 @@ export interface RunJson {
   review?: { items: number; fixed?: number; declined?: number; answered?: number };
   back_to_human?: boolean;   // GitHub took the label that asks for the human
   question?: string;         // what a hand-back with saved work asks
-  resumed?: { run: string; reason: string; answers: number };
+  resumed?: { run: string; reason: string; answers: number; by_agent?: number };   // by_agent: of these, by the agent in the conversation
   reviewers?: Pass[]; findings?: RunFinding[];
   tests_changed?: { change: string; path: string; reason: string }[];
   head_sha?: string; rounds_to_accept?: number | null; diff?: string;
