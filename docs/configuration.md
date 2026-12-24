@@ -32,7 +32,9 @@ for machine settings such as `WORKTREE_ROOT`, in `~/.factory-hub/config.conf`.
 | `GENERATED_GLOBS` | `**/__snapshots__/** **/*.snap` | Generated files not counted in either limit (lockfiles and binary files never are) |
 | `MAX_ROUNDS` | 3 | Rounds per phase |
 | `BUG_FIX_REVIEW` | `human` | `human`: stop for root cause approval. `auto`: fix right away |
-| `ALLOWED_AUTHORS` | your `gh` account | Who may write and edit issues, approve root causes, steer fixes and [answer](running.md#when-an-issue-needs-you-answering) |
+| `ALLOWED_AUTHORS` | your `gh` account | Who may write and edit issues, approve root causes, steer fixes and [answer](running.md#when-an-issue-needs-you-answering). `FACTORY_ACCOUNT` is never one of them |
+| `FACTORY_ACCOUNT` | empty | The login of the GitHub account that only the factory uses ([an account of its own](running.md#a-github-account-for-the-factory)). It decides nothing; `ALLOWED_AUTHORS` must then name the people. A user account, not a GitHub App. Empty: the factory runs as you |
+| `AGENT_ANSWERS` | `off` | `sourced`: the agent of your conversation may answer a question of the factory by itself, only when the answer is written already, with its source ([what it may answer](running.md#answers-by-the-agent)). `off`: only people answer |
 | `PROTECTED_GLOBS` | `.factory/** .claude/** .github/workflows/** **/migrations/** **/*.sql .env*` | Paths never changed unattended |
 | `CHECK_GLOBS` | lint, type and test configuration (`tsconfig*.json`, `eslint.config.*`, `vitest.config.*`, `pytest.ini`...) | Files that decide the checks: a run may not change them, nor add one to a folder that existed, unless its issue or your answer [allows it](running.md#issues-and-task-contracts). The scripts and check settings in `package.json`, `pyproject.toml` and `Cargo.toml` are always covered, dependencies are not. Name the script that a `package.json` script calls here too, such as `scripts/check.sh` |
 | `TESTS_ARE_LOAD_BEARING` | `true` | A run may add tests, never modify, rename or delete an existing one, except those its issue lists under [Tests that may change](running.md#issues-and-task-contracts) or your answer allows. `false` lets the agents change existing tests where the approved input changes the behavior they pin |
@@ -98,7 +100,8 @@ machine:
 `GATE_CMD_TEST`, `GATE_CMD_BUILD`, `BASELINE_GATES`, `SETUP_CMD`, `CHECK_TIMEOUT`, `SPEC_IN_PR`,
 `CONTRACT_GLOBS`, `STACKING`.
 
-Any other key is ignored with a note: who may queue work (`ALLOWED_AUTHORS`), whose review
+Any other key is ignored with a note: who may queue work (`ALLOWED_AUTHORS`),
+which account is the factory's and whether an agent may answer (`FACTORY_ACCOUNT`, `AGENT_ANSWERS`), whose review
 comments count, tools, reviewers, budgets, models and the loop stay in each person's hub, so a
 commit to the repository cannot widen what the factory trusts. `PROTECTED_GLOBS` there
 **adds** paths to the kit's protected list; it cannot remove one. The agents never change

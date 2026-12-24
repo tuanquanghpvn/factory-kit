@@ -55,7 +55,9 @@ straight to it:
 3. **Register this repository on this machine:** `factory-init`, with `--labels` if the
    human agrees to create the `factory:*` labels on GitHub (needed once per GitHub
    repository). Look at `ALLOWED_AUTHORS` with the human (empty means the signed-in `gh`
-   user): it is a setting of this machine, in `config.conf` in the data folder.
+   user): it is a setting of this machine, in `config.conf` in the data folder. If the factory has a
+   GitHub account of its own here, set `FACTORY_ACCOUNT` to its login and `ALLOWED_AUTHORS` to the
+   people who decide; the kit's `docs/running.md` ("A GitHub account for the factory") has the steps.
 
 4. **The team's files.**
    - **`.factory/config.conf` is in the repository** (a teammate ran this already): say
