@@ -1,0 +1,209 @@
+// The tester: a fresh session that uses the running app, between the reviewers and the verifier.
+import fs from 'node:fs';
+import path from 'node:path';
+import { startApp, appEnv, type App } from '../lib/app.ts';
+import { config } from '../lib/config.ts';
+import { isDir, names, readText, remove, writeJson } from '../lib/files.ts';
+import { log } from '../lib/io.ts';
+import { installDeps, kit } from '../lib/kit.ts';
+import { overBudget } from '../lib/loop.ts';
+import { agentMcp } from '../lib/mcp.ts';
+import { git, gitOk, run, shieldPrograms, stopLimited } from '../lib/proc.ts';
+import { allUntried, readTried, TESTER_SKILL, testerRules, trialFeedback, trialLine, trialMarkdown, trialResult, type Trial, type Tried } from '../lib/tester.ts';
+import { launch, prompt, readCall, stopForUsageLimit } from './agent.ts';
+import { answersPath, contextFile } from './inputs.ts';
+import { resetWorktree } from './review.ts';
+import { writeRole } from './rules.ts';
+import { answerCount, fence, headOf, inContext, inRun, inWorktree, record, sha12, stopPoint, tail, textOf, type Run } from './run.ts';
+
+/** Turns it on when the base commit has its skill: that version counts, not one that this change brings. */
+export function prepareTester(r: Run): void {
+  if (config.TESTER !== 'auto' || !gitOk(['cat-file', '-e', `${r.baseSha}:${TESTER_SKILL}/SKILL.md`], r.worktree)) return;
+  const rules = testerRules();
+  if (!Array.isArray(rules)) return;   // the preflight has refused them
+  r.tester.on = true;
+  writeRole(r, 'tester', rules);
+  // A rule for a whole server, mcp__NAME, is written like one for its tools.
+  const tools = rules.filter((x) => x.startsWith('mcp__')).map((x) => (/^mcp__.+__/.test(x) ? x : `${x}__*`));
+  const mcp = agentMcp(inRun(r, 'tester-mcp.json'), tools, kit.repo, r.worktree);
+  r.tester.mcpArgs = mcp.args;
+  log(`tester: on (${TESTER_SKILL}/SKILL.md); app: ${config.APP_START_CMD || 'no start command'}; may use: ${rules.join(' ') || 'nothing but reading (TESTER_TOOLS)'}; MCP servers: ${mcp.note}`);
+}
+
+const last = (r: Run): Trial | null => r.tester.trial;
+/** It is on, and has not seen this commit, or something failed there: then a fresh session looks again,
+ *  since the agent may have changed nothing because the tester was wrong. A review round that changed
+ *  nothing has nothing to try. */
+export function testerDue(r: Run): boolean {
+  if (!r.tester.on) return false;
+  const seen = last(r);
+  if (!seen) return r.phase !== 'review' || headOf(r) !== r.human!.head;
+  return seen.sha !== headOf(r) || trialResult(seen) === 'fail';
+}
+
+/** What must be true, in the words that the human approved. */
+function criteriaOf(r: Run): string[] {
+  const { contract, kind, doneWhen } = r.task;
+  if (contract?.content.acceptance.length) return [...contract.content.acceptance];
+  return kind === 'bug' ? ['With the steps of the bug report the expected behavior shows, not the actual one.', doneWhen] : [doneWhen];
+}
+
+/** Tries the change at HEAD: what goes back to the agent, or '' when nothing failed. Needs green checks
+ *  before it, as reviewPass. Whatever happens, the app and the session are gone afterwards, and the
+ *  worktree is as before. */
+export async function tryApp(r: Run): Promise<string> {
+  const sha = headOf(r);
+  const started = Date.now();
+  const number = ++r.tester.count;
+  const dir = inRun(r, 'tester', String(number));
+  fs.mkdirSync(dir, { recursive: true });
+  resetWorktree(r, sha);
+  const shots = inContext(r, 'screenshots');
+  remove(shots);
+  fs.mkdirSync(shots, { recursive: true });
+  const criteria = criteriaOf(r);
+  const outs: string[] = [];   // the calls that failed
+  const trial: Trial = { sha, withApp: config.APP_START_CMD !== '', problem: '', tried: [], screenshots: 0 };
+  try {
+    await useApp(r, dir, criteria, trial, outs);
+    if (headOf(r) !== sha || inWorktree(r, ['symbolic-ref', '-q', 'HEAD']) !== `refs/heads/${r.branch}`) {
+      Object.assign(trial, { problem: '', tried: allUntried(criteria, 'the tester moved the branch, so what it reported does not count') });
+    }
+  } finally {
+    if (r.stop.code) shieldPrograms();   // a second signal must not cut this short
+    resetWorktree(r, sha);
+    trial.screenshots = keepScreenshots(shots, path.join(dir, 'screenshots'));
+  }
+  r.tester.trial = trial;
+  writeJson(path.join(dir, 'report.json'), trial);
+  fs.writeFileSync(inContext(r, 'tester.md'), trialMarkdown(trial));
+  const result = trialResult(trial);
+  log(`  tester: ${trialLine(trial)}${trial.problem ? '; the app does not start' : ''}`);
+  const count = (what: Tried['result']): number => trial.tried.filter((t) => t.result === what).length;
+  r.json.rounds.at(-1)!.tester = result;
+  record(r, { tester: [...r.json.tester ?? [], {
+    round: r.round, sha, result, app: trial.withApp, pass: count('pass'), fail: count('fail'), could_not_check: count('could_not_check'),
+    screenshots: trial.screenshots, seconds: Math.round((Date.now() - started) / 1000),
+    reason: [...new Set(trial.tried.map((t) => t.reason).filter(Boolean))].join('; ').slice(0, 300) || null,
+  }] });
+  for (const out of outs) stopForUsageLimit(r, out, `${out}.err`);
+  return result === 'fail' ? trialFeedback(trial, contextFile('tester.md')) : '';
+}
+
+/** Moves the pictures out of the worktree; how many. Only plain files: a link could lead anywhere. */
+function keepScreenshots(from: string, to: string): number {
+  const files = names(from).filter((n) => fs.lstatSync(path.join(from, n)).isFile());
+  if (files.length) fs.mkdirSync(to, { recursive: true });
+  for (const n of files) fs.copyFileSync(path.join(from, n), path.join(to, n));
+  remove(from);
+  return files.length;
+}
+
+// ---- the app -----------------------------------------------------------------------------------
+async function useApp(r: Run, dir: string, criteria: string[], trial: Trial, outs: string[]): Promise<void> {
+  if (!trial.withApp) { trial.tried = await askTester(r, dir, criteria, null, outs); return; }
+  const printed = inContext(r, 'app.log');   // the tester and the agent may read it
+  let app = await start(r, r.worktree, printed);
+  if (app.ended() !== null) {   // once more: another program can have taken the port meanwhile
+    log(`  the app did not start: ${app.problem}; trying once more`);
+    await app.stop();
+    app = await start(r, r.worktree, printed);
+  }
+  try {
+    await stopPoint(r);
+    if (!app.problem) {
+      log(`  the app is ready on port ${app.port}`);
+      trial.tried = await askTester(r, dir, criteria, app, outs);
+      return;
+    }
+  } finally {
+    await app.stop();
+    try { fs.copyFileSync(printed, path.join(dir, 'app.log')); } catch { /* it was never there */ }
+  }
+  log(`  the app does not start: ${app.problem}`);
+  const said = `the app does not start (\`${config.APP_START_CMD}\`): ${app.problem}`;
+  if (await startsOnBase(r, dir)) {
+    trial.problem = `The app does not start with this change, and it does start on the base commit \`${sha12(r.baseSha)}\`. \`${config.APP_START_CMD}\`: ${app.problem}. The end of what it printed (\`${contextFile('app.log')}\`):\n\n${fence(tail(textOf(printed), 40))}`;
+    trial.tried = allUntried(criteria, 'the app does not start with this change');
+  } else trial.tried = allUntried(criteria, `${said}. It does not start on the base commit either`);
+}
+/** It may run as long as two sessions of the tester take. */
+const start = (r: Run, cwd: string, file: string): Promise<App> => startApp({ cwd, log: file, seconds: 2 * config.TESTER_TIMEOUT + 60, stopped: r.stop.signal });
+
+/** Whether the app starts without the change, in a worktree of its own. Looked at once per run. */
+async function startsOnBase(r: Run, dir: string): Promise<boolean> {
+  if (r.tester.baseStarts !== null) return r.tester.baseStarts;
+  log(`  does it start on the base commit ${sha12(r.baseSha)}?`);
+  const base = `${r.worktree}-base`;
+  const drop = (): void => { git(['worktree', 'remove', '--force', base], kit.repo); if (isDir(base)) { remove(base); git(['worktree', 'prune'], kit.repo); } };
+  drop();   // of a run that was killed
+  let starts = false;
+  try {
+    if (run('git', ['worktree', 'add', '-q', '--detach', base, r.baseSha], { cwd: kit.repo }).code === 0
+      && (await installDeps(base, path.join(dir, 'base-setup.log'), config.SETUP_CMD)).ok) {
+      await stopPoint(r);
+      const app = await start(r, base, path.join(dir, 'base-app.log'));
+      await app.stop();
+      starts = !app.problem;
+    }
+    await stopPoint(r);
+  } finally {
+    if (r.stop.code) shieldPrograms();
+    drop();
+  }
+  log(`  ${starts ? 'yes: this change breaks it' : 'no: that is not this change\'s fault'}`);
+  r.tester.baseStarts = starts;
+  return starts;
+}
+
+// ---- the session ------------------------------------------------------------------------------
+async function askTester(r: Run, dir: string, criteria: string[], app: App | null, outs: string[]): Promise<Tried[]> {
+  const number = r.tester.count;
+  // The approved version of the skill, whatever the worktree has.
+  fs.writeFileSync(inContext(r, 'verify-skill.md'), git(['show', `${r.baseSha}:${TESTER_SKILL}/SKILL.md`], r.worktree) ?? '');
+  const file = prompt(r, 'try-app.md', `tester-${number}.prompt.md`, {
+    APPROVED: r.task.kind === 'bug' ? `the bug report \`${contextFile('bug.md')}\`: its expected behavior defines what is right` : `the spec \`${r.task.spec}\``,
+    SKILL_PATH: contextFile('verify-skill.md'), SKILL_DIR: TESTER_SKILL, APP_NOTE: appNote(app), HUMAN_NOTE: humanNote(r), SCREENSHOTS: contextFile('screenshots'),
+    // Last: nothing is filled in inside a criterion.
+    CRITERIA: criteria.map((c, i) => `${i + 1}. ${c}`).join('\n'),
+  });
+  for (const attempt of [1, 2]) {
+    const out = inRun(r, `tester-${number}-${attempt}.json`);
+    const status = path.join(dir, `claude-${attempt}.status`);
+    const session = launch(r, 'tester', file, out, { status, seconds: config.TESTER_TIMEOUT,
+      env: { FACTORY_SCREENSHOTS: inContext(r, 'screenshots'), ...(app ? appEnv(app.port) : {}) } });
+    try {
+      await Promise.race([session.done, r.stop.signal]);
+      await stopPoint(r);
+    } finally { await stopLimited(session); }
+    const call = readCall(r, 'tester', out);
+    if (readText(status)?.startsWith('124 ')) return allUntried(criteria, `the tester did not end within ${config.TESTER_TIMEOUT} s (TESTER_TIMEOUT)`);
+    if (!call.ok) { outs.push(out); return allUntried(criteria, 'the tester\'s Claude call failed'); }
+    const tried = readTried(call.result, criteria);
+    if (tried) {
+      const code = app?.ended() ?? null;
+      if (code !== null) log(`  the app ended while the tester used it (exit ${code})`);
+      return code === null ? tried : tried.map((t) => (t.result === 'fail' ? { ...t, actual: `${t.actual}\n(The app ended meanwhile, with exit code ${code}.)` } : t));
+    }
+    log(`  no valid result from the tester (attempt ${attempt})`);
+    if (overBudget(config.MAX_COST_PER_RUN, r.json.claude.cost_usd)) break;
+  }
+  return allUntried(criteria, 'the tester gave no valid result');
+}
+
+const appNote = (app: App | null): string => (app
+  ? `The app runs already: the runner started it for you with \`${config.APP_START_CMD}\`, on port **${app.port}** (also in \`PORT\` and \`FACTORY_APP_PORT\`; when it is a web app: \`http://localhost:${app.port}\`). Another port that the skill names is this one now. Do not start another one, and do not stop this one: the runner does. What it prints is in \`${contextFile('app.log')}\`.`
+  : 'The repository names no start command, so nothing was started for you. Use the project the way the skill says.');
+
+function humanNote(r: Run): string {
+  return [
+    ...(answerCount(r) ? [`**The human answered questions while this was built**, in \`${answersPath(r)}\`. Their answers are binding, and win over the criteria where they answer something.`] : []),
+    ...(r.phase === 'review' ? [`**The human has reviewed this change**: \`${contextFile('review.md')}\`. Where a comment asks for other behavior than a criterion, the comment wins, unless \`${contextFile('review-responses.md')}\` says that it was declined.`] : []),
+  ].join('\n\n');
+}
+
+/** For the verifier; '' when nothing was tried. */
+export const testerNote = (r: Run): string => {
+  const seen = last(r);
+  return seen ? `**A tester used the running app** at commit \`${sha12(seen.sha)}\`: ${trialLine(seen)}. Its report is in \`${contextFile('tester.md')}\`. It says what was seen from the outside, and replaces none of your checks: look yourself, in the code and the tests, at what it could not check.` : '';
+};

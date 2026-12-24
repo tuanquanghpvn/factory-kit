@@ -16,7 +16,7 @@ so a plan works in either factory. Eight keys are required:
 | `spec_refs` | The parts of the spec this task implements (`docs/spec/x.md#section`) |
 | `depends_on` | Task ids that must be built first; the factory runs a task once they are |
 | `non_goals` | What this task must not do; a reviewer treats such edits as findings |
-| `acceptance` | Observable conditions that prove it is done; the verifier checks each one |
+| `acceptance` | Observable conditions that prove it is done; the verifier checks each one, and the tester tries it in the running app where there is one, so say what a user does and sees |
 | `verification` | Commands that show it; the runner runs each one itself and needs exit 0 |
 | `risk` | `low`, `medium` or `high` |
 

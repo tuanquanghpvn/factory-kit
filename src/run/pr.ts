@@ -10,6 +10,7 @@ import { answersForPr, dropParked, issueAnswers } from '../lib/parked.ts';
 import { gitMust, run } from '../lib/proc.ts';
 import { findingsForPr, readPasses } from '../lib/reviewers.ts';
 import type { RunJson } from '../lib/run-json.ts';
+import { trialForPr } from '../lib/tester.ts';
 import { conventionalTitle, detailsBlock, replaceRegion, sanitizeAgentText, scrubSecrets } from '../lib/text.ts';
 import { prompt } from './agent.ts';
 import type { Build } from './build.ts';
@@ -21,6 +22,7 @@ import { summaryRegion } from './summary.ts';
 import { answerCount, bugDir, fence, headOf, inContext, inRun, outcome, record, removeWorktree, sha12, step, stopPoint, textOf, type HumanReview, type Run } from './run.ts';
 
 const reviewersSection = (r: Run): string => findingsForPr(r.reviewers.store, readPasses(passesFile(r)), headOf(r));
+const testerSection = (r: Run): string => (r.tester.trial ? trialForPr(r.tester.trial) : '');
 const markVerified = (r: Run): boolean => gh(['pr', 'edit', r.pr, '--add-label', LABEL.verified], { stderr: 'drop' }) !== null;
 /** GitHub shows that it is the human's turn. A stop that comes meanwhile hands the issue back, and the
  *  next run finishes. */
@@ -77,6 +79,7 @@ function prBase(r: Run): { base: string; note: string } {
 
 const ANSWERS = '<!-- factory-answers -->';
 const REVIEWERS = '<!-- factory-reviewers -->';
+const TESTER = '<!-- factory-tester -->';
 
 function prBody(r: Run, b: Build, region: string, stackNote: string): string {
   const { task, checks: c } = r;
@@ -84,9 +87,11 @@ function prBody(r: Run, b: Build, region: string, stackNote: string): string {
   const answers = answerCount(r) ? answersForPr(r.answers, r.issue) : null;
   // The reviewers' section is outside the summary region, so a review round leaves it as it is.
   const reviewers = reviewersSection(r);
+  const tester = testerSection(r);
   const sections = [
     ...(answers === null ? [] : [`## Answered during the run\n\nQuestions the factory asked on #${r.issue}, and what the human wrote there.\n\n${ANSWERS}`]),
     ...(c.approved.length ? [approvedChanges(r)] : []),
+    ...(tester ? [TESTER] : []),
     ...(reviewers ? [REVIEWERS] : []),
   ];
   const file = prompt(r, bug ? 'pr-body-bug.md' : 'pr-body-feature.md', 'pr-body.md', {
@@ -99,9 +104,9 @@ function prBody(r: Run, b: Build, region: string, stackNote: string): string {
     // Last: nothing is filled in inside a reason, which can be the human's words.
     TEST_CHANGES: sections.join('\n\n'),
   });
-  // The answers and the reviewers' findings go in at the end: nothing is filled in or squeezed in them.
+  // The answers, the reviewers' findings and the tester's report go in at the end: nothing is filled in or squeezed in them.
   const body = scrubSecrets(textOf(file).replace(/\n{3,}/g, '\n\n')
-    .replace(/^<!-- factory-(answers|reviewers) -->$/gm, (mark, name) => (name === 'answers' ? answers ?? mark : reviewers)));
+    .replace(/^<!-- factory-(answers|reviewers|tester) -->$/gm, (mark, name) => (name === 'answers' ? answers ?? mark : name === 'tester' ? tester : reviewers)));
   if (answers === null) return body;
   // For review rounds: the saved state is gone by then. Set here, so that a repository's own template
   // gets it too.
@@ -185,7 +190,7 @@ function reviewReply(r: Run, human: HumanReview): string {
   };
   const items = human.items.map((i) => `- **${i.id}** ${i.kind} by @${i.by}${i.where ? ` at \`${i.where}\`` : ''}: _${firstLine(i.body)}_\n  → ${human.answers.get(i.id) ?? 'no answer'}`);
   const evidence = `${r.checks.gates}\n${r.checks.proof}\nFACTORY_VERIFY: verdict=accepted (fresh session, round ${r.round} of ${r.roundLimit})`;
-  const reviewers = reviewersSection(r);
+  const reviewers = [testerSection(r), reviewersSection(r)].filter(Boolean).join('\n\n');
   return `<!-- factory-review-response -->\n**Factory addressed your review.**\n\n${items.join('\n')}\n\n**Evidence** (runner, not agent):\n\n${fence(evidence, 'text')}\n\n`
     + `- Whole PR: ${r.checks.diff}\n- This round: \`${sha12(human.head)}..${sha12(headOf(r))}\`\n- Run \`${r.id}\`\n\n`
     + `If this settles your review, approve or merge as usual. If not, comment again and put \`${LABEL.changes}\` back.\n${reviewers && `\n${reviewers}\n`}`;

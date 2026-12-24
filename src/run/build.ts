@@ -1,4 +1,5 @@
-// Phase 2 of a bug, a feature and a review round: build, check, let the reviewers read it, verify.
+// Phase 2 of a bug, a feature and a review round: build, check, let the reviewers read it and the tester
+// try it, verify.
 import fs from 'node:fs';
 import path from 'node:path';
 import { config } from '../lib/config.ts';
@@ -13,6 +14,7 @@ import { handBack } from './handback.ts';
 import { answersPath, contextFile, giveAnswers, giveGuidance } from './inputs.ts';
 import { passTitle, reviewersDue, reviewPass, verify } from './review.ts';
 import { FINAL_IMPLEMENT } from './rules.ts';
+import { testerDue, tryApp } from './tester.ts';
 import { answerCount, bugDir, inContext, inRun, inWorktree, isResumedBuild, lastLine, parkedDir, record, sha12, step, uncommitted, type HumanReview, type Run } from './run.ts';
 
 export interface Build {
@@ -134,7 +136,7 @@ function noteAnswers(r: Run): void {
 }
 
 // ---- one round -------------------------------------------------------------------------------
-/** What comes after it: nothing, or a turn for the findings of the checks or the verifier (revise), or
+/** What comes after it: nothing, or a turn for the findings of the checks, the tester or the verifier (revise), or
  *  for those of the reviewers. */
 async function oneRound(r: Run, b: Build): Promise<'accepted' | 'revise' | 'findings'> {
   const n = r.round;
@@ -168,6 +170,14 @@ async function oneRound(r: Run, b: Build): Promise<'accepted' | 'revise' | 'find
     checkBudget(r);
     const open = openFindings(r.reviewers.store);
     if (open.length) { log(`  to be answered: ${open.join(' ')}`); return 'findings'; }
+  }
+
+  if (testerDue(r)) {
+    await step(r, `8c.${n} tester`);
+    const failed = await tryApp(r);
+    if (failed) r.agent.feedback = failed;   // a hand-back saves it for the next run
+    checkBudget(r);
+    if (failed) { log('  not accepted; feeding the findings back'); return 'revise'; }
   }
 
   await step(r, `9.${n} fresh verifier`);

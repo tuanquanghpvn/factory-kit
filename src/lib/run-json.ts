@@ -2,6 +2,7 @@
 // <data>/history/runs.jsonl). Files of older versions lack some of the optional parts.
 import type { Contract } from './contracts.ts';
 import type { Finding, Pass, Severity } from './reviewers.ts';
+import type { TrialResult } from './tester.ts';
 
 /** One call of Claude Code. */
 export interface ClaudeCall {
@@ -15,7 +16,14 @@ export interface Round {
   turn?: 'build' | 'findings';   // findings: the agent answered reviewers; that uses up no round
   agent: string;                 // the status on its last line
   checks: string; categories: string[]; gates: string; proof: string; repro: string; diff: string;
+  tester?: TrialResult;          // when one tried the app in this round
   verdict: 'accepted' | 'rejected' | null;
+}
+/** One try of the running app; the whole report is in the run's folder, tester/<n>/report.json. */
+export interface RunTrial {
+  round: number; sha: string; result: TrialResult; app: boolean;   // app: with APP_START_CMD
+  pass: number; fail: number; could_not_check: number; screenshots: number; seconds: number;
+  reason: string | null;         // why something could not be checked
 }
 export interface RunFinding {
   id: string; reviewer: string; severity: Severity; introduced: boolean; in_task: boolean; path: string; line: number; title: string;
@@ -41,6 +49,7 @@ export interface RunJson {
   question?: string;         // what a hand-back with saved work asks
   resumed?: { run: string; reason: string; answers: number };
   reviewers?: Pass[]; findings?: RunFinding[];
+  tester?: RunTrial[];
   tests_changed?: { change: string; path: string; reason: string }[];
   head_sha?: string; rounds_to_accept?: number | null; diff?: string;
   exit_code?: number; ended_at?: string; duration_s?: number;

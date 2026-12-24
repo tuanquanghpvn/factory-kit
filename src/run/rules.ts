@@ -57,7 +57,7 @@ export function writeSettings(r: Run): void {
   r.mcpArgs = mcp.args;
   log(`MCP servers for the agents: ${mcp.note}`);
 }
-function writeRole(r: Run, role: 'implementer' | 'verifier', allow: string[]): void {
+export function writeRole(r: Run, role: 'implementer' | 'verifier' | 'tester', allow: string[]): void {
   const s = parseJson<Settings>(render(kitFile(`settings/${role}.json`), { GATES, HOOK: inKit('hooks', 'guard.sh') })) ?? die(`could not render ${role} settings`);
   // The factory plugin itself is off in the agents' sessions: they must not see its skills or its bin/ on
   // PATH. Settings passed with --settings outrank the user's, so superpowers and the user's other plugins

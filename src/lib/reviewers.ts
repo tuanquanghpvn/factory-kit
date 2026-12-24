@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import { config, words } from './config.ts';
 import { isFile, parseJson, readJson, readJsonLines, readText, writeJson } from './files.ts';
 import { kit, kitFile } from './kit.ts';
-import { lastJsonBlock, oneLine, plural, quote, sanitizeAgentText, scrubSecrets } from './text.ts';
+import { inertLine, lastJsonBlock, plural, quote, sanitizeAgentText, scrubSecrets } from './text.ts';
 
 /** The names in REVIEWERS, as written. */
 export const reviewerNames = (): string[] => words(config.REVIEWERS);
@@ -202,14 +202,9 @@ export const readPasses = (file: string): Pass[] => readJsonLines<Pass>(file);
 export function findingsForPr(store: string, passes: readonly Pass[], head: string): string {
   const all = storedFindings(store).filter((f) => f.pass > 0);
   if (!all.length && !passes.length) return '';
-  const line = (t: string, max: number): string => {
-    const s = [...oneLine(t.replace(/\s+/g, ' '))];
-    return (s.length > max ? s.slice(0, max - 3).join('') + '...' : s.join('')).replaceAll('&', '&amp;').replaceAll('<', '&lt;')
-      .replace(/([@#]|gh-|:\/\/)(?=[\p{L}\p{N}_])|(!)(?=\[)|(\])(?=\()|(www)(?=\.)/giu, '$&\u200b');
-  };
   // Without its full stop, since the text goes on after it; several become one sign.
-  const sentence = (t: string, max: number): string => line(t, max).replace(/\.\.+$/, '…').replace(/\.$/, '');
-  const place = (f: Finding): string => (f.path ? ` \`${line(f.path.replaceAll('`', ''), 200)}${f.line > 0 ? `:${f.line}` : ''}\`` : '');
+  const sentence = (t: string, max: number): string => inertLine(t, max).replace(/\.\.+$/, '…').replace(/\.$/, '');
+  const place = (f: Finding): string => (f.path ? ` \`${inertLine(f.path.replaceAll('`', ''), 200)}${f.line > 0 ? `:${f.line}` : ''}\`` : '');
   const answered = (list: readonly Finding[], status: 'fixed' | 'declined'): Finding[] => list.filter((f) => f.answer?.status === status);
   const answers = (list: readonly Finding[]): string => {
     const [fixed, declined] = [answered(list, 'fixed').length, answered(list, 'declined').length];
@@ -248,13 +243,13 @@ export function findingsForPr(store: string, passes: readonly Pass[], head: stri
   const above = new Set<string>();   // whose reason for "declined" is listed above
   const entry = (f: Finding): string => {
     const given = !f.answer ? '' : f.answer.status === 'declined' ? `. Answer: declined${above.has(f.id) ? ', see above' : ''}`
-      : `. Answer: fixed${f.answer.text ? ` — ${line(f.answer.text, 500)}` : ''}`;
+      : `. Answer: fixed${f.answer.text ? ` — ${inertLine(f.answer.text, 500)}` : ''}`;
     return `- ${f.id} [${f.severity}]${place(f)} (${f.reviewer}) ${sentence(f.title, 200)}: ${sentence(f.body, 300)}${given}`;
   };
   if (human.length) text.push('**For you to decide:** the approved task itself causes these, so the factory did not change them.', limited(human.map(entry)).text);
   const declined = answered(all, 'declined');
   if (declined.length) {
-    const list = limited(declined.map((f) => `- ${f.id} [${f.severity}]${place(f)} ${sentence(f.title, 200)}. Reason: ${line(f.answer!.text, 500)}`));
+    const list = limited(declined.map((f) => `- ${f.id} [${f.severity}]${place(f)} ${sentence(f.title, 200)}. Reason: ${inertLine(f.answer!.text, 500)}`));
     declined.slice(0, list.shown).forEach((f) => above.add(f.id));
     text.push('**Declined findings:**', list.text);
   }

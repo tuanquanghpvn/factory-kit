@@ -10,6 +10,13 @@ export const chomp = (text: string): string => text.replace(/\n+$/, '');
 /** The lines of a text; the newline at its end does not start another one. */
 export const linesOf = (text: string): string[] => (text === '' ? [] : text.replace(/\n$/, '').split('\n'));
 export const oneLine = (text: string): string => text.replace(/[\r\n]/g, ' ').replace(/ {2,}/g, ' ').replace(/^ | $/g, '');
+/** What an agent or a reviewer wrote, on one line of at most MAX characters, for a pull request: without
+ *  HTML, images or links, and it mentions nobody and no issue ("fixes #12" would close it). */
+export function inertLine(text: string, max: number): string {
+  const s = [...oneLine(text.replace(/\s+/g, ' '))];
+  return (s.length > max ? s.slice(0, max - 3).join('') + '...' : s.join('')).replaceAll('&', '&amp;').replaceAll('<', '&lt;')
+    .replace(/([@#]|gh-|:\/\/)(?=[\p{L}\p{N}_])|(!)(?=\[)|(\])(?=\()|(www)(?=\.)/giu, '$&\u200b');
+}
 export const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
 
 /** A template with each line `{{> NAME}}` replaced by prompts/partials/NAME.md (an override in the
