@@ -160,6 +160,11 @@ affected: nothing is ever pushed to it.
   account, and refuses when that account is not in `ALLOWED_AUTHORS`. The skills may send
   only words you gave or confirmed; that is an instruction to the session, not a technical
   barrier. The comment is on the issue, where you can read it.
+- **The desk has no rights of its own.** `/factory:desk` and `--repo` act with your `gh` account, and every check
+  above applies in each repository. Approving is two steps: `factory batch approve` prints what waits and a code, and
+  puts the label on only with that code, for exactly that text. If the text changes during the approval, it takes
+  the label off again. The session can use your own tools to look something up, and is told to show you a text before
+  it goes on an issue. The agents that build get none of those tools.
 - **An answer of the agent is marked, and decides nothing.** With `AGENT_ANSWERS=sourced` (only in the
   hub, default `off`) the agent of your conversation may answer what is
   [written already](running.md#answers-by-the-agent). The command checks that the quote is in the source, in text that people see and in one piece,

@@ -32,6 +32,19 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
   remark. `PRINCIPLES` names other files; the repository's shared config may set it.
 - `factory status --paths` lists them under `principles`.
 - Six more cases for the evals of the verifier, four of them right but easy to reject wrongly.
+- **The desk: one conversation for every repository.** `/factory:desk` tells the news of all of them, shows what
+  needs you with what holds up the most work first, and answers, approves, asks for changes, starts, releases or
+  turns a loop on or off where you say. It builds nothing and never merges.
+  ([The desk](docs/running.md#the-desk-every-repository-in-one-conversation))
+- `factory status --all` shows every repository of the hub in one list, `--json` one or all for programs, and
+  `factory loop wait --news --all` waits for news of any of them.
+- **`--repo OWNER/NAME`** for `factory batch`, `status`, `release` and `loop`: another repository than the one of
+  the folder. For one that is not on this machine, `factory batch answer`, `approve` and `review` work through GitHub.
+- **`factory batch approve N`** shows the root cause, or the issue of the factory's own account, that waits for
+  you, and approves exactly that text. `factory batch review N "TEXT"` puts your words on the pull request first.
+- A run that is handed back records what information or permission it did not have (`missing` in `run.json`).
+  `factory stats` counts it, and `/factory:improve` groups it into tools to grant. An override of
+  `prompts/` needs no change.
 - **The tester** uses the running app before the verifier: a fresh Claude session tries each acceptance
   criterion as a person would, and what fails goes back to the agent with the steps to see it again.
   It is on once your base branch has `.claude/skills/verify/SKILL.md`; `APP_START_CMD` and
@@ -43,6 +56,8 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 
 ### Changed
 
+- **`factory batch answer` also works when another machine has the work:** it posts the answer and the label, and that
+  machine continues. Before, it refused. An issue whose work was saved nowhere is still refused.
 - **`docs/PRODUCT.md`, `docs/DESIGN.md` and `docs/THREAT_MODEL.md` are now protected files:** work that
   changes or adds one is handed back. If agents should keep changing them, set `PRINCIPLES=""` or
   name other files. An override of a prompt needs the line `{{PRINCIPLES_NOTE}}` to point to them.

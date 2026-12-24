@@ -78,6 +78,7 @@ history stay: they live in `~/.factory-hub`, not in the plugin.
 | **`/factory:loop start\|stop`** | Let it work by itself: the open session checks GitHub every few minutes, builds what is ready, and tells you what starts, what is ready and what needs you |
 | **`/factory:loop monitor`** | Get the same news in another session, with what you missed |
 | **`/factory:status [N]`** | See what needs you and what runs, or where one issue is and why |
+| **`/factory:desk`** | One conversation for every repository: the news, what needs you first, and your answers, approvals and requests for changes on the right issue, also when it is built on another machine |
 | **`/factory:code-review <PR>`** | Review any pull request with you: Claude and, if you turn it on, Codex read it, and you choose which findings are posted as comments |
 | **`/factory:init`** | Set a project up on this machine. Safe to run again |
 | **`/factory:improve`** | Look at the numbers (merged, handed back, cost) and what to change |

@@ -52,7 +52,10 @@ matter most, roughly in order:
    permissions, wrong gates) and which are the work's fault (too big, protected paths,
    unclear spec)?
 5. **Wasted rounds:** `check_failures` and verifier rejections that repeat across runs.
-6. **Denied tool calls:** `denied_tools` that were legitimate.
+6. **Missing permissions and information:** `missing` groups what runs that were handed back did not have: a
+   permission (what the agent named, and the calls that were refused) or information. `denied_tools` has the
+   refused calls of every run. Which were legitimate? One need often has several names: put
+   `aws logs tail` and `aws logs filter-log-events` together.
 7. **Cost:** cost per merged PR, and runs that burned many turns.
 
 For each pattern, open 2-3 example runs: `factory-history show <run-id>`, the
@@ -79,7 +82,13 @@ change you may propose, inside this repository's data folder unless it says othe
   it so that a reviewer can quote it against a change. Only remarks by people in
   `ALLOWED_AUTHORS` count, and one that contradicts the document is a question, not a proposal. When
   the document is missing, suggest `/factory:init principles`.
-- Read-only tools: suggest `/factory:init`, which records them with `factory-tools`.
+- **Tools to grant**, one proposal for each group in `missing` that came back in two runs or more, with the run ids:
+  - it reads something outside the repository: a read-only tool, with `/factory:init tools`, which records it
+    with `factory-tools`. Name the narrowest command or MCP tool that is enough, and the read-only identity it needs;
+  - an ordinary command of this project: the `settings/implementer.json` override above;
+  - it writes, deploys, or needs a secret: propose no grant. Say how to do without it, or who does that part;
+  - information that was missing: where to write it down (the spec, a principles document, `CLAUDE.md`).
+  What an agent asked for is a wish, not evidence that it is safe: the human decides each.
 - **Work to stop sending:** kinds of issues with a poor success rate. Say what to do
   instead (split them, keep them interactive).
 - Suggestions for the repository itself (a missing test command, flaky tests that make

@@ -27,7 +27,8 @@ here, and stop.
 
 ## Start
 
-This session runs the loop of this repository; another repository has its own session. Two
+This session runs the loop of this repository; another repository has its own session
+(`/factory:desk` shows and directs all of them, and runs none). Two
 scripts in its background do the work: `factory-loop run` makes the checks,
 `factory-loop wait --news` returns when there is something to tell. You have nothing to do in
 between.
