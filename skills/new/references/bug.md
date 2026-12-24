@@ -66,7 +66,8 @@ Notes, each marked as a guess.
 
 Ask the human to confirm or correct **Expected behavior** in particular: it is binding. If
 they are unsure what correct is, this is a product decision, not a bug for the factory: say
-so.
+so. Compare it with the `principles` that are `in_checkout` (`factory-status --paths`): when a
+sentence there says otherwise, quote it and ask which one holds. What the human approves wins.
 
 ## 4. Check that it can be reproduced locally
 

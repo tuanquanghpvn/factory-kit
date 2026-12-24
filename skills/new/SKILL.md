@@ -20,8 +20,9 @@ reason, tell the human to run `/factory:init` here, and stop.
 
 `factory-status --paths` prints, as JSON, where things are: `kit` (the plugin, with its
 `templates/` and `defaults.conf`), `data` (this repository's data folder) and `docs.specs`,
-`docs.plans`, `docs.bugs` (where specs, plans and bug reports are saved, out of git).
-Use those paths; never build them yourself.
+`docs.plans`, `docs.bugs` (where specs, plans and bug reports are saved, out of git), and
+`principles` (the documents that say what the team wants: `role`, `path`, and whether each is
+`in_checkout` and `on_base`). Use those paths; never build them yourself.
 
 If the human typed `/factory:new` with nothing after it, ask in one line what they want to
 get done.
