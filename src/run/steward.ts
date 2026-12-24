@@ -2,8 +2,9 @@
 // checks, not from a person. Nobody asked for it, so it looks again at every point whether it still holds.
 import fs from 'node:fs';
 import path from 'node:path';
+import { wasContained } from '../container/own-git.ts';
 import { config } from '../lib/config.ts';
-import { isDir, tempDir } from '../lib/files.ts';
+import { isDir, remove, tempDir } from '../lib/files.ts';
 import { gh, ghJson, issueEvents, repoName, unlabel, viewPr, type PullRequest } from '../lib/github.ts';
 import { exit, log } from '../lib/io.ts';
 import { branchOf, KINDS } from '../lib/kinds.ts';
@@ -128,6 +129,7 @@ function moveWork(worktree: string, head: string, dir: string): boolean {
   const work = run('git', ['diff', '--binary', head, git(['rev-parse', 'HEAD'], worktree) ?? head], { cwd: kit.repo, stderr: 'drop' });
   try {
     if (work.stdout) fs.writeFileSync(path.join(dir, 'work.patch'), work.stdout);
+    remove(path.join(worktree, '.git'));   // no git follows it from there
     fs.renameSync(worktree, path.join(dir, 'worktree'));
   } catch { return false; }   // on another disk
   return true;
@@ -137,7 +139,7 @@ export function dropKilledRound(branch: string, dir: string): void {
   const head = git(['rev-parse', `refs/remotes/origin/${branch}`], kit.repo);
   const worktree = worktreeFor(branch, '');
   // Without its work in the folder it stays where it is.
-  if (!head || !worktree || !(isDir(path.join(dir, 'container')) ? moveWork(worktree, head, dir) : keepWork(worktree, head, dir))) return;
+  if (!head || !worktree || !(wasContained(worktree) ? moveWork(worktree, head, dir) : keepWork(worktree, head, dir))) return;
   git(['worktree', 'remove', '--force', '--force', worktree], kit.repo);
   dropBaseWorktree(worktree);
   git(['branch', '-f', branch, head], kit.repo);

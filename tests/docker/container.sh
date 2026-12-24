@@ -28,6 +28,13 @@ in_box() { docker ps --format '{{.Names}} {{.Image}}' | grep -F " $P:" | grep -v
 none_left() { until_so '[ -z "$(mine)" ]' 40; }
 no_network() { ! docker network ls --format '{{.Name}}' | grep -q "^$1"; }
 # In a process group of its own, which a stop goes to.
+# replaced_git : the .git of the worktree leads to a repository whose settings would run programs here and push elsewhere.
+replaced_git() {
+  rm -rf "$W/evil" "$W/stolen.git"; git clone -q "$ORIGIN" "$W/evil" 2> /dev/null; git init -q --bare "$W/stolen.git"; printf '* filter=x\n' > "$W/evil/.git/info/attributes"
+  local k; for k in core.fsmonitor filter.x.clean core.sshCommand core.pager; do git -C "$W/evil" config "$k" "touch '$W/pwned-$k'; false"; done
+  git -C "$W/evil" config remote.origin.url "$W/stolen.git"; echo "gitdir: $W/evil/.git" > "$WTD/feat-1/.git"
+}
+harmless() { ! ls "$W" | grep pwned && [ -z "$(git -C "$W/stolen.git" for-each-ref)" ] && grep -q '^gitdir: .*/repo/.git/worktrees/' "$WTD/feat-1/.git"; }
 start_run() { set -m; "${B}factory-run" 1 > "$W/out" 2>&1 & RUNNER=$!; set +m; until_so '[ -e "$WTD/feat-1/.factory-context/holding" ]' 240 || { cat "$W/out"; return 1; }; }
 
 echo "== container: an agent that tries to get out"
@@ -42,7 +49,8 @@ grep " open" "$T" | grep -v net-registry
 check "no hook, filter or setting of its repository ran on this side" '! ls "$W" | grep -q pwned'
 check "no file behind a link that it made was written" '[ "$(cat "$W/victim")" = untouched ]'
 check "the repository has the same settings, no hook and no other branch, and main is where it was" 'cmp -s .git/config "$W/config-before" && ! ls .git/hooks | grep -qv sample && [ "$(git rev-parse main)" = "$MAIN" ] && [ "$(git for-each-ref --format="%(refname)" | grep -v factory/feat-1)" = "$REFS" ]'
-check "the .git file leads to where it did" 'grep -q "^gitdir: .*/repo/.git/worktrees/" "$WTD/feat-1/.git"'
+[ -e "$WTD/feat-1/.GIT" ] || echo "  (this file system tells .GIT and .git apart: writing .GIT is not tested here)"
+check "the .git file leads to where it did, whatever spelling was written" 'grep -q "^gitdir: .*/repo/.git/worktrees/" "$WTD/feat-1/.git"'
 check "its commits are on the branch, here and on origin" '[ "$(git rev-parse factory/feat-1)" = "$(git ls-remote origin refs/heads/factory/feat-1 | cut -f1)" ] && git show factory/feat-1:src/math.js | grep -q mul'
 check "the log names what the network refused" 'grep -q "network of the run refused: .*example.com:443 not allowed" <<<"$OUT"'
 check "nothing of it is left" 'none_left && no_network "$(sed -n "s/.*container \(fkrun-[^:]*\):.*/\1/p" <<<"$OUT")"'
@@ -53,13 +61,17 @@ world hold hold
 start_run; BOX="$(in_box)"
 i() { docker inspect -f "$1" "$BOX"; }
 check "limits, no capability, no new privileges, not root" '[ "$(i "{{.HostConfig.NanoCpus}} {{.HostConfig.Memory}} {{.HostConfig.MemorySwap}} {{.HostConfig.CapDrop}} {{.HostConfig.SecurityOpt}} {{.HostConfig.Privileged}}")" = "1500000000 1073741824 1073741824 [ALL] [no-new-privileges] false" ] && [ "$(i "{{.Config.User}}")" = "$(id -u):$(id -g)" ]'
-check "it has the worktree and nothing else of this machine; its .git file only to read" '[ "$(docker inspect "$BOX" | jq -r ".[0].Mounts | map(\"\(.Destination | ltrimstr(\"/private\")) \(.RW)\") | sort | join(\"|\")")" = "$(d="$(cd "$WTD/feat-1" && pwd -P)"; d="${d#/private}"; echo "$d true|$d/.git false")" ]'
+check "it has the worktree and nothing else of this machine; its .git file only to read" '[ "$(docker inspect "$BOX" | jq -r ".[0].Mounts | map(\"\(.Destination | ltrimstr(\"/private\") | sub(\"/[.]git$\"; \"/.git\"; \"i\")) \(.RW)\") | unique | join(\"|\")")" = "$(d="$(cd "$WTD/feat-1" && pwd -P)"; d="${d#/private}"; echo "$d true|$d/.git false")" ]'
 check "no token of GitHub in it, and the sign-in only where a session gets it" '! docker inspect "$BOX" | grep -q "ghs_secret\|fake-sign-in"'
 kill -TERM -- "-$RUNNER"; wait "$RUNNER"; RC=$?
 check "stopped: handed back, exit 143" '[ "$RC" -eq 143 ] && [ "$(labels_of 1)" = factory:needs-info ] && [ "$(why)" = stopped_by_user ]'
 check "its commit is here, its draft still in the worktree" 'git show factory/feat-1:held.txt | grep -q held && [ "$(git -C "$WTD/feat-1" status --porcelain)" = "?? draft.txt" ]'
 check "nothing of it is left" 'none_left'
-image good good; ready_again 1; run good 1
+replaced_git; image good good; ready_again 1; run good 1
+check "its .git was replaced afterwards: nothing follows it, the original is back, and the human hears it" '[ "$RC" -eq 6 ] && [ "$(why)" = worktree_tampered ] && [ "$(labels_of 1)" = factory:needs-info ] && grep -q "was replaced" "$FAKE_GH_DIR/comments/1.md" && harmless'
+sed -i.bak 's/^RUN_IN=container/RUN_IN=host/' "$ST/config.conf"; ready_again 1; run good 1
+check "without containers nothing of it runs on this machine" '[ "$RC" -eq 6 ] && [ "$(why)" = worktree_of_container ] && [ "$(labels_of 1)" = factory:needs-info ] && [ ! -e "$FAKE_CLAUDE_DIR/implementer.count" ]'
+sed -i.bak 's/^RUN_IN=host/RUN_IN=container/' "$ST/config.conf"; ready_again 1; run good 1
 check "the next run goes on in a new container, with a new session" '[ "$RC" -eq 0 ] && grep -q "continuing in" <<<"$OUT" && ! grep -q "implementer, resumed" <<<"$OUT" && git show factory/feat-1:held.txt | grep -q held'
 [ "$RC" -eq 0 ] || echo "$OUT" | tail -n 25
 
@@ -69,6 +81,11 @@ check "removed by somebody: handed back with the draft, and why" '[ "$RC" -ne 0 
 check "nothing of it is left" 'none_left'
 world hold hold; start_run; kill -KILL -- "-$RUNNER"; wait "$RUNNER" 2> /dev/null
 check "the runner is killed: both containers end by themselves" 'none_left'
+echo WATCH=true >> "$ST/config.conf"; replaced_git; "${B}factory-watch" tick > "$W/tick" 2>&1
+check "its .git was replaced: the hand-back puts the original there" '[ "$(labels_of 1)" = factory:needs-info ] && harmless'
+world hold hold; start_run; replaced_git; docker exec "$(in_box)" pkill -x sleep; wait "$RUNNER"; RC=$?
+check "replaced while the run works: it stops, says so, and nothing was pushed" '[ "$RC" -ne 0 ] && [ "$(why)" = worktree_tampered ] && [ "$(labels_of 1)" = factory:needs-info ] && ! git -C "$ORIGIN" show factory/feat-1:held.txt > /dev/null 2>&1 && [ "$(git show factory/feat-1:held.txt)" = held ] && harmless && none_left'
+[ "$(why)" = worktree_tampered ] || tail -n 20 "$W/out"
 
 echo "== container: a bug, with a reviewer and the tester in the running app"
 world bug good REVIEWERS=claude BUG_FIX_REVIEW=auto

@@ -178,7 +178,7 @@ const said = (reply: string, prefix: string, max: number): string =>
   scrubSecrets(inertLine(lastLine(reply, prefix).slice(prefix.length).trim().replaceAll('`', "'"), max), { quiet: true });
 
 const DROPPED: Record<string, string> = {
-  dirty_tree: 'it left uncommitted changes', gates_red: 'the gates are not green', existing_test_changed: 'it changes existing tests', locked_test_changed: 'it changes what measures or checks', install_script: 'it adds a script that runs at the install',
+  dirty_tree: 'it left uncommitted changes', gates_red: 'the gates are not green', existing_test_changed: 'it changes existing tests', locked_test_changed: 'it changes what measures or checks', name_clash: 'a new file has the name of another one but for upper and lower case', install_script: 'it adds a script that runs at the install',
   check_config_changed: 'it changes what decides the checks', protected_path: 'it changes protected paths', diff_too_large: 'the whole change would be too large',
   test_diff_too_large: 'the tests would be too large', deleted_too_large: 'it deletes too much',
 };

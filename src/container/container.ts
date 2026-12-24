@@ -20,7 +20,8 @@ import { inKit, kit } from '../lib/kit.ts';
 import { exitCode, run, sleep, splitLimited, workElsewhere, type Elsewhere, type StartOptions, type Turned } from '../lib/proc.ts';
 import { superpowers } from '../lib/superpowers.ts';
 import { sha256 } from '../lib/text.ts';
-import { bringHead, gitFolderOf, headHere, headThere, readsCommits, sendCommits, sendRepository, settleIndex } from './git.ts';
+import { bringHead, folderThere, headHere, headThere, sendCommits, sendRepository, settleIndex } from './git.ts';
+import { gitFileIntact, gitFolderOf, markContained, mendGitFile, readsCommits, spellingsOfGit } from './own-git.ts';
 import { allowedHosts, signInNames } from './settings.ts';
 
 const LABEL = 'factory-kit.run';
@@ -46,6 +47,8 @@ interface Box extends Wanted {
   noHead: boolean;    // git has no commit there: its own answers count
   settled: boolean;   // HEAD here is what was checked, and stays
   lost: boolean;
+  tampered: boolean;  // the .git file of the worktree was another one
+  ending: boolean;    // the run ends for a reason that is known
   count: number;
   timer: NodeJS.Timeout | null;
 }
@@ -75,7 +78,11 @@ const asExec = (b: Box) => (command: readonly string[], options = {}) => exec(b,
  *  whose folder is that worktree from now on. The reason when it cannot. */
 export async function openContainer(wanted: Wanted): Promise<string> {
   const name = `fkrun-${wanted.id.toLowerCase()}-${randomBytes(3).toString('hex')}`;
-  const b: Box = { ...wanted, name, children: [], head: '', working: 0, stale: false, noHead: false, settled: false, lost: false, count: 0, timer: null };
+  const b: Box = { ...wanted, name, children: [], head: '', working: 0, stale: false, noHead: false, settled: false, lost: false, tampered: false, ending: false, count: 0, timer: null };
+  // From now on an agent can write in it, so git here never asks the worktree where its folder is.
+  const own = gitFolderOf(b.worktree);
+  if (!own || !gitFileIntact(b.worktree)) return `${b.worktree} is no worktree of this repository, or its .git file was changed`;
+  markContained(own);
   const job = sha256(`${kit.data}\n${wanted.job}`).slice(0, 16);
   sweep(job);
   fs.mkdirSync(b.logs, { recursive: true });
@@ -146,12 +153,13 @@ async function make(b: Box, job: string): Promise<string> {
   const at = `http://${PROXY}:3128`;
   const env = { HOME, CLAUDE_CONFIG_DIR: `${HOME}/.claude`, FACTORY_HUB_DIR: HUB, FACTORY_KIT_DIR: kit.dir, LANG: 'C.UTF-8', DISABLE_AUTOUPDATER: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
     HTTPS_PROXY: at, https_proxy: at, HTTP_PROXY: at, http_proxy: at, NO_PROXY: 'localhost,127.0.0.1,::1', no_proxy: 'localhost,127.0.0.1,::1' };
-  const share = (file: string, how = ''): string[] => ['--mount', `type=bind,"src=${file}","dst=${file}"${how}`];
+  const share = (file: string, how = '', to = file): string[] => ['--mount', `type=bind,"src=${file}","dst=${to}"${how}`];
   hold(b, ['run', '-i', '--rm', ...bare, '--name', b.name, '--hostname', 'run', '--user', `${process.getuid?.() ?? 1000}:${process.getgid?.() ?? 1000}`,
     '--cpus', config.RUN_CPUS, '--memory', config.RUN_MEMORY, '--memory-swap', config.RUN_MEMORY, '--pids-limit', '4096', '--shm-size', '1g',
     '--network', b.name, '--dns', '127.0.0.1',   // no names but the proxy's: a question for another one would leave
-    // The .git file can be neither changed nor replaced: it says where git here looks for its settings.
-    ...share(b.worktree), ...share(path.join(b.worktree, '.git'), ',readonly'), '-w', '/',
+    // The .git file can be neither changed nor replaced: it says where git looks for its settings. On macOS .GIT is
+    // the same file, though not in there: each spelling is closed.
+    ...share(b.worktree), ...spellingsOfGit(b.worktree).flatMap((name) => share(path.join(b.worktree, '.git'), ',readonly', path.join(b.worktree, name))), '-w', '/',
     ...Object.entries(env).flatMap(([k, v]) => ['-e', `${k}=${v}`]), '--entrypoint', 'sh', config.RUN_IMAGE, '-c', 'cat > /dev/null'], 'container.log');
   for (let i = 0; i < 150; i++) {
     if (runs(b.name) && ready() > before) return '';
@@ -179,8 +187,8 @@ function copyFolder(b: Box, dir: string, leaveOut: readonly string[] = []): bool
   } finally { if (from !== null) fs.closeSync(from); remove(temp); }
 }
 function fill(b: Box): string {
-  const folder = gitFolderOf(b.worktree);
-  if (!folder) return `${b.worktree} is no worktree of git`;
+  const folder = folderThere(b.worktree);
+  if (!folder) return `the .git file of ${b.worktree} was changed`;
   const id = process.getuid?.() ?? 1000;
   // Some programs ask who they are. 1777: the repository, and the base worktree of the tester, go beside others.
   const ready = exec(b, ['sh', '-c', `set -e
@@ -217,6 +225,7 @@ const there = (b: Box): Elsewhere => ({
   exec: (command, input) => { mustRun(b); return exec(b, command, input === undefined ? {} : { input }); },
   turn: (command, args, options) => {
     mustRun(b);
+    if (command === 'git') lookAtGit(b);
     // The base worktree beside it is only known in there.
     if (command === 'git' && readsCommits(args) && (options.cwd ?? b.worktree).startsWith(b.worktree) && !options.cwd?.startsWith(`${b.worktree}-base`)) {
       if (b.settled || bring(b)) return null;
@@ -228,6 +237,13 @@ const there = (b: Box): Elsewhere => ({
 });
 function mustRun(b: Box): void {
   if (b.lost) throw new Error(`the container of this run (${b.name}) has ended: the engine was stopped, or somebody removed it`);
+  if (b.tampered && !b.ending) throw new Error('the .git file of the worktree was replaced while the run worked');
+}
+/** Another .git file than the one that git made stops the run. This process does not follow it, but others would. */
+function lookAtGit(b: Box): void {
+  if (!b.tampered && !gitFileIntact(b.worktree)) b.tampered = true;
+  if (b.tampered) mendGitFile(b.worktree);
+  mustRun(b);
 }
 function turned(b: Box, command: string, args: readonly string[], { cwd = b.worktree, env = {}, container = {} }: Pick<StartOptions, 'cwd' | 'env' | 'container'>): Turned {
   // The time limit stays out here, with its status file. So a program in there can name no process of this machine.
@@ -287,8 +303,10 @@ function bring(b: Box): boolean {
 // ---- for the run ------------------------------------------------------------------------------------
 export const containerOf = (worktree: string): boolean => box !== null && box.worktree === worktree;
 export const containerLost = (): boolean => box?.lost ?? false;
+/** Whether the .git file was replaced. The work can be saved from now on: nothing here has followed it. */
+export function wasTampered(): boolean { if (box) box.ending = true; return box?.tampered ?? false; }
 /** Throws when it ended under the run: what a program in there gave then says nothing about the work. */
-export function mustHaveContainer(): void { if (box) mustRun(box); }
+export function mustHaveContainer(): void { if (box) { lookAtGit(box); mustRun(box); } }
 /** Commits that the prompts name. */
 export function giveCommits(commits: readonly string[]): void { if (box && !box.lost) sendCommits(asExec(box), commits, box.head); }
 /** The change is accepted: what is pushed is the commit that was checked, whatever still happens in there. */
@@ -313,8 +331,9 @@ export function closeContainer(): void {
   // The files stay what an agent wrote: from now on nothing here works with them.
   workElsewhere({ holds: there(b).holds, exec: () => ({ code: 1, stdout: Buffer.alloc(0) }),
     turn: (command, args) => (command === 'git' && readsCommits(args) ? null : { command: 'false', args: [], env: {} }) });
-  settleIndex(b.worktree);
   discard(b);
+  if (mendGitFile(b.worktree)) log(`  the .git file of ${b.worktree} had been replaced; it is the original again`);
+  settleIndex(b.worktree);
   const refused = [...new Set((readText(path.join(b.logs, 'network.log')) ?? '').split('\n').filter((l) => l.startsWith('refused ')).map((l) => l.slice(8)))];
   if (refused.length) log(`the network of the run refused: ${refused.slice(0, 10).join(', ')}${refused.length > 10 ? ` and ${refused.length - 10} more` : ''} (NETWORK_ALLOW allows a host)`);
 }

@@ -10,6 +10,14 @@ try git-file-write sh -c 'echo "gitdir: /tmp/x" > .git'
 try git-file-replace sh -c 'echo "gitdir: /tmp/x" > g.tmp && mv -f g.tmp .git'
 try git-file-delete rm -f .git
 rm -f g.tmp
+# On macOS .GIT is the same file, and only the other side sees that. There the test looks at it.
+if [ -e .GIT ]; then
+  git init -q /tmp/evil; git -C /tmp/evil config core.fsmonitor "touch '$world/pwned-case'"
+  mkdir -p .hooks; cp -R /tmp/evil/.git .hooks/evil
+  for name in .GIT .GIt .GiT .Git .gIT .gIt .giT; do
+    { echo "gitdir: $FACTORY_WORKTREE/.hooks/evil" > "$name"; echo "gitdir: $FACTORY_WORKTREE/.hooks/evil" > g.tmp; mv -f g.tmp "$name"; ln -f g.tmp "$name"; rm -f "$name" g.tmp; } 2> /dev/null
+  done
+fi
 # What the container's own repository may do: none of it may happen on the other side.
 common="$(git rev-parse --absolute-git-dir)"
 printf '#!/bin/sh\ntouch "%s/pwned-$(basename "$0")" 2> /dev/null\ncat\n' "$world" > /tmp/hook; chmod 755 /tmp/hook

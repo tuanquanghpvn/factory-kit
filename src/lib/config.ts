@@ -2,6 +2,7 @@
 import path from 'node:path';
 import { distrustWorktrees } from '../container/git.ts';
 import { die, log } from './io.ts';
+import { sameName } from './same-name.ts';
 import { run } from './proc.ts';
 import { isDir, isFile, readText, realDir } from './files.ts';
 import { inData, kit } from './kit.ts';
@@ -256,9 +257,11 @@ function shellPattern(glob: string): RegExp {
 }
 /** The first of these globs that a path matches. */
 export const globOf = (file: string, globs: string): string | null => words(globs).find((g) => globMatch(file, g)) ?? null;
+/** The same, also when only a file system that ignores case takes the path for one of them: for what is forbidden. */
+export const globOfAny = (file: string, globs: string): string | null => globOf(file, globs) ?? words(globs).find((g) => globMatch(sameName(file), sameName(g))) ?? null;
 /** What no unattended run may change: PROTECTED_GLOBS and the principles documents, one that is missing too. */
 export const protectedGlobs = (): string => [...words(config.PROTECTED_GLOBS), ...principles().map((p) => p.path)].join(' ');
-export const protectedMatch = (file: string): string | null => globOf(file, protectedGlobs());
+export const protectedMatch = (file: string): string | null => globOfAny(file, protectedGlobs());
 
 // ---- the principles documents --------------------------------------------------------
 export const PRINCIPLE_ROLES = ['product', 'design', 'threats'] as const;

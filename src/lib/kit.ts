@@ -9,6 +9,7 @@
 // Nothing is written inside the repository, its .git directory included.
 import fs from 'node:fs';
 import path from 'node:path';
+import { ownRepository } from '../container/own-git.ts';
 import { die, log } from './io.ts';
 import { git, gitOk, placeOf } from './proc.ts';
 import { runLong } from './stop.ts';
@@ -84,12 +85,14 @@ export function repoKeyOfUrl(url: string): string | null {
 /** Finds the repository of a folder, and points the kit at it. */
 export function useRepo(dir: string): void {
   kit.repo = kit.key = kit.data = '';
+  ownRepository('');
   const common = git(['rev-parse', '--path-format=absolute', '--git-common-dir'], dir);
   if (!common) return;
   // A submodule or an unusual layout: the checkout's own top level.
   const top = path.basename(common) === '.git' ? path.dirname(common) : git(['rev-parse', '--show-toplevel'], dir);
   if (!top) return;
   kit.repo = realDir(top) ?? '';
+  ownRepository(common);
   const url = git(['remote', 'get-url', 'origin'], kit.repo);
   kit.key = (url && repoKeyOfUrl(url)) || '';
   if (kit.key) kit.data = path.join(kit.hub, 'repos', kit.key);

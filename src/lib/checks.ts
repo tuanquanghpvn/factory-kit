@@ -3,14 +3,15 @@
 // own, or it could pass by checking less.
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { config, globOf, isTestFile } from './config.ts';
+import { config, globOfAny, isTestFile } from './config.ts';
 import { parseJson, remove, tempDir } from './files.ts';
 import { git, gitOk, limitedCommand, run, start, type StartOptions } from './proc.ts';
+import { sameName } from './same-name.ts';
 
 /** It configures the checks (CHECK_GLOBS). */
-export const isCheckFile = (file: string): boolean => globOf(file, config.CHECK_GLOBS) !== null;
+export const isCheckFile = (file: string): boolean => globOfAny(file, config.CHECK_GLOBS) !== null;
 /** A file of which only a part decides the checks. */
-export const isManifest = (file: string): boolean => ['package.json', 'pyproject.toml', 'Cargo.toml'].includes(path.basename(file));
+export const isManifest = (file: string): boolean => ['package.json', 'pyproject.toml', 'Cargo.toml'].some((name) => sameName(name) === sameName(path.basename(file)));
 
 type Json = Record<string, unknown>;
 /** What changed in that part, on one line; '' when nothing did. */
@@ -60,7 +61,7 @@ const AT_INSTALL = ['preinstall', 'install', 'postinstall', 'prepublish', 'prepr
  *  package.json: such a script runs before the checks, and could prepare them. */
 export function installScriptsChanged(dir: string, base: string, head: string): { path: string; script: string }[] {
   const scripts = (at: string, file: string): Json => ((parseJson<Json | null>(run('git', ['show', `${at}:${file}`], { cwd: dir, stderr: 'drop' }).stdout)?.['scripts'] ?? {}) as Json);
-  return changedFiles(dir, base, head).filter(([status, file]) => status !== 'D' && path.basename(file) === 'package.json').flatMap(([, file]) => {
+  return changedFiles(dir, base, head).filter(([status, file]) => status !== 'D' && sameName(path.basename(file)) === 'package.json').flatMap(([, file]) => {
     const [before, after] = [scripts(base, file), scripts(head, file)];
     return AT_INSTALL.filter((s) => after[s] !== undefined && after[s] !== before[s]).map((script) => ({ path: file, script }));
   });
@@ -84,7 +85,7 @@ export function checkChanges(dir: string, base: string, head: string): CheckChan
     let what = 'configuration file';
     if (isManifest(file)) {
       if (status === 'A') return [];
-      what = status === 'D' ? 'deleted' : manifestChanged(path.basename(file), show(base, file), show(head, file));
+      what = status === 'D' ? 'deleted' : manifestChanged(path.basename(file).toLowerCase(), show(base, file), show(head, file));
       if (!what) return [];
     } else if (!isCheckFile(file)) return [];
     // The rule for existing tests already covers one that is also a test file.

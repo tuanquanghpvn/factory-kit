@@ -35,7 +35,7 @@ export function handbackQuestion(category: string, issue: number | string = 'N')
     return `Correct what fails. When that is a change on the base branch, release the issue after it (\`${fcmd('release')} ${issue} --to ready\`): the saved work stays on the state it began with, so the label alone would measure the same again. When it is on this machine, put the label back.`;
   }
   if (category === 'auto_mode_stopped') return 'Say how to go on without the refused action, or put the label back to try again.';
-  return ['budget_exceeded', 'stopped_by_user', 'runner_crashed', 'container_lost', 'usage_limit', 'claude_call_failed'].includes(category)
+  return ['budget_exceeded', 'stopped_by_user', 'runner_crashed', 'container_lost', 'worktree_tampered', 'usage_limit', 'claude_call_failed'].includes(category)
     ? 'Nothing to decide: put the label back to continue.'
     : 'Give guidance on how to go on, or put the label back to continue.';
 }

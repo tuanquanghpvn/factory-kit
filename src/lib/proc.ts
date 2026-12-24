@@ -41,6 +41,16 @@ export const exitCode = (code: number | null, signal: string | null): number =>
 
 const merged = (env?: Record<string, string | undefined>): NodeJS.ProcessEnv => (env ? { ...process.env, ...env } : process.env);
 
+/** Told before a program starts on this machine in a folder: what its environment gets, or null; it throws when it
+ *  may not run there (src/container/own-git.ts). */
+type Guard = (command: string, args: readonly string[], cwd: string) => Record<string, string> | null;
+let guard: Guard | null = null;
+export const gitGuard = (g: Guard): void => { guard = g; };
+function guarded<T extends { cwd?: string | undefined; env?: Record<string, string | undefined> }>(command: string, args: readonly string[], options: T): T {
+  const more = options.cwd === undefined ? null : guard?.(command, args, options.cwd);
+  return more ? { ...options, env: { ...options.env, ...more } } : options;
+}
+
 /** An environment without the runner's credentials for GitHub. */
 export const NO_GITHUB: Readonly<Record<string, undefined>> = { GH_TOKEN: undefined, GITHUB_TOKEN: undefined, GH_ENTERPRISE_TOKEN: undefined, GITHUB_ENTERPRISE_TOKEN: undefined };
 
@@ -50,8 +60,9 @@ let shielded = false;
 export const shieldPrograms = (): void => { shielded = true; };
 
 /** Runs a program to its end. Never throws: 127 when it is not there, 126 when it cannot run. */
-export function run(command: string, args: readonly string[], options: RunOptions = {}): Result {
-  const there = placeOf(options.cwd)?.turn(command, args, options);
+export function run(command: string, args: readonly string[], asked: RunOptions = {}): Result {
+  const there = placeOf(asked.cwd)?.turn(command, args, asked);
+  const options = there ? asked : guarded(command, args, asked);
   if (there) {
     const { input, stderr } = options;
     const done = run(there.command, there.args, { env: there.env, ...(input === undefined ? {} : { input }), ...(stderr ? { stderr } : {}) });
@@ -130,7 +141,7 @@ export interface Started { child: ChildProcess; pid: number | undefined; done: P
 export function start(command: string, args: readonly string[], options: StartOptions = {}): Started {
   const there = placeOf(options.cwd)?.turn(command, args, options);
   if (there) return startHere(there.command, there.args, { ...options, cwd: undefined, env: there.env }, there.after);
-  return startHere(command, args, options);
+  return startHere(command, args, guarded(command, args, options));
 }
 function startHere(command: string, args: readonly string[], options: StartOptions, after?: (code: number) => void): Started {
   const open: number[] = [];

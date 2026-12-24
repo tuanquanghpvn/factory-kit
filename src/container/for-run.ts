@@ -3,7 +3,7 @@ import { claudeProblem } from '../lib/loop.ts';
 import { config } from '../lib/config.ts';
 import { log } from '../lib/io.ts';
 import { endWith, inRun, type Run } from '../run/run.ts';
-import { closeContainer, containerLost, containerOf, openContainer } from './container.ts';
+import { closeContainer, containerLost, containerOf, openContainer, wasTampered } from './container.ts';
 import { inContainers } from './settings.ts';
 
 const open = (r: Run, fresh: boolean): Promise<string> => openContainer({ id: r.id, job: `issue ${r.issue}`, worktree: r.worktree, branch: r.branch,
@@ -25,13 +25,16 @@ export async function enterContainer(r: Run, fresh: boolean): Promise<void> {
   log('nothing was claimed. Check the sign-in that the runner has in its environment, then rerun.');
   endWith(r, 5, 'preflight_failed', 'claude_unavailable', claude);
 }
-/** When it ended under the run: another one, so that the work can be saved. True when it had. */
-export async function replaceLostContainer(r: Run): Promise<boolean> {
-  if (!containerLost()) return false;
+/** Why the run ends, when that is its container: it ended under the run (then there is another one, so that the work
+ *  can be saved), or an agent replaced the .git file. */
+export async function containerFailure(r: Run): Promise<'' | 'container_lost' | 'worktree_tampered'> {
+  if (wasTampered()) return 'worktree_tampered';
+  if (!containerLost()) return '';
   closeContainer();
   const problem = await open(r, false);
   if (problem) log(`  no other container either: ${problem}`);
-  return true;
+  wasTampered();
+  return 'container_lost';
 }
 /** The flag for git worktree add: the files are written in the container. */
 export const withoutFiles = (): string[] => (inContainers() ? ['--no-checkout'] : []);

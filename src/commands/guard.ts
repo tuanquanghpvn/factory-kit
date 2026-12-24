@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import { parseJson } from '../lib/files.ts';
 import { runsDenied } from '../lib/denied.ts';
 import { err, exit } from '../lib/io.ts';
+import { sameName } from '../lib/same-name.ts';
 
 interface ToolCall { tool_name?: string; tool_input?: { command?: unknown; file_path?: unknown; notebook_path?: unknown } }
 
@@ -85,11 +86,11 @@ async function checkEdit(target: string): Promise<void> {
   if (role === 'measurer') {
     // Only what measures: product code waits for the attempts, after a person has approved the measurement.
     if (file === `${context}/measurement.md` || file.startsWith(`${context}/scratch/`) || file.startsWith('.superpowers/sdd/')) return;
-    if (!file.startsWith(`${context}/`) && existing()) block(`measurement stage: only new files, ${context}/measurement.md and ${context}/scratch/ may be written; the attempts come later`);
+    if (!sameName(file).startsWith(`${sameName(context)}/`) && existing()) block(`measurement stage: only new files, ${context}/measurement.md and ${context}/scratch/ may be written; the attempts come later`);
   }
-  if (file.startsWith(`${context}/`)) block(`${file} is approved input (spec, plan, bug report, root cause, goal); it is read-only`);
-  if (isListed('FACTORY_LOCKED_FILES')) block(`${file} is locked: a regression test must pass unchanged after the fix, and what measures a goal stays as it was approved`);
-  if (listed('FACTORY_LOCKED_FILES').some((l) => file.startsWith(`${l}/`))) block(`${file} is in a locked folder: what measures a goal stays as it was approved`);
+  if (sameName(file).startsWith(`${sameName(context)}/`)) block(`${file} is approved input (spec, plan, bug report, root cause, goal); it is read-only`);
+  if (listed('FACTORY_LOCKED_FILES').some((l) => sameName(l) === sameName(file))) block(`${file} is locked: a regression test must pass unchanged after the fix, and what measures a goal stays as it was approved`);
+  if (listed('FACTORY_LOCKED_FILES').some((l) => sameName(file).startsWith(`${sameName(l)}/`))) block(`${file} is in a locked folder: what measures a goal stays as it was approved`);
   const glob = protectedMatch(file);
   if (glob) block(`${file} is protected (${glob}); this needs a human`);
   if (isCheckFile(file) && !isListed('FACTORY_TEST_CHANGES') && existing()) {

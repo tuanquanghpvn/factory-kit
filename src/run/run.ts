@@ -16,6 +16,7 @@ import { inData, inKit, kit, kitVersion } from '../lib/kit.ts';
 import type { Said } from '../lib/parked.ts';
 import { git, gitMust, run, sleep, start, type StartOptions, type Started } from '../lib/proc.ts';
 import type { Missing, RunJson } from '../lib/run-json.ts';
+import { sameName } from '../lib/same-name.ts';
 import { superpowers } from '../lib/superpowers.ts';
 import type { Trial } from '../lib/tester.ts';
 import { linesOf, sha256 } from '../lib/text.ts';
@@ -156,7 +157,7 @@ export const roundName = (r: Run): string => (r.goal.trying ? `attempt-${r.goal.
 /** The changed lines of code that this change may have. */
 export const codeLimit = (r: Run): number => r.task.goal?.maxLines ?? config.MAX_CHANGED_LINES;
 /** A locked regression test, or a file that measures a goal: these can also be named by their folder. */
-export const isLocked = (r: Run, file: string): boolean => r.bug.locked.some((l) => file === l || file.startsWith(`${l}/`));
+export const isLocked = (r: Run, file: string): boolean => r.bug.locked.map(sameName).some((l) => sameName(file) === l || sameName(file).startsWith(`${l}/`));
 
 export const isResumedBuild = (r: Run): boolean => r.parked !== null && r.phase !== 'investigate';
 export const isResumedInvestigation = (r: Run): boolean => r.parked !== null && r.phase === 'investigate';

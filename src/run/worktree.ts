@@ -5,6 +5,7 @@ import type { Active } from '../batch/state.ts';
 import { groupOf, whoIs } from '../lib/alive.ts';
 import { giveCommits } from '../container/container.ts';
 import { enterContainer, withoutFiles } from '../container/for-run.ts';
+import { mendGitFile, wasContained } from '../container/own-git.ts';
 import { inContainers } from '../container/settings.ts';
 import { config } from '../lib/config.ts';
 import { isDir, remove, withLock, writeJson } from '../lib/files.ts';
@@ -47,6 +48,7 @@ function writeActive(r: Run, more: Partial<Active> = {}): void {
  *  r.implBase. */
 export async function openWorktree(r: Run): Promise<void> {
   await step(r, '3. worktree');
+  checkContained(r);
   if (r.phase === 'review') await openReviewed(r);
   else if (r.parked) await openSaved(r, r.parked);
   else if (r.bug.sha) await openInvestigated(r);
@@ -54,6 +56,19 @@ export async function openWorktree(r: Run): Promise<void> {
   giveCommits([r.baseSha, r.implBase, r.bug.investigateBase, r.merge?.tip ?? '']);   // the prompts name them
   dropBaseWorktree(r.worktree);   // of a run that was killed; the issue is this run's by now
   await stopPoint(r);
+}
+
+export const TAMPERED = 'The `.git` file of the worktree was replaced while an agent worked there: git run by hand would have followed it to a repository of the agent, with its settings. The factory did not follow it, and the original is back.';
+/** A worktree that a container had: with its own .git file, and never worked in on this machine. */
+function checkContained(r: Run): void {
+  if (!wasContained(r.worktree)) return;
+  const refuse = (why: string, category: string): void => {
+    log(`${why}${r.parked ? '' : ` ${fcmd('release')} ${r.issue} removes the worktree.`}`);
+    if (r.parked) refuseResume(r, `${why} Then put \`${LABEL.ready}\` back, or start over: ${startOver(r)}.`, category);
+    endWith(r, 6, 'refused', category, r.worktree);
+  };
+  if (mendGitFile(r.worktree)) refuse(`${TAMPERED} Look at the other files in \`${r.worktree}\` first.`, 'worktree_tampered');
+  if (!inContainers() && isDir(r.worktree)) refuse(`An agent worked in \`${r.worktree}\` in a container, and with \`RUN_IN=host\` what it left there would run on this machine. Set \`RUN_IN=container\` again.`, 'worktree_of_container');
 }
 
 async function openReviewed(r: Run): Promise<void> {
