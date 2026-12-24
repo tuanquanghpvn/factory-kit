@@ -21,13 +21,15 @@ import { passesFile } from './findings.ts';
 import { handBack } from './handback.ts';
 import { responseMark } from '../steward/people.ts';
 import { goalSection, measureLine, measuredHead, reviewedResult, roundLine } from './journal.ts';
+import { sharedPictures } from './pictures.ts';
 import { openPrs } from './plan.ts';
 import { notPushed, stewardReply, stillWanted } from './steward.ts';
 import { summaryRegion } from './summary.ts';
 import { answerCount, bugDir, headOf, inContext, inRun, outcome, record, removeWorktree, sha12, step, stopPoint, textOf, type HumanReview, type Run } from './run.ts';
 
 const reviewersSection = (r: Run): string => findingsForPr(r.reviewers.store, readPasses(passesFile(r)), headOf(r));
-const testerSection = (r: Run): string => (r.tester.trial ? trialForPr(r.tester.trial) : '');
+/** Can push its pictures (PR_PICTURES): once for a pull request or an answer. */
+const testerSection = (r: Run): string => (r.tester.trial ? trialForPr(r.tester.trial, sharedPictures(r, r.tester.trial)) : '');
 const markVerified = (r: Run): boolean => gh(['pr', 'edit', r.pr, '--add-label', LABEL.verified], { stderr: 'drop' }) !== null;
 /** GitHub shows that it is the human's turn. A stop that comes meanwhile hands the issue back, and the
  *  next run finishes. */

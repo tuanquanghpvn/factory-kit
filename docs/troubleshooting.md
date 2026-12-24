@@ -183,6 +183,7 @@ The PR's **Tried in the running app** section says why. That never stops a run.
 | `it ended with exit code 0` | The start command left the app in the background: it has to stay in the foreground |
 | `it was not ready after 120 s` | It does not listen on `$PORT`, or `APP_READY_CMD` never gives 0. Raise `APP_READY_TIMEOUT` for a slow start |
 | It says that a tool is missing | Grant it in `TESTER_TOOLS`. The run's log names the denied calls |
+| No pictures, or `the pictures stay on this machine: ...` in the log | The reason stands behind it. They need a tool in `TESTER_TOOLS` that takes them, and [`PR_PICTURES=true` in a private repository](configuration.md#pictures) |
 | `the tester did not end within ...` | Raise `TESTER_TIMEOUT`, or give the skill a shorter way through the app |
 | It cannot sign in, or finds no data | Say in `.claude/skills/verify/SKILL.md` which test account and data there is |
 

@@ -69,6 +69,8 @@ for machine settings such as `WORKTREE_ROOT`, in `~/.factory-hub/config.conf`.
 | `TESTER_MODEL` / `TESTER_EFFORT` | empty | For the tester; empty: as `VERIFY_MODEL` and `VERIFY_EFFORT` |
 | `TESTER_TIMEOUT` | 1800 | Seconds the tester's session may take; then it is stopped, and what it was to try counts as not checked |
 | `TESTER_TOOLS` | empty | What the tester may use besides reading files: Claude Code permission rules, separated by spaces, such as `"Bash(curl:*) mcp__playwright"`. Never edits or web search. Only in the hub, like every row about the tester but the two commands |
+| `BEFORE_PICTURES` | `false` | `true`: when the tester took pictures of what people see now, a second short session takes the same ones in the app of the base commit ([pictures](#pictures)). One more start of the app, and one more call. Only in the hub |
+| `PR_PICTURES` | `false` | `true`: the pull request shows the tester's pictures, as long as GitHub says that the repository is private. Never in a public or internal one. Only in the hub |
 | `CLAUDE_PREFLIGHT` / `CLAUDE_PREFLIGHT_MODEL` | `true` / `haiku` | A tiny `claude -p` call before claiming, so a sign-in or limit problem never leaves an issue stuck |
 | `SUPERPOWERS_SCRIPT_DIRS` | empty (from the installed superpowers) | Folders of superpowers helper scripts, to override the ones found |
 | `RUN_RETENTION_DAYS` | 90 | After this, a run folder keeps only `run.json` |
@@ -317,12 +319,40 @@ TESTER_TOOLS="Bash(curl:*) mcp__playwright"
   ignores too ([what is not](security.md#the-tester)).
 - **It looks again when the code changed** after it, for example because the verifier rejected it. The
   verifier gets its report, and the PR has it as **Tried in the running app**. Screenshots stay in
-  `runs/<run-id>/tester/<n>/`, with what the app printed.
+  `runs/<run-id>/tester/<n>/`, with what the app printed ([pictures](#pictures)).
 - **It costs** one more call per try, which counts in `MAX_COST_PER_RUN`.
 
 `factory app` starts the app of your checkout the same way, waits until it is ready and stops it;
 `factory app -- COMMAND` runs a command in between, with its `PORT`. What the tester may do is in
 [security](security.md#the-tester).
+
+### Pictures
+
+A picture is made only where it says something faster than words, and each one has the words next to it.
+
+| Picture | When | Where |
+|---|---|---|
+| **The flow before and after**, as two Mermaid diagrams | The change alters a flow or a structure, in the verifier's judgement. It reads the steps in the code itself, and the runner draws them | The description of the pull request |
+| **The attempts at a [goal](running.md#goals)**, as a Mermaid chart | At least 3 attempts gave a number, and the chart would not be a flat line | The description, above the table with every attempt |
+| **What people see**, taken by the tester | The change alters it, and `TESTER_TOOLS` has a tool that takes pictures (a browser) | `tester/<n>/screenshots/` in the folder of the run |
+| **The same before the change** | With `BEFORE_PICTURES=true` and a start command. The tester's result stands by then, and nothing here can change it | `tester/<n>/before/` there |
+
+GitHub draws Mermaid by itself. Names in a diagram are cut at 40 characters and lose the signs that mean something
+to Mermaid; a flow with more than 12 steps, or a chart that Mermaid cannot read, is left out. A chart shows the first
+number and the last 29.
+
+**Pictures can show private data, so they stay on this machine.** With `PR_PICTURES=true` in the hub, and only
+while GitHub says that the repository is private, those of the tester go into the pull request. GitHub takes no picture with a pull
+request from a program, so the runner pushes them to `refs/factory/pictures/<run-id>`: no branch, not in the
+change, and not in a clone. When that does not work, the pull request opens without them.
+
+- Whoever can read the repository can see them, and git keeps them. **Before you make a repository public**, delete
+  them: `git ls-remote origin 'refs/factory/pictures/*'` lists them, `git push origin --delete REF` deletes one. GitHub can
+  still serve a deleted commit to who knows its id, until its support removes it.
+- They show on github.com to who is signed in, not in e-mails.
+
+"Explain PR 57", or `/factory:explain 57`, makes [a page](running.md#a-page-that-explains-a-pull-request) from all of this
+on your machine, and publishes nothing.
 
 ## Read-only tools
 
@@ -401,7 +431,8 @@ it hides itself without any other ignore rule.
 | Your own [reviewers](#a-reviewer-of-your-own) | `reviewers/<name>.sh` |
 
 What [the desk](running.md#the-desk-every-repository-in-one-conversation) has told you, of all repositories, is in
-`~/.factory-hub/desk/`.
+`~/.factory-hub/desk/`. The [pages that explain a pull request](running.md#a-page-that-explains-a-pull-request) are in
+`~/.factory-hub/pages/`; delete them when you like.
 
 ## What reaches GitHub
 
@@ -412,6 +443,7 @@ What [the desk](running.md#the-desk-every-repository-in-one-conversation) has to
 
 With `SAVED_WORK=remote`, work that stopped also goes to `refs/factory/saved/<branch>` until its pull
 request opens ([what it holds](security.md#saved-work-on-origin)).
+The tester's pictures go to a ref of the factory's own only with `PR_PICTURES=true` in a private repository ([pictures](#pictures)).
 
 For bugs, the report and the root cause are **never committed**: they live on the issue
 and in the PR body.
@@ -446,6 +478,7 @@ prompts/goal-attempt.md         # what each attempt at a goal is told
 prompts/review-change.md        # what independent reviewers are told
 prompts/routine.md              # what every routine is told, around its own goal
 prompts/try-app.md              # what the tester is told
+prompts/before-pictures.md      # what the session is told that takes pictures of the app before the change
 prompts/partials/hard-rules.md  # a part that several prompts share
 reviewers/codex.sh              # another way to call Codex as reviewer
 settings/implementer.json       # a wider allowlist, e.g. Bash(make:*)

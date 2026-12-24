@@ -10,10 +10,11 @@ import { baseWorktree, dropBaseWorktree, installDeps, kit } from '../lib/kit.ts'
 import { overBudget } from '../lib/loop.ts';
 import { agentMcp } from '../lib/mcp.ts';
 import { byAgent } from '../lib/parked.ts';
+import { pictureKind, readPictures, type Picture } from '../lib/pictures.ts';
 import { principlesNote } from '../lib/principles.ts';
 import { git, gitOk, run, shieldPrograms, stopLimited } from '../lib/proc.ts';
 import { allUntried, readTried, TESTER_SKILL, testerRules, trialFeedback, trialLine, trialMarkdown, trialResult, triedUntilItEnded, type Trial, type Tried } from '../lib/tester.ts';
-import { fence } from '../lib/text.ts';
+import { cleanControls, fence } from '../lib/text.ts';
 import { launch, prompt, readCall, stopForUsageLimit } from './agent.ts';
 import { answersPath, contextFile } from './inputs.ts';
 import { resetWorktree } from './review.ts';
@@ -77,7 +78,7 @@ export async function tryApp(r: Run): Promise<string> {
   const moved = (): boolean => headOf(r) !== sha || inWorktree(r, ['symbolic-ref', '-q', 'HEAD']) !== `refs/heads/${r.branch}`;
   const criteria = criteriaOf(r);
   const outs: string[] = [];   // the calls that failed
-  const trial: Trial = { sha, withApp: config.APP_START_CMD !== '', problem: '', tried: [], screenshots: 0 };
+  const trial: Trial = { sha, withApp: config.APP_START_CMD !== '', problem: '', tried: [], screenshots: 0, pictures: [] };
   try {
     await useApp(r, dir, criteria, trial, outs, () => {
       if (moved()) return false;
@@ -86,13 +87,19 @@ export async function tryApp(r: Run): Promise<string> {
       return true;
     });
     if (moved()) {
-      Object.assign(trial, { problem: '', tried: allUntried(criteria, 'the tester moved the branch, so what it reported does not count') });
+      Object.assign(trial, { problem: '', tried: allUntried(criteria, 'the tester moved the branch, so what it reported does not count'), pictures: [] });
+    }
+    trial.screenshots = keepScreenshots(shots, path.join(dir, 'screenshots'));
+    if (beforeDue(r, trial)) {
+      putBack();
+      emptyShots();
+      await picturesBefore(r, dir, trial.pictures!, outs);
     }
   } finally {
     if (r.stop.code) shieldPrograms();   // a second signal must not cut this short
     putBack();
     ignored.drop();
-    trial.screenshots = keepScreenshots(shots, path.join(dir, 'screenshots'));
+    trial.screenshots += keepScreenshots(shots, path.join(dir, 'screenshots'));
   }
   r.tester.trial = trial;
   writeJson(path.join(dir, 'report.json'), trial);
@@ -103,26 +110,34 @@ export async function tryApp(r: Run): Promise<string> {
   r.json.rounds.at(-1)!.tester = result;
   record(r, { tester: [...r.json.tester ?? [], {
     round: r.round, sha, result, app: trial.withApp, pass: count('pass'), fail: count('fail'), could_not_check: count('could_not_check'),
-    screenshots: trial.screenshots, seconds: Math.round((Date.now() - started) / 1000),
+    screenshots: trial.screenshots, pictures: { after: trial.pictures!.length, before: trial.pictures!.filter((p) => p.before).length }, seconds: Math.round((Date.now() - started) / 1000),
     reason: [...new Set(trial.tried.map((t) => t.reason).filter(Boolean))].join('; ').slice(0, 300) || null,
   }] });
   for (const out of outs) stopForUsageLimit(r, out, `${out}.err`);
   return result === 'fail' ? trialFeedback(trial, contextFile('tester.md')) : '';
 }
 
-/** Moves the pictures out of the worktree; how many. Only plain files: a link could lead anywhere. */
+/** Moves the pictures out of the worktree; how many. Only plain files: a link could lead anywhere. One that
+ *  cannot be read is left out: a picture never ends a run. */
 function keepScreenshots(from: string, to: string): number {
   const files = names(from).filter((n) => fs.lstatSync(path.join(from, n)).isFile());
   if (files.length) fs.mkdirSync(to, { recursive: true });
-  for (const n of files) fs.copyFileSync(path.join(from, n), path.join(to, n));
+  const kept = files.filter((n) => {
+    try { fs.copyFileSync(path.join(from, n), path.join(to, n)); return true; } catch {
+      remove(path.join(to, n));
+      log(`  the screenshot ${cleanControls(n)} cannot be read: left out`);
+      return false;
+    }
+  });
   remove(from);
-  return files.length;
+  return kept.length;
 }
 
 // ---- the app -----------------------------------------------------------------------------------
 /** CLEAN: puts back what a session left, or false when it moved the branch. */
 async function useApp(r: Run, dir: string, criteria: string[], trial: Trial, outs: string[], clean: () => boolean): Promise<void> {
-  if (!trial.withApp) { trial.tried = (await askTester(r, dir, criteria, null, outs, '')).tried; return; }
+  const take = ({ tried, pictures }: Said): void => { Object.assign(trial, { tried, pictures }); };
+  if (!trial.withApp) { take(await askTester(r, dir, criteria, null, outs, '')); return; }
   const printed = inContext(r, 'app.log');   // the tester and the agent may read it
   let app = await start(r, r.worktree, printed);
   for (const again of [false, true]) {
@@ -135,9 +150,10 @@ async function useApp(r: Run, dir: string, criteria: string[], trial: Trial, out
       await stopPoint(r);
       if (app.problem) break;
       log(`  the app is ready on port ${app.port}`);
-      const { tried, answered } = await askTester(r, dir, criteria, app, outs, again ? '-again' : '');
+      const said = await askTester(r, dir, criteria, app, outs, again ? '-again' : '');
+      const { tried, answered } = said;
       const code = app.ended();
-      if (code === null || !answered) { trial.tried = tried; return; }
+      if (code === null || !answered) { take(said); return; }
       log(`  the app ended while the tester used it (exit ${code})`);
       trial.tried = triedUntilItEnded(tried, code);
     } finally {
@@ -163,6 +179,14 @@ const start = (r: Run, cwd: string, file: string): Promise<App> => startApp({ cw
 async function startsOnBase(r: Run, dir: string): Promise<boolean> {
   if (r.tester.baseStarts !== null) return r.tester.baseStarts;
   log(`  does it start on the base commit ${sha12(r.baseSha)}?`);
+  const starts = await withBaseApp(r, dir, () => Promise.resolve());
+  log(`  ${starts ? 'yes: this change breaks it' : 'no: that is not this change\'s fault'}`);
+  r.tester.baseStarts = starts;
+  return starts;
+}
+/** Starts the app of the base commit, in a worktree of its own, and lets WHAT use it; false when it does not
+ *  start. Both are gone afterwards. */
+async function withBaseApp(r: Run, dir: string, what: (app: App) => Promise<void>): Promise<boolean> {
   const base = baseWorktree(r.worktree);
   let starts = false;
   try {
@@ -170,28 +194,72 @@ async function startsOnBase(r: Run, dir: string): Promise<boolean> {
       && (await installDeps(base, path.join(dir, 'base-setup.log'), config.SETUP_CMD)).ok) {
       await stopPoint(r);
       const app = await start(r, base, path.join(dir, 'base-app.log'));
-      await app.stop();
-      starts = !app.problem;
+      try {
+        await stopPoint(r);
+        starts = !app.problem;
+        if (starts) await what(app);
+      } finally { await app.stop(); }
     }
     await stopPoint(r);
   } finally {
     if (r.stop.code) shieldPrograms();
     dropBaseWorktree(r.worktree);
   }
-  log(`  ${starts ? 'yes: this change breaks it' : 'no: that is not this change\'s fault'}`);
-  r.tester.baseStarts = starts;
   return starts;
 }
 
+// ---- the pictures before the change --------------------------------------------------------------
+/** There is something to compare, and the human turned it on. */
+const beforeDue = (r: Run, trial: Trial): boolean => config.BEFORE_PICTURES && trial.withApp && r.tester.baseStarts !== false
+  && !!trial.pictures?.length && trialResult(trial) !== 'fail' && !overBudget(config.MAX_COST_PER_RUN, r.json.claude.cost_usd);
+
+/** A second short session takes the same pictures in the app of the base commit. After the result: whatever goes
+ *  wrong here costs only these pictures. */
+async function picturesBefore(r: Run, dir: string, pictures: Picture[], outs: string[]): Promise<void> {
+  log('  the same pictures of the app before the change');
+  const kept = path.join(dir, 'before');
+  const [name, shots] = [`tester-${r.tester.count}-before`, inContext(r, 'screenshots')];
+  let usable = false;
+  const starts = await withBaseApp(r, dir, async (app) => {
+    writeSkill(r);
+    const file = prompt(r, 'before-pictures.md', `${name}.prompt.md`, { SKILL_PATH: contextFile('verify-skill.md'), SKILL_DIR: TESTER_SKILL, PORT: app.port, SCREENSHOTS: contextFile('screenshots'),
+      // Last: nothing is filled in inside them.
+      PICTURES: fence(pictures.map((p) => `${p.file}: ${p.shows}${p.how && `\n  how to get there: ${p.how}`}`).join('\n'), 'text') });
+    const { ok, late } = await session(r, file, inRun(r, `${name}.json`), path.join(dir, 'claude-before.status'), app, Math.min(600, config.TESTER_TIMEOUT));
+    if (!ok && !late) outs.push(inRun(r, `${name}.json`));
+    usable = ok && app.ended() === null;
+  });
+  if (!starts) { log('  the app does not start on the base commit: no pictures of it'); return; }
+  keepScreenshots(shots, kept);
+  if (!usable) { remove(kept); log('  the session did not end well: no pictures of the app before the change'); return; }
+  for (const p of pictures) p.before = pictureKind(path.join(kept, p.file)) !== '';
+}
+
 // ---- the session ------------------------------------------------------------------------------
+/** Runs one, and ends it when the run is stopped. late: it was not done in SECONDS. */
+async function session(r: Run, promptFile: string, out: string, status: string, app: App | null, seconds: number): Promise<{ ok: boolean; late: boolean; result: string }> {
+  const started = launch(r, 'tester', promptFile, out, { status, seconds,
+    env: { FACTORY_SCREENSHOTS: inContext(r, 'screenshots'), ...(app ? appEnv(app.port) : {}) } });
+  try {
+    await Promise.race([started.done, r.stop.signal]);
+    await stopPoint(r);
+  } finally { await stopLimited(started); }
+  const { ok, result } = readCall(r, 'tester', out);
+  const late = readText(status)?.startsWith('124 ') ?? false;
+  return { ok: ok && !late, late, result };
+}
+/** The approved version of the skill, whatever the worktree has. */
+const writeSkill = (r: Run): void => fs.writeFileSync(inContext(r, 'verify-skill.md'), git(['show', `${r.baseSha}:${TESTER_SKILL}/SKILL.md`], r.worktree) ?? '');
+
+interface Said { tried: Tried[]; answered: boolean; pictures: Picture[] }
 /** What a session says of each criterion; `answered` is false when there is no reply of it to read. AGAIN
  *  is part of the names of its files, for a second session of this try. */
-async function askTester(r: Run, dir: string, criteria: string[], app: App | null, outs: string[], again: string): Promise<{ tried: Tried[]; answered: boolean }> {
+async function askTester(r: Run, dir: string, criteria: string[], app: App | null, outs: string[], again: string): Promise<Said> {
   const number = `${r.tester.count}${again}`;
-  const none = (reason: string): { tried: Tried[]; answered: boolean } => ({ tried: allUntried(criteria, reason), answered: false });
+  const none = (reason: string): Said => ({ tried: allUntried(criteria, reason), answered: false, pictures: [] });
   let tried: Tried[] | null = null;
-  // The approved version of the skill, whatever the worktree has.
-  fs.writeFileSync(inContext(r, 'verify-skill.md'), git(['show', `${r.baseSha}:${TESTER_SKILL}/SKILL.md`], r.worktree) ?? '');
+  let pictures: Picture[] = [];
+  writeSkill(r);
   const file = prompt(r, 'try-app.md', `tester-${number}.prompt.md`, {
     APPROVED: r.task.kind === 'bug' ? `the bug report \`${contextFile('bug.md')}\`: its expected behavior defines what is right`
       : r.task.kind === 'goal' ? `the goal \`${contextFile('goal.md')}\`` : `the spec \`${r.task.spec}\``,
@@ -201,24 +269,17 @@ async function askTester(r: Run, dir: string, criteria: string[], app: App | nul
   });
   for (const attempt of [1, 2]) {
     const out = inRun(r, `tester-${number}-${attempt}.json`);
-    const status = path.join(dir, `claude${again}-${attempt}.status`);
-    const session = launch(r, 'tester', file, out, { status, seconds: config.TESTER_TIMEOUT,
-      env: { FACTORY_SCREENSHOTS: inContext(r, 'screenshots'), ...(app ? appEnv(app.port) : {}) } });
-    try {
-      await Promise.race([session.done, r.stop.signal]);
-      await stopPoint(r);
-    } finally { await stopLimited(session); }
-    const call = readCall(r, 'tester', out);
-    if (readText(status)?.startsWith('124 ')) return none(`the tester did not end within ${config.TESTER_TIMEOUT} s (TESTER_TIMEOUT)`);
+    const call = await session(r, file, out, path.join(dir, `claude${again}-${attempt}.status`), app, config.TESTER_TIMEOUT);
+    if (call.late) return none(`the tester did not end within ${config.TESTER_TIMEOUT} s (TESTER_TIMEOUT)`);
     if (!call.ok) { outs.push(out); return none('the tester\'s Claude call failed'); }
     const read = readTried(call.result, criteria);
-    if (read) tried = read.tried;
-    if (tried && read?.valid) return { tried, answered: true };
+    if (read) { tried = read.tried; pictures = readPictures(call.result, inContext(r, 'screenshots')); }
+    if (tried && read?.valid) return { tried, answered: true, pictures };
     log(`  no valid result from the tester (attempt ${attempt})`);
     if (overBudget(config.MAX_COST_PER_RUN, r.json.claude.cost_usd)) break;
   }
   // What was valid in the last reply that had something counts.
-  return tried ? { tried, answered: true } : none('the tester gave no valid result');
+  return tried ? { tried, answered: true, pictures } : none('the tester gave no valid result');
 }
 
 const appNote = (app: App | null): string => (app

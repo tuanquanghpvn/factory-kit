@@ -120,6 +120,16 @@ if [ "$role" = routine ]; then
   exit 0
 fi
 
+# The pictures of the app before the change (prompts/before-pictures.md) are a session of their own: before.app
+# gets what that app answers, and it runs before-do. before-error: its call fails.
+if [ "$role" = tester ] && head -n 1 "$D/tester-$n.prompt" | grep -q '^You take pictures of the app as it was'; then
+  cp "$D/tester-$n.prompt" "$D/before.prompt"; curl -s "http://localhost:$PORT/" > "$D/before.app" || true
+  # shellcheck source=/dev/null
+  [ ! -e "$D/before-do" ] || . "$D/before-do"
+  if [ -e "$D/before-error" ]; then emit '{"type":"result","subtype":"success","is_error":true,"result":"Overloaded","session_id":"s","num_turns":1}'; exit 1; fi
+  reply_json "I took them." sess-before
+  exit 0
+fi
 # The tester (prompts/try-app.md): tester-N.app gets what the running app answers. With tester-do it runs
 # that first. The result is tester-result-N, else a pass for every criterion; tester-raw-N is the whole
 # reply. tester-limit: it reaches the usage limit; tester-error: its call fails.
@@ -488,6 +498,8 @@ Adds \`mul(a, b)\` next to \`add\`, so callers can multiply without a loop.
 ## What to check
 - \`src/math.js:2\` no overflow handling; the spec does not ask for it"
     fi
+    # flow: a section "## Flow" for the summary.
+    [ ! -e "$D/flow" ] || sum="$sum"$'\n'"$(cat "$D/flow")"
     reply="1. [minor] src/math.js:2 fine.
 FACTORY_SUMMARY: begin
 TITLE: a first draft

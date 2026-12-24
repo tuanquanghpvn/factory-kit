@@ -30,6 +30,8 @@ beforeEach(() => { fs.rmSync(PIDS, { force: true }); Object.assign(config, defau
 
 const started = (stopped = never, seconds = 60): Promise<App> => startApp({ cwd: world, log: LOG, seconds, stopped });
 const pids = (): number[] => fs.readFileSync(PIDS, 'utf8').split(' ').map(Number);
+/** Once the app has said who it is, however slow the machine. */
+async function running(): Promise<void> { while (!fs.existsSync(PIDS) || pids().length < 2) await sleep(50); }
 async function gone(ids: number[], within = 0): Promise<boolean> {
   const until = Date.now() + within;
   while (ids.some(exists) && Date.now() < until) await sleep(50);
@@ -170,7 +172,7 @@ test('an app that ignores TERM is killed', async () => {
 test('stopped while it waits: no more waiting', async () => {
   Object.assign(config, { APP_READY_CMD: 'false', APP_READY_TIMEOUT: 60 });
   const at = Date.now();
-  const app = await started(sleep(500));
+  const app = await started(running());
   assert.equal(app.problem, 'it was stopped');
   await app.stop();
   assert.ok(Date.now() - at < 10_000 && await gone(pids()));

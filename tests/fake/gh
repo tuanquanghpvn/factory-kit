@@ -139,7 +139,7 @@ case "$1 ${2:-}" in
           jq --argjson n "$n" 'map(select(.number == $n))[0].events // []' "$S/prs.json" 2>/dev/null || echo '[]'
         fi ;;
     esac ;;
-  "repo view") jq -n --arg v "${FAKE_GH_VISIBILITY:-PRIVATE}" '{nameWithOwner: $r, visibility: $v}' --arg r "${FAKE_GH_REPO:-me/demo}" ;;
+  "repo view") jq -n --arg v "${FAKE_GH_VISIBILITY:-PRIVATE}" '{nameWithOwner: $r, visibility: $v, url: "https://github.com/\($r)"}' --arg r "${FAKE_GH_REPO:-me/demo}" ;;
   "label list")
     jq -n '[ "factory:ready-to-implement","factory:in-progress","factory:awaiting-review","factory:needs-info",
              "factory:verified","factory:rejected","factory:fix-review","factory:changes-requested","factory:feature","factory:bug","factory:goal",
