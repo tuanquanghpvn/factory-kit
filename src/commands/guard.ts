@@ -41,7 +41,8 @@ const reachesOut = (command: string): boolean => command.replace(/["'\\]/g, '').
 function checkCommand(command: string): void {
   if (starts(command, 'git\\s+push')) block('git push is done by the runner, not the agent');
   if (starts(command, 'gh\\s')) block('GitHub access is done by the runner, not the agent');
-  if (starts(command, 'git\\s+(merge|rebase|worktree|switch|checkout\\s+-[bB])')) block('stay on the claimed branch; no merge, rebase, worktree or branch switching');
+  // merge-base only reads.
+  if (starts(command, 'git\\s+(merge(?!-base(?![\\w-]))|rebase|worktree|switch|checkout\\s+-[bB])')) block('stay on the claimed branch; no merge, rebase, worktree or branch switching');
   if (starts(command, 'git\\s+branch\\s+-[dDmMf]')) block('branch deletion or renaming');
   if (command.includes('--no-verify')) block("--no-verify skips the repository's own hooks");
   const denied = runsDenied(command, listed('FACTORY_DENIED_COMMANDS'));   // only set in auto mode

@@ -166,4 +166,9 @@ setup
 CTX_RC="$(printf '%s' "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"$PWD/.factory-context/spec.md\"}}" | FACTORY_RUN=1 FACTORY_WORKTREE="$PWD" FACTORY_BASE_SHA="$(git rev-parse HEAD)" bash "$KIT_SRC/hooks/guard.sh" >/dev/null 2>&1; echo $?)"
 check "blocks writes to .factory-context" '[ "$CTX_RC" = 2 ]'
 
+echo "== guard: git merge, not git merge-base"
+guard_cmd() { jq -n -c --arg c "$1" '{tool_name: "Bash", tool_input: {command: $c}}' | FACTORY_RUN=1 bash "$KIT_SRC/hooks/guard.sh" >/dev/null 2>&1; }   # COMMAND
+check "git merge-base only reads: allowed" 'guard_cmd "git merge-base HEAD origin/main" && guard_cmd "git diff \$(git merge-base HEAD main)"'
+check "a merge stays blocked, also behind a merge-base" 'for c in "git merge" "git merge x" "git  merge --abort" "git merge-base a b && git merge x" "git merge-basement x" "git merge-file a b c"; do guard_cmd "$c"; [ $? -eq 2 ] || { echo "$c"; false; } || break; done'
+
 finish
