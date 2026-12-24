@@ -17,8 +17,10 @@ const n = fs.existsSync(counter) ? Number(fs.readFileSync(counter, 'utf8')) : 0;
 fs.writeFileSync(counter, String(n + 1));
 if (cost === 'crash') { console.error('it crashed'); process.exit(3); }
 console.log('measuring with size ' + fs.readFileSync('bench/data/size.txt', 'utf8').trim());
-console.log(fs.existsSync('src/noise') ? Number(cost) + (n % 2 ? 60 : 0) : cost);
+const drift = fs.existsSync('__W__/drift') ? 30 : 0;   // the machine itself became faster
+console.log(drift ? Number(cost) - drift : fs.existsSync('src/noise') ? Number(cost) + (n % 2 ? 60 : 0) : cost);
 EOF
+  sed "s|__W__|$W|" bench/run.js > "$W/run.js"; mv "$W/run.js" bench/run.js
   if [ "$kind" = to_write ]; then git rm -rq --cached bench 2>/dev/null; mv bench "$W/bench"; set -- --to-write "$@"; fi
   git add -A; git commit -q -m "a cost"; git push -q origin main
   printf 'Users wait too long.\n\nWhat must not change: the result of add().\n' > "$W/brief.md"
@@ -143,6 +145,10 @@ goal_setup; echo x > src/noise; git add -A; git commit -q -m noise; git push -q 
 check "a target closer than the noise is not better than chance: kept only when beyond it" '[ "$RC" -eq 6 ] && [ "$(why)" = goal_no_gain ]'
 goal_setup there --target 90 --noise 15; run good "$GOAL_N"
 check "a target within the noise is handed back before any attempt" '[ "$RC" -eq 6 ] && [ "$(why)" = goal_too_noisy ] && [ "$(calls implementer)" = 0 ]'
+
+goal_setup; attempt 1 100 "echo x > src/other.txt; touch '$W/drift'"
+run good "$GOAL_N"
+check "a machine that became faster is no gain: what stood before is measured again" '[ "$(rjq ".goal.attempts[0] | \"\(.result) \(.from)>\(.to) \(.why)\"")" = "dropped 70>70 not better beyond the noise when what stood before was measured again" ]'
 
 echo "== goal: nothing to start from"
 goal_setup there --target 200; run good "$GOAL_N"
