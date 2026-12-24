@@ -62,6 +62,8 @@ The suites need `jq`. They use real git, node and worktrees in a throwaway repos
 - Its second line, `# weight: N`, is about how many seconds it takes. CI's four parts come from it.
 - Its last line is `finish`. Without its totals `tests/run.sh` fails.
 - `setup` makes a new world, and no suite depends on another: what two need goes into `tests/lib.sh`.
+- A lock is a file that the shell makes with `set -C` (see `tests/fake/gh`), not a folder: the `mkdir` of
+  Ubuntu 26.04, where CI runs, can tell two callers at once that it made it.
 - Do not wait a fixed time. `next_second` waits until GitHub's times differ. To act while an agent
   works, start the run with `FAKE_SLEEP=60` (at most that long), then call `agents_go`.
 

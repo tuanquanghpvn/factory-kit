@@ -105,6 +105,7 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
   comments that the round before had read do not come again.
 - **A merge of the base into a PR's branch**, for example with GitHub's "Update branch", no longer counts as part of
   the change in the next review round: not for the size, the protected files, the tests or the proof.
+- The guard no longer blocks `git merge-base`, which only reads and was allowed all along. `git merge` stays blocked.
 - A private key that was cut before its end is now removed from what the factory posts, and so is a token
   after an underscore. Long text of an agent is searched for secrets before it is cut.
 
