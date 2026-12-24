@@ -29,11 +29,10 @@
 //             5 setup, baseline or preflight failed, 6 handed back to a human,
 //             7 Claude usage limit reached (the watch pauses until it resets),
 //             8 waits for a task it depends on (nothing claimed; it stays ready).
+import { allowedAuthors, isFactoryAccount, knowAccounts } from '../lib/accounts.ts';
 import { config, configFiles, loadConfig } from '../lib/config.ts';
-import { me } from '../lib/github.ts';
 import { die, err, Exit, log, out, teeTo, usage } from '../lib/io.ts';
 import { ensureDataDirs, enterRepo, inKit, kit, requireSetup } from '../lib/kit.ts';
-import { setFactoryAccount } from '../lib/parked.ts';
 import { leaveClaudeSession, requireCommands, run, start, succeeds, which } from '../lib/proc.ts';
 import { claudeDir, SUPERPOWERS, superpowersInstalled } from '../lib/superpowers.ts';
 import { build } from '../run/build.ts';
@@ -89,9 +88,11 @@ function keepAwake(): void {
 async function work(r: Run, issue: string): Promise<void> {
   run(inKit('bin', 'factory-history'), ['prune', '--quiet'], { stderr: 'drop' });   // retention: RUN_RETENTION_DAYS
   introduce(r);
-  const account = me();
-  setFactoryAccount(account);
-  config.ALLOWED_AUTHORS ||= account;
+  const account = knowAccounts();
+  if (config.FACTORY_ACCOUNT) {
+    log(`decides: ${allowedAuthors().join(' ')} | the factory's own account: ${config.FACTORY_ACCOUNT}`);
+    if (!isFactoryAccount(account)) log(`warning: gh is signed in as '${account}', not as FACTORY_ACCOUNT: what this run writes on GitHub is in that name`);
+  }
 
   await pick(r, issue);
   readTask(r);

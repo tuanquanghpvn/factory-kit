@@ -4,6 +4,7 @@ import path from 'node:path';
 import { config } from '../lib/config.ts';
 import { isFile } from '../lib/files.ts';
 import { log } from '../lib/io.ts';
+import { byAgent } from '../lib/parked.ts';
 import { addNotes, findingsAsked, openFindings, reviewerNames } from '../lib/reviewers.ts';
 import { linesOf, sanitizeAgentText } from '../lib/text.ts';
 import { agentTurn, checkBudget, prompt, recordRound, statusOf, stopBuild } from './agent.ts';
@@ -25,6 +26,10 @@ export interface Build {
   notes: string;            // the agent's own account, for the PR
   verdict: string;          // the verifier's report, for the PR
 }
+
+/** The human's answers as an input, in words; the file itself says what the agent's are worth. */
+const answersInput = (r: Run, file: string): string =>
+  `the human's answers on the issue \`${file}\`, binding for what they answer${byAgent(r.answers).length ? ' (an answer of the agent in it only repeats the source it names)' : ''}`;
 
 /** Ends the run when the change is not accepted within its rounds. */
 export async function build(r: Run): Promise<Build> {
@@ -68,7 +73,7 @@ function planFix(r: Run): Build {
   if (isResumedBuild(r)) { /* the answers are the guidance: continueWork */ }
   else if (answerCount(r)) {   // they go on to what was written after the root cause
     giveAnswers(r);
-    inputs += `, the human's answers on the issue ${guidance}, binding for what they answer`;
+    inputs += `, ${answersInput(r, contextFile('guidance.md'))}`;
   } else {
     giveGuidance(r, r.bug.at);
     inputs += `, the guidance ${guidance}`;
@@ -90,7 +95,7 @@ function planAnswers(r: Run, human: HumanReview): Build {
   let whatFor = bug
     ? `a fix for the bug in \`${contextFile('bug.md')}\` (root cause in the PR description: \`${contextFile('rootcause.md')}\`)${locked && `; the regression tests ${locked} stay locked`}`
     : `the spec \`${r.task.spec}\` and the plan \`${r.task.plan}\``;
-  if (answerCount(r)) whatFor += `; and the human's answers on the issue \`${answersPath(r)}\`, binding for what they answer`;
+  if (answerCount(r)) whatFor += `; and ${answersInput(r, answersPath(r))}`;
   r.notes.testRule += ` Test files this PR added (absent at \`${sha12(r.baseSha)}\`) may be changed where the review asks.`;
   r.notes.review = `**This change addresses the human's review of the draft PR.** Their comments are in \`${review}\`, and the author's one-line response to each in \`${contextFile('review-responses.md')}\` (the only part of the author's account you get, so you can judge what was declined). `
     + 'Also check: every item marked fixed is actually fixed, correctly, with a test where behavior changed; every item declined has a sound technical reason, and a weak reason for not doing what the human asked is `[important]`; nothing changed beyond what the comments ask. '
@@ -109,9 +114,10 @@ function continueWork(r: Run, b: Build): void {
   const guidance = contextFile('guidance.md');
   giveAnswers(r);
   for (const to of [inContext(r, 'handback.md'), inRun(r, 'handback.md')]) fs.copyFileSync(path.join(parkedDir(r), 'reason.md'), to);
-  b.inputs = b.reviewerInputs = `${b.inputs}; the human's answers on the issue \`${guidance}\`, binding for what they answer`;
+  b.inputs = b.reviewerInputs = `${b.inputs}; ${answersInput(r, guidance)}`;
   log(`answers on the issue since the first hand-back: ${answerCount(r)}`);
-  record(r, { resumed: { run, reason, answers: answerCount(r) } });
+  const agents = byAgent(r.answers).length;
+  record(r, { resumed: { run, reason, answers: answerCount(r), ...(agents ? { by_agent: agents } : {}) } });
   // With .resumed: from here on the findings of that run are this one's (factory history stats).
   if (isFile(r.reviewers.store)) recordFindings(r);
   const range = `${r.implBase}..HEAD`;
@@ -128,6 +134,12 @@ function noteAnswers(r: Run): void {
   if (!answerCount(r)) return;
   const over = r.task.kind === 'bug' ? 'the bug report and the root cause report'
     : r.task.contract ? 'the spec, the plan and the task contract with its acceptance criteria' : 'the spec and the plan';
+  const agents = byAgent(r.answers).length;
+  if (agents) {
+    r.notes.review += `${r.notes.review && '\n\n'}**The agent in the conversation answered questions while this was built, not a person** (${agents}, marked in \`${answersPath(r)}\`). `
+      + `Such an answer is no decision: it may only repeat the source it names and quotes, and it wins over nothing. Compare it with ${over}: work that follows an answer which goes beyond its source, or against them, is \`[important]\`. It allows no existing test to change.`;
+  }
+  if (agents === answerCount(r)) return;
   r.notes.review += `${r.notes.review && '\n\n'}**The human answered questions while this was built.** What the factory asked on the issue, and what the human wrote there, is in \`${answersPath(r)}\`. `
     + `The answers are binding, and win over ${over} where they answer something: work that follows an answer is not a deviation, and work that goes against one is \`[important]\`. `
     + 'An answer cannot allow changes to protected paths, locked tests or existing tests not named below: not following it there is right. The questions are only context.';

@@ -1,0 +1,64 @@
+// Checks that an answer of the agent is written where it says: the quote must be there, in a text that a
+// person approved.
+import { config } from '../lib/config.ts';
+import { allowed } from '../lib/accounts.ts';
+import type { Source } from '../lib/agent-answers.ts';
+import { viewIssue, type Comment, type Issue } from '../lib/github.ts';
+import { die } from '../lib/io.ts';
+import { block, contentHash, handoffField, hasBlock } from '../lib/issues.ts';
+import { defaultBaseBranch } from '../lib/kit.ts';
+import { dropEditedComments, isFactoryComment } from '../lib/parked.ts';
+import { git } from '../lib/proc.ts';
+
+const BLOCKS = ['spec', 'plan', 'contract', 'bug'] as const;
+const spaced = (text: string): string => text.replace(/\s+/g, ' ').trim();
+
+/** --source "WHERE: QUOTE". */
+export function parseSource(given: string): Source {
+  const at = given.indexOf(': ');
+  const [where, words] = at < 0 ? ['', ''] : [given.slice(0, at).trim(), spaced(given.slice(at + 2))];
+  if (!where || !words) die(`--source needs "WHERE: QUOTE", got: ${given || 'nothing'}. Nothing was posted`);
+  if (/[`\s]/.test(where)) die('--source: WHERE is spec, plan, contract, bug, a Markdown file on the base branch, or #N. Nothing was posted');
+  if (words.length < 10) die('--source: quote the whole sentence that answers the question (at least 10 characters). Nothing was posted');
+  if (words.includes('<!--')) die('--source: the quote holds an HTML comment: quote another part. Nothing was posted');
+  return { where, quote: words };
+}
+
+/** Ends the command unless the quote is there. N, ISSUE: the issue that is answered; TRUNK: its branch. */
+export function checkSource({ where, quote }: Source, n: number, issue: Pick<Issue, 'body' | 'comments'>, trunk: string): void {
+  if (!spaced(textAt(where, n, issue, trunk)).includes(quote)) {
+    die(`--source: these words are not in ${where}: ${quote}. Nothing was posted. When the answer is not written anywhere, a person has to give it`);
+  }
+}
+function textAt(where: string, n: number, issue: Pick<Issue, 'body' | 'comments'>, trunk: string): string {
+  const name = BLOCKS.find((b) => b === where);
+  if (name) return approvedBlock(name, issue.body ?? '');
+  const other = /^#([0-9]+)$/.exec(where)?.[1];
+  if (other) return decisionsOn(Number(other), Number(other) === n ? issue : null);
+  return documentAt(where, trunk);
+}
+function approvedBlock(name: (typeof BLOCKS)[number], body: string): string {
+  const handoff = block('handoff', body);
+  const kind = handoffField('kind', handoff) === 'bug' ? 'bug' : 'feature';
+  if (!hasBlock(name, body)) die(`--source: this issue has no ${name}. Nothing was posted`);
+  if (handoffField('content_sha256', handoff) !== contentHash(kind, body)) die('--source: the approved content of the issue changed after it was created. Nothing was posted');
+  return block(name, body);
+}
+/** What people in ALLOWED_AUTHORS wrote on an issue, without what they quoted: that can be the factory's
+ *  question. READ: the issue when its comments were read, and the edited ones dropped, before. */
+function decisionsOn(n: number, read: { comments: Comment[] } | null): string {
+  const issue = read ?? viewIssue(n, ['comments']) ?? die(`--source: could not read #${n}. Nothing was posted`);
+  if (!read && dropEditedComments(issue) === null) die(`--source: could not read who edited a comment on #${n}. Nothing was posted`);
+  // Each comment is looked at by itself: a line between two keeps a quote from running over both.
+  return issue.comments.filter((c) => allowed(c.author?.login ?? '') && !isFactoryComment(c))
+    .map((c) => (c.body ?? '').split('\n').filter((l) => !/^\s*>/.test(l)).join('\n')).join('\n\u0000\n');
+}
+/** A Markdown file as it is on the branch that people merge to, never as an agent left it. */
+function documentAt(file: string, trunk: string): string {
+  if (!/\.md$/i.test(file) || file.startsWith('/') || file.startsWith('-') || file.split('/').includes('..')) {
+    die(`--source ${file}: not spec, plan, contract, bug, #N or a Markdown file of the repository. Nothing was posted`);
+  }
+  const base = trunk || config.BASE_BRANCH || defaultBaseBranch();
+  git(['fetch', '-q', 'origin', `+refs/heads/${base}:refs/remotes/origin/${base}`]);
+  return git(['show', `refs/remotes/origin/${base}:${file}`]) ?? die(`--source ${file}: not a file on origin/${base}. Nothing was posted`);
+}

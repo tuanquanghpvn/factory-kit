@@ -1,13 +1,14 @@
 // What is reviewed: the pull request, its diff and its approved spec; and where the reviewer works.
 import fs from 'node:fs';
 import path from 'node:path';
+import { allowed, isFactoryAccount } from '../lib/accounts.ts';
+import { distrusted } from '../lib/approval.ts';
 import { config } from '../lib/config.ts';
 import { remove, writeJson } from '../lib/files.ts';
-import { repoName, viewIssue, viewPr } from '../lib/github.ts';
+import { isFactoryBranch, repoName, viewIssue, viewPr } from '../lib/github.ts';
 import { die, exit, log } from '../lib/io.ts';
 import { block, contentHash, handoffField, hasBlock } from '../lib/issues.ts';
 import { inKit, installDeps, kit, makeSelfIgnoring } from '../lib/kit.ts';
-import { allowedAuthors } from '../lib/parked.ts';
 import { git, gitMust, gitOk, must } from '../lib/proc.ts';
 import { runLong } from '../lib/stop.ts';
 import { linesOf } from '../lib/text.ts';
@@ -22,7 +23,7 @@ export interface Subject extends Omit<Review, 'work' | 'rel' | 'specNote' | 'gat
 
 /** Reads and records it; ends the command when it cannot be reviewed. */
 export function readSubject(id: string, pr: string): Subject {
-  const p = viewPr(pr, ['number', 'title', 'body', 'author', 'state', 'isCrossRepository', 'headRefOid', 'baseRefName', 'url', 'labels'], { stderr: 'show' })
+  const p = viewPr(pr, ['number', 'title', 'body', 'author', 'state', 'isCrossRepository', 'headRefName', 'headRefOid', 'baseRefName', 'url', 'labels'], { stderr: 'show' })
     ?? die(`no pull request #${pr}`);
   writeJson(inReview(id, 'pr.json'), p);
   if (p.state !== 'OPEN') {
@@ -36,7 +37,8 @@ export function readSubject(id: string, pr: string): Subject {
   const repo = repoName();
   const readOnly = config.CODE_REVIEW_RUN_CODE === 'never' ? 'CODE_REVIEW_RUN_CODE=never'
     : p.isCrossRepository ? 'the PR comes from a fork'
-      : allowedAuthors().includes(author) ? '' : `@${author} is not in ALLOWED_AUTHORS`;
+      // What the factory's own account opened from a branch of the factory was built and tested here.
+      : allowed(author) || (isFactoryAccount(author) && isFactoryBranch(p.headRefName)) ? '' : `@${author} is not in ALLOWED_AUTHORS`;
   updateRecord(id, {
     title: p.title, author, head_sha: p.headRefOid, mode: readOnly ? 'read-only' : 'ran-gates', read_only_reason: readOnly || null, pr_url: p.url,
   });
@@ -81,7 +83,8 @@ function saveDiff(id: string, from: string, to: string): { diffStats: string; si
 function approvedSpec(id: string, issue: string): string[] {
   const i = viewIssue(issue, ['number', 'body', 'author']);
   const body = i?.body ?? '';
-  if (!allowedAuthors().includes(i?.author?.login ?? '') || !hasBlock('handoff', body)) return [];
+  const author = i?.author?.login ?? '';
+  if (!i || !hasBlock('handoff', body) || (isFactoryAccount(author) ? distrusted(issue, i) !== null : !allowed(author))) return [];
   const handoff = block('handoff', body);
   const kind = handoffField('kind', handoff) === 'bug' ? 'bug' : 'feature';
   if (handoffField('content_sha256', handoff) !== contentHash(kind, body)) return [];

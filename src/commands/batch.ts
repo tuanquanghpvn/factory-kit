@@ -20,6 +20,13 @@
 //                                     the running batch, or a new one). --file - reads
 //                                     standard input; --test-change allows an existing test
 //                                     to change (repeatable, also without a text)
+//   factory-batch answer N --by-agent --source "WHERE: QUOTE" [TEXT | --file PATH | --file -]
+//                                     the same for an answer that the agent in the conversation
+//                                     gives by itself (AGENT_ANSWERS=sourced): only when it is
+//                                     written already. WHERE: spec, plan, contract or bug (of the
+//                                     issue), a Markdown file on the base branch, or #N (what a
+//                                     person wrote on issue N); QUOTE: the words there. Marked as
+//                                     the agent's, it approves nothing and allows no test to change
 // N is an issue number, or the number of the factory's PR for it.
 //   factory-batch status [--json]     running (issue, step, time), queued, finished
 //   factory-batch questions [--json] [--seen RUN_ID]...
@@ -46,9 +53,10 @@ import { queueLast } from '../batch/queue.ts';
 import { currentBatch, fileOf, has, isActive, workerPid } from '../batch/state.ts';
 import { batchStatus, statusLines } from '../batch/status.ts';
 import { work } from '../batch/worker.ts';
-import { loadConfig } from '../lib/config.ts';
+import { isFactoryAccount } from '../lib/accounts.ts';
+import { config, loadConfig } from '../lib/config.ts';
 import { isFile, names, readJson, readText } from '../lib/files.ts';
-import { resolveIssueNumber, setLabel } from '../lib/github.ts';
+import { me, resolveIssueNumber, setLabel } from '../lib/github.ts';
 import { die, numberOf, out, say, usage } from '../lib/io.ts';
 import { ensureDataDirs, enterRepo, fcmd, inData, LABEL, requireSetup } from '../lib/kit.ts';
 import { questions, questionsText, questionWatch, type Question } from '../lib/parked.ts';
@@ -71,7 +79,7 @@ export default async function batch([command = 'status', ...args]: string[]): Pr
     case 'review': return review(args);
     case 'answer': {
       const n = args.shift() ?? '';
-      if (!isNumber(n)) die('usage: factory-batch answer N [TEXT | --file PATH | --file -] [--test-change "PATH: REASON"]...');
+      if (!isNumber(n)) die('usage: factory-batch answer N [TEXT | --file PATH | --file -] [--test-change "PATH: REASON"]... [--by-agent --source "WHERE: QUOTE"]');
       const given = parseAnswer(args, calledFrom);
       requireCommands('gh');
       return answer(issueOf(n), given);
@@ -125,6 +133,9 @@ function addToBatch(issues: readonly number[]): void {
 async function review(args: string[]): Promise<void> {
   if (!args.length) die('usage: factory-batch review N ... (issue or PR numbers)');
   requireCommands('gh');
+  if (config.FACTORY_ACCOUNT && isFactoryAccount(me())) {
+    die(`gh is signed in as the factory's own account (FACTORY_ACCOUNT), and only a person can ask for changes: put ${LABEL.changes} on the issue yourself. Nothing was changed`);
+  }
   const issues = args.map((n) => {
     if (!isNumber(n)) die(`not a number: ${n}`);
     const issue = issueOf(n);

@@ -35,7 +35,7 @@ function paths() {
       found: sp !== null, version: sp?.version ?? '', id: sp?.id ?? '', skills: sp?.skills ?? '',
       dependency: SUPERPOWERS, installed: superpowersInstalled(),
     },
-    reviewers: reviewerList(), set_up: isSetUp(),
+    factory_account: config.FACTORY_ACCOUNT, agent_answers: config.AGENT_ANSWERS, reviewers: reviewerList(), set_up: isSetUp(),
   };
 }
 function check(): number {

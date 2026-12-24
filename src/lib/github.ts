@@ -58,14 +58,16 @@ export const me = (): string => ghJson<Login>(['api', 'user'], { stderr: 'show' 
 export const repoName = (): string => ghJson<{ nameWithOwner: string }>(['repo', 'view', '--json', 'nameWithOwner'], { stderr: 'show' })?.nameWithOwner ?? exit(1);
 export const repoVisibility = (): string => ghJson<{ visibility?: string }>(['repo', 'view', '--json', 'visibility'], { stderr: 'show' })?.visibility || 'UNKNOWN';
 
-/** Who last edited the issue body; '' when never edited. Null when it cannot be read. */
-export function issueEditor(issue: number | string): string | null {
+export interface Edit { by: string; at: string; body: string }
+/** The last edit of the issue body, and the body: who ('' when never edited, or when GitHub names nobody)
+ *  and when ('' when never edited). Null when it cannot be read. */
+export function issueEdit(issue: number | string): Edit | null {
   const [owner, name] = repoName().split('/') as [string, string];
-  const r = ghJson<{ data: { repository: { issue: { editor: Login | null } } } }>(['api', 'graphql',
-    '-f', 'query=query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){issue(number:$n){editor{login}}}}',
+  const r = ghJson<{ data: { repository: { issue: { editor: Login | null; lastEditedAt?: string | null; body?: string | null } } } }>(['api', 'graphql',
+    '-f', 'query=query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){issue(number:$n){editor{login} lastEditedAt body}}}',
     '-f', `o=${owner}`, '-f', `r=${name}`, '-F', `n=${issue}`], { stderr: 'show' });
   const found = r?.data?.repository?.issue;
-  return found ? (found.editor?.login ?? '') : null;
+  return found ? { by: found.editor?.login ?? '', at: found.lastEditedAt ?? '', body: found.body ?? '' } : null;
 }
 /** Who last edited an issue comment (its GraphQL id); '' when GitHub names nobody, null when it
  *  cannot be read. */
@@ -76,7 +78,7 @@ export function commentEditor(id: string): string | null {
   return node && typeof node === 'object' ? (node.editor?.login ?? '') : null;
 }
 
-interface Labeled { event: string; label?: Named; actor: Login; created_at: string }
+interface Labeled { event: string; label?: Named; actor: Login | null; created_at: string }
 /** The JSON arrays that gh api --paginate prints one after the other, as one. */
 export function pages<T>(args: readonly string[], options: RunOptions = {}): T[] | null {
   const text = gh(['api', ...args, '--paginate'], options);
@@ -96,12 +98,13 @@ export function pages<T>(args: readonly string[], options: RunOptions = {}): T[]
   }
   return found;
 }
-/** The latest time a label was added to an issue or pull request, and by whom; null when it never was.
- *  The command ends when GitHub cannot be asked: that is not the same as nobody. */
-export function lastLabeled(issue: number | string, label: string): { by: string; at: string } | null {
-  const e = (pages<Labeled>([`repos/${repoName()}/issues/${issue}/events`]) ?? exit(1)).filter((x) => x.event === 'labeled' && x.label?.name === label).at(-1);
-  return e ? { by: e.actor.login, at: e.created_at } : null;
-}
+/** Each time a label was added to an issue or pull request, and by whom, the first one first. The command
+ *  ends when GitHub cannot be asked: that is not the same as nobody. */
+export const timesLabeled = (issue: number | string, label: string): { by: string; at: string }[] =>
+  (pages<Labeled>([`repos/${repoName()}/issues/${issue}/events`]) ?? exit(1))
+    .filter((x) => x.event === 'labeled' && x.label?.name === label).map((x) => ({ by: x.actor?.login ?? '', at: x.created_at }));
+/** The latest time; null when it never was. */
+export const lastLabeled = (issue: number | string, label: string): { by: string; at: string } | null => timesLabeled(issue, label).at(-1) ?? null;
 
 export const isFactoryBranch = (branch: string): boolean =>
   branch.startsWith(config.FEATURE_BRANCH_PREFIX) || branch.startsWith(config.BUG_BRANCH_PREFIX);

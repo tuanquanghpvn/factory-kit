@@ -34,6 +34,22 @@ test('a repository only adds protected paths, never sets who may queue work, nev
   assert.match(text, /ALLOWED_AUTHORS is not a shared setting/);
   assert.ok(!fs.existsSync(PWNED));
 });
+test('nor who the factory is, nor whether its agent may answer', () => {
+  fs.appendFileSync(shared, 'FACTORY_ACCOUNT=robot\nAGENT_ANSWERS=sourced\n');
+  const { text } = heard(loadConfig);
+  assert.deepEqual([config.FACTORY_ACCOUNT, config.AGENT_ANSWERS], ['', 'off']);
+  assert.match(text, /FACTORY_ACCOUNT is not a shared setting/);
+});
+test('AGENT_ANSWERS that is not understood is off; FACTORY_ACCOUNT that is no login ends the command', () => {
+  write(path.join(data, 'config.conf'), 'AGENT_ANSWERS=true\n');
+  heard(loadConfig);
+  assert.equal(config.AGENT_ANSWERS, 'off');
+  for (const bad of ['me robot', 'robot[bot]', ' ']) {
+    write(path.join(data, 'config.conf'), `FACTORY_ACCOUNT="${bad}"\n`);
+    assert.ok(heard(loadConfig).ended, bad);
+  }
+  config.FACTORY_ACCOUNT = '';
+});
 test('the hub still wins over the shared file', () => {
   write(path.join(data, 'config.conf'), 'MAX_TEST_LINES=700\n');
   heard(loadConfig);
