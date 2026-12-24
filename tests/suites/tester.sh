@@ -4,31 +4,7 @@
 # shellcheck source=../lib.sh
 . "$(dirname "$0")/../lib.sh"
 
-# tw [CONFIG LINE...] : a world whose main has the skill of the tester and an app: a server on $PORT
-# with a child of its own. $W/pids: the processes of every start.
-tw() {
-  setup; C="$FAKE_CLAUDE_DIR"; export APP_PIDS="$W/pids"; : > "$APP_PIDS"
-  mkdir -p .claude/skills/verify .factory
-  printf -- '---\nname: verify\ndescription: d\n---\nOpen /. The approved version.\n' > .claude/skills/verify/SKILL.md
-  cat > app.js <<'JS'
-const fs = require('node:fs');
-const math = require('./src/math.js');
-const child = require('node:child_process').spawn('sleep', ['300'], { stdio: 'ignore' });
-fs.appendFileSync(process.env.APP_PIDS, process.pid + ' ' + child.pid + '\n');
-require('node:http').createServer((q, s) => s.end((math.mul ? 'mul ' + math.mul(2, 3) : 'no mul') + ' on ' + process.env.PORT)).listen(process.env.PORT);
-console.log('the app listens');
-JS
-  echo "APP_START_CMD='node app.js'" > .factory/config.conf
-  git add -A; git commit -q -m "an app, and how to try it"; git push -q origin main
-  [ $# -eq 0 ] || printf '%s\n' "$@" >> "$ST/config.conf"
-}
 tried() { rjq '[.tester[]? | .result] | join(",")'; }
-starts() { wc -l < "$APP_PIDS" | tr -d ' '; }
-# Every process of every start is gone (a few tries: the kernel may still be busy with them).
-app_gone() { local i p left; for i in $(seq 1 40); do left=0
-  # shellcheck disable=SC2013
-  for p in $(cat "$APP_PIDS"); do ! kill -0 "$p" 2>/dev/null || left=1; done
-  [ "$left" -eq 0 ] && return 0; sleep 0.1; done; return 1; }
 FAIL1='{"criteria":[{"number":1,"result":"fail","steps":["Open /","Read the answer"],"expected":"mul 6","actual":"mul 5 <b>@someone</b>"}]}'
 NOT='{"criteria":[{"number":1,"result":"could_not_check","reason":"There is no browser."}]}'
 handed() { jq -r '.[0].comments[-1].body' "$FAKE_GH_DIR/issues.json"; }   # what the human reads

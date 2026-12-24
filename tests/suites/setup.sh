@@ -100,7 +100,7 @@ fi
 
 echo "== skills follow the Claude Code skill format"
 SK="$KIT_SRC/skills"
-check "exactly nine skills, named for /factory:<name>" '[ "$(ls "$SK" | LC_ALL=C sort | tr "\n" " ")" = "code-review desk improve init loop new routines run status " ]'
+check "exactly ten skills, named for /factory:<name>" '[ "$(ls "$SK" | LC_ALL=C sort | tr "\n" " ")" = "code-review desk explain improve init loop new routines run status " ]'
 for d in "$SK"/*/; do
   n="$(basename "$d")"; f="$d/SKILL.md"
   fm="$(awk 'NR == 1 && $0 != "---" { exit 1 } NR > 1 && $0 == "---" { exit } NR > 1 { print }' "$f")"
@@ -116,6 +116,7 @@ for d in "$SK"/*/; do
   check "$n: supporting files are plain markdown; long ones start with contents" '[ -z "$nested" ]'
 done
 check "run, loop, code-review, improve and init are only started by the human; new and status may be suggested" 'for n in run loop code-review improve init; do grep -qx "disable-model-invocation: true" "$SK/$n/SKILL.md" || exit 1; done && ! grep -q "disable-model-invocation" "$SK/new/SKILL.md" "$SK/status/SKILL.md"'
+check "explain may be suggested, makes one local page and may not publish it" '! grep -q "disable-model-invocation" "$SK/explain/SKILL.md" && grep -q "Publish nothing" "$SK/explain/SKILL.md" && grep -q "factory-explain N --page FILE" "$SK/explain/SKILL.md" && ! sed -n "s/^allowed-tools: //p" "$SK/explain/SKILL.md" | grep -qE "comment|edit|gist|push|Bash\(gh \*|Artifact"'
 CR="$SK/code-review/SKILL.md"; CRA="$(sed -n 's/^allowed-tools: //p' "$CR")"
 check "code-review: prepares, reviews with the built-in /code-review at high effort, Codex beside it" 'grep -q "factory-code-review N --prepare" "$CR" && grep -q "factory-code-review --codex" "$CR" && grep -q "high N" "$CR" && grep -q " Skill" <<<"$CRA"'
 check "code-review: posting is not allowed ahead of time, so Claude Code asks the human each time" '! grep -q "post" <<<"$CRA" && ! grep -q "Bash(factory-code-review \*)" <<<"$CRA" && ! grep -qw "Write" <<<"$CRA" && ! grep -q "gh " <<<"$CRA"'
