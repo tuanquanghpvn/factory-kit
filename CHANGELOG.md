@@ -93,6 +93,7 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 
 ### Fixed
 
+- The guard no longer blocks `git merge-base`, which only reads and was allowed all along. `git merge` stays blocked.
 - A private key that was cut before its end is now removed from what the factory posts, and so is a token
   after an underscore. Long text of an agent is searched for secrets before it is cut.
 

@@ -166,4 +166,26 @@ setup
 CTX_RC="$(printf '%s' "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"$PWD/.factory-context/spec.md\"}}" | FACTORY_RUN=1 FACTORY_WORKTREE="$PWD" FACTORY_BASE_SHA="$(git rev-parse HEAD)" bash "$KIT_SRC/hooks/guard.sh" >/dev/null 2>&1; echo $?)"
 check "blocks writes to .factory-context" '[ "$CTX_RC" = 2 ]'
 
+echo "== guard: git merge, not git merge-base"
+guard_cmd() { jq -n -c --arg c "$1" '{tool_name: "Bash", tool_input: {command: $c}}' | FACTORY_RUN=1 bash "$KIT_SRC/hooks/guard.sh" >/dev/null 2>&1; }   # COMMAND
+check "git merge-base only reads: allowed" 'guard_cmd "git merge-base HEAD origin/main" && guard_cmd "git diff \$(git merge-base HEAD main)"'
+check "a merge stays blocked, also behind a merge-base" 'for c in "git merge" "git merge x" "git  merge --abort" "git merge-base a b && git merge x" "git merge-basement x" "git merge-file a b c"; do guard_cmd "$c"; [ $? -eq 2 ] || { echo "$c"; false; } || break; done'
+
+echo "== the tests themselves"
+setup
+mkdir "$W/bin"; cat > "$W/bin/mkdir" <<'SH'
+#!/usr/bin/env bash
+# As the mkdir of uutils, but every time: who comes second is told that it made the folder.
+case "$1" in -*) exec /bin/mkdir "$@" ;; esac
+[ ! -e "$1" ] || exit 1
+sleep 0.5; /bin/mkdir "$1" 2>/dev/null || [ -d "$1" ]
+SH
+chmod +x "$W/bin/mkdir"; P0="$PATH"; PATH="$W/bin:$PATH"; PIDS=""; LOST=0
+for i in 1 2 3 4 5 6; do gh issue edit 1 --add-label "at-once-$i" 2>/dev/null & PIDS="$PIDS $!"; done
+for p in $PIDS; do wait "$p" || LOST=$((LOST + 1)); done; PATH="$P0"
+check "calls of the fake gh at the same time: none fails, none is lost" '[ "$LOST" -eq 0 ] && [ "$(labels_of 1 | tr "," "\n" | grep -c "^at-once-")" = 6 ] && [ ! -e "$FAKE_GH_DIR/.lock" ]'
+long_text() { echo match; head -c 3000000 /dev/zero | tr "\0" x; }
+check "a match early in a long text is a match" 'long_text 2>/dev/null | grep -q match'
+check "...and also where it must not be there" '! { ! long_text 2>/dev/null | grep -q match; }'
+
 finish
