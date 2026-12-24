@@ -41,7 +41,7 @@ import { needsText, unmet } from '../routines/needs.ts';
 import { OUTCOMES, type RoutineRun } from '../routines/record.ts';
 import { clock, nextTime } from '../routines/schedule.ts';
 import { isChanged, stateOf, updateState } from '../routines/state.ts';
-import { ensureLabel } from './labels.ts';
+import { ensureLabel } from '../lib/labels.ts';
 
 export default function routines([command = 'list', ...args]: string[]): number | void | Promise<number | void> {
   if (['-h', '--help', 'help'].includes(command)) return out(usage(import.meta.filename));

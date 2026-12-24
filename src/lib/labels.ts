@@ -1,0 +1,33 @@
+// The labels of the factory on GitHub, with their colors and descriptions.
+import { gh, ghJson, type Named } from './github.ts';
+import { say } from './io.ts';
+import { LABEL } from './kit.ts';
+
+export const LABELS: readonly [name: string, color: string, description: string][] = [
+  [LABEL.ready, '0E8A16', 'Approved spec and plan; eligible for one factory run'],
+  [LABEL.progress, '1D76DB', 'Claimed by a factory run'],
+  [LABEL.review, '5319E7', 'Draft PR open; your decision'],
+  [LABEL.needsInfo, 'D93F0B', 'Handed back to a human with a reason'],
+  [LABEL.verified, '0E8A16', "PR passed the runner's checks and a fresh verifier"],
+  [LABEL.rejected, 'B60205', 'PR rejected on review'],
+  [LABEL.fixReview, 'FBCA04', 'Root cause or measurement posted; approve by putting ready-to-implement back'],
+  [LABEL.changes, 'C5DEF5', 'You reviewed the draft PR; the factory addresses your comments'],
+  [LABEL.steward, 'C5DEF5', 'The draft PR conflicts with its base or a check fails; the factory repairs it (STEWARD)'],
+  [LABEL.feature, 'A2EEEF', 'Factory feature (spec + plan)'],
+  [LABEL.bug, 'D73A4A', 'Factory bug (investigate, then fix)'],
+  [LABEL.goal, 'C2E0C6', 'Factory goal (a number to reach, attempt by attempt)'],
+  [LABEL.proposed, 'D4C5F9', 'Proposed by a routine; not approved. Close it to reject it for good'],
+  [LABEL.project, '006B75', 'Factory project (its document and milestones); never built itself'],
+  [LABEL.tooHard, 'E99695', 'Given up as too hard; try again with another model (factory status --too-hard)'],
+  [LABEL.codeReview, 'BFD4F2', 'On a PR: the factory reviews it and posts comments (never approves)'],
+];
+
+/** In the repository of the current folder; false when GitHub refused one. */
+export const createLabels = (): boolean => LABELS.every((l) => create(l) && (say(`  ok  ${l[0]}`), true));
+const create = ([name, color, description]: (typeof LABELS)[number]): boolean =>
+  gh(['label', 'create', name, '--color', color, '--description', description, '--force']) !== null;
+/** One that a repository set up by an older version does not have yet. */
+export const ensureLabel = (name: string): boolean => {
+  const have = ghJson<Named[]>(['label', 'list', '--limit', '200', '--json', 'name']);
+  return have?.some((l) => l.name === name) || LABELS.some((l) => l[0] === name && create(l));
+};

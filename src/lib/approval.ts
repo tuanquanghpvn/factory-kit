@@ -90,6 +90,14 @@ export function waitsForApproval(n: number | string, issue: Text): string | null
   return typeof found === 'string' ? `Whether #${n} is approved is not known: ${found}.` : found?.why ?? null;
 }
 
+/** Why the text of an issue counts for nothing because of who wrote or last edited it; null when it counts. What
+ *  the factory's own account wrote counts here before a person approved it: nothing is built from this text. */
+export function notOurs(n: number | string, issue: Text): string | null {
+  knowAccounts();
+  const found = judge(n, issue);
+  return typeof found === 'string' ? `${found}, so whether it counts is not known` : found && found.category !== 'not_approved' ? found.why : null;
+}
+
 /** Who approved a root cause, as the state of its fix keeps it. */
 export const approvedBy = (login: string): string => `approved by @${login}`;
 export const NOT_REVIEWED = 'not reviewed by a human (BUG_FIX_REVIEW=auto)';

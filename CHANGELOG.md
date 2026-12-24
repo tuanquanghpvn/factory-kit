@@ -15,6 +15,14 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
   commits back: no hook, setting or link that an agent leaves is followed there. With the factory itself in a container,
   `docker/compose.engine.yaml` gives it an engine of its own ([how](docs/linux-docker.md#each-run-in-a-container),
   [what it does not stop](docs/security.md#each-run-in-a-container)).
+- **Projects:** `/factory:new` also takes only an idea, or a whole system, with or without a repository. You approve one
+  document with the product, the architecture and milestones, and then the issues of each milestone once the one before is
+  merged. The desk asks whether to go on or to change the plan, and says when reality differs from it. Everything is read from
+  GitHub, and creating is safe to repeat (`factory:project`, `factory project`, `factory feature --project N`;
+  [running](docs/running.md#projects-from-an-idea-to-milestones)).
+- **What was too hard is kept:** issues given up with `rounds_exhausted` or `goal_no_gain` get the label `factory:too-hard`.
+  `factory status --too-hard` lists them with the model that gave up, and the loop suggests them once after the model changed
+  ([running](docs/running.md#what-was-too-hard)).
 - **The steward keeps a draft pull request ready**, with `STEWARD=true` in the hub (default `false`). A conflict
   with the base and a check that fails because of the change start a round of their own, with the gates, the
   tester and a fresh verifier before the push, never by force. A check that fails on the base branch too, or passes when it
