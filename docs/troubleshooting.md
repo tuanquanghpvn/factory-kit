@@ -55,10 +55,11 @@ comment on the issue (where one is needed) and then `factory:ready-to-implement`
 | `check:prove_error`, `check:repro_error` | The new tests could not be run: correct `TEST_FILES_CMD` ([settings](configuration.md)), then continue. The run folder's `prove-N.log` or `repro-N.log` has the output |
 | `rounds_exhausted` with `check_config_changed` | The agent kept changing what decides the checks, such as a `package.json` script or `tsconfig.json`. If the work needs it, allow that file: `factory batch answer N --test-change "PATH: REASON"` |
 | `rounds_exhausted` with `prove_timeout` or `repro_timeout` | A test hangs without the change instead of failing, usually in a loop without a limit. Continue with guidance on which wait to bound; raise `CHECK_TIMEOUT` only if the tests are healthy and slow |
-| `not_approved` | [The factory's own account](running.md#a-github-account-for-the-factory) wrote the issue, and no person approved its title and text as they are now, or one took the approval back: read it on GitHub, then put `factory:ready-to-implement` on it |
+| `not_approved` | [The factory's own account](running.md#a-github-account-for-the-factory), or a [routine](running.md#routines-looking-for-work), wrote the issue, and no person approved its title and text as they are now, or one took the approval back: read it on GitHub, then put `factory:ready-to-implement` on it |
 | `hash_mismatch` | The issue was edited after approval: create it again with `/factory:new` |
 | `stopped_by_user`, `runner_crashed`, `claude_call_failed` | Nothing to decide: put the label back and it continues (after a failed call, first look at [why](#claude-code-did-not-start)) |
 | `auto_mode_stopped` | With `IMPLEMENT_PERMISSION_MODE=auto`: Claude Code ended the turn after many refused actions, or because its safety check did not answer. The comment lists the last refusals. Say how to do without the action, or do that part yourself; allow an ordinary command in `settings/implementer.json` ([denied tool calls](#denied-tool-calls)); or set `dontAsk`. The next run starts a new session on the saved work |
+| `proposal_without_spec` | The proposal of a feature or a goal has no approved spec: `/factory:new N` plans it with you |
 | `budget_exceeded` | The run cost more than `MAX_COST_PER_RUN`. Look at the log for a loop (the same failure round after round), then continue, with guidance if it was one: the next run has its own budget. Or raise the limit, or split the issue |
 | `usage_limit` | A bug's run hit Claude's usage limit: continue after the reset (a feature goes back to the queue by itself, and continues) |
 | `verifier_changed_branch`, `check:prove_restore_failed` | The worktree cannot be trusted, so nothing was saved: release and run again |
@@ -264,6 +265,9 @@ version it uses on its first line.
 - **`idle` with ready issues**: they wait for a task they depend on (no pull request for it
   yet), or another run or machine holds them (their branch is on origin and nothing is
   saved here, or they are locked). `factory run N` says which one.
+- **`idle; the routine X waits`**: a [routine](running.md#routines-looking-for-work) is due, and a slot, the budget
+  or your open decisions hold it back. One that you turned on and that never runs: `factory routines` says
+  whether it stopped because its text changed.
 - **`cannot read` a checkout:** on macOS, the app that runs the loop (your terminal) may not
   open that folder. Allow it in System Settings, Privacy & Security, Files and Folders, and
   open the app again. If the checkout has moved, run `factory init --relink` in the new place.

@@ -12,6 +12,7 @@ import { inKit, installDeps, kit, makeSelfIgnoring } from '../lib/kit.ts';
 import { git, gitMust, gitOk, must } from '../lib/proc.ts';
 import { runLong } from '../lib/stop.ts';
 import { linesOf } from '../lib/text.ts';
+import { proposalOf } from '../routines/marker.ts';
 import { inReview, updateRecord, type Review } from './record.ts';
 
 export interface Subject extends Omit<Review, 'work' | 'rel' | 'specNote' | 'gatesLine' | 'codexScope'> {
@@ -84,7 +85,7 @@ function approvedSpec(id: string, issue: string): string[] {
   const i = viewIssue(issue, ['number', 'title', 'body', 'author']);
   const body = i?.body ?? '';
   const author = i?.author?.login ?? '';
-  if (!i || !hasBlock('handoff', body) || (isFactoryAccount(author) ? distrusted(issue, i) !== null : !allowed(author))) return [];
+  if (!i || !hasBlock('handoff', body) || (isFactoryAccount(author) || proposalOf(body) ? distrusted(issue, i) !== null : !allowed(author))) return [];
   const handoff = block('handoff', body);
   const kind = handoffField('kind', handoff) === 'bug' ? 'bug' : 'feature';
   if (handoffField('content_sha256', handoff) !== contentHash(kind, body)) return [];

@@ -7,9 +7,20 @@ import { log } from '../lib/io.ts';
 import { fcmd } from '../lib/kit.ts';
 import { hubRepos, pauseWatch, runningPid } from '../lib/loop.ts';
 import { signal } from '../lib/proc.ts';
+import { activeRoutine } from '../routines/record.ts';
 import { UNTIL_RESUMED } from './control.ts';
 
-/** NOW: running issues are handed back and code reviews stopped; else they finish. */
+/** Whether one ran there. */
+export function stopRoutine(data: string, key: string, now: boolean): boolean {
+  const active = activeRoutine(data);
+  if (!active) return false;
+  log(now ? `${key}: stopping the routine ${active.routine}` : `${key}: the routine ${active.routine} finishes`);
+  const pid = runningPid(path.join(data, 'routines', 'active', 'pid'));
+  if (now && pid !== null && !signal(-pid, 'SIGTERM')) signal(pid, 'SIGTERM');
+  return true;
+}
+
+/** NOW: running issues are handed back, code reviews and routines stopped; else they finish. */
 export function stopEverything(now: boolean): void {
   pauseWatch(UNTIL_RESUMED, 'stopped with factory stop');
   log(`loop paused (start it again with: ${fcmd('loop')} resume, or ${fcmd('loop')} start in a repository)`);
@@ -29,6 +40,7 @@ export function stopEverything(now: boolean): void {
       log(now ? `${key}: stopping the code review of #${pr}` : `${key}: the code review of #${pr} finishes`);
       if (now && !signal(-pid, 'SIGTERM')) signal(pid, 'SIGTERM');
     }
+    if (stopRoutine(data, key, now)) found = true;
   }
   if (!found) log('nothing was running');
 }

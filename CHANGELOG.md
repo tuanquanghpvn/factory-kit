@@ -16,6 +16,13 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
   repository unless `ALLOW_SAVED_WORK_ON_PUBLIC_REPO=true`. What comes from origin is used only when a comment
   of the factory names its hash ([security](docs/security.md#saved-work-on-origin)).
 - `factory release N --claim` frees saved work that a machine which is gone has claimed.
+- **Routines:** the factory looks for work on a schedule and proposes it as issues that wait for you
+  (`factory:proposed`, never ready). 17 come with the kit, such as `broken-tests`, `dead-code` and
+  `stale-docs`; a repository changes them or adds its own in `.factory/routines/`. All are off until you turn one on,
+  after a preview that creates nothing. The loop runs what is due when nothing else waits; without
+  evidence Claude is not called. Rejected proposals do not come back, a changed text stops its routine,
+  `ROUTINES_MAX_WEEKLY` (5) limits all of them together, and a security finding never becomes an issue that
+  others can read. `/factory:routines`, `factory routines` ([running](docs/running.md#routines-looking-for-work)).
 - **The factory can have a GitHub account of its own** (`FACTORY_ACCOUNT`, in the hub). That account
   decides nothing: it cannot approve a root cause, ask for changes or answer as a person, and an issue
   it creates runs only after someone in `ALLOWED_AUTHORS` put `factory:ready-to-implement` on it, after
@@ -56,6 +63,11 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
   name other files. An override of a prompt needs the line `{{PRINCIPLES_NOTE}}` to point to them.
 - Program output in a hand-back or in the feedback to an agent is cut after 10,000 characters, and
   cannot leave its code block any more.
+
+### Fixed
+
+- A private key that was cut before its end is now removed from what the factory posts, and so is a token
+  after an underscore. Long text of an agent is searched for secrets before it is cut.
 
 ## 8.0.0 - 2026-12-24
 

@@ -1,16 +1,15 @@
 // A fresh Claude session reads the pull request and gives its verdict.
 import fs from 'node:fs';
 import path from 'node:path';
-import { gzipSync } from 'node:zlib';
 import { isFactoryAccount } from '../lib/accounts.ts';
+import { session } from '../lib/claude.ts';
 import { config } from '../lib/config.ts';
-import { parseJson, readJsonLines, readText, remove, writeJson } from '../lib/files.ts';
+import { parseJson, readText, writeJson } from '../lib/files.ts';
 import { die, exit, log } from '../lib/io.ts';
 import { inKit, kit, kitFile } from '../lib/kit.ts';
 import { pauseWatch, usageLimitReset } from '../lib/loop.ts';
 import { agentMcp } from '../lib/mcp.ts';
 import { notify } from '../lib/news.ts';
-import { runLong } from '../lib/stop.ts';
 import { superpowersFile } from '../lib/superpowers.ts';
 import { lastJsonBlock, linesOf, render, sanitizeAgentText } from '../lib/text.ts';
 import { extraArgs } from '../lib/tools.ts';
@@ -62,22 +61,13 @@ function settings(s: Subject): object {
   return { ...own, enabledPlugins: { ...own.enabledPlugins, 'factory@factory-kit': false, 'factory@inline': false } };
 }
 
-interface ClaudeResult { type: 'result'; result?: string | null; is_error?: boolean; total_cost_usd?: number; num_turns?: number }
-const isResult = (v: unknown): v is ClaudeResult => typeof v === 'object' && v !== null && 'type' in v && v.type === 'result';
-
 async function call(s: Subject, review: Review, role: string, args: readonly string[]): Promise<string> {
   log(`claude (${role}) ... this can take a while`);
-  const stream = inReview(s.id, 'review.stream.jsonl');
   const out = inReview(s.id, 'review.json.out');
-  const code = await runLong(config.CLAUDE_BIN, args, {
-    cwd: review.work, stdin: inReview(s.id, 'review.prompt.md'), stdout: stream, stderr: `${out}.err`,
+  const { code, result } = await session({
+    args, cwd: review.work, prompt: inReview(s.id, 'review.prompt.md'), stream: inReview(s.id, 'review.stream.jsonl'), out,
     env: { FACTORY_RUN: '1', FACTORY_ROLE: role, FACTORY_WORKTREE: review.work, FACTORY_BASE_SHA: s.mergeBase, FACTORY_CONTEXT_DIR: config.CONTEXT_DIR, FACTORY_LOCKED_FILES: '' },
   });
-  // Its reply counts, not its exit code.
-  const result = readJsonLines(stream).filter(isResult).at(-1);
-  fs.writeFileSync(out, result ? JSON.stringify(result) + '\n' : '');
-  fs.writeFileSync(`${stream}.gz`, gzipSync(fs.readFileSync(stream)));
-  remove(stream);
   if (result) {
     const [cost, turns] = [result.total_cost_usd ?? 0, result.num_turns ?? 0];
     updateRecord(s.id, ({ claude: c }) => ({

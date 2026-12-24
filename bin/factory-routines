@@ -1,0 +1,3 @@
+#!/usr/bin/env node
+// factory-routines - look for work on a schedule, and propose it: list, on, off, run, preview, new, digest.
+require('../src/boot.cjs')('routines');

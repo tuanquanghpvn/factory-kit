@@ -1,7 +1,7 @@
 // factory-labels - create (or update) the labels that make up the live queue.
 //   factory-labels           # preview
 //   factory-labels --apply   # create them on the GitHub repo
-import { gh } from '../lib/github.ts';
+import { gh, ghJson, type Named } from '../lib/github.ts';
 import { out, say, usage } from '../lib/io.ts';
 import { enterRepo, LABEL } from '../lib/kit.ts';
 import { requireCommands } from '../lib/proc.ts';
@@ -17,15 +17,19 @@ const LABELS: readonly [name: string, color: string, description: string][] = [
   [LABEL.changes, 'C5DEF5', 'You reviewed the draft PR; the factory addresses your comments'],
   [LABEL.feature, 'A2EEEF', 'Factory feature (spec + plan)'],
   [LABEL.bug, 'D73A4A', 'Factory bug (investigate, then fix)'],
+  [LABEL.proposed, 'D4C5F9', 'Proposed by a routine; not approved. Close it to reject it for good'],
   [LABEL.codeReview, 'BFD4F2', 'On a PR: the factory reviews it and posts comments (never approves)'],
 ];
 
 /** In the repository of the current folder; false when GitHub refused one. */
-export const createLabels = (): boolean => LABELS.every(([name, color, description]) => {
-  if (gh(['label', 'create', name, '--color', color, '--description', description, '--force']) === null) return false;
-  say(`  ok  ${name}`);
-  return true;
-});
+export const createLabels = (): boolean => LABELS.every((l) => create(l) && (say(`  ok  ${l[0]}`), true));
+const create = ([name, color, description]: (typeof LABELS)[number]): boolean =>
+  gh(['label', 'create', name, '--color', color, '--description', description, '--force']) !== null;
+/** One that a repository set up by an older version does not have yet. */
+export const ensureLabel = (name: string): boolean => {
+  const have = ghJson<Named[]>(['label', 'list', '--limit', '200', '--json', 'name']);
+  return have?.some((l) => l.name === name) || LABELS.some((l) => l[0] === name && create(l));
+};
 
 export default function labels(args: string[]): number {
   if (args[0] === '-h' || args[0] === '--help') { out(usage(import.meta.filename)); return 0; }

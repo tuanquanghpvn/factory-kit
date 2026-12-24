@@ -2,7 +2,7 @@
 //
 //   factory stop          let running issues and reviews finish, start nothing new
 //   factory stop --now    also stop running issues (handed back as factory:needs-info,
-//                         reason stopped_by_user, worktrees kept) and running reviews
+//                         reason stopped_by_user, worktrees kept) and running reviews and routines
 //
 // Both pause the watch, so it does not start the work again at its next check; start
 // it again with `factory watch resume`. Every repository set up on this machine is
