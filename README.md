@@ -79,6 +79,7 @@ history stay: they live in `~/.factory-hub`, not in the plugin.
 | **`/factory:loop monitor`** | Get the same news in another session, with what you missed |
 | **`/factory:status [N]`** | See what needs you and what runs, or where one issue is and why |
 | **`/factory:code-review <PR>`** | Review any pull request with you: Claude and, if you turn it on, Codex read it, and you choose which findings are posted as comments |
+| **`/factory:routines`** | Let it look for work on a schedule (failing checks, dead code, old documentation) and propose it as issues that wait for you. Off until you turn one on |
 | **`/factory:init`** | Set a project up on this machine. Safe to run again |
 | **`/factory:improve`** | Look at the numbers (merged, handed back, cost) and what to change |
 
@@ -92,6 +93,7 @@ back?". The same commands work in a terminal, as `factory <command>`.
 | The checks (types, lint, tests, build), size limits, protected files | `.factory/config.conf` in your repository, shared with your team |
 | What the product is, your design rules, your threat model | [Principles documents](docs/configuration.md#principles-documents) in your repository; `/factory:init principles` drafts them with you |
 | Reviewers, models, budgets, who may queue work | `config.conf` in `~/.factory-hub/repos/<owner__repo>/`, only on your machine |
+| What it looks for by itself, and when | `.factory/routines/` in your repository ([routines](docs/running.md#routines-looking-for-work)) |
 | What the agents are told, what issues look like | `prompts/` and `templates/` in that same folder |
 
 For example, to have Codex review every change in one project (your code then goes to OpenAI):
@@ -122,7 +124,7 @@ its limits: [Security](docs/security.md).
 | Page | When you need it |
 |---|---|
 | [Configuration](docs/configuration.md) | Every setting, reviewers, read-only access to Sentry or logs, where data lives |
-| [Running](docs/running.md) | Labels, answering questions, the loop, stacked pull requests, budgets, stopping |
+| [Running](docs/running.md) | Labels, answering questions, the loop, routines, stacked pull requests, budgets, stopping |
 | [Troubleshooting](docs/troubleshooting.md) | An issue came back, or something does not start |
 | [Security](docs/security.md) | The layers of protection and their limits |
 

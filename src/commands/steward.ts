@@ -28,7 +28,7 @@ import { sha256 } from '../lib/text.ts';
 import { checkName, runAgain, type Check } from '../steward/checks.ts';
 import { atLimit, look, needs, watched, WATCHED_FIELDS, type Look, type Seen, type Watched } from '../steward/inspect.ts';
 import { keepEvidence, memoryOf, remember, tellOnce, type Evidence } from '../steward/memory.ts';
-import { createLabel } from './labels.ts';
+import { ensureLabel } from './labels.ts';
 
 interface Job { repo: string; dry: boolean; named: boolean; seen: Seen }
 
@@ -91,7 +91,7 @@ function tend(pr: Watched, job: Job): string {
   if (memoryOf(pr.number, l.head).settled && !job.named) return `${what}, and this commit had its round (${fcmd('steward')} ${pr.number} tries again)`;
   if (job.dry) return `${what}: would start round ${l.rounds + 1} of ${config.STEWARD_ROUNDS}`;
   // A repository that was set up before there was a steward has no such label yet.
-  if (!setLabel(pr.issue, [], LABEL.steward) && !(createLabel(LABEL.steward) && setLabel(pr.issue, [], LABEL.steward))) return `could not put ${LABEL.steward} on #${pr.issue}`;
+  if (!setLabel(pr.issue, [], LABEL.steward) && !(ensureLabel(LABEL.steward) && setLabel(pr.issue, [], LABEL.steward))) return `could not put ${LABEL.steward} on #${pr.issue}`;
   return `${what}: round ${l.rounds + 1} of ${config.STEWARD_ROUNDS} is queued`;
 }
 

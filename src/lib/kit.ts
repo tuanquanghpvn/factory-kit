@@ -26,6 +26,7 @@ export const LABEL = {
   steward: 'factory:steward',             // STEWARD: a conflict or a failed check of the draft PR is worked on next
   feature: 'factory:feature',
   bug: 'factory:bug',
+  proposed: 'factory:proposed',           // a routine made this issue; it waits for your approval
   codeReview: 'factory:review-requested', // on any PR: the factory reviews it (/factory:code-review)
 } as const;
 
