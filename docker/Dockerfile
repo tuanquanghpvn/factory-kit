@@ -2,7 +2,7 @@
 # From the root of the repository: docker build -f docker/Dockerfile -t factory-kit .
 # It holds what the factory needs, not what your projects need: put that in an image of your own on
 # top of this one (FROM factory-kit).
-FROM node:22-trixie-slim@sha256:45721e27b64d8e502e2f73c1662ecc4ec1e21da6c750402cbff7b508b4e42298
+FROM node:26-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e
 
 # tini is the first process: it passes a stop on and buries what agents leave behind.
 # procps: ps, which the factory asks who still runs. lsof: whether another program has the port of the app
