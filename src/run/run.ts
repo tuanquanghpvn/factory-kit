@@ -12,7 +12,7 @@ import { exit, log, say } from '../lib/io.ts';
 import { inData, inKit, kit, kitVersion } from '../lib/kit.ts';
 import type { Said } from '../lib/parked.ts';
 import { git, gitMust, run, sleep, start, type StartOptions, type Started } from '../lib/proc.ts';
-import type { RunJson } from '../lib/run-json.ts';
+import type { Missing, RunJson } from '../lib/run-json.ts';
 import { superpowers } from '../lib/superpowers.ts';
 import type { Trial } from '../lib/tester.ts';
 import { linesOf, sha256 } from '../lib/text.ts';
@@ -113,6 +113,8 @@ export interface Run {
 
   /** What the working agent said last; a hand-back needs it at any moment. */
   agent: { role: string; session: string; lastSession: string; question: string; feedback: string; summary: string; reason: string };
+  /** What it says it did not have, and the calls refused in this run. */
+  missing: { said: Missing[]; refused: Missing[] };
   round: number; roundLimit: number; reviewTurns: number;
   /** What the agent's turn is for: revise (checks, tester or verifier), findings (reviewers). A findings turn
    *  uses up no round: it raises roundLimit by one. */
@@ -211,6 +213,7 @@ export function newRun(dry: boolean): Run {
     bug: { investigateBase: '', baseSha: '', sha: '', at: '', locked: [], repro: '', status: '', askedRun: '', askedAt: '' },
     human: null, steward: null, merge: null, leftLabels: [], pr: '',
     agent: { role: 'implementer', session: '', lastSession: '', question: '', feedback: '', summary: '', reason: '' },
+    missing: { said: [], refused: [] },
     round: 1, roundLimit: config.MAX_ROUNDS, reviewTurns: 0, turn: 'first',
     checks: noChecks(),
     reviewers: { store: path.join(dir, 'findings.json'), pass: 0, sha: '', reading: '', working: new Set() },

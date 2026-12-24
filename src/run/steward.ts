@@ -12,7 +12,7 @@ import { git, gitOk, run } from '../lib/proc.ts';
 import { fence, sanitizeAgentText, scrubSecrets } from '../lib/text.ts';
 import { checkName, logOf } from '../steward/checks.ts';
 import { atLimit, look, needs, pushedAt, watched, WATCHED_FIELDS, type Watched } from '../steward/inspect.ts';
-import { memoryOf, remember, stewardMark, tellOnce } from '../steward/memory.ts';
+import { HANDBACK_MARK, memoryOf, remember, stewardMark, tellOnce } from '../steward/memory.ts';
 import { changesRequested, heldBy, openSince, talkOn } from '../steward/people.ts';
 import { handBack } from './handback.ts';
 import { endWith, headOf, outcome, record, removeWorktree, sha12, stopPoint, type ReviewItem, type Run, type StewardRound } from './run.ts';
@@ -139,7 +139,7 @@ export function stewardRefused(r: Run): void {
   const head = pr && git(['rev-parse', `refs/remotes/origin/${pr.branch}`]);
   const why = r.json.reason || 'see the log';
   if (!pr || !head) { notify(`Factory: the steward could not start on #${r.issue}`, why, { link: r.url }); return; }
-  remember(pr.number, head, (m) => { m.settled = true; });
+  remember(pr.number, head, (m) => { m.settled = true; m.stuck = `The steward could not start: ${sanitizeAgentText(why)}`; });
   tellOnce({ ...pr, head }, `refused:${head.slice(0, 12)}`, `**The factory's steward could not start here, so this needs you:** ${sanitizeAgentText(why)}.\n\nResolve it on the branch by hand. \`${fcmd('steward')} ${pr.number}\` tries again.`,
     [], { news: `Factory: #${r.issue} needs you` });
 }
@@ -177,7 +177,7 @@ export function stewardReply(r: Run): string {
 
 /** The hand-back of a round, which goes on with the pull request and not with saved work. */
 export function stewardHandback(r: Run, reason: string): string {
-  return `**The factory's steward could not finish its round on ${r.pr}.** The pull request is unchanged.\n\n${reason}\n\n`
+  return `${HANDBACK_MARK}\n**The factory's steward could not finish its round on ${r.pr}.** The pull request is unchanged.\n\n${reason}\n\n`
     + `**To go on**, one of these:\n\n- Say on the pull request what you want, then request changes there and put \`${LABEL.changes}\` on this issue: the factory goes on with your answer.\n`
     + `- Repair it on the branch yourself, then put \`${LABEL.review}\` back here.`;
 }

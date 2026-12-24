@@ -30,6 +30,8 @@ export interface RunFinding {
   id: string; reviewer: string; severity: Severity; introduced: boolean; in_task: boolean; path: string; line: number; title: string;
   answer: NonNullable<Finding['answer']>['status'] | null; reason: string | null;
 }
+/** by runner: a call that Claude Code refused. */
+export interface Missing { kind: 'information' | 'permission'; what: string; by: 'agent' | 'runner' }
 export interface RunJson {
   schema: number; run_id: string; started_at: string;
   kit: { commit: string; overrides: { file: string; sha: string }[] };
@@ -50,6 +52,7 @@ export interface RunJson {
   steward?: { kind: 'conflict' | 'ci'; round: number; checks: string[]; merged: string | null };
   back_to_human?: boolean;   // GitHub took the label that asks for the human
   question?: string;         // what a hand-back with saved work asks
+  missing?: Missing[];       // what a hand-back did not have; left out when nothing is known
   resumed?: { run: string; reason: string; answers: number; by_agent?: number };   // by_agent: of these, by the agent in the conversation
   reviewers?: Pass[]; findings?: RunFinding[];
   tester?: RunTrial[];

@@ -91,10 +91,14 @@ function tend(pr: Watched, job: Job): string {
   }
   sayWhatIsNotOurs(pr, l, job);
   const need = needs(l);
+  const known = memoryOf(pr.number, l.head);
+  const nowStuck = (why: string): void => { if (!job.dry && known.stuck !== why) remember(pr.number, l.head, (m) => { m.stuck = why; }); };
+  if (!need) nowStuck('');
   if (!need) return l.ci!.waiting ? 'its checks still run' : l.ci!.again.length ? rerun(pr, l, job) : l.ci!.onBase.length ? 'only checks fail that fail on the base branch too' : 'ready';
   const what = need === 'conflict' ? `it conflicts with ${pr.base}` : `failed because of it: ${l.ci!.ours.map((c) => checkName(c.name)).join(', ')}`;
   if (l.held) return `${what}, but ${l.held}: waits (request changes on it to go on)`;
   if (atLimit(l)) {
+    nowStuck(`${what[0]!.toUpperCase()}${what.slice(1)}, and the steward has had its ${l.rounds} round(s) on it (STEWARD_ROUNDS).`);
     tellOnce({ ...pr, head: l.head }, `limit:${config.STEWARD_ROUNDS}`, `**This pull request needs you.** ${what[0]!.toUpperCase()}${what.slice(1)}, and the factory's steward has had its ${l.rounds} round(s) on it (\`STEWARD_ROUNDS\`). `
       + `It does nothing more here. Request changes to say how to go on, or repair it by hand.`, l.said, { dry: job.dry, news: 'Factory: a pull request needs you' });
     return `${what}, but STEWARD_ROUNDS (${config.STEWARD_ROUNDS}) is reached: needs you`;

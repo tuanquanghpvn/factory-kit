@@ -24,8 +24,16 @@
 //                                       ready, ...) or a question, and print it as JSON. --after:
 //                                       you told the news up to that .cursor. --now: do not
 //                                       wait, print how things are
+//   factory loop wait --news --all [--after CURSOR] [--now] [--timeout S]
+//                                       the same for every repository of the hub, for a loop
+//                                       whose checks stopped, and for each decision that waits
+//                                       for you on GitHub, wherever its loop runs
+//                                       (/factory:desk listens with it)
 //   factory loop pause [MINUTES]        start nothing new for a while (every repository)
 //   factory loop resume
+//
+//   factory loop COMMAND ... --repo OWNER/NAME
+//                                       for another repository that is set up on this machine
 //
 // /factory:loop start in a Claude session does start, run and wait: each session looks after
 // its own repository. Closing it ends the checks there; issues that run finish.
@@ -43,6 +51,7 @@
 
 import { stopBatch } from '../batch/control.ts';
 import { currentBatch, workerPid } from '../batch/state.ts';
+import { takeRepo } from '../lib/at-repo.ts';
 import { config, loadConfig } from '../lib/config.ts';
 import { isFile } from '../lib/files.ts';
 import { die, numberOf, out, say, usage } from '../lib/io.ts';
@@ -52,14 +61,21 @@ import { requireCommands } from '../lib/proc.ts';
 import { runEverywhere } from '../loop/all.ts';
 import { runLoop, runnerText } from '../loop/run.ts';
 import { waitForNews, waitForQuestion } from '../loop/wait.ts';
+import { waitForAll } from '../loop/wait-all.ts';
 import { inWatch, pause, resume, turnOff, turnOffEverywhere, turnOn } from '../watch/control.ts';
 import { printHealth } from '../watch/health.ts';
 import { printWatchStatus } from '../watch/status.ts';
 import { stopEverything, stopRoutine } from '../watch/stop.ts';
 import { tick } from '../watch/tick.ts';
 
-export default function loop([command = 'status', ...args]: string[]): number | void | Promise<void> {
-  if (['-h', '--help', 'help'].includes(command)) return out(usage(import.meta.filename));
+export default function loop(all: string[]): number | void | Promise<void> {
+  if (['-h', '--help', 'help'].includes(all[0] ?? '')) return out(usage(import.meta.filename));
+  if (all.includes('--repo')) {
+    if (all.includes('--all')) die('--all is every repository, --repo is one');
+    if (['pause', 'resume', 'tick', 'health'].includes(all[0] ?? '')) die(`${all[0]} is for every repository of this machine: it takes no --repo. One alone: ${fcmd('loop')} stop --repo OWNER/NAME`);
+  }
+  takeRepo(all);
+  const [command = 'status', ...args] = all;
   loadConfig();
   switch (command) {
     case 'start': return startLoop(args);
@@ -126,7 +142,19 @@ function stopLoop(args: readonly string[]): void {
   say(`loop: off in ${kit.key}; ${now ? 'running issues stopped and handed back' : 'what runs now finishes, nothing new starts'}`);
 }
 
+function waitAll(args: string[]): Promise<void> {
+  let [timeout, after, atOnce] = [0, '', false];
+  for (let a = args.shift(); a !== undefined; a = args.shift()) {
+    if (a === '--now') atOnce = true;
+    else if (a === '--after') after = args.shift() || die('--after needs the .cursor of the news you told');
+    else if (a === '--timeout') timeout = numberOf(args, '--timeout needs seconds');
+    else if (a !== '--all' && a !== '--news') die(`unknown argument with --all: ${a}`);
+  }
+  requireCommands('gh');
+  return waitForAll({ timeout, after, atOnce });
+}
 function wait(args: string[]): Promise<void> {
+  if (args.includes('--all')) return waitAll(args);
   const seen: string[] = [];
   let timeout = 0;
   let after: number | null = null;

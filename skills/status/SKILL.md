@@ -76,7 +76,7 @@ as in Now. Not listed there: the reason is in the last factory comment
 
 ## Other commands
 
-Say which one in one line: `/factory:new` for new work, `/factory:run N` to run issues
+Say which one in one line: `/factory:desk` for every repository in one conversation, `/factory:new` for new work, `/factory:run N` to run issues
 once, `/factory:loop start` or `stop` to let the factory work by itself or stop it,
 `/factory:code-review N` to review a pull request, `/factory:routines` to let the factory look for work, `/factory:init` to set up or change the
 repository's gates and read-only tools, `/factory:improve` for the numbers and what to

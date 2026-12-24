@@ -353,6 +353,8 @@ factory tools check && factory tools show                     # also: remove, cl
   approved once in an interactive Claude Code session in that repository.
 - An MCP tool that only your own Claude Code settings allow is no longer available to the agents:
   grant it here.
+- **What was missing is recorded.** When a run is handed back, `missing` in its `run.json` lists the permissions
+  and the information it did not have. `/factory:improve` groups them into tools to grant; you decide.
 
 ## Where everything lives
 
@@ -393,6 +395,9 @@ it hides itself without any other ignore rule.
 | [The steward](running.md#the-steward-a-pull-request-stays-ready): rounds of each PR, and `evidence.jsonl` (flaky checks, and those that fail on the base branch); its log is `steward.log` | `steward/` |
 | [Routines](running.md#routines-looking-for-work): which are on, the digest, and each look with its evidence and transcript | `routines/` |
 | Your own [reviewers](#a-reviewer-of-your-own) | `reviewers/<name>.sh` |
+
+What [the desk](running.md#the-desk-every-repository-in-one-conversation) has told you, of all repositories, is in
+`~/.factory-hub/desk/`.
 
 ## What reaches GitHub
 

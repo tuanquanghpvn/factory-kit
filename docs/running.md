@@ -16,6 +16,7 @@ session: keep working, or close it. `/factory:status` shows what runs and what n
 - [Asking for changes on a pull request](#asking-for-changes-on-a-pull-request)
 - [The steward: a pull request stays ready](#the-steward-a-pull-request-stays-ready)
 - [The loop: working by itself](#the-loop-working-by-itself)
+- [The desk: every repository in one conversation](#the-desk-every-repository-in-one-conversation)
 - [Routines: looking for work](#routines-looking-for-work)
 - [Dependent tasks and stacked pull requests](#dependent-tasks-and-stacked-pull-requests)
 - [Code review: `/factory:code-review`](#code-review-factorycode-review)
@@ -148,11 +149,16 @@ factory batch questions               # what waits for your answer
 factory batch answer 12 "semicolon"   # answer issue 12: its work continues, next in line
 factory batch log 12
 factory batch review 57               # you reviewed PR 57 (or issue 57): address the comments
+factory batch review 57 "Name it product."   # the same, with your words on the PR first
+factory batch approve 12              # show the root cause that waits; with --seen CODE: approve it
 factory stop [--now]                  # = factory loop stop --all [--now]
 
 factory run                           # one issue, in the foreground: the oldest ready one
 factory run 12                        # ... or this one
 factory run --dry-run 12              # check the issue, change nothing
+
+factory status --all [--json]         # every repository of the hub: what needs you, runs, is held
+factory batch answer 12 "semicolon" --repo me/shop    # any of these for another repository
 
 factory restack [--dry-run]           # stacked PRs whose base moved or merged (the loop does it too)
 factory steward [--dry-run] [57]      # with STEWARD=true: PRs with a conflict or a failed check (the loop does it too)
@@ -210,9 +216,15 @@ issue keeps the record:
 What `factory batch answer` does: it posts the question, quoted, and your words exactly as
 they are, puts `factory:ready-to-implement` back, and runs the issue next, in the running
 batch or in a new one. When the running batch starts nothing more, it says so and the issue
-stays ready. It refuses, and posts nothing, when the issue is closed or not waiting, has no
-saved work on this machine, the text is empty or holds a factory marker or what looks like
+stays ready. It refuses, and posts nothing, when the issue is closed or not waiting, its work was
+saved nowhere, the text is empty or holds a factory marker or what looks like
 a key or token, or your `gh` account is not in `ALLOWED_AUTHORS`.
+
+**When another machine has the work,** the command posts the answer and the label and starts nothing: that
+machine continues, with its loop or with `factory batch start N` there. `--by-agent` and `--test-change` are
+refused then, since what they check is on that machine. To allow a test to change, write
+[its line](#what-else-to-know) in the text. When that machine is still writing what it asks, the command
+refuses: an answer to the question before would not count.
 
 **What counts as an answer:** comments by people in `ALLOWED_AUTHORS`, from the first
 hand-back on. For a bug's fix that is the first hand-back of its investigation, if there was
@@ -286,7 +298,10 @@ fails on the code as it is, finds the cause, and posts it on the issue (`factory
 changes no product code in this phase. Then it waits for you:
 
 - **Approve:** put `factory:ready-to-implement` back. Someone in `ALLOWED_AUTHORS` must do it,
-  after the cause was posted.
+  after the cause was posted. Or `factory batch approve N`: it shows the cause and a code, and with
+  `--seen CODE` approves exactly that text. It shows hidden HTML comments too. It refuses when the text changed since, when
+  the root cause was edited (the fix gets the original), and when the issue was written or last edited by
+  someone who is not in `ALLOWED_AUTHORS`.
 - **Steer the fix:** comment on the issue first. Comments by `ALLOWED_AUTHORS` reach the fixer and
   rank above the report.
 - **Reject:** close the issue, or `factory release N --to info`.
@@ -298,7 +313,8 @@ to you with what was tried and what is missing.
 ## Asking for changes on a pull request
 
 1. **Review on GitHub:** a review, inline comments or plain comments on the PR.
-2. **Start it:** "address the comments on 57" to `/factory:run`, `factory batch review 57`, or the
+2. **Start it:** "address the comments on 57" to `/factory:run`, `factory batch review 57` (with a text it
+   posts that on the PR first, unless a run works on it now), or the
    label `factory:changes-requested` on the issue. Only someone in `ALLOWED_AUTHORS` can.
 3. **The factory works on every comment** that the round before had not read yet, also when it came while that
    round worked: it fixes it, or declines it with a reason. The checks, your [reviewers](configuration.md#independent-reviewers)
@@ -344,6 +360,8 @@ the factory until it is merged or closed:
 - **When it cannot finish**, the issue goes to `factory:needs-info` with the reason, and the PR is as it was.
   Say on the PR what you want and put `factory:changes-requested` on the issue, or repair the branch yourself and put
   `factory:awaiting-review` back.
+- **[The desk](#the-desk-every-repository-in-one-conversation)** shows a PR that needs you with the reason, and counts
+  those that are repaired next (`repairs` in `factory status --json`): they are nothing to review yet.
 - **What it learns stays:** flaky checks and those that fail on the base branch are kept in `steward/evidence.jsonl` in the
   repository's data folder, and the routine [`broken-tests`](#routines-looking-for-work) reads them.
 
@@ -409,6 +427,31 @@ handed back. On its first start on a machine, `/factory:loop` offers
   (`--json`): where it runs, a pause and its reason, the cost of the last 24 hours, and
   the last check per repository. Its log is `~/.factory-hub/watch/watch.log`.
 
+## The desk: every repository in one conversation
+
+`/factory:desk` is one Claude session for all of them. It tells the news of every repository that is set up on
+this machine, shows what needs you, and acts on the right issue or pull request when you say so. It runs no
+builds and makes no checks: each loop still has its own session, terminal or machine.
+
+- **What comes first:** what holds up the most work (issues that depend on it; in a repository that reached
+  `MAX_REVIEW`, every ready issue), then the risk in the task contract, then questions before
+  causes before pull requests, then the oldest. Proposals of [routines](#routines-looking-for-work) come last.
+- **What it does for you:** answer, approve a cause, ask for changes, start, release, turn a loop on or off. It names what
+  it wrote and where. By itself it answers only what [is written already](#answers-by-the-agent), when
+  that repository's settings allow it. It never merges and never approves a pull request.
+- **Your tools, and the agents':** the session has your own MCP servers and logins, the agents have only the
+  [read-only tools](configuration.md#read-only-tools) you granted. When the work needs something only you can
+  see, the session shows you a text for the issue, and posts it when you agree.
+- **A repository on another machine:** answers, approvals and requests for changes need only GitHub, so they
+  work with `--repo OWNER/NAME` for any repository your `gh` account can reach. Starting, releasing and
+  the loop need its checkout. `factory status --repo OWNER/NAME` shows what GitHub knows of it. The hub's
+  `~/.factory-hub/config.conf` applies there: with [an account for the
+  factory](#a-github-account-for-the-factory), name it there too, or its comments are not recognized.
+
+The same without Claude: `factory status --all` (`--json`), and `factory loop wait --news --all`, which returns
+when there is news on this machine, a loop here stopped, or there is a new decision on GitHub. A repository that cannot be read is listed
+with the reason; the others still show.
+
 ## Routines: looking for work
 
 A routine looks for one kind of work on a schedule, and proposes what it finds as issues that wait for
@@ -438,7 +481,7 @@ In Claude Code: `/factory:routines`. The loop runs those that are on:
 
 | | To approve | What happens |
 |---|---|---|
-| A bug | Put `factory:ready-to-implement` on | It runs as any bug, up to the root cause that you approve |
+| A bug | Put `factory:ready-to-implement` on, or `factory batch approve N` | It runs as any bug, up to the root cause that you approve |
 | A feature or a goal | `/factory:new N` | It has no approved spec yet: you plan it, and that makes the issue that is built |
 | Any | Close it, to reject it | It is not proposed again, unless it is a bug whose pull request by the factory was merged. Take the label off as well, and it is forgotten |
 
@@ -808,3 +851,4 @@ Mac mini, a Linux VM or a container that works without anyone there:
 - Each machine has its own hub, so grant read-only tools where the factory runs. Gates and limits in
   `.factory/config.conf` come with the repository; pull before the first run.
 - `/factory:loop start` on the machine that builds: labeling an issue is then all it takes.
+- Answer, approve and ask for changes from any of them: [the desk](#the-desk-every-repository-in-one-conversation).

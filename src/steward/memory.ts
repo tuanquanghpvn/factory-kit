@@ -19,14 +19,15 @@ export interface Memory {
   settled: boolean;                  // it had its round: no other one for this commit
   asked: string;                     // what the agent of that round asked
   limits: number;                    // rounds for it that a usage limit ended
+  stuck: string;                     // why the steward can do no more for it, for the desk
 }
 const fileOf = (pr: number): string => inData('steward', `${pr}.json`);
-const fresh = (): Memory => ({ rounds: 0, told: [], head: '', reruns: {}, settled: false, asked: '', limits: 0 });
+const fresh = (): Memory => ({ rounds: 0, told: [], head: '', reruns: {}, settled: false, asked: '', limits: 0, stuck: '' });
 
 /** As it stands for this HEAD: a new commit starts over, except for the rounds and what was said. */
 export function memoryOf(pr: number, head: string): Memory {
   const m = { ...fresh(), ...readJson<Partial<Memory>>(fileOf(pr)) };
-  return m.head === head ? m : { ...m, head, reruns: {}, settled: false, asked: '', limits: 0 };
+  return m.head === head ? m : { ...m, head, reruns: {}, settled: false, asked: '', limits: 0, stuck: '' };
 }
 export function remember(pr: number, head: string, change: (m: Memory) => void): void {
   withLock(inData('steward', '.memory'), () => {
@@ -49,6 +50,11 @@ export function keepEvidence(found: readonly Evidence[]): void {
 export const stewardMark = (what: string): string => `<!-- factory-steward:v1 ${what} -->`;
 export const roundsSaid = (comments: readonly string[]): number =>
   Math.max(0, ...comments.map((c) => Number(/^<!-- factory-steward:v1 round=([0-9]+) /.exec(c)?.[1] ?? 0)));
+/** In the hand-back of a round on the issue, before the text for the human, which ends where the ways to go on begin. */
+export const HANDBACK_MARK = stewardMark('handback');
+export const stewardStop = (body: string): string | null =>
+  (body.includes(HANDBACK_MARK) ? body.slice(body.indexOf(HANDBACK_MARK) + HANDBACK_MARK.length).split(/^(?:\*\*To go on\*\*|<details>|<sub>)/m)[0]!.trim() : null);
+
 /** Whether they say that this commit had its round, or was refused one: on whichever machine. The mark of a round names the
  *  commit it started from (from=), and the one it pushed (head=), which may need the next one. */
 export const roundSaidFor = (comments: readonly string[], head: string): boolean =>

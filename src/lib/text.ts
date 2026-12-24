@@ -92,7 +92,7 @@ export const conventionalTitle = (type: 'feat' | 'fix', title: string): string =
 // --- blocks in an agent's reply -------------------------------------------------
 // The last complete block wins (agents redraft).
 const blocks = (name: string): RegExp => new RegExp(`^FACTORY_${name}: begin[ \\t]*\\r?\\n([^]*?)^FACTORY_${name}: end[ \\t]*\\r?(?:\\n|$(?![^]))`, 'gm');
-export type ReplyBlock = 'SUMMARY' | 'QUESTION';
+export type ReplyBlock = 'SUMMARY' | 'QUESTION' | 'MISSING';
 export const replyBlock = (name: ReplyBlock, reply: string): string => [...reply.matchAll(blocks(name))].at(-1)?.[1] ?? '';
 export const withoutBlock = (name: ReplyBlock, reply: string): string => reply.replace(blocks(name), '');
 

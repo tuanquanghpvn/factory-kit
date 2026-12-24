@@ -16,6 +16,7 @@ import { claimIssueLock, savedStateOf } from '../lib/parked.ts';
 import { git } from '../lib/proc.ts';
 import type { RunJson } from '../lib/run-json.ts';
 import { linesOf } from '../lib/text.ts';
+import { HANDBACK_MARK } from '../steward/memory.ts';
 import { dropKilledRound, sayStopped } from '../run/steward.ts';
 import { claimSubject } from '../run/worktree.ts';
 
@@ -93,7 +94,7 @@ function handBack(k: Killed, issue: Told, from: string | string[]): boolean {
   // Who has seen the question before this run must hear of it.
   if (saved) writeAtomic(path.join(path.dirname(saved), 'refused'), `${a.run_id}\n${reason}\n`);
   const comment = path.join(tempDir('factory-killed'), 'comment.md');
-  fs.writeFileSync(comment, `${PARK_MARK}\n**Factory handed this issue back to you.** ${reason}\n\n${how}\n\n<sub>run ${a.run_id}</sub>\n`);
+  fs.writeFileSync(comment, `${PARK_MARK}\n${run?.steward ? `${HANDBACK_MARK}\n` : ''}**Factory handed this issue back to you.** ${reason}\n\n${how}\n\n<sub>run ${a.run_id}</sub>\n`);
   commentOn(n, comment);
   recordEnd(a, 'parked', reason);
   log(`#${n}: its run ${a.run_id} was killed: handed back`);

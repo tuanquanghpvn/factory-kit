@@ -112,7 +112,8 @@ A log line `denied tool calls` means an agent needed a command it is not allowed
 For read access to a production system, use `/factory:init`
 ([read-only tools](configuration.md#read-only-tools)). For an ordinary working command (a build tool,
 for example), copy the kit's `settings/implementer.json` (`factory status --paths` prints
-the kit) to `settings/` in the repository's data folder and widen it there. `/factory:improve` points these out from the history.
+the kit) to `settings/` in the repository's data folder and widen it there. `/factory:improve` points these out from the history. When a run is handed back, `missing` in its
+`run.json` lists what it did not have, and `factory stats` counts it.
 
 ## Claude Code did not start
 
