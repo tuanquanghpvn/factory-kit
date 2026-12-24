@@ -358,6 +358,7 @@ as what measures it.
 - **After the attempts** come the reviewers, the tester and the verifier as always. The verifier looks above all for a gain
   that is none: code that recognises the measurement, or work moved to where nobody measures. The number is measured again
   after every later change; one that costs all of the gain goes back to the agent.
+- **A chart** of the attempts stands above their table when at least 3 of them gave a number ([pictures](configuration.md#pictures)).
 - **When you ask for changes**, the number is measured before and after them, and the answer on the pull request
   shows both. The description gets the new number too, and both say when the target is missed now. A worse number does
   not stop your change, a command that must pass does.
@@ -384,7 +385,18 @@ back.
 
 The PR's description says what changed and why, what to check before you merge, and how it was
 checked. The part between the `factory-summary` markers is rewritten each time; your edits outside
-them stay.
+them stay. When the change alters a flow, it shows the flow before and after
+([pictures](configuration.md#pictures)).
+
+### A page that explains a pull request
+
+"Explain PR 57", or `/factory:explain 57`, makes one page about it: what is different and why, the flow before and
+after, the tester's pictures side by side, the attempts at a goal, the code that matters and what to look at before you
+merge. Only what helps for that change. It works for any pull request, also one that the factory did not make.
+
+**The page stays on your machine**, as one file in `~/.factory-hub/pages/` that only your user can read. It has the pictures
+in it, loads nothing from the network and runs no script. Nothing is posted, and it is made only when you ask. By hand,
+`factory explain 57` prints what is known here about that pull request.
 
 ## The loop: working by itself
 

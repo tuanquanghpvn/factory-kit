@@ -82,11 +82,12 @@ history stay: they live in `~/.factory-hub`, not in the plugin.
 | **`/factory:status [N]`** | See what needs you and what runs, or where one issue is and why |
 | **`/factory:desk`** | One conversation for every repository: the news, what needs you first, and your answers, approvals and requests for changes on the right issue, also when it is built on another machine |
 | **`/factory:code-review <PR>`** | Review any pull request with you: Claude and, if you turn it on, Codex read it, and you choose which findings are posted as comments |
+| **`/factory:explain <PR>`** | Get one pull request explained on a page that stays on this machine, with pictures where they help |
 | **`/factory:routines`** | Let it look for work on a schedule (failing checks, dead code, old documentation) and propose it as issues that wait for you. Off until you turn one on |
 | **`/factory:init`** | Set a project up on this machine. Safe to run again |
 | **`/factory:improve`** | Look at the numbers (merged, handed back, cost) and what to change |
 
-You can also just talk: "address the comments on 57", "how is it going?", "why was 12 handed
+You can also just talk: "address the comments on 57", "explain PR 57", "how is it going?", "why was 12 handed
 back?". The same commands work in a terminal, as `factory <command>`.
 
 ## Make it fit your project
