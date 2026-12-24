@@ -14,6 +14,7 @@ import { handbackOn, notLocked, questionOn, questions, saidSince, savedStateOf, 
 import { dependencyState, runnableReadyIssues } from '../lib/queue.ts';
 import type { RunJson } from '../lib/run-json.ts';
 import { chomp, cleanControls } from '../lib/text.ts';
+import { memoryOf, stewardStop } from '../steward/memory.ts';
 import { proposalOf } from '../routines/marker.ts';
 import { pausedNow } from '../watch/control.ts';
 import { loopProblem } from '../watch/health.ts';
@@ -28,6 +29,7 @@ export interface RepoState {
   elsewhere: { issue: number; title: string }[];   // in progress, not on this machine
   queued: number[];
   changes: number[];                               // review changes that the factory will address
+  repairs: number[];                               // pull requests that the steward repairs next: not to be reviewed until then
   ready: number[];                                 // can start
   held: { issue: number | null; why: string }[];   // issue null: it holds the whole repository
   loop: { on: boolean; runner: { pid: number; folder: string } | null; last_check: { at: string | null; state: string } | null } | null;
@@ -45,10 +47,11 @@ export function repoState(): RepoState {
   const [review, fixReview, needsInfo, changes, progress, ready] = [LABEL.review, LABEL.fixReview, LABEL.needsInfo, LABEL.changes, LABEL.progress, LABEL.ready].map(listed) as
     [Listed[], Listed[], Listed[], Listed[], Listed[], Listed[]];
   const prs = new Map<number, number>();
-  for (const p of ghJson<Pick<PullRequest, 'number' | 'headRefName'>[]>(['pr', 'list', '--state', 'open', '--limit', '100', '--json', 'number,headRefName'])
+  const heads = new Map<number, string>();
+  for (const p of ghJson<Pick<PullRequest, 'number' | 'headRefName' | 'headRefOid'>[]>(['pr', 'list', '--state', 'open', '--limit', '100', '--json', 'number,headRefName,headRefOid'])
     ?? die(`could not read the pull requests of ${repo} on GitHub`)) {
     const n = Number(/[0-9]+$/.exec(p.headRefName)?.[0]);
-    if (n && isFactoryBranch(p.headRefName)) prs.set(n, p.number);
+    if (n && isFactoryBranch(p.headRefName)) { prs.set(n, p.number); heads.set(n, p.headRefOid); }
   }
 
   const known = new Map([...review, ...fixReview, ...needsInfo, ...changes, ...progress, ...ready].map((i) => [i.number, i]));
@@ -86,13 +89,20 @@ export function repoState(): RepoState {
     if (hasBlock('handoff', i.body ?? '')) add(kind, i, batch('approve', i));
     else if (kind === 'proposal') add(kind, i, '', { next: `/factory:new ${i.number}, in a session of ${repo}; to reject it, close it` });
   }
-  for (const i of review.filter(settled)) add('review', i, batch('review', i));
+  // A round of the steward leaves its issue waiting for the review: until it ends there is nothing to review.
+  const repairs = review.filter((i) => hasLabel(i, LABEL.steward) && (kit.remote || config.STEWARD) && !hasLabel(i, LABEL.progress));
+  const inRepair = (i: Listed): boolean => repairs.includes(i) || hasLabel(i, LABEL.progress);
+  for (const i of review.filter((x) => settled(x) && !inRepair(x))) {
+    const pr = prs.get(i.number);
+    const stuck = pr && !kit.remote && config.STEWARD ? memoryOf(pr, heads.get(i.number) ?? '').stuck : '';
+    add('review', i, batch('review', i), { question: cleanControls(stuck) });
+  }
 
   const canStart = kit.remote ? ready.map((i) => i.number).filter((n) => !waiting.some((w) => w.issue === n)) : runnableReadyIssues();
   const runs = ready.filter((i) => canStart.includes(i.number) && !isUnapproved(i)).map((i) => i.number);
   // What MAX_REVIEW limits: a question counts where its work is saved.
   const counts = (d: Decision): boolean => d.kind === 'review' || d.kind === 'root_cause' || d.kind === 'measurement' || d.work === 'here';
-  const count = decisions.filter(counts).length;
+  const count = decisions.filter(counts).length + review.filter(inRepair).length;
   const full = count >= config.MAX_REVIEW;
   for (const d of decisions) {
     d.holds = d.blocks.length + (full && counts(d) ? runs.length : 0);
@@ -102,8 +112,8 @@ export function repoState(): RepoState {
     repo, checkout: kit.repo || null, decisions: inOrder(decisions), waiting: count, max_review: config.MAX_REVIEW, full,
     running, elsewhere: progress.filter((i) => !running.some((r) => r.issue === i.number)).map((i) => ({ issue: i.number, title: cleanControls(i.title) })),
     queued: here?.batch && here.batch.state !== 'done' && here.batch.state !== 'died' ? here.batch.queued : [],
-    changes: changes.map((i) => i.number), ready: runs,
-    held: [...heldRepo(full, count, runs.length + changes.length, here?.batch ?? null), ...ready.filter((i) => !canStart.includes(i.number)).map((i) => ({ issue: i.number, why: whyHeld(i.number, reasons.get(i.number)) }))],
+    changes: changes.map((i) => i.number), repairs: repairs.map((i) => i.number), ready: runs,
+    held: [...heldRepo(full, count, runs.length + changes.length + repairs.length, here?.batch ?? null), ...ready.filter((i) => !canStart.includes(i.number)).map((i) => ({ issue: i.number, why: whyHeld(i.number, reasons.get(i.number)) }))],
     loop: kit.remote ? null : loopHere(),
   };
 }
@@ -134,6 +144,9 @@ function questionOf(n: number, asked: readonly Question[], at: string): Partial<
   if (!issue || (handbackOn(issue) && !saidSince(issue, at))) return { work: 'elsewhere' };
   const on = questionOn(issue);
   if (on) return { work: 'elsewhere', run_id: on.run, question: cleanControls(chomp(on.question)) };
+  // Its pull request is as it was: it goes back to the human's review.
+  const stopped = stewardStop(handbackOn(issue)?.body ?? '');
+  if (stopped !== null) return { work: 'none', question: cleanControls(stopped), next: `${fcmd('release')} ${n} --repo ${repoOfKey(kit.key)}` };
   return { work: 'none', next: `${fcmd('release')} ${n} --to ready --repo ${repoOfKey(kit.key)}` };
 }
 

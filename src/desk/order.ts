@@ -10,7 +10,7 @@ export interface Decision {
   holds: number;             // how much work waits: those, and the ready issues of a repository that is full
   since: string;
   labeled: string;           // when the label that says it waits came on: the same issue that comes back is a new decision
-  question: string;          // what it asks; '' when only the issue says it
+  question: string;          // what it asks, or why the steward cannot keep a pull request ready; '' when only the issue says it
   run_id: string;            // the run that asked, else ''
   work: 'here' | 'elsewhere' | 'none' | null;   // where the saved work of a question is; null for the other kinds
   missing: { kind: string; what: string }[];    // what that run did not have, when this machine knows

@@ -8,6 +8,14 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 
 ### Added
 
+- **The steward keeps a draft pull request ready**, with `STEWARD=true` in the hub (default `false`). A conflict
+  with the base and a check that fails because of the change start a round of their own, with the gates, the
+  tester and a fresh verifier before the push, never by force. A check that fails on the base branch too, or passes when it
+  runs again, is only said on the pull request, and the routine `broken-tests` reads it. GitHub's "Request changes"
+  by someone in `ALLOWED_AUTHORS` starts a review round without the label. At most `STEWARD_ROUNDS` (3) for a
+  pull request, and nothing is pushed while a person reviews. A goal is measured again in each round, and the desk shows
+  what the steward cannot repair. `factory steward`, the label `factory:steward`
+  ([running](docs/running.md#the-steward-a-pull-request-stays-ready)).
 - **Goals**, a third kind of work next to features and bugs: you set a number and its target ("make loading 10 times
   faster without users noticing"), and the factory finds the way. `/factory:new` settles the measurement, what must not
   get worse, and the limits for cost, attempts and size (`factory:goal`, `factory-goal`). The runner measures every
@@ -93,6 +101,10 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 
 ### Fixed
 
+- **What people write on a pull request while a review round works** is no longer lost: the next round gets it, and the
+  comments that the round before had read do not come again.
+- **A merge of the base into a PR's branch**, for example with GitHub's "Update branch", no longer counts as part of
+  the change in the next review round: not for the size, the protected files, the tests or the proof.
 - The guard no longer blocks `git merge-base`, which only reads and was allowed all along. `git merge` stays blocked.
 - A private key that was cut before its end is now removed from what the factory posts, and so is a token
   after an underscore. Long text of an agent is searched for secrets before it is cut.

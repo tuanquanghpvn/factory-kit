@@ -39,7 +39,8 @@ between.
    session that ran it was closed): say so in one line and go on with step 4; no need to ask again.
 2. Explain in three or four lines what it will do, then ask before starting:
    - now, and every few minutes (default 5): code reviews the human requested with
-     `factory:review-requested`, stacked PRs moved onto what they build on after a merge,
+     `factory:review-requested`, with `STEWARD=true` the open draft PRs that conflict with their base or fail a
+     check (repaired, at most `STEWARD_ROUNDS` times each), stacked PRs moved onto what they build on after a merge,
      then the review changes (`factory:changes-requested`) and the ready issues
      (`factory:ready-to-implement`), in dependency order; and when nothing waits, a routine that is
      due (only those the human turned on with `/factory:routines`), which proposes issues and builds nothing
