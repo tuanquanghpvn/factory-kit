@@ -80,6 +80,8 @@ for machine settings such as `WORKTREE_ROOT`, in `~/.factory-hub/config.conf`.
 | `WATCH_MAX_ACTIVE` | 1 | Batches and code reviews the loop lets run at once on this machine, every repository together; a machine setting |
 | `WATCH_INTERVAL` | 300 | Seconds between the loop's checks; a machine setting |
 | `WATCH_STALE_AFTER` | 1800 | Seconds after which a check that was due and has not ended counts as stopped ([is it still working?](linux-docker.md#is-it-still-working)); a machine setting |
+| `ROUTINES_MAX_WEEKLY` | 5 | Issues that all [routines](running.md#routines-looking-for-work) of a repository together may create in seven days; the rest is kept in a digest. 0: every proposal goes there |
+| `ROUTINE_TIMEOUT` | 1800 | Seconds that a routine's command, and its Claude session, may each take. What one look may cost is in the routine (`max_cost`), and `MAX_COST_PER_RUN` holds as well |
 | `MAX_COST_PER_RUN` | empty (no limit) | US dollars of Claude cost after which a run is handed back (`budget_exceeded`). What a `codex` reviewer uses is not counted, nor a `claude` reviewer that was stopped at `REVIEWER_TIMEOUT` |
 | `MAX_COST_PER_DAY` | empty (no limit) | The loop starts nothing new while the last 24 hours cost more, every repository on this machine; a machine setting ([budgets](running.md#budgets-and-claude-usage-limits)) |
 | `NOTIFY_WEBHOOK` | empty | Also post notifications to an ntfy topic URL or a Slack incoming webhook, for a phone; a machine setting. Telegram has [its own setup](running.md#telegram) |
@@ -113,7 +115,7 @@ machine:
 
 Any other key is ignored with a note: who may queue work (`ALLOWED_AUTHORS`),
 which account is the factory's and whether an agent may answer (`FACTORY_ACCOUNT`, `AGENT_ANSWERS`), whose review
-comments count, tools, reviewers, what the tester may do, budgets, models, the permission mode and the loop stay in
+comments count, tools, reviewers, what the tester may do, budgets, models, the permission mode, the loop and which routines are on stay in
 each person's hub, so a commit to the repository cannot widen what the factory trusts. `PROTECTED_GLOBS` there
 **adds** paths to the kit's protected list; it cannot remove one. The agents never change
 `.factory/**` (a protected path): a person does, in a normal pull request. The file is read
@@ -368,8 +370,8 @@ repository is registered on a machine; `factory init --relink` moves the registr
 
 Runs write nothing to your repository or its `.git/` besides git's own worktree records.
 The only files the factory puts in the repository are the [shared settings](#shared-settings) and the
-[principles documents](#principles-documents) that `/factory:init` writes when you ask, for you to
-commit. The `.factory-context/` folder in each worktree contains a `.gitignore` of `*`, so
+[principles documents](#principles-documents) that `/factory:init` writes when you ask, and a routine
+that you make with `factory routines new`, for you to commit. The `.factory-context/` folder in each worktree contains a `.gitignore` of `*`, so
 it hides itself without any other ignore rule.
 
 | What | Where, in `~/.factory-hub/repos/<owner__repo>/` |
@@ -386,6 +388,7 @@ it hides itself without any other ignore rule.
 | What runs now; when the loop's last good check ended; since when its checks have stopped | `active/`, `loop-beat`, `loop-stopped` |
 | Specs, plans and bug reports, out of git | `docs/specs`, `docs/plans`, `docs/bugs` |
 | Prompt, permission and template overrides | `prompts/`, `settings/`, `templates/` |
+| [Routines](running.md#routines-looking-for-work): which are on, the digest, and each look with its evidence and transcript | `routines/` |
 | Your own [reviewers](#a-reviewer-of-your-own) | `reviewers/<name>.sh` |
 
 ## What reaches GitHub
@@ -421,11 +424,15 @@ prompts/feature-implement.md    # conventions for the implementer
 prompts/bug-investigate.md      # this repository's debugging hints
 prompts/verify-bug.md           # extra review criteria for bugs
 prompts/review-change.md        # what independent reviewers are told
+prompts/routine.md              # what every routine is told, around its own goal
 prompts/try-app.md              # what the tester is told
 prompts/partials/hard-rules.md  # a part that several prompts share
 reviewers/codex.sh              # another way to call Codex as reviewer
 settings/implementer.json       # a wider allowlist, e.g. Bash(make:*)
 ```
+
+A changed or new routine is no override in the data folder: it is a file in the repository,
+`.factory/routines/NAME.md` ([your own](running.md#a-routine-of-your-own)).
 
 In the two issue templates, `{{OVERVIEW}}` and `{{AT_A_GLANCE}}` are optional: the scripts fill them in, outside the hash.
 

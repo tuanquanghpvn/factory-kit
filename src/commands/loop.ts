@@ -34,7 +34,8 @@
 // Each check: code reviews requested with the
 // factory:review-requested label, stacked PRs moved onto what they build on (restack), then
 // a batch: review changes first, then saved work that is ready again, then new ready issues
-// whose dependencies allow it. It starts nothing new while the decisions waiting for you
+// whose dependencies allow it. When nothing of that waits, a routine that is on and due
+// (factory routines). It starts nothing new while the decisions waiting for you
 // reach MAX_REVIEW, and nothing while WATCH_MAX_ACTIVE jobs run on this machine, past
 // MAX_COST_PER_DAY, or while paused; a Claude usage limit pauses it until the limit resets.
 // One check is factory-watch tick.
@@ -53,7 +54,7 @@ import { waitForNews, waitForQuestion } from '../loop/wait.ts';
 import { inWatch, pause, resume, turnOff, turnOffEverywhere, turnOn } from '../watch/control.ts';
 import { printHealth } from '../watch/health.ts';
 import { printWatchStatus } from '../watch/status.ts';
-import { stopEverything } from '../watch/stop.ts';
+import { stopEverything, stopRoutine } from '../watch/stop.ts';
 import { tick } from '../watch/tick.ts';
 
 export default function loop([command = 'status', ...args]: string[]): number | void | Promise<void> {
@@ -120,6 +121,7 @@ function stopLoop(args: readonly string[]): void {
   turnOff();
   const batch = currentBatch();
   if (batch && workerPid() !== null) stopBatch(batch, now);
+  stopRoutine(kit.data, kit.key, now);
   say(`loop: off in ${kit.key}; ${now ? 'running issues stopped and handed back' : 'what runs now finishes, nothing new starts'}`);
 }
 

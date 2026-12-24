@@ -18,7 +18,7 @@
 //                                            time to merge, rework, reverts;
 //                                            --hub: every repo in the hub, by repo,
 //                                            by kit version, failures shared by repos
-//   factory history prune [--days N]         keep only run.json in run folders older than
+//   factory history prune [--days N]         keep only run.json in the folders of runs and routines older than
 //                                            N days (default RUN_RETENTION_DAYS)
 //   factory history prune --orphans          what nothing uses any more: data of
 //                                            repositories whose checkout is gone, folders
@@ -101,8 +101,8 @@ function prune(args: string[]): void {
     else die(`unknown argument: ${a}`);
   }
   if (orphans) { listOrphans(); return; }
-  if (!kit.data || !isDir(inData('runs'))) return;
-  const old = names(inData('runs')).map((n) => inData('runs', n)).filter((d) => {
+  if (!kit.data) return;
+  const old = ['runs', 'routines/runs'].flatMap((dir) => names(inData(dir)).map((n) => inData(dir, n))).filter((d) => {
     const s = fs.lstatSync(d);
     return s.isDirectory() && s.mtimeMs < Date.now() - days * 86_400_000;
   });

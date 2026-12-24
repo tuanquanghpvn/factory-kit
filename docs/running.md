@@ -15,6 +15,7 @@ session: keep working, or close it. `/factory:status` shows what runs and what n
 - [Approving the cause of a bug](#approving-the-cause-of-a-bug)
 - [Asking for changes on a pull request](#asking-for-changes-on-a-pull-request)
 - [The loop: working by itself](#the-loop-working-by-itself)
+- [Routines: looking for work](#routines-looking-for-work)
 - [Dependent tasks and stacked pull requests](#dependent-tasks-and-stacked-pull-requests)
 - [Code review: `/factory:code-review`](#code-review-factorycode-review)
 - [Budgets and Claude usage limits](#budgets-and-claude-usage-limits)
@@ -39,6 +40,7 @@ on, the machine that builds picks them up by itself.
 | `factory:awaiting-review` | Draft PR open, your turn | the runner, on success |
 | `factory:changes-requested` | You reviewed the PR; the factory addresses your comments | you (or `/factory:run`, when you ask) |
 | `factory:needs-info` | Handed back to you, with a comment saying why and what it needs from you. [Answer](#when-an-issue-needs-you-answering), and the same work continues | the runner, when it stops or cannot continue |
+| `factory:proposed` | A [routine](#routines-looking-for-work) proposes this and waits for you. A bug: put `factory:ready-to-implement` on. A feature or a goal: `/factory:new N`. Or close it, and it is not proposed again. It stays on beside the state label | the runner |
 | `factory:verified` (on the PR) | Passed the deterministic checks and the verifier | the runner |
 | `factory:review-requested` (on any PR) | Review this PR ([code review](#code-review-factorycode-review)); removed once the review is posted | you, or anyone in `ALLOWED_AUTHORS` |
 
@@ -337,7 +339,8 @@ handed back. On its first start on a machine, `/factory:loop` offers
   whose base moved or merged; then a batch with `--all`: review changes first, then saved
   work that is ready again, then new ready issues whose dependencies allow it. Everything a
   batch does applies, back-pressure included. A ready issue that another machine has
-  claimed (its branch is on origin, and nothing is saved here) is left alone.
+  claimed (its branch is on origin, and nothing is saved here) is left alone. Last, when nothing
+  else waits in any repository, a [routine](#routines-looking-for-work) that is due.
 - **News:** the session tells by itself, a line each, when an issue starts, a PR or a root cause is
   ready, an issue comes back to you, a code review is posted, or the loop is held back. Each time
   costs one short turn of Claude; waiting costs nothing.
@@ -349,7 +352,7 @@ handed back. On its first start on a machine, `/factory:loop` offers
   in one of them. An answer on GitHub is picked up at the next check.
 - **What holds it back:** `MAX_REVIEW` (it waits for you to review and answer; review
   changes and answered issues still run), `WATCH_MAX_ACTIVE`
-  batches and reviews already running on this machine (1 by default, all repositories
+  batches, reviews and routines already running on this machine (1 by default, all repositories
   together), `MAX_COST_PER_DAY`, a Claude usage limit, and `factory loop pause`.
 - **Every repository at once:** `factory loop run --all` makes the checks wherever the loop is on, for
   a [machine or container that builds](linux-docker.md).
@@ -361,6 +364,119 @@ handed back. On its first start on a machine, `/factory:loop` offers
 - **Where to look:** `/factory:status` shows the loop, or `factory loop status`
   (`--json`): where it runs, a pause and its reason, the cost of the last 24 hours, and
   the last check per repository. Its log is `~/.factory-hub/watch/watch.log`.
+
+## Routines: looking for work
+
+A routine looks for one kind of work on a schedule, and proposes what it finds as issues that wait for
+you: a check that fails on the main branch, code nobody uses, documentation that is no longer true.
+**All are off** until you turn one on, on this machine.
+
+```bash
+factory routines                          # what fits this repository, what is on, what each one needs
+factory routines on stale-docs            # look now, show what it would propose, then ask
+factory routines run stale-docs           # look now, and create the issues
+factory routines digest                   # what was kept back
+factory routines off stale-docs
+```
+
+In Claude Code: `/factory:routines`. The loop runs those that are on:
+
+1. **A command collects evidence**, in a worktree of its own at the tip of the base branch. When it
+   finds nothing, the look ends there: Claude is not called, and it costs nothing.
+2. **A read-only Claude session** reads the evidence and the code, and proposes a few pieces of work.
+3. **The runner decides what becomes an issue.** It drops what an open issue already says and what you
+   rejected before, and checks the limits. A routine has at most `max_open_issues` proposals open, and all
+   together create at most `ROUTINES_MAX_WEEKLY` (5) in seven days. The rest is in
+   `factory routines digest`, and so is what GitHub did not take: the look then counts as failed, and the
+   next one covers the same time again.
+
+**Your answer to a proposal** (`factory:proposed`, listed by `/factory:status`):
+
+| | To approve | What happens |
+|---|---|---|
+| A bug | Put `factory:ready-to-implement` on | It runs as any bug, up to the root cause that you approve |
+| A feature or a goal | `/factory:new N` | It has no approved spec yet: you plan it, and that makes the issue that is built |
+| Any | Close it, to reject it | It is not proposed again, unless it is a bug whose pull request by the factory was merged. Take the label off as well, and it is forgotten |
+
+- **It waits for everything else.** A routine runs only when no issue, review or answer waits, in any
+  repository of this machine. Pause, `MAX_REVIEW`, `WATCH_MAX_ACTIVE` and `MAX_COST_PER_DAY` hold for it,
+  and what it costs counts for the day.
+- **A missed time is made up once,** however many were missed. One that failed waits for its next time;
+  one that you stopped, or that met a usage limit, is made up.
+- **A changed text stops it.** When the file in the repository is no longer the one you turned on, the
+  routine stops and tells you once. `factory routines on NAME` shows it again. An update of the plugin does
+  not stop a routine that comes with it.
+- **`--auto`** (`factory routines on NAME --auto`): what it finds is ready to run at once. You still approve
+  the root cause, and you still merge. Only for routines that propose bugs, and refused for
+  `vulnerable-dependencies`, `production-errors` and every routine with `security` or `tools`: what they read
+  is written by others.
+- **A security finding** becomes an issue only in a private repository. Otherwise it is in
+  `factory routines digest` on this machine, and the notification says only that there is one. Once kept
+  there, it never becomes an issue that others can read, also after `digest --clear`.
+- **One machine per repository.** Turn the routines of a repository on where its loop runs, on one machine only.
+  What is on, the digest and the times are known only there, and two machines that look at the same time can
+  propose the same thing twice.
+- **A suggestion, once.** When something appears that a routine needs, such as the first workflow of
+  GitHub Actions, the loop says so one time.
+
+### The routines of the kit
+
+| Routine | Looks for | Needs |
+|---|---|---|
+| `broken-tests` | Gates and GitHub Actions runs that fail on the base branch, or only sometimes | a test gate |
+| `main-flows` | A main flow of the product that does not work | your command |
+| `fuzz` | Inputs that break the code | your command |
+| `production-errors` | New and frequent errors in production | [read-only tools](configuration.md#read-only-tools) |
+| `vulnerable-dependencies` | Dependabot alerts | alerts turned on |
+| `old-dependencies` | Dependencies far behind | your command |
+| `dead-code`, `duplicate-code` | Files that nothing names; the same lines twice | |
+| `finished-flags` | Feature flags that are decided | your command |
+| `missing-tests` | Code that changes often and that no test names | a test gate |
+| `stale-docs` | Paths in the documentation that are gone | |
+| `old-todos`, `forgotten-work` | Notes older than half a year; pull requests, issues and branches that nobody touched for a month | |
+| `ci-speed` | Workflows that take five minutes or more | GitHub Actions |
+| `bundle-size`, `slower` | What users download, and benchmarks, that got worse | your command |
+| `improve-factory` | What hands work back here again and again | 10 runs |
+
+"Your command" means that the kit cannot know it: make a copy for this repository, below. Goals
+(`ci-speed`, `bundle-size`, `slower`) name a number and what must not get worse. For now they are proposals
+like features, planned with `/factory:new N`.
+
+### A routine of your own
+
+`factory routines new bundle-size` copies that one to `.factory/routines/bundle-size.md` for you to change;
+`factory routines new my-check` starts a blank one. A file there wins over the kit's of the same name.
+Commit it, and the team has it; each person turns it on for their own machine.
+
+```markdown
+---
+schedule: weekly monday 6:00
+collect: |
+  npm run --silent build && du -k dist/*.js | sort -rn
+max_open_issues: 1
+max_cost: 1
+kind: goal
+setup: true
+---
+What users download has grown.
+
+Say in plain words what is worth proposing, and what is not.
+```
+
+| Key | |
+|---|---|
+| `schedule` | `hourly`, `daily [HOUR]`, `weekly [WEEKDAY] [HOUR]` or `monthly [WEEKDAY] [HOUR]` (the first such day of the month), in local time; Monday and 6:00 when left out |
+| `collect` | A shell command that prints the evidence. No output, or exit 3: nothing to look at. Exit 4: something is missing, and its last line on stderr says what. Any other code: it failed |
+| `kind` | `bug`, `feature` or `goal` |
+| `max_open_issues`, `max_cost` | At most this many proposals open (3), and US dollars for one look (1) |
+| `setup` | `true`: install the dependencies before `collect` |
+| `needs` | A list of `WORD: what it is for`. Until it is there the routine cannot be turned on. Words: `tests`, `ci`, `history`, `tools`, and `collect`, which says that the command is still to be written: remove that line when it is |
+| `tools` | `true`: the session may use the granted read-only tools |
+| `security` | `true`: every finding is a security finding |
+
+`collect` runs with your rights, like a gate, in the worktree. It has the settings of the repository in its
+environment (`BASE_BRANCH`, `LANGUAGE`, `TEST_FILE_REGEX`, `TEST_FILES_CMD`, `GATE_CMD_TEST` and the other
+gates), the factory's commands on its `PATH` (`factory-gates full`), and `SINCE`, the time of the last look.
 
 ## Dependent tasks and stacked pull requests
 
@@ -630,6 +746,8 @@ What changes then:
 - **No command approves an edit that you have not seen.** While such an issue is not approved,
   `factory batch answer` and `factory release` refuse to put the label on, and at a usage limit the issue is
   handed back instead of queued again. Read it on GitHub, answer there, and put the label on.
+- **A proposal of a [routine](#routines-looking-for-work) waits the same way**, for the label from you. Only a
+  routine that you turned on with `--auto` starts without it, as long as nobody edits what it wrote.
 - **Your own words need your own sign-in.** `factory batch answer` and `factory batch review` refuse
   while gh is signed in as the factory. Run them with your account, or answer and label on GitHub.
 - A run that gh does while signed in as you works too. Its log says that the names do not match, and
