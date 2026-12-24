@@ -49,3 +49,5 @@ the human decide.
 7. **Say what is left:** the human commits `.claude/skills/verify/SKILL.md` and
    `.factory/config.conf` in a pull request. The tester is on once that is merged and this
    checkout is up to date. Every other machine that builds needs its own `TESTER_TOOLS`.
+   With a tool that takes pictures, say that they stay on this machine, and that `PR_PICTURES=true` in the hub shows them in the
+   pull requests of a private repository. Set it only when they ask: pictures can show private data.
