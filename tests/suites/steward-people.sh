@@ -53,13 +53,13 @@ echo STEWARD=false >> "$ST/config.conf"; next_second; add_review me review "And 
 check "with STEWARD=false only the label of a person counts, as before" '[ "$RC" -eq 6 ] && [ "$(why)" = untrusted_requester ]'
 
 echo "== steward: a person merged the base into the branch"
-setup; run good; next_second; also_on_main src/big.js "$(seq 1 600 | sed 's/.*/const x& = &;/')"
+export FAKE_GH_ACTOR=me; setup; run good; next_second; also_on_main src/big.js "$(seq 1 600 | sed 's/.*/const x& = &;/')"
 git clone -q -b factory/feat-1 "$ORIGIN" "$W/up" 2>/dev/null; git -C "$W/up" config user.email t@t; git -C "$W/up" config user.name t
 git -C "$W/up" merge -q --no-edit origin/main; git -C "$W/up" push -q; add_review me comment "Fine, but document it."; request_changes; run good
 check "what the base brought is not part of the change (also with STEWARD=false)" '[ "$RC" -eq 0 ] && rj .diff | grep -q "^2 file(s) changed"'
 
 echo "== steward: a stacked pull request"
-stack_setup; echo STEWARD=true >> "$ST/config.conf"; run good "$T1"; run good "$T2"; next_second
+stack_setup; echo STEWARD=true >> "$ST/config.conf"; run good "$T1"; run pow "$T2"; next_second
 check "two pull requests, one on the other" '[ "$(jq -c "map(.baseRefName)" "$FAKE_GH_DIR/prs.json")" = "[\"main\",\"factory/feat-$T1\"]" ]'
 on_main x; steward
 check "a conflict with the trunk is worked on below, and not in the one above" 'grep -q "#100: it conflicts with main" <<<"$OUT" && grep -q "#101: ready" <<<"$OUT"'

@@ -79,6 +79,8 @@ for machine settings such as `WORKTREE_ROOT`, in `~/.factory-hub/config.conf`.
 | `WATCH` | `false` | The loop works in this repository: it runs its ready issues and requested code reviews by itself. Set by `factory loop start` / `stop` ([the loop](running.md#the-loop-working-by-itself)) |
 | `WATCH_MAX_ACTIVE` | 1 | Batches and code reviews the loop lets run at once on this machine, every repository together; a machine setting |
 | `WATCH_INTERVAL` | 300 | Seconds between the loop's checks; a machine setting |
+| `STEWARD` | `false` | `true`: the loop keeps open PRs of the factory ready: it repairs conflicts with the base and checks that fail because of the change, and GitHub's "Request changes" starts a review round ([the steward](running.md#the-steward-a-pull-request-stays-ready)). Only in your own config |
+| `STEWARD_ROUNDS` | 3 | Repairs of the steward for one PR, at most; review rounds do not count. Only in your own config |
 | `ROUTINES_MAX_WEEKLY` | 5 | Issues that all [routines](running.md#routines-looking-for-work) of a repository together may create in seven days; the rest is kept in a digest. 0: every proposal goes there |
 | `ROUTINE_TIMEOUT` | 1800 | Seconds that a routine's command, and its Claude session, may each take. What one look may cost is in the routine (`max_cost`), and `MAX_COST_PER_RUN` holds as well |
 | `MAX_COST_PER_RUN` | empty (no limit) | US dollars of Claude cost after which a run is handed back (`budget_exceeded`). What a `codex` reviewer uses is not counted, nor a `claude` reviewer that was stopped at `REVIEWER_TIMEOUT` |
@@ -114,7 +116,7 @@ machine:
 
 Any other key is ignored with a note: who may queue work (`ALLOWED_AUTHORS`),
 which account is the factory's and whether an agent may answer (`FACTORY_ACCOUNT`, `AGENT_ANSWERS`), whose review
-comments count, tools, reviewers, what the tester may do, budgets, models, the permission mode, the loop and which routines are on stay in
+comments count, tools, reviewers, what the tester may do, budgets, models, the permission mode, the loop, the steward and which routines are on stay in
 each person's hub, so a commit to the repository cannot widen what the factory trusts. `PROTECTED_GLOBS` there
 **adds** paths to the kit's protected list; it cannot remove one. The agents never change
 `.factory/**` (a protected path): a person does, in a normal pull request. The file is read
@@ -386,6 +388,7 @@ it hides itself without any other ignore rule.
 | Background batches | `batch/` |
 | Specs, plans and bug reports, out of git | `docs/specs`, `docs/plans`, `docs/bugs` |
 | Prompt, permission and template overrides | `prompts/`, `settings/`, `templates/` |
+| [The steward](running.md#the-steward-a-pull-request-stays-ready): rounds of each PR, and `evidence.jsonl` (flaky checks, and those that fail on the base branch); its log is `steward.log` | `steward/` |
 | [Routines](running.md#routines-looking-for-work): which are on, the digest, and each look with its evidence and transcript | `routines/` |
 | Your own [reviewers](#a-reviewer-of-your-own) | `reviewers/<name>.sh` |
 

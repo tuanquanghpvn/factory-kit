@@ -14,20 +14,22 @@
 //   - a person is reviewing it (a review or comment since the last push): it waits.
 // With a number it also tries a commit again that had its round.
 //
+//   factory steward --evidence SINCE      what it kept since that time, for the routine broken-tests
+//
 // The loop runs it before starting work. Exit: 0, or 1 on an error.
 import { knowAccounts } from '../lib/accounts.ts';
 import { config, loadConfig } from '../lib/config.ts';
-import { onEnd, remove, utc } from '../lib/files.ts';
+import { onEnd, readJsonLines, remove, utc } from '../lib/files.ts';
 import { ghJson, hasLabel, issuesWithLabel, repoName, setLabel, type PullRequest } from '../lib/github.ts';
 import { die, log, out, say, usage } from '../lib/io.ts';
 import { enterRepo, fcmd, inData, LABEL, requireSetup } from '../lib/kit.ts';
 import { claimFolder } from '../lib/loop.ts';
 import { requireCommands } from '../lib/proc.ts';
 import { cleanUpWhenStopped } from '../lib/stop.ts';
-import { sha256 } from '../lib/text.ts';
+import { cleanControls, sha256 } from '../lib/text.ts';
 import { checkName, runAgain, type Check } from '../steward/checks.ts';
 import { atLimit, look, needs, watched, WATCHED_FIELDS, type Look, type Seen, type Watched } from '../steward/inspect.ts';
-import { keepEvidence, memoryOf, remember, tellOnce, type Evidence } from '../steward/memory.ts';
+import { evidenceFile, keepEvidence, memoryOf, remember, tellOnce, type Evidence } from '../steward/memory.ts';
 import { ensureLabel } from './labels.ts';
 
 interface Job { repo: string; dry: boolean; named: boolean; seen: Seen }
@@ -35,6 +37,7 @@ interface Job { repo: string; dry: boolean; named: boolean; seen: Seen }
 export default function steward(args: string[]): number {
   let dry = false;
   const only: string[] = [];
+  if (args[0] === '--evidence') { loadConfig(); enterRepo(); return printEvidence(args[1] ?? ''); }
   for (const a of args) {
     if (a === '--dry-run') dry = true;
     else if (a === '-h' || a === '--help') { out(usage(import.meta.filename)); return 0; }
@@ -56,6 +59,13 @@ export default function steward(args: string[]): number {
   const list = waitingPullRequests(only);
   for (const pr of list) say(`#${pr.number}: ${tend(pr, job)}`);
   if (!list.length) say('no open pull request of the factory waits for you');
+  return 0;
+}
+
+/** The latest 50, on a line each. */
+function printEvidence(since: string): number {
+  const found = readJsonLines<Evidence & { at: string }>(evidenceFile()).filter((e) => e.at >= since).slice(-50);
+  for (const e of found) say(`${e.at}  ${e.kind === 'flaky' ? 'failed, then passed on the same commit' : 'fails on the base branch too'}: ${checkName(e.check)}  pull request #${e.pr}  ${cleanControls(e.url)}`);
   return 0;
 }
 

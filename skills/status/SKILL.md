@@ -2,7 +2,7 @@
 name: status
 description: Shows the factory's state right now, read-only - what needs the human, what runs and at which step, the loop, and where one issue is and why. Use when the human types /factory:status, or asks what is going on, what is running, what needs them, how an issue is going or why it was handed back.
 argument-hint: "[issue number]"
-allowed-tools: Bash(factory-restack --dry-run*) Bash(factory-status) Bash(factory-status *) Bash(factory-batch status *) Bash(factory-batch log *) Bash(factory-batch questions *) Bash(factory-loop status *) Bash(factory-history list *) Bash(factory-history show *) Bash(gh issue view *) Read
+allowed-tools: Bash(factory-restack --dry-run*) Bash(factory-steward --dry-run*) Bash(factory-status) Bash(factory-status *) Bash(factory-batch status *) Bash(factory-batch log *) Bash(factory-batch questions *) Bash(factory-loop status *) Bash(factory-history list *) Bash(factory-history show *) Bash(gh issue view *) Read
 ---
 
 # Factory: status
@@ -53,7 +53,9 @@ Answer in this order, leaving out what is empty:
    `runner` is null: say first and plainly that nothing
    makes the checks, since the session that did is closed, and that `/factory:loop start`
    runs it again. A last check that says `cannot read`: give the fix it names.
-4. **Stacked PRs and waiting issues**, when there are any: `factory-restack --dry-run`
+4. **The steward**, when `factory-status` shows its section: PRs with a conflict or a failed check that are
+   repaired next. `factory-steward --dry-run` says what it finds on each open PR.
+5. **Stacked PRs and waiting issues**, when there are any: `factory-restack --dry-run`
    lists stacked PRs whose base moved or merged (the loop moves them; the human merges
    from the bottom of a stack up). A ready issue that never starts may wait for a task it
    depends on: `factory-batch log N` or its last run says which.

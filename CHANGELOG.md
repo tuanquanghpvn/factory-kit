@@ -8,6 +8,13 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 
 ### Added
 
+- **The steward keeps a draft pull request ready**, with `STEWARD=true` in the hub (default `false`). A conflict
+  with the base and a check that fails because of the change start a round of their own, with the gates, the
+  tester and a fresh verifier before the push, never by force. A check that fails on the base branch too, or passes when it
+  runs again, is only said on the pull request, and the routine `broken-tests` reads it. GitHub's "Request changes"
+  by someone in `ALLOWED_AUTHORS` starts a review round without the label. At most `STEWARD_ROUNDS` (3) for a
+  pull request, and nothing is pushed while a person reviews. `factory steward`, the label `factory:steward`
+  ([running](docs/running.md#the-steward-a-pull-request-stays-ready)).
 - **Routines:** the factory looks for work on a schedule and proposes it as issues that wait for you
   (`factory:proposed`, never ready). 17 come with the kit, such as `broken-tests`, `dead-code` and
   `stale-docs`; a repository changes them or adds its own in `.factory/routines/`. All are off until you turn one on,
@@ -58,6 +65,8 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 
 ### Fixed
 
+- **A merge of the base into a PR's branch**, for example with GitHub's "Update branch", no longer counts as part of
+  the change in the next review round: not for the size, the protected files, the tests or the proof.
 - A private key that was cut before its end is now removed from what the factory posts, and so is a token
   after an underscore. Long text of an agent is searched for secrets before it is cut.
 

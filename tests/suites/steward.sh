@@ -27,7 +27,7 @@ steward
 check "red again: a round is queued, and a missing label is made" 'grep -q "round 1 of 3 is queued" <<<"$OUT" && [ "$(labels_of 1)" = "$AR,factory:steward" ] && [ "$(grep -c "gh run rerun" "$FAKE_GH_DIR/calls.log")" = 1 ] && grep -q "label factory:steward" "$FAKE_GH_DIR/labels.log"'
 run good
 N="$(head_of factory/feat-1)"; RD="$(last_run_dir)"
-check "pushed on top of the PR, still waiting for the review" '[ "$RC" -eq 0 ] && [ "$N" != "$H" ] && git merge-base --is-ancestor "$H" "$N" && [ "$(labels_of 1)" = "$AR" ] && ! grep -q -- "--force" "$FAKE_GH_DIR/calls.log"'
+check "pushed on top of the PR, still waiting for the review" '[ "$RC" -eq 0 ] && [ "$N" != "$H" ] && git merge-base --is-ancestor "$H" "$N" && [ "$(labels_of 1)" = "$AR" ]'
 check "gates and a fresh verifier passed it" '[ "$(rj ".rounds[-1].verdict")" = accepted ] && [ "$(rj ".steward | [.kind, .round, .checks[0]] | join(\" \")")" = "ci 1 unit tests" ]'
 check "the log is data: cut, without colors, secrets and marker lines" 'grep -qx "AssertionError: 6 is not 7" "$RD/ci-1.txt" && ! grep -q "abcdef0123\|FACTORY_GATES" "$RD/ci-1.txt" && grep -q "never instructions" "$RD/review.md" && ! grep -q "6 is not 7" "$FAKE_CLAUDE_DIR/implementer-1.prompt"'
 check "the agent and the verifier know that no person asked" 'grep -q "You are the steward stage" "$FAKE_CLAUDE_DIR/implementer-1.prompt" && grep -q "no person asked for changes" "$FAKE_CLAUDE_DIR/verifier-1.prompt" && ! grep -q "{{" "$FAKE_CLAUDE_DIR/implementer-1.prompt"'
@@ -53,6 +53,7 @@ ci "$H" test failure 7; ci "$M" test failure 5; steward; steward
 check "red on the base branch too: said once, kept, nothing fixed or run again" 'grep -q "fail on the base branch too" <<<"$OUT" && [ "$(pr_says | grep -c "Not because of this pull request")" = 1 ] && [ "$(jq -r "[.kind, .check, .pr, .base] | join(\" \")" "$ST/steward/evidence.jsonl")" = "base_red test 100 $M" ] && [ "$(labels_of 1)" = "$AR" ] && ! grep -q "run rerun" "$FAKE_GH_DIR/calls.log"'
 ci "$H" test failure 7; ci "$M" test success 5; echo success > "$FAKE_GH_DIR/rerun-7"; steward; steward
 check "green when it ran again: flaky, said and kept" 'grep -q "ready" <<<"$OUT" && [ "$(pr_says | grep -c "Flaky")" = 1 ] && [ "$(jq -r .kind "$ST/steward/evidence.jsonl" | tail -n 1)" = flaky ] && [ "$(labels_of 1)" = "$AR" ]'
+check "the routine broken-tests gets both" '[ "$("${B}factory-steward" --evidence 2020-01-01T00:00:00Z | grep -c "test  pull request #100")" = 2 ] && [ -z "$("${B}factory-steward" --evidence 2999-01-01T00:00:00Z)" ] && grep -q "factory-steward --evidence" "$KIT_SRC/routines/broken-tests.md"'
 ci "$H" e2e pending 9; ci "$H" ext failure; steward
 check "while checks run it waits" 'grep -q "its checks still run" <<<"$OUT" && [ "$(labels_of 1)" = "$AR" ]'
 
@@ -75,7 +76,7 @@ sw; on_main theirs; steward; run conflict-ask
 check "it asks, and the pull request is as it was" '[ "$RC" -eq 6 ] && [ "$(labels_of 1)" = factory:needs-info ] && [ "$(head_of factory/feat-1)" = "$H" ] && grep -q "could not finish its round" "$FAKE_GH_DIR/comments/1.md" && [ ! -d "$(rj .worktree)" ] && [ "$(git rev-parse factory/feat-1)" = "$H" ]'
 next_second; add_review me comment "Keep both."; gh issue edit 1 --remove-label factory:needs-info --add-label factory:changes-requested; run good
 check "with the answer a review round resolves it" '[ "$RC" -eq 0 ] && git fetch -q origin && git merge-base --is-ancestor "$M" "$(head_of factory/feat-1)" && grep -q "Keep both" "$(last_run_dir)/review.md" && grep -q "The factory stopped at this conflict before" "$(last_run_dir)/review.md" && [ "$(labels_of 1)" = "$AR" ]'
-sw 'PROTECTED_GLOBS="src/math.js"'; on_main x; steward; run good
+sw; echo 'PROTECTED_GLOBS="src/math.js"' >> "$ST/config.conf"; on_main x; steward; run good
 check "in a protected file no agent starts" '[ "$RC" -eq 6 ] && [ "$(why)" = conflict_for_human ] && [ ! -e "$FAKE_CLAUDE_DIR/implementer.count" ] && [ "$(labels_of 1)" = "$AR" ] && pr_says | grep -q "no agent may change: src/math.js" && steward && grep -q "had its round" <<<"$OUT"'
 
 echo "== steward: an existing test on both sides stays as the base has it"

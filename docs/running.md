@@ -14,6 +14,7 @@ session: keep working, or close it. `/factory:status` shows what runs and what n
 - [When an issue needs you: answering](#when-an-issue-needs-you-answering)
 - [Approving the cause of a bug](#approving-the-cause-of-a-bug)
 - [Asking for changes on a pull request](#asking-for-changes-on-a-pull-request)
+- [The steward: a pull request stays ready](#the-steward-a-pull-request-stays-ready)
 - [The loop: working by itself](#the-loop-working-by-itself)
 - [Routines: looking for work](#routines-looking-for-work)
 - [Dependent tasks and stacked pull requests](#dependent-tasks-and-stacked-pull-requests)
@@ -28,7 +29,7 @@ session: keep working, or close it. `/factory:status` shows what runs and what n
 
 ## Labels
 
-An issue has exactly one state label at a time, plus `factory:feature` or `factory:bug`. You can
+An issue has one state label at a time (a round of the steward goes beside `factory:awaiting-review`), plus `factory:feature` or `factory:bug`. You can
 steer the factory with them from GitHub, even on a phone: with the [loop](#the-loop-working-by-itself)
 on, the machine that builds picks them up by itself.
 
@@ -39,6 +40,7 @@ on, the machine that builds picks them up by itself.
 | `factory:fix-review` | Bug: root cause posted, waiting for your approval | the runner, after the investigation |
 | `factory:awaiting-review` | Draft PR open, your turn | the runner, on success |
 | `factory:changes-requested` | You reviewed the PR; the factory addresses your comments | you (or `/factory:run`, when you ask) |
+| `factory:steward` | Beside `factory:awaiting-review`: the PR conflicts with its base, or a check fails because of it, and the factory [repairs it next](#the-steward-a-pull-request-stays-ready). Only with `STEWARD=true` | `factory steward` |
 | `factory:needs-info` | Handed back to you, with a comment saying why and what it needs from you. [Answer](#when-an-issue-needs-you-answering), and the same work continues | the runner, when it stops or cannot continue |
 | `factory:proposed` | A [routine](#routines-looking-for-work) proposes this and waits for you. A bug: put `factory:ready-to-implement` on. A feature or a goal: `/factory:new N`. Or close it, and it is not proposed again. It stays on beside the state label | the runner |
 | `factory:verified` (on the PR) | Passed the deterministic checks and the verifier | the runner |
@@ -153,6 +155,7 @@ factory run 12                        # ... or this one
 factory run --dry-run 12              # check the issue, change nothing
 
 factory restack [--dry-run]           # stacked PRs whose base moved or merged (the loop does it too)
+factory steward [--dry-run] [57]      # with STEWARD=true: PRs with a conflict or a failed check (the loop does it too)
 factory plan validate                 # the task contracts in docs/plans/
 ```
 
@@ -168,7 +171,7 @@ checkout.
 - **`--all`** takes every ready issue, and also picks up issues that become ready while it
   runs (a root cause you approve, an answered question).
 - **Work in flight goes first.** The order is: issues whose PR you asked changes on
-  (`factory:changes-requested`), then saved work that is ready again (an answered issue, a
+  (`factory:changes-requested`) or that the steward has to repair, then saved work that is ready again (an answered issue, a
   feature stopped by a usage limit), then new issues, each oldest first. An issue answered
   with `factory batch answer` goes to the front of the queue. `MAX_REVIEW` does not hold
   work in flight back, also when it stands behind a new issue that is held.
@@ -307,9 +310,48 @@ By default every reviewer's comments count; on a public repository only collabor
 `REVIEW_COMMENTS_FROM` and `REVIEW_BOTS` change that. Not happy yet? Comment again and put the label
 back.
 
+With `STEWARD=true` GitHub's own **Request changes**, by someone in `ALLOWED_AUTHORS`, starts the round at
+the next check of the loop; the label is not needed.
+
 The PR's description says what changed and why, what to check before you merge, and how it was
 checked. The part between the `factory-summary` markers is rewritten each time; your edits outside
 them stay.
+
+## The steward: a pull request stays ready
+
+A draft PR that waits for you can stop being ready: the base branch moves on and conflicts with it, or a
+check on GitHub fails. With `STEWARD=true` in the hub (default `false`), the loop looks at every open PR of
+the factory until it is merged or closed:
+
+| What it finds | What it does |
+|---|---|
+| **A conflict with the base** | A round: the base is merged into the branch, and the agent resolves the conflict. Where both sides mean different things it asks you instead. A [stacked PR](#dependent-tasks-and-stacked-pull-requests) is `factory restack`'s |
+| **A check fails** for the first time | The failed jobs run again, once |
+| It **fails again**, and not on the base branch | A round: the agent gets the end of the log and repairs the cause, on the base as it is now |
+| It **fails on the base branch too** | A comment says so. Nothing is fixed here |
+| It **passed when it ran again** | A comment says that it is flaky. Nothing is changed |
+| **Request changes** by someone in `ALLOWED_AUTHORS` | A [review round](#asking-for-changes-on-a-pull-request), without the label. It does not count as a round of the steward |
+
+- **A round is a full run:** checks, reviewers, tester and a fresh verifier look at the whole PR before anything is
+  pushed, never by force. A comment says what was done. It costs what a review round costs, and
+  `MAX_REVIEW` does not hold it back.
+- **Nothing is pushed while a person reviews:** after a review or comment since the last push, an approval too, it waits,
+  also when that comes while the agent works. Request changes to let it go on; that round then resolves a
+  conflict as well.
+- **At most `STEWARD_ROUNDS` (3) for a PR**, and one for each commit. Then it says once that the PR
+  needs you. `factory steward 57` tries the same commit again, within that limit.
+- **When it cannot finish**, the issue goes to `factory:needs-info` with the reason, and the PR is as it was.
+  Say on the PR what you want and put `factory:changes-requested` on the issue, or repair the branch yourself and put
+  `factory:awaiting-review` back.
+- **What it learns stays:** flaky checks and those that fail on the base branch are kept in `steward/evidence.jsonl` in the
+  repository's data folder, and the routine [`broken-tests`](#routines-looking-for-work) reads them.
+
+A check of another CI than GitHub Actions cannot be run again from here: it counts as failed because of the
+change unless it fails on the base branch too. Checks that were cancelled or skipped are ignored.
+
+**What a merge of the base changes.** Size, tests, protected files and the proof are measured for the
+change alone: what the base brought is not counted, whether the steward merged it or you did with GitHub's
+"Update branch".
 
 ## The loop: working by itself
 
@@ -334,9 +376,10 @@ handed back. On its first start on a machine, `/factory:loop` offers
   Downloads, allow the terminal app when macOS asks
   ([troubleshooting](troubleshooting.md#the-loop-does-not-start-anything)).
 - **What it does, in order:** code reviews requested with the
-  `factory:review-requested` label (applied by someone in `ALLOWED_AUTHORS`); when no batch
+  `factory:review-requested` label (applied by someone in `ALLOWED_AUTHORS`); with `STEWARD=true`,
+  [`factory steward`](#the-steward-a-pull-request-stays-ready) for the open PRs; when no batch
   runs, [`factory restack`](#dependent-tasks-and-stacked-pull-requests) for stacked PRs
-  whose base moved or merged; then a batch with `--all`: review changes first, then saved
+  whose base moved or merged; then a batch with `--all`: review changes and rounds of the steward first, then saved
   work that is ready again, then new ready issues whose dependencies allow it. Everything a
   batch does applies, back-pressure included. A ready issue that another machine has
   claimed (its branch is on origin, and nothing is saved here) is left alone. Last, when nothing
