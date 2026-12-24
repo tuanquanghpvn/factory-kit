@@ -37,9 +37,11 @@ if [ -n "${FAKE_GH_ROOT:-}" ]; then
 fi
 # Parallel runs call gh at the same time: one call at a time, like a real server.
 export REPO
-until mkdir "$S/.lock" 2>/dev/null; do sleep 0.05; done
-trap 'rmdir "$S/.lock" 2>/dev/null' EXIT
+# The shell makes the lock file, or fails when it is there (set -C). Not mkdir: the one of Ubuntu 26.04
+# (uutils) can say to two callers at once that it made the folder.
+trap '[ "$(cat "$S/.lock" 2>/dev/null)" != "$$" ] || rm -f "$S/.lock"' EXIT
 trap 'exit 143' TERM INT
+until (set -C; echo "$$" > "$S/.lock") 2>/dev/null; do sleep 0.05; done
 echo "gh $*" >> "$S/calls.log"
 I="$S/issues.json"
 ACTOR="${FAKE_GH_ACTOR:-me}"
