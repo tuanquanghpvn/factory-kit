@@ -11,7 +11,28 @@ export interface RunOptions {
   input?: string | Uint8Array;
   /** What happens to its stderr: shown (the default), dropped, or only in the result. */
   stderr?: 'show' | 'drop' | 'keep';
+  container?: ContainerNeeds;
 }
+
+/** What a program needs of this machine when it runs in a container. Without one it has all of it. */
+export interface ContainerNeeds {
+  give?: readonly string[];   // files it reads
+  take?: readonly string[];   // files it writes, brought back at its end
+  signIn?: 'claude' | 'reviewer';
+}
+/** Where programs run whose folder is the worktree of a run in a container (src/container/). */
+export interface Elsewhere {
+  holds(file: string): boolean;
+  /** The command that runs it there; null: it runs here. AFTER is told how it ended. */
+  turn(command: string, args: readonly string[], options: Pick<StartOptions, 'cwd' | 'env' | 'container'>): Turned | null;
+  /** A short program there, in the worktree. */
+  exec(command: readonly string[], input?: string | Uint8Array): { code: number; stdout: Buffer };
+}
+export interface Turned { command: string; args: string[]; env: Record<string, string>; after?: (code: number) => void }
+let elsewhere: Elsewhere | null = null;
+export const workElsewhere = (there: Elsewhere | null): void => { elsewhere = there; };
+/** For a file in the worktree of a run in a container: how to reach it. Null: it is here. */
+export const placeOf = (file: string | undefined): Elsewhere | null => (file !== undefined && elsewhere?.holds(file) ? elsewhere : null);
 
 const signals: Record<string, number> = { SIGHUP: 1, SIGINT: 2, SIGQUIT: 3, SIGABRT: 6, SIGKILL: 9, SIGPIPE: 13, SIGALRM: 14, SIGTERM: 15 };
 /** The exit code as a shell gives it: 128 + N when signal N ended the program. */
@@ -30,6 +51,13 @@ export const shieldPrograms = (): void => { shielded = true; };
 
 /** Runs a program to its end. Never throws: 127 when it is not there, 126 when it cannot run. */
 export function run(command: string, args: readonly string[], options: RunOptions = {}): Result {
+  const there = placeOf(options.cwd)?.turn(command, args, options);
+  if (there) {
+    const { input, stderr } = options;
+    const done = run(there.command, there.args, { env: there.env, ...(input === undefined ? {} : { input }), ...(stderr ? { stderr } : {}) });
+    there.after?.(done.code);
+    return done;
+  }
   // Node passes `detached` on for spawnSync too, though only spawn documents it.
   const session = { detached: shielded };
   const r = spawnSync(command, args, {
@@ -94,11 +122,17 @@ export interface StartOptions {
   append?: boolean;
   /** In a session (and process group) of its own: a stop of this process does not reach it. */
   detached?: boolean;
+  container?: ContainerNeeds;
 }
 export interface Started { child: ChildProcess; pid: number | undefined; done: Promise<number> }
 
 /** Starts a program and does not wait: `done` gives its exit code. */
 export function start(command: string, args: readonly string[], options: StartOptions = {}): Started {
+  const there = placeOf(options.cwd)?.turn(command, args, options);
+  if (there) return startHere(there.command, there.args, { ...options, cwd: undefined, env: there.env }, there.after);
+  return startHere(command, args, options);
+}
+function startHere(command: string, args: readonly string[], options: StartOptions, after?: (code: number) => void): Started {
   const open: number[] = [];
   const target = (where: string | undefined, flags: string): 'ignore' | 'inherit' | number => {
     if (where === undefined || where === 'null') return 'ignore';
@@ -117,13 +151,17 @@ export function start(command: string, args: readonly string[], options: StartOp
     child.on('error', (e: NodeJS.ErrnoException) => resolve(e.code === 'ENOENT' ? 127 : 126));
     child.on('exit', (code, signal) => resolve(exitCode(code, signal)));
   });
-  return { child, pid: child.pid, done };
+  return { child, pid: child.pid, done: after ? done.then((code) => { after(code); return code; }) : done };
 }
 
+const LIMITED = path.join(import.meta.dirname, '..', 'limited.cjs');
 /** The command line that runs COMMAND for at most SECONDS, and ends everything it started
  *  (src/limited.cjs, which also describes the status file). */
 export const limitedCommand = (seconds: number | string, statusFile: string, command: readonly string[]): [string, string[]] =>
-  [process.execPath, [path.join(import.meta.dirname, '..', 'limited.cjs'), String(seconds), statusFile, ...command]];
+  [process.execPath, [LIMITED, String(seconds), statusFile, ...command]];
+/** What limitedCommand put before the command, and the command itself. */
+export const splitLimited = (command: string, args: readonly string[]): { limit: string[]; inner: string[] } =>
+  (command === process.execPath && args[0] === LIMITED ? { limit: [command, ...args.slice(0, 3)], inner: args.slice(3) } : { limit: [], inner: [command, ...args] });
 
 /** Ends what limitedCommand started, with its whole process group, and waits until it is gone. */
 export async function stopLimited(started: Started): Promise<void> {

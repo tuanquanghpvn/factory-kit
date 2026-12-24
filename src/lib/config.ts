@@ -1,5 +1,6 @@
 // Settings: the config layers, the repository's shared file and the language presets.
 import path from 'node:path';
+import { distrustWorktrees } from '../container/git.ts';
 import { die, log } from './io.ts';
 import { run } from './proc.ts';
 import { isDir, isFile, readText, realDir } from './files.ts';
@@ -40,6 +41,7 @@ const defaults = {
   ROUTINES_MAX_WEEKLY: 5, ROUTINE_TIMEOUT: 1800,
   MAX_COST_PER_RUN: '', MAX_COST_PER_DAY: '', NOTIFY_WEBHOOK: '',   // empty: no limit, none
   CODE_REVIEW_RUN_CODE: 'allowed', CODE_REVIEW_MAX_LINES: 3000, CODE_REVIEW_CODEX: false, CODE_REVIEW_HOLD: 7200,
+  RUN_IN: 'host', RUN_IMAGE: 'factory-kit', RUN_CPUS: '2', RUN_MEMORY: '8g', NETWORK_ALLOW: '',   // checked by containerProblem
   WORKTREE_ROOT: path.join(process.env['HOME'] || '~', 'factory-worktrees'),
 };
 export type Config = typeof defaults;
@@ -105,10 +107,12 @@ export function loadConfig(): Config {
       config[k] = '';
     }
   }
-  // These two are about trust: what is not understood is never taken for the wider meaning.
+  // These are about trust: what is not understood is never taken for the wider meaning.
   if (config.FACTORY_ACCOUNT && !/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(config.FACTORY_ACCOUNT)) {
     die(`FACTORY_ACCOUNT must be one GitHub login of a user account (not a GitHub App), not '${config.FACTORY_ACCOUNT}'`);
   }
+  if (config.RUN_IN !== 'host' && config.RUN_IN !== 'container') die(`RUN_IN must be host or container, not '${config.RUN_IN}'`);
+  if (config.RUN_IN === 'container') distrustWorktrees();
   if (config.AGENT_ANSWERS !== 'off' && config.AGENT_ANSWERS !== 'sourced') {
     warn(`AGENT_ANSWERS must be off or sourced, not '${config.AGENT_ANSWERS}': using off`);
     config.AGENT_ANSWERS = 'off';

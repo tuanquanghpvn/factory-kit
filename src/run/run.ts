@@ -3,10 +3,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { checkLimited } from '../lib/checks.ts';
+import { closeContainer, containerOf, mustHaveContainer } from '../container/container.ts';
 import { config } from '../lib/config.ts';
 import type { Contract } from '../lib/contracts.ts';
 import type { Goal, Journal, Point } from '../lib/goal.ts';
-import { isDir, isFile, names, now, readText, remove, utc, writeAtomic, writeJson } from '../lib/files.ts';
+import { isDir, isFile, names, now, remove, utc, writeAtomic, writeJson } from '../lib/files.ts';
 import type { Issue } from '../lib/github.ts';
 import type { TestChange } from '../lib/issues.ts';
 import type { Kind } from '../lib/kinds.ts';
@@ -19,6 +20,7 @@ import { superpowers } from '../lib/superpowers.ts';
 import type { Trial } from '../lib/tester.ts';
 import { linesOf, sha256 } from '../lib/text.ts';
 import { tools, type Tools } from '../lib/tools.ts';
+import { readIn } from '../lib/worktree-files.ts';
 
 /** What a run that fails or is stopped has to tidy up:
  *    local    only a fresh local worktree and branch exist: they are removed
@@ -189,7 +191,7 @@ function newRunJson(id: string): RunJson {
       TESTS_ARE_LOAD_BEARING: String(c.TESTS_ARE_LOAD_BEARING), IMPLEMENT_MODEL: c.IMPLEMENT_MODEL, VERIFY_MODEL: c.VERIFY_MODEL,
       IMPLEMENT_PERMISSION_MODE: c.IMPLEMENT_PERMISSION_MODE, IMPLEMENT_EFFORT: c.IMPLEMENT_EFFORT, VERIFY_EFFORT: c.VERIFY_EFFORT, REVIEWERS: c.REVIEWERS,
       REVIEWER_ROUNDS: /^[0-9]+$/.test(c.REVIEWER_ROUNDS) ? Number(c.REVIEWER_ROUNDS) : c.REVIEWER_ROUNDS,
-      REVIEWER_CODEX_EFFORT: c.REVIEWER_CODEX_EFFORT, TESTER: c.TESTER, TESTER_MODEL: c.TESTER_MODEL, TESTER_EFFORT: c.TESTER_EFFORT,
+      REVIEWER_CODEX_EFFORT: c.REVIEWER_CODEX_EFFORT, TESTER: c.TESTER, TESTER_MODEL: c.TESTER_MODEL, TESTER_EFFORT: c.TESTER_EFFORT, RUN_IN: c.RUN_IN,
     },
     superpowers: superpowers(),
     issue: null, title: null, kind: null, phases: [], outcome: null, reason_category: null, reason: null,
@@ -295,7 +297,9 @@ export async function hearSignals(): Promise<void> {
 /** Ends the run here when it was asked to stop. */
 export async function stopPoint(r: Run): Promise<void> {
   await hearSignals();
-  if (r.stop.code && !r.stop.ending) exit(r.stop.code);
+  if (r.stop.ending) return;
+  if (r.stop.code) exit(r.stop.code);
+  mustHaveContainer();
 }
 
 /** Each step is also written to `stage` in the run's folder, so that factory batch status (and the
@@ -324,7 +328,7 @@ export async function checkCommand(r: Run, command: readonly string[], logFile: 
 export const lastLine = (text: string, prefix: string): string => linesOf(text).findLast((l) => l.startsWith(prefix)) ?? '';
 export const tail = (text: string, count: number): string => linesOf(text).slice(-count).join('\n');
 export const head = (text: string, count: number): string => linesOf(text).slice(0, count).join('\n');
-export const textOf = (file: string): string => readText(file) ?? '';
+export const textOf = (file: string): string => readIn(file) ?? '';
 
 /** gates.sh at LEVEL in the worktree: its verdict line. */
 export async function runGates(r: Run, level: string, logFile: string): Promise<string> {
@@ -337,4 +341,7 @@ export const inWorktree = (r: Run, args: readonly string[]): string | null => gi
 export const headOf = (r: Run): string => gitMust(['rev-parse', 'HEAD'], r.worktree);
 /** What is uncommitted, as git status --porcelain says it. */
 export const uncommitted = (r: Run): string => gitMust(['status', '--porcelain'], r.worktree);
-export const removeWorktree = (r: Run): void => { git(['worktree', 'remove', '--force', r.worktree], kit.repo); };
+export function removeWorktree(r: Run): void {
+  if (containerOf(r.worktree)) closeContainer();   // nothing may still write in it
+  git(['worktree', 'remove', '--force', r.worktree], kit.repo);
+}

@@ -1,9 +1,10 @@
 // The repository's app, started for a while (APP_START_CMD): for the tester, and by factory app.
 import net from 'node:net';
 import path from 'node:path';
+import { startAppThere } from '../container/there.ts';
 import { config } from './config.ts';
 import { readText, remove, tempDir } from './files.ts';
-import { capture, limitedCommand, NO_GITHUB, run, sleep, start, stopLimited } from './proc.ts';
+import { capture, limitedCommand, NO_GITHUB, placeOf, run, sleep, start, stopLimited } from './proc.ts';
 
 export interface App {
   port: number;
@@ -58,6 +59,7 @@ function foreignListener(port: number, app: number | undefined): boolean {
  *  the port. When that is a program outside the app's process group, it can have taken the port first: the
  *  app is started again with another port. The second time it counts as the app's own, as a container is. */
 export async function startApp(options: AppOptions): Promise<App> {
+  if (placeOf(options.cwd)) return startAppThere(options);
   const app = await startOnce(options);
   if (app.problem || !app.foreign()) return app;
   await app.stop();

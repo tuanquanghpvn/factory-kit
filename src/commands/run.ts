@@ -40,6 +40,7 @@
 //             5 setup, baseline or preflight failed, 6 handed back to a human,
 //             7 Claude usage limit reached (the watch pauses until it resets),
 //             8 waits for a task it depends on (nothing claimed; it stays ready).
+import { inContainers } from '../container/settings.ts';
 import { allowedAuthors, isFactoryAccount, knowAccounts, signedIn } from '../lib/accounts.ts';
 import { config, configFiles, loadConfig } from '../lib/config.ts';
 import { die, err, Exit, log, out, teeTo, usage } from '../lib/io.ts';
@@ -75,7 +76,7 @@ export default async function factoryRun(args: string[]): Promise<number> {
   loadConfig();
   keepAwake();
   leaveClaudeSession();
-  requireCommands('git', 'gh', 'node', config.CLAUDE_BIN);
+  requireCommands('git', 'gh', 'node', inContainers() ? 'docker' : config.CLAUDE_BIN);
   enterRepo();
   requireSetup();
   ensureDataDirs();
@@ -136,6 +137,7 @@ function introduce(r: Run): void {
   if (sp) log(`superpowers: ${sp.version || 'unknown'} (${sp.id}) at ${sp.skills}`);
   else log(`warning: superpowers not found under ${claudeDir()}: the factory depends on it (claude plugin install ${SUPERPOWERS})`);
   log(`config:${configFiles.join(' ') || ' (defaults only)'}`);
+  if (inContainers()) log(`programs of the repository and agents run in a container (${config.RUN_IMAGE}); this process keeps the GitHub token`);
   log(`spec in PR: ${config.SPEC_IN_PR} | remote claim: ${config.REMOTE_CLAIM} | bug fix review: ${config.BUG_FIX_REVIEW}`);
   const { mcp, bash, env } = r.tools;
   log(`read-only tools: ${mcp.length} MCP tool(s), ${bash.length} CLI prefix(es), env: ${Object.keys(env).sort().join(',') || '-'}`);

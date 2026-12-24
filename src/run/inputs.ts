@@ -4,7 +4,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { allowed } from '../lib/accounts.ts';
 import { config } from '../lib/config.ts';
-import { isFile } from '../lib/files.ts';
 import type { Comment } from '../lib/github.ts';
 import { newJournal } from '../lib/goal.ts';
 import { block } from '../lib/issues.ts';
@@ -12,6 +11,7 @@ import { log } from '../lib/io.ts';
 import { makeSelfIgnoring } from '../lib/kit.ts';
 import { agentAnswersMarkdown, answersMarkdown, answersTestChanges, byAgent, isFactoryComment, issueAnswers, lastHandback } from '../lib/parked.ts';
 import { git, gitMust, gitOk } from '../lib/proc.ts';
+import { isFileIn, moveIn, writeIn } from '../lib/worktree-files.ts';
 import { giveJournal, readJournal } from './journal.ts';
 import { answerCount, headOf, inContext, inRun, isLocked, isResumedBuild, record, sha12, type ReviewItem, type Run } from './run.ts';
 import { testChangeOf } from './task.ts';
@@ -20,7 +20,7 @@ import { testChangeOf } from './task.ts';
 export const contextFile = (name: string): string => `${config.CONTEXT_DIR}/${name}`;
 /** Writes a file for the agents, and a copy for the run's folder. */
 function give(r: Run, name: string, text: string): void {
-  fs.writeFileSync(inContext(r, name), text);
+  writeIn(inContext(r, name), text);
   fs.writeFileSync(inRun(r, name), text);
 }
 const approved = (r: Run, name: 'spec' | 'plan' | 'bug' | 'goal'): string => { const text = block(name, r.body); return text && text + '\n'; };
@@ -37,8 +37,8 @@ export function writeInputs(r: Run): void {
 function writeFeature(r: Run): void {
   const { spec, plan, hash } = r.task;
   if (!config.SPEC_IN_PR) {
-    fs.writeFileSync(inContext(r, 'spec.md'), approved(r, 'spec'));
-    fs.writeFileSync(inContext(r, 'plan.md'), approved(r, 'plan'));
+    writeIn(inContext(r, 'spec.md'), approved(r, 'spec'));
+    writeIn(inContext(r, 'plan.md'), approved(r, 'plan'));
     r.task.spec = contextFile('spec.md');
     r.task.plan = contextFile('plan.md');
     r.notes.spec = `Spec and plan are not committed (SPEC_IN_PR=false); they live in issue #${r.issue}, hash \`${sha12(hash)}\`.`;
@@ -51,27 +51,26 @@ function writeFeature(r: Run): void {
 function commitSpec(r: Run): void {
   const { spec, plan } = r.task;
   for (const [file, text] of [[spec, approved(r, 'spec')], [plan, approved(r, 'plan')]] as const) {
-    fs.mkdirSync(path.join(r.worktree, path.dirname(file)), { recursive: true });
-    fs.writeFileSync(path.join(r.worktree, file), text);
+    writeIn(path.join(r.worktree, file), text);
   }
   gitMust(['add', '--', spec, plan], r.worktree);
   if (!gitOk(['diff', '--cached', '--quiet'], r.worktree)) gitMust(['commit', '-q', '-m', `docs(factory): approved spec and plan for #${r.issue}`], r.worktree);
 }
 
 function writeBug(r: Run): void {
-  fs.writeFileSync(inContext(r, 'bug.md'), approved(r, 'bug'));
+  writeIn(inContext(r, 'bug.md'), approved(r, 'bug'));
   if (r.phase === 'fix' && !isResumedBuild(r)) r.implBase = r.bug.sha;
   if (r.phase !== 'investigate') return;
   if (r.parked) {
     r.implBase = r.bug.investigateBase;   // tests committed before the hand-back still count as new
     // A fresh report is required: the earlier one must not pass for it.
     const report = inContext(r, 'rootcause.md');
-    if (isFile(report)) fs.renameSync(report, inContext(r, 'previous-rootcause.md'));
+    if (isFileIn(report)) moveIn(report, inContext(r, 'previous-rootcause.md'));
   } else r.implBase = r.bug.investigateBase = headOf(r);
 }
 
 function writeGoal(r: Run): void {
-  fs.writeFileSync(inContext(r, 'goal.md'), approved(r, 'goal'));
+  writeIn(inContext(r, 'goal.md'), approved(r, 'goal'));
   if (r.phase === 'review') return;
   if (!isResumedBuild(r)) r.implBase = r.bug.sha || headOf(r);
   if (r.phase === 'measure') return;
@@ -90,11 +89,11 @@ function writeReview(r: Run): void {
     + 'A reviewer is not the spec: an item that contradicts the spec, the bug report or the hard rules is declined with the reason.\n\n'
     + human.items.map(reviewItem).join('\n'));
   if (answerCount(r)) give(r, 'answers.md', answersMarkdown(r.answers) + '\n');
-  if (r.task.kind === 'goal') fs.writeFileSync(inContext(r, 'journal.md'), `# The pull request description, with every attempt\n\n${human.prBody}\n`);
+  if (r.task.kind === 'goal') writeIn(inContext(r, 'journal.md'), `# The pull request description, with every attempt\n\n${human.prBody}\n`);
   if (r.task.kind !== 'bug') return;
   // The investigation state is gone once the PR opened; the PR description has the root cause.
-  fs.writeFileSync(inContext(r, 'rootcause.md'), `# The pull request description, with the root cause report\n\n${human.prBody}\n`);
-  fs.writeFileSync(inContext(r, 'guidance.md'), `No separate guidance: the review comments in ${contextFile('review.md')} are the guidance.\n`
+  writeIn(inContext(r, 'rootcause.md'), `# The pull request description, with the root cause report\n\n${human.prBody}\n`);
+  writeIn(inContext(r, 'guidance.md'), `No separate guidance: the review comments in ${contextFile('review.md')} are the guidance.\n`
     + (answerCount(r) ? `The human also answered questions before the PR opened: ${answersPath(r)}.\n` : ''));
   r.bug.investigateBase = r.implBase;
   r.bug.status = 'approved earlier; see the PR description';

@@ -116,13 +116,13 @@ export function spentLastDay(): number {
 
 /** One tiny `claude -p` call, to learn before claiming an issue that Claude Code starts here at all
  *  (signed in, within limits, not refused as a nested session). OUT gets its answer. The reason in
- *  one line when it does not, else null. */
-export function claudeProblem(out: string): string | null {
+ *  one line when it does not, else null. WORKTREE: of a run in a container, to look in there. */
+export function claudeProblem(out: string, worktree?: string): string | null {
   const args = ['-p', '--output-format', 'json', '--max-turns', '1',
     ...(config.CLAUDE_PREFLIGHT_MODEL ? ['--model', config.CLAUDE_PREFLIGHT_MODEL] : []),
     ...(mcpManaged() ? [] : ['--strict-mcp-config']),   // no server is needed to say OK
     'This is a connectivity check. Reply with exactly: FACTORY_OK'];
-  const r = run(...limitedCommand(120, path.join(tempDir('factory-claude'), 'status'), [config.CLAUDE_BIN, ...args]), { stderr: 'keep' });
+  const r = run(...limitedCommand(120, path.join(tempDir('factory-claude'), 'status'), [config.CLAUDE_BIN, ...args]), { stderr: 'keep', cwd: worktree, container: { signIn: 'claude' } });
   fs.writeFileSync(out, r.stdout);
   fs.writeFileSync(`${out}.err`, r.stderr);
   const answer = parseJson<{ is_error?: boolean; result?: string }>(r.stdout);

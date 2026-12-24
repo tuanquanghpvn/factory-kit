@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { config } from '../lib/config.ts';
-import { isFile, remove, utc } from '../lib/files.ts';
+import { remove, utc } from '../lib/files.ts';
 import { commentOn, setLabel } from '../lib/github.ts';
 import { gain, lockablePath, lockedBy, newJournal, noiseBetween, reaches, showNumber, targetFor, targetText, withoutCovered, type Point } from '../lib/goal.ts';
 import { exit, log } from '../lib/io.ts';
@@ -13,6 +13,7 @@ import { notify } from '../lib/news.ts';
 import { dropParked, saveEnv } from '../lib/parked.ts';
 import { gitMust } from '../lib/proc.ts';
 import { detailsBlock, fence, sanitizeAgentText, scrubSecrets } from '../lib/text.ts';
+import { isFileIn, moveIn, writeIn } from '../lib/worktree-files.ts';
 import { agentTurn, prompt, recordRound, statusOf, stopBuild } from './agent.ts';
 import { changes, checkCommitted, checkGates, checking, fatal, fix, passes, pathsOf, protectedOnes, stopWhenFatal } from './checks.ts';
 import { handBack } from './handback.ts';
@@ -44,7 +45,7 @@ export async function writeMeasurement(r: Run): Promise<never> {
 async function untilAccepted(r: Run): Promise<Point> {
   r.agent.role = 'measurer';
   // A fresh report is required: the earlier one must not pass for it.
-  if (isFile(inContext(r, REPORT))) fs.renameSync(inContext(r, REPORT), inContext(r, `previous-${REPORT}`));
+  if (isFileIn(inContext(r, REPORT))) moveIn(inContext(r, REPORT), inContext(r, `previous-${REPORT}`));
   if (r.parked) giveAnswers(r);
   const files = goalOf(r).files.map((f) => `\`${f}\``).join(', ');
   const values = { TEST_RULE: r.notes.lockedTestRule, GOAL_PATH: contextFile('goal.md'), REPORT_PATH: contextFile(REPORT), MEASURE_FILES: files };
@@ -71,7 +72,7 @@ async function untilAccepted(r: Run): Promise<Point> {
 }
 function previousNote(r: Run): string {
   if (!r.parked) return '';
-  fs.copyFileSync(path.join(parkedDir(r), 'reason.md'), inContext(r, 'handback.md'));
+  writeIn(inContext(r, 'handback.md'), fs.readFileSync(path.join(parkedDir(r), 'reason.md')));
   return `## Earlier work
 
 This branch already holds work on this measurement, handed back to the human on ${r.parked.PARKED_AT}.

@@ -3,10 +3,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { startApp, appEnv, type App } from '../lib/app.ts';
 import { config } from '../lib/config.ts';
-import { names, readText, remove, writeJson } from '../lib/files.ts';
+import { readText, writeJson } from '../lib/files.ts';
 import { keepIgnored } from '../lib/ignored.ts';
 import { log } from '../lib/io.ts';
-import { baseWorktree, dropBaseWorktree, installDeps, kit } from '../lib/kit.ts';
+import { baseFrom, baseWorktree, dropBaseWorktree, installDeps, kit } from '../lib/kit.ts';
 import { overBudget } from '../lib/loop.ts';
 import { agentMcp } from '../lib/mcp.ts';
 import { byAgent } from '../lib/parked.ts';
@@ -14,6 +14,7 @@ import { principlesNote } from '../lib/principles.ts';
 import { git, gitOk, run, shieldPrograms, stopLimited } from '../lib/proc.ts';
 import { allUntried, readTried, TESTER_SKILL, testerRules, trialFeedback, trialLine, trialMarkdown, trialResult, triedUntilItEnded, type Trial, type Tried } from '../lib/tester.ts';
 import { fence } from '../lib/text.ts';
+import { copyOut, emptyDirIn, plainFilesIn, removeIn, writeIn } from '../lib/worktree-files.ts';
 import { launch, prompt, readCall, stopForUsageLimit } from './agent.ts';
 import { answersPath, contextFile } from './inputs.ts';
 import { resetWorktree } from './review.ts';
@@ -65,7 +66,7 @@ export async function tryApp(r: Run): Promise<string> {
   fs.mkdirSync(dir, { recursive: true });
   resetWorktree(r, sha);
   const shots = inContext(r, 'screenshots');
-  const emptyShots = (): void => { remove(shots); fs.mkdirSync(shots, { recursive: true }); };
+  const emptyShots = (): void => emptyDirIn(shots);
   emptyShots();
   // A local database, say: the next try must not start on what this one leaves in it.
   const ignored = keepIgnored(r.worktree, config.CONTEXT_DIR);
@@ -96,7 +97,7 @@ export async function tryApp(r: Run): Promise<string> {
   }
   r.tester.trial = trial;
   writeJson(path.join(dir, 'report.json'), trial);
-  fs.writeFileSync(inContext(r, 'tester.md'), trialMarkdown(trial));
+  writeIn(inContext(r, 'tester.md'), trialMarkdown(trial));
   const result = trialResult(trial);
   log(`  tester: ${trialLine(trial)}${trial.problem ? '; the app does not start' : ''}`);
   const count = (what: Tried['result']): number => trial.tried.filter((t) => t.result === what).length;
@@ -112,10 +113,10 @@ export async function tryApp(r: Run): Promise<string> {
 
 /** Moves the pictures out of the worktree; how many. Only plain files: a link could lead anywhere. */
 function keepScreenshots(from: string, to: string): number {
-  const files = names(from).filter((n) => fs.lstatSync(path.join(from, n)).isFile());
+  const files = plainFilesIn(from);
   if (files.length) fs.mkdirSync(to, { recursive: true });
-  for (const n of files) fs.copyFileSync(path.join(from, n), path.join(to, n));
-  remove(from);
+  for (const n of files) copyOut(path.join(from, n), path.join(to, n));
+  removeIn(from);
   return files.length;
 }
 
@@ -142,7 +143,7 @@ async function useApp(r: Run, dir: string, criteria: string[], trial: Trial, out
       trial.tried = triedUntilItEnded(tried, code);
     } finally {
       await app.stop();
-      try { fs.copyFileSync(printed, path.join(dir, `app${again ? '-again' : ''}.log`)); } catch { /* it was never there */ }
+      copyOut(printed, path.join(dir, `app${again ? '-again' : ''}.log`));
     }
     if (again || overBudget(config.MAX_COST_PER_RUN, r.json.claude.cost_usd) || !clean()) return;
     log('  no pass counts then: starting the app again, for a fresh session');
@@ -166,7 +167,7 @@ async function startsOnBase(r: Run, dir: string): Promise<boolean> {
   const base = baseWorktree(r.worktree);
   let starts = false;
   try {
-    if (run('git', ['worktree', 'add', '-q', '--detach', base, r.baseSha], { cwd: kit.repo }).code === 0
+    if (run('git', ['worktree', 'add', '-q', '--detach', base, r.baseSha], { cwd: baseFrom(r.worktree) }).code === 0
       && (await installDeps(base, path.join(dir, 'base-setup.log'), config.SETUP_CMD)).ok) {
       await stopPoint(r);
       const app = await start(r, base, path.join(dir, 'base-app.log'));
@@ -191,7 +192,7 @@ async function askTester(r: Run, dir: string, criteria: string[], app: App | nul
   const none = (reason: string): { tried: Tried[]; answered: boolean } => ({ tried: allUntried(criteria, reason), answered: false });
   let tried: Tried[] | null = null;
   // The approved version of the skill, whatever the worktree has.
-  fs.writeFileSync(inContext(r, 'verify-skill.md'), git(['show', `${r.baseSha}:${TESTER_SKILL}/SKILL.md`], r.worktree) ?? '');
+  writeIn(inContext(r, 'verify-skill.md'), git(['show', `${r.baseSha}:${TESTER_SKILL}/SKILL.md`], r.worktree) ?? '');
   const file = prompt(r, 'try-app.md', `tester-${number}.prompt.md`, {
     APPROVED: r.task.kind === 'bug' ? `the bug report \`${contextFile('bug.md')}\`: its expected behavior defines what is right`
       : r.task.kind === 'goal' ? `the goal \`${contextFile('goal.md')}\`` : `the spec \`${r.task.spec}\``,

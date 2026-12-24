@@ -30,7 +30,7 @@ const changes: [name: string, change: (dir: string, other: string) => void][] = 
 for (const [name, change] of changes) {
   test(`put back after ${name}`, () => {
     const [dir, other] = [place(), outside()];
-    const approved = takeApproved(dir, ['a/bench'])!;
+    const approved = takeApproved(dir, ['a/bench'], 'HEAD')!;
     change(dir, other);
     assert.equal(putBack(dir, approved), true);
     assert.deepEqual(fs.readdirSync(path.join(dir, 'a/bench')).sort(), ['data', 'run.sh']);
@@ -42,7 +42,7 @@ for (const [name, change] of changes) {
     assert.equal(fs.readFileSync(path.join(other, 'run.sh'), 'utf8'), 'theirs');
   });
 }
-test('what is not there cannot be approved', () => assert.equal(takeApproved(place(), ['a/none']), null));
+test('what is not there cannot be approved', () => assert.equal(takeApproved(place(), ['a/none'], 'HEAD'), null));
 
 test('a process in a session of its own is found by its environment, and no other one', async () => {
   const start = (value: string) => spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { detached: true, stdio: 'ignore', env: { ...process.env, FACTORY_TEST_MARK: value } });

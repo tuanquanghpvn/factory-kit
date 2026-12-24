@@ -10,9 +10,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { die, log } from './io.ts';
-import { git, gitOk } from './proc.ts';
+import { git, gitOk, placeOf } from './proc.ts';
 import { runLong } from './stop.ts';
-import { isDir, isFile, readJson, readText, realDir, remove, writeAtomic } from './files.ts';
+import { isFile, readJson, readText, realDir, writeAtomic } from './files.ts';
+import { isDirIn, isFileIn, removeIn, writeIn } from './worktree-files.ts';
 
 export const LABEL = {
   ready: 'factory:ready-to-implement',
@@ -177,9 +178,8 @@ export function ensureDataDirs(): void {
 
 /** A .gitignore of "*" inside DIR hides it from git without touching any tracked file. */
 export function makeSelfIgnoring(dir: string): void {
-  fs.mkdirSync(dir, { recursive: true });
   const f = path.join(dir, '.gitignore');
-  if (!isFile(f)) fs.writeFileSync(f, '# created by the local factory: everything here stays out of git\n*\n');
+  if (!isFileIn(f)) writeIn(f, '# created by the local factory: everything here stays out of git\n*\n');
 }
 
 export const defaultBaseBranch = (): string =>
@@ -187,7 +187,7 @@ export const defaultBaseBranch = (): string =>
 
 /** Installs a worktree's dependencies (SETUP_CMD, else from the lockfile); its output goes to LOG. */
 export async function installDeps(worktree: string, logFile: string, setup: string, env: Record<string, string> = {}): Promise<{ command: string; ok: boolean }> {
-  const has = (f: string): boolean => isFile(path.join(worktree, f));
+  const has = (f: string): boolean => isFileIn(path.join(worktree, f));
   const command = setup
     || (has('pnpm-lock.yaml') ? 'pnpm install --frozen-lockfile'
       : has('yarn.lock') ? 'yarn install --immutable || yarn install --frozen-lockfile'
@@ -201,7 +201,10 @@ export async function installDeps(worktree: string, logFile: string, setup: stri
 export const baseWorktree = (worktree: string): string => `${worktree}-base`;
 export function dropBaseWorktree(worktree: string): void {
   const base = baseWorktree(worktree);
-  git(['worktree', 'remove', '--force', base], kit.repo);
-  if (isDir(base)) { remove(base); git(['worktree', 'prune'], kit.repo); }
+  const from = baseFrom(worktree);
+  git(['worktree', 'remove', '--force', base], from);
+  if (isDirIn(base)) { removeIn(base); git(['worktree', 'prune'], from); }
 }
+/** The repository that it belongs to: that of the container when the run works in one. */
+export const baseFrom = (worktree: string): string => (placeOf(worktree) ? worktree : kit.repo);
 export const branchExists = (branch: string): boolean => gitOk(['show-ref', '--verify', '--quiet', `refs/heads/${branch}`]);

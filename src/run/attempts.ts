@@ -10,6 +10,7 @@ import { issueAnswers } from '../lib/parked.ts';
 import { git, gitMust, gitOk } from '../lib/proc.ts';
 import { addNotes } from '../lib/reviewers.ts';
 import { inertLine, linesOf, plural, scrubSecrets } from '../lib/text.ts';
+import { isFileIn, removeIn, writeIn } from '../lib/worktree-files.ts';
 import { agentTurn, checkBudget, prompt, statusOf, stopBuild } from './agent.ts';
 import type { Build } from './build.ts';
 import { checkBuild, fix, isFatal, passes, stopWhenFatal } from './checks.ts';
@@ -83,7 +84,7 @@ function notMeasurable(r: Run, p: Problem): never {
 /** The run before stopped for a reason that asks nothing of an agent, and nobody wrote anything since. */
 function onlyInterrupted(r: Run): boolean {
   const p = r.parked;
-  return p !== null && ['budget_exceeded', 'usage_limit', 'stopped_by_user', 'runner_crashed', 'claude_call_failed'].includes(p.PARKED_REASON)
+  return p !== null && ['budget_exceeded', 'usage_limit', 'stopped_by_user', 'runner_crashed', 'container_lost', 'claude_call_failed'].includes(p.PARKED_REASON)
     && !issueAnswers(r.source, p.PARKED_RUN, p.PARKED_AT).some((s) => s.kind === 'answer');
 }
 
@@ -92,7 +93,7 @@ function onlyInterrupted(r: Run): boolean {
 function discardInterrupted(r: Run): void {
   const at = standingAt(r);
   if (headOf(r) === at && !uncommitted(r)) return;
-  fs.writeFileSync(inContext(r, 'interrupted.patch'), changeSince(r, at));
+  writeIn(inContext(r, 'interrupted.patch'), changeSince(r, at));
   resetWorktree(r, at);
   log(`  an attempt was interrupted before it was judged: taken back, and kept in ${contextFile('interrupted.patch')}`);
 }
@@ -141,12 +142,12 @@ async function attempt(r: Run, b: Build, j: Journal): Promise<void> {
   r.goal.trying = n;
   r.agent.session = '';   // a fresh one: the journal tells it what it has to know
   const values = { ...b.values, ATTEMPT: n, STANDS: showNumber(j.now!.median), TARGET: showNumber(j.target!), STANDS_AT: base,
-    INTERRUPTED_NOTE: fs.existsSync(inContext(r, 'interrupted.patch')) ? `An attempt was interrupted before it was judged. Its change, taken back since, is in \`${contextFile('interrupted.patch')}\`: use it when it is a good idea.` : '' };
+    INTERRUPTED_NOTE: isFileIn(inContext(r, 'interrupted.patch')) ? `An attempt was interrupted before it was judged. Its change, taken back since, is in \`${contextFile('interrupted.patch')}\`: use it when it is a good idea.` : '' };
   const call = await agentTurn(r, 'implementer', prompt(r, 'goal-attempt.md', `attempt-${n}.prompt.md`, values), inRun(r, `attempt-${n}.json`));
   const line = lastLine(call.result, 'FACTORY_IMPLEMENT:');
   log(`  ${line || 'no FACTORY_IMPLEMENT line'}`);
   if (line.includes('status=blocked')) stopBuild(r, call, line);
-  fs.rmSync(inContext(r, 'interrupted.patch'), { force: true });
+  removeIn(inContext(r, 'interrupted.patch'));
   const summary = r.agent.summary;
   const what = said(call.result, 'FACTORY_ATTEMPT:', 120) || 'the agent did not say';
   j.next = said(call.result, 'FACTORY_NEXT:', 400) || j.next;

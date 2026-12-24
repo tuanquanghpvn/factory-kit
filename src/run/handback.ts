@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { allowed, writesForFactory } from '../lib/accounts.ts';
 import type { Distrust } from '../lib/approval.ts';
+import { inContainers } from '../container/settings.ts';
 import { config, readEnv } from '../lib/config.ts';
 import { isFile, parseJson, readText, remove, utc, writeAtomic } from '../lib/files.ts';
 import { commentOn, setLabel, type Comment } from '../lib/github.ts';
@@ -13,6 +14,7 @@ import { notify } from '../lib/news.ts';
 import { dropParked, questionRegion, saveEnv, savedStateOf, worktreePrint } from '../lib/parked.ts';
 import { git } from '../lib/proc.ts';
 import { detailsBlock, linesOf, sanitizeAgentText, scrubSecrets, trimBlankLines } from '../lib/text.ts';
+import { removeIn } from '../lib/worktree-files.ts';
 import { allMissing } from './missing.ts';
 import { dropRound, rememberAsked, sayStopped, stewardHandback } from './steward.ts';
 import { bugDir, inContext, inRun, inWorktree, outcome, parkedDir, record, textOf, type Run } from './run.ts';
@@ -31,7 +33,7 @@ export function handbackQuestion(category: string, issue: number | string = 'N')
     return `Correct what fails. When that is a change on the base branch, release the issue after it (\`${fcmd('release')} ${issue} --to ready\`): the saved work stays on the state it began with, so the label alone would measure the same again. When it is on this machine, put the label back.`;
   }
   if (category === 'auto_mode_stopped') return 'Say how to go on without the refused action, or put the label back to try again.';
-  return ['budget_exceeded', 'stopped_by_user', 'runner_crashed', 'usage_limit', 'claude_call_failed'].includes(category)
+  return ['budget_exceeded', 'stopped_by_user', 'runner_crashed', 'container_lost', 'usage_limit', 'claude_call_failed'].includes(category)
     ? 'Nothing to decide: put the label back to continue.'
     : 'Give guidance on how to go on, or put the label back to continue.';
 }
@@ -166,7 +168,8 @@ export function saveParked(r: Run, category: string): boolean {
   const dir = parkedDir(r);
   const saved = saveHandback(r, path.join(dir, 'state.env'), r.phase, category, {
     // After a turn that auto mode ended, a new session: the old one would go on from its refusals.
-    PARKED_SESSION: category === 'auto_mode_stopped' ? '' : parkedSession(r), SAVED_BASE: r.base, SAVED_BASE_SHA: r.baseSha, SAVED_IMPL_BASE: r.implBase, SAVED_TRUNK: r.trunk,
+    // And that of a container ended with it.
+    PARKED_SESSION: category === 'auto_mode_stopped' || inContainers() ? '' : parkedSession(r), SAVED_BASE: r.base, SAVED_BASE_SHA: r.baseSha, SAVED_IMPL_BASE: r.implBase, SAVED_TRUNK: r.trunk,
     SAVED_STACKED_ON: r.stackedOn, SAVED_STACKED_PR: r.stackedPr, SAVED_HASH: r.task.hash, SAVED_SPEC_IN_PR: String(config.SPEC_IN_PR),
     SAVED_ROOTCAUSE_STATUS: r.bug.status, SAVED_HANDED_BACK_AT: r.handedBackAt, SAVED_REVIEWED_SHA: r.reviewers.sha,
   });
@@ -182,7 +185,7 @@ export function saveParked(r: Run, category: string): boolean {
 export function removeProbes(r: Run): void {
   for (const f of (git(['ls-files', '-z', '--others', '--exclude-standard'], r.worktree) ?? '').split('\0')) {
     if (!/\.factory-probe\./.test(path.basename(f))) continue;
-    remove(path.join(r.worktree, f));
+    removeIn(path.join(r.worktree, f));
     log(`  removed probe file ${f}`);
   }
 }

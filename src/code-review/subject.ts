@@ -1,6 +1,7 @@
 // What is reviewed: the pull request, its diff and its approved spec; and where the reviewer works.
 import fs from 'node:fs';
 import path from 'node:path';
+import { inContainers } from '../container/settings.ts';
 import { allowed, isFactoryAccount } from '../lib/accounts.ts';
 import { distrusted } from '../lib/approval.ts';
 import { config } from '../lib/config.ts';
@@ -38,6 +39,8 @@ export function readSubject(id: string, pr: string): Subject {
   const author = p.author?.login ?? 'ghost';   // as GitHub names an account that is gone
   const repo = repoName();
   const readOnly = config.CODE_REVIEW_RUN_CODE === 'never' ? 'CODE_REVIEW_RUN_CODE=never'
+    // It has no container: so nothing of the PR runs here.
+    : inContainers() ? 'RUN_IN=container'
     : p.isCrossRepository ? 'the PR comes from a fork'
       // What the factory's own account opened from a branch of the factory was built and tested here.
       : allowed(author) || (isFactoryAccount(author) && isFactoryBranch(p.headRefName)) ? '' : `@${author} is not in ALLOWED_AUTHORS`;

@@ -6,6 +6,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { printThere } from '../container/there.ts';
 import { allowed, writesForFactory } from './accounts.ts';
 import { parseAgentAnswer, type Source } from './agent-answers.ts';
 import { allGone, groupOf, stillRuns, whoIn, writePid } from './alive.ts';
@@ -16,7 +17,7 @@ import { parseTestChanges, validTestChangePath, type TestChange } from './issues
 import { log } from './io.ts';
 import { branchOf, folderOf, kindOfPhase, type Kind } from './kinds.ts';
 import { fcmd, inData, kit, LABEL, MEASUREMENT_MARK, PARK_MARK, REFUSED_MARK, ROOTCAUSE_MARK, worktreeFor } from './kit.ts';
-import { git, run } from './proc.ts';
+import { git, placeOf, run } from './proc.ts';
 import { chomp, cleanControls, linesOf, sha256 } from './text.ts';
 
 export const saveEnv = (file: string, values: Record<string, string | number>): void => writeAtomic(file, envText(values));
@@ -171,6 +172,8 @@ export function questionWatch(): (seen: readonly string[], atOnce?: boolean) => 
  *  keep it apart from the user's git config and object count. It decides whether work may be resumed:
  *  null when anything cannot be read. */
 export function worktreePrint(dir: string): string | null {
+  const there = placeOf(dir);
+  if (there) return printThere(there, dir);
   const diff = path.join(fs.mkdtempSync(path.join(process.env['TMPDIR'] || os.tmpdir(), 'factory-print.')), 'diff');
   try {
     if (run('git', ['diff', '--binary', '--full-index', '--no-color', '--no-ext-diff', '--no-textconv', `--output=${diff}`, 'HEAD'], { cwd: dir }).code !== 0) return null;

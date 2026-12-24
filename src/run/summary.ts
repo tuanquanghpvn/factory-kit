@@ -2,10 +2,10 @@
 // main changes, what is out of scope, what to check, and how it was checked. Written by the verifier (a
 // session that did not write the change); built from the diff when it gave no usable summary.
 import path from 'node:path';
-import { readText } from '../lib/files.ts';
 import { findingsAsked } from '../lib/reviewers.ts';
 import { trialLine } from '../lib/tester.ts';
 import { bullets, linesOf, PR_REGION, summarySection, summaryTitle } from '../lib/text.ts';
+import { readIn } from '../lib/worktree-files.ts';
 import type { Build } from './build.ts';
 import { measureLine } from './journal.ts';
 import { inRun, inWorktree, textOf, type Run } from './run.ts';
@@ -57,7 +57,7 @@ function fromDiff(r: Run, b: Build, note: string): Summary {
 function outOfScope({ task, worktree }: Run): string {
   const nonGoals = bullets((task.contract?.content.non_goals ?? []).map((g) => `- ${g}`).join('\n'), 8, 'the task contract below');
   if (nonGoals || task.kind !== 'feature') return nonGoals;
-  const spec = readText(path.join(worktree, task.spec)) ?? '';
+  const spec = readIn(path.join(worktree, task.spec)) ?? '';
   const from = (name: string): string => bullets(summarySection(name, spec), 5, `\`${task.spec}\``);
   return from('Non-goals') || from('Out of scope');
 }

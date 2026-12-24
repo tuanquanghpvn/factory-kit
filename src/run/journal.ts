@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { readJson, writeJson } from '../lib/files.ts';
 import { attemptsTable, compare, costOf, endText, reaches, resultRegion, showChange, showNumber, targetText, type Goal, type Journal, type Point } from '../lib/goal.ts';
+import { writeIn } from '../lib/worktree-files.ts';
 import { bugDir, inContext, record, type Run } from './run.ts';
 
 const journalFile = (r: Run): string => path.join(bugDir(r), 'journal.json');
@@ -45,7 +46,7 @@ const baselineOf = (j: Journal): string | null => (j.baseline ? `${showNumber(j.
 export function giveJournal(r: Run): void {
   const [goal, j] = [goalOf(r), journalOf(r)];
   const table = attemptsTable(goal, j.attempts);
-  fs.writeFileSync(inContext(r, 'journal.md'), `# The attempts so far\n\n${standing(goal, baselineOf(j), j.now, j.target)}\n\n${table || 'None yet.'}\n`);
+  writeIn(inContext(r, 'journal.md'), `# The attempts so far\n\n${standing(goal, baselineOf(j), j.now, j.target)}\n\n${table || 'None yet.'}\n`);
 }
 /** For the pull request: the numbers, from one pair of measurements, and every attempt. */
 export function goalSection(r: Run): string {

@@ -1,4 +1,5 @@
 // What must hold before anything is claimed: working tools, valid settings of the reviewers and the tester, Claude Code starts.
+import { containerProblem, inContainers } from '../container/settings.ts';
 import { config } from '../lib/config.ts';
 import { repoVisibility } from '../lib/github.ts';
 import { log } from '../lib/io.ts';
@@ -9,6 +10,7 @@ import { runPreflight, toolsConfigured } from '../lib/tools.ts';
 import { endWith, inRun, stopPoint, show, tail, type Run } from './run.ts';
 
 export async function preflight(r: Run): Promise<void> {
+  if (inContainers()) checkEngine(r);
   if (!r.finishOnly) {
     checkTools(r);
     // Reviewers read the change of a feature or a fix; a review round and a run that only finishes have
@@ -32,8 +34,17 @@ export async function preflight(r: Run): Promise<void> {
     log(`dry run: issue is valid; next phase would be '${r.phase}'; nothing claimed or changed`);
     endWith(r, 0, 'dry_run', 'none', r.phase);
   }
-  if (!r.finishOnly) checkClaude(r);
+  // In a container it is asked there (enterContainer), as soon as there is one.
+  if (!r.finishOnly && !inContainers()) checkClaude(r);
   await stopPoint(r);
+}
+
+function checkEngine(r: Run): void {
+  const problem = containerProblem();
+  if (!problem) return;
+  log(`no run in a container (RUN_IN=container): ${problem}`);
+  log('nothing was claimed. Correct that, then rerun.');
+  endWith(r, 5, 'preflight_failed', 'container', problem);
 }
 
 /** Read-only tools: never on a public repository unless you said so, and only with working credentials
