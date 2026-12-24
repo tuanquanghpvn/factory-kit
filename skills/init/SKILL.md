@@ -3,7 +3,7 @@ name: init
 description: Sets this repository up for the factory on this machine - tools, registration, labels, the team's shared config, green gates, principles documents, read-only access to Sentry, logs or metrics, and Codex as a reviewer. Safe to run again. Use when the human types /factory:init, when a factory command says the repository is not set up, when the gates are MISCONFIGURED, or when the human wants the factory to read Sentry, logs or metrics, or wants to write down product, design or security principles.
 argument-hint: "[tools | principles]"
 disable-model-invocation: true
-allowed-tools: Bash(factory-status *) Bash(factory-init *) Bash(factory-gates *) Bash(factory-plan *) Bash(factory-tools show *) Bash(factory-tools check *) Bash(command -v *) Bash(claude --version) Bash(gh auth status) Bash(gh repo view *) Bash(gh pr list *) Bash(gh pr view *) Bash(git --version) Bash(git status *) Bash(git diff *) Bash(git check-ignore *) Bash(node --version) Bash(uname *) Read Glob Grep Edit
+allowed-tools: Bash(factory-status *) Bash(factory-init *) Bash(factory-gates *) Bash(factory-plan *) Bash(factory-tools show *) Bash(factory-tools check *) Bash(factory-routines list *) Bash(command -v *) Bash(claude --version) Bash(gh auth status) Bash(gh repo view *) Bash(gh pr list *) Bash(gh pr view *) Bash(git --version) Bash(git status *) Bash(git diff *) Bash(git check-ignore *) Bash(node --version) Bash(uname *) Read Glob Grep Edit
 ---
 
 # Factory: init
@@ -103,7 +103,12 @@ straight to it:
    `factory-status --paths` shows it. If Codex is not signed in, the human runs
    `codex login`; until then the runs go on without it, and the PRs say so.
 
-10. **This machine, the first time only.**
+10. **Routines (optional).** `factory-routines list --json`. When none is on, say in two lines what they are:
+    the factory looks for work on a schedule and proposes it as issues that wait for the human. Name at
+    most three whose `state` is `fits` and that suit this repository, and one that only needs something
+    small. Turn none on here: say `/factory:routines on NAME`, which previews it first.
+
+11. **This machine, the first time only.**
     - **Terminal command:** `factory-init` copied `factory` to the hub's `bin/` and printed
       the line to add to the shell profile when it is not on `PATH`. Show that line; do not
       edit the profile yourself.
@@ -112,7 +117,7 @@ straight to it:
     - **macOS** (`uname -s` is `Darwin`): offer to keep the worktrees out of Time Machine
       and Spotlight with `factory-init --exclude-from-backup`. Run it only on a yes.
 
-11. **Check.** `factory-status --check` must pass. Summarize in a few lines: repository,
+12. **Check.** `factory-status --check` must pass. Summarize in a few lines: repository,
     data folder, the team's files (in the repository, written now, or not used), gates,
     principles documents, tools, reviewers, and the next step: `/factory:new` to create work;
     on the machine that builds, `/factory:run N` for one issue or `/factory:loop start` to let

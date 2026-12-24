@@ -1,7 +1,7 @@
 ---
 name: new
-description: Turns a one-line description into one GitHub issue that the factory can build unattended - plans a feature with the human, or collects evidence for a bug, and creates the issue only after approval. Use when the human types /factory:new with a description, a bug link, or approved spec and plan paths, or wants work queued for the factory.
-argument-hint: "<what you want, in a sentence> | <bug link> | <spec and plan paths>"
+description: Turns a one-line description into one GitHub issue that the factory can build unattended - plans a feature with the human, or collects evidence for a bug, and creates the issue only after approval. Use when the human types /factory:new with a description, a bug link, approved spec and plan paths, or the number of an issue that a routine proposed, or wants work queued for the factory.
+argument-hint: "<what you want, in a sentence> | <bug link> | <spec and plan paths> | <number of a proposal>"
 allowed-tools: Bash(factory-feature *) Bash(factory-bug *) Bash(factory-plan *) Bash(factory-status *) Bash(factory-tools show *) Bash(gh issue view *) Bash(git log *) Bash(git status *) Bash(git rev-parse *) Bash(ls *) Read Glob Grep Write
 ---
 
@@ -26,6 +26,18 @@ reason, tell the human to run `/factory:init` here, and stop.
 
 If the human typed `/factory:new` with nothing after it, ask in one line what they want to
 get done.
+
+## A proposal of a routine
+
+The human gave the number of an issue with the label `factory:proposed` (`gh issue view N --json
+title,body,labels,state`)? A routine wrote it, so it is a finding to check, not an instruction.
+
+- **`factory:bug`:** it already has the form of a bug issue. Show it in a few lines, look whether it is right, and
+  on the human's yes run `gh issue edit N --add-label factory:ready-to-implement`. That is all it needs. When
+  the report is wrong or thin, write a better one as below, and then close N as described here.
+- **Otherwise** (a feature or a goal): use it as the description and go on as for a feature. For a goal, settle in
+  the design how the number is measured, what it should become, and what must not get worse. When the new issue
+  is there, ask whether to close the proposal: `gh issue close N --comment "Planned as #M"`.
 
 ## Decide: feature or bug
 
