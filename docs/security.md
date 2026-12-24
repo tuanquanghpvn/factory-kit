@@ -191,9 +191,23 @@ keeps the first rule, and is weaker on the other two. Know what you take on:
 The loop runs work without anyone at the machine, so it adds nothing that a run does not
 already allow: the same `ALLOWED_AUTHORS` checks on issues, labels and approvals, the same
 back-pressure, and limits of its own (`WATCH_MAX_ACTIVE`, `MAX_COST_PER_DAY`, a pause at a
-Claude usage limit). It runs only in a session or terminal that you keep open, as your
-user; `factory loop stop` stops it, `factory loop stop --all` (or
+Claude usage limit). It runs only in a session or terminal that you keep open, or in the service or
+[container](#in-a-container) that you set up, as its user; `factory loop stop` stops it, `factory loop stop --all` (or
 `factory stop`) stops and pauses it everywhere on the machine.
+
+### In a container
+
+[The container](linux-docker.md#in-a-container) adds a border that the tool rules are not: an agent
+reaches the container and its four volumes, not your home folder, your keychain or the Docker socket.
+It runs without root and cannot gain rights. The border has gaps to know:
+
+- **The tokens are inside.** They come at run time and are not in the image, but every process in the
+  container can read `GH_TOKEN` and Claude's token, agents included. Use a fine-grained token for only
+  the repositories that it builds, and protect their main branch.
+- **The network is open,** so what an agent can read it could also send.
+- **All repositories share the container.** An agent of one can read the checkout of another. For
+  repositories that must not see each other, start a second project (`docker compose -p other ...`) with
+  tokens of its own.
 
 ## What leaves your machine
 

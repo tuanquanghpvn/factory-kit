@@ -1,6 +1,9 @@
 # Dependencies of the documentation checks (tests/docs), installed in CI.
 node_modules/
 
+# The tokens of the container (docker/factory.env.example).
+docker/factory.env
+
 # Design notes and plans written while working with superpowers, and its scratch folder: local only.
 docs/superpowers/
 .superpowers/

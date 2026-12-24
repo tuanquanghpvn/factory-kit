@@ -1,0 +1,29 @@
+# The factory in a container that works by itself. How to set it up: docs/linux-docker.md
+#   docker compose -f docker/compose.yaml up -d --build
+name: factory
+services:
+  factory:
+    image: ${FACTORY_IMAGE:-factory-kit}
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    # The tokens, and who commits. Read at run time, never part of the image.
+    env_file:
+      - path: factory.env
+        required: false
+    restart: unless-stopped
+    # Time to hand back what runs. A shorter one kills it.
+    stop_grace_period: 2m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # Neither your home folder nor the Docker socket: an agent runs code in here.
+    volumes:
+      - repos:/data/repos            # the checkouts
+      - worktrees:/data/worktrees    # one for each issue
+      - hub:/data/hub                # settings, runs, history
+      - claude:/data/claude          # Claude Code's sign-in, sessions and settings
+volumes:
+  repos:
+  worktrees:
+  hub:
+  claude:
