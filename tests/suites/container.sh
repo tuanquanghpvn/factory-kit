@@ -15,6 +15,8 @@ echo "$*" >> "$DOCKER_LOG"
 case "$1 ${2:-}" in
   "version "*) [ -n "${D_VERSION-29.0.0}" ] || { echo "Cannot connect to the Docker daemon" >&2; exit 1; }; echo "${D_VERSION-29.0.0} linux" ;;
   "image inspect") exit "${D_IMAGE:-0}" ;;
+  # D_GOING : a container that is being removed is still listed that many times.
+  "ps -aq") case "$*" in *name=*) n="$(cat "$DOCKER_LOG.going" 2>/dev/null || echo 0)"; [ "$n" -ge "${D_GOING:-0}" ] || { echo $((n + 1)) > "$DOCKER_LOG.going"; echo abc; } ;; esac ;;
   "run "*) printf '%s\n' "${D_TOOLS:-node ok}" ;;
   *) echo "no engine" >&2; exit 1 ;;
 esac
@@ -44,6 +46,8 @@ world RUN_IN=container; D_TOOLS="$(printf 'missing claude\nnode ok')" run good 1
 world RUN_IN=container NETWORK_ALLOW=10.0.0.1; run good 1; check "a setting that cannot be used" 'unclaimed && grep -q "NETWORK_ALLOW: .10.0.0.1." <<<"$OUT"'
 world RUN_IN=container; run good 1
 check "the engine makes no container: nothing claimed, no worktree or branch left" 'unclaimed && grep -q "made no network" <<<"$OUT" && [ -z "$(ls "$WTD")" ] && ! git show-ref -q refs/heads/factory/feat-1'
+world RUN_IN=container; D_GOING=3 run good 1
+check "its network goes only when the engine has removed the containers, which can take a moment" 'unclaimed && [ "$(grep -c "^ps -aq --filter name=" "$DOCKER_LOG")" = 4 ] && tail -n 1 "$DOCKER_LOG" | grep -q "^network rm fkrun-"'
 check "no agent has worked on this side instead" '[ ! -e "$FAKE_CLAUDE_DIR/implementer.count" ] && [ ! -e "$FAKE_CLAUDE_DIR/check.log" ]'
 world RUN_IN=container; OUT="$(D_VERSION="" "${B}factory-batch" start --all 2>&1)"; RC=$?
 check "a batch says so at once" '[ "$RC" -ne 0 ] && grep -q "does not answer" <<<"$OUT"'

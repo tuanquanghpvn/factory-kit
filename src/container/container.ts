@@ -15,7 +15,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { config, envText } from '../lib/config.ts';
 import { names, readText, remove, tempDir } from '../lib/files.ts';
-import { log } from '../lib/io.ts';
+import { log, sleepSync } from '../lib/io.ts';
 import { inKit, kit } from '../lib/kit.ts';
 import { exitCode, run, sleep, splitLimited, workElsewhere, type Elsewhere, type StartOptions, type Turned } from '../lib/proc.ts';
 import { superpowers } from '../lib/superpowers.ts';
@@ -320,7 +320,13 @@ function discard(b: Box): void {
   for (const child of b.children) child.stdin?.destroy();
   b.children = [];
   b.lost = false;
-  docker(['rm', '-f', b.name, `${b.name}-proxy`]);
+  // Both also remove themselves when they end (--rm). Then the engine only says that this is under way, and the network is
+  // still in use. The name of the first is part of the other's.
+  for (let i = 0; i < 100; i++) {
+    docker(['rm', '-f', b.name, `${b.name}-proxy`]);
+    if (!docker(['ps', '-aq', '--filter', `name=${b.name}`]).stdout.trim()) break;
+    sleepSync(100);
+  }
   docker(['network', 'rm', b.name]);
 }
 /** Brings the last commits and removes everything of it. Never fails. */
