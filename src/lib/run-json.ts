@@ -27,6 +27,7 @@ export interface Round {
 export interface RunTrial {
   round: number; sha: string; result: TrialResult; app: boolean;   // app: with APP_START_CMD
   pass: number; fail: number; could_not_check: number; screenshots: number; seconds: number;
+  pictures?: { after: number; before: number };   // of the screenshots, those that show what people see now
   reason: string | null;         // why something could not be checked
 }
 export interface RunFinding {
@@ -60,6 +61,7 @@ export interface RunJson {
   resumed?: { run: string; reason: string; answers: number; by_agent?: number };   // by_agent: of these, by the agent in the conversation
   reviewers?: Pass[]; findings?: RunFinding[];
   tester?: RunTrial[];
+  pictures_ref?: string;     // where the pictures of the pull request are on origin (PR_PICTURES)
   tests_changed?: { change: string; path: string; reason: string }[];
   head_sha?: string; rounds_to_accept?: number | null; diff?: string;
   exit_code?: number; ended_at?: string; duration_s?: number;

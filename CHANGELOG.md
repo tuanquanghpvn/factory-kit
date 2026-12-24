@@ -8,6 +8,13 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 
 ### Added
 
+- **Pictures only where they help** ([pictures](docs/configuration.md#pictures)). A pull request that alters a flow or a structure shows it before
+  and after, from the verifier. A goal with at least 3 measured attempts gets a chart above their table. The tester names the
+  pictures that show what people see now, and with `BEFORE_PICTURES=true` takes the same ones of the app before the change. They
+  stay on your machine, unless you set `PR_PICTURES=true` in the hub and the repository is private. An override of
+  `prompts/verify-*.md` or `prompts/try-app.md` needs the new part to get them; without it nothing changes.
+- **"Explain PR 57"**, or `/factory:explain 57`: one page about a pull request that stays on your machine
+  ([running](docs/running.md#a-page-that-explains-a-pull-request)). `factory explain` is the command behind it.
 - **Projects:** `/factory:new` also takes only an idea, or a whole system, with or without a repository. You approve one
   document with the product, the architecture and milestones, and then the issues of each milestone once the one before is
   merged. The desk asks whether to go on or to change the plan, and says when reality differs from it. Everything is read from

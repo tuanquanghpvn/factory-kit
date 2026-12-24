@@ -3,6 +3,8 @@
 // session that did not write the change); built from the diff when it gave no usable summary.
 import path from 'node:path';
 import { readText } from '../lib/files.ts';
+import { log } from '../lib/io.ts';
+import { flowDiagram } from '../lib/mermaid.ts';
 import { findingsAsked } from '../lib/reviewers.ts';
 import { trialLine } from '../lib/tester.ts';
 import { bullets, linesOf, PR_REGION, summarySection, summaryTitle } from '../lib/text.ts';
@@ -20,6 +22,7 @@ export function summaryRegion(r: Run, b: Build, note = ''): { title: string; reg
   const region = [PR_REGION[0], [
     section('What & why', s.why),
     section('Changes', s.changes),
+    ...(s.flow ? [section('How the flow changes', s.flow)] : []),
     ...(scope ? [section('Out of scope', scope)] : []),
     section('What to check', s.check || 'Nothing flagged.'),
     section('How it was checked', howChecked(r)),
@@ -28,13 +31,21 @@ export function summaryRegion(r: Run, b: Build, note = ''): { title: string; reg
   return { title: s.title, region };
 }
 
-interface Summary { title: string; why: string; changes: string; check: string; note?: string }
+interface Summary { title: string; why: string; changes: string; check: string; flow?: string; note?: string }
 function written(r: Run): Summary | null {
   const block = textOf(inRun(r, `summary-${r.round}.md`));
   const why = summarySection('What & why', block) || summarySection('What and why', block);
   const changes = bullets(summarySection('Changes', block), 5, REPORT);
   if (!why || !changes) return null;
-  return { title: summaryTitle(block), why, changes, check: bullets(summarySection('What to check', block), 6, REPORT) };
+  return { title: summaryTitle(block), why, changes, check: bullets(summarySection('What to check', block), 6, REPORT), flow: flowOf(block) };
+}
+/** The diagrams of a change that alters a flow; '' for most changes. */
+function flowOf(block: string): string {
+  const text = summarySection('Flow', block);
+  const flow = text ? flowDiagram(text) : { markdown: '' };
+  if ('markdown' in flow) return flow.markdown;
+  log(`  the verifier's flow is left out: ${flow.problem}`);
+  return '';
 }
 function fromDiff(r: Run, b: Build, note: string): Summary {
   const { task, issue, title } = r;

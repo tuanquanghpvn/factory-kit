@@ -302,6 +302,24 @@ keeps the first rule, and is weaker on the other two. Know what you take on:
   was killed (`SIGKILL`, a crash) they stay as the try left them. Data outside the worktree, such as a
   database server, is not put back: let the start command or the skill reset it. In the PR, HTML, images, links and mentions in its report do not work.
 
+### Its pictures
+
+A picture of an app can show names, addresses, a token in a corner. No filter can scrub a picture, so:
+
+- **They stay on your machine** unless you set `PR_PICTURES=true` in the hub **and** GitHub says at that moment that the
+  repository is private. Public, internal, unknown, or an `origin` that pushes anywhere but to that repository on that host: they
+  stay. A host alias of your SSH configuration counts as another host. No file in the
+  repository can turn it on.
+- **What goes out** is only what the tester named as showing the change, at most 6 with their pictures from before: whole PNG, JPEG or WebP files by
+  their structure, not by name, with nothing behind their end, no link, at most 5 MB each. Their metadata goes along. An SVG or HTML file never goes out.
+- **What was pushed stays readable** for everyone who can read the repository, now or later
+  ([before you make it public](configuration.md#pictures)). Let the `verify` skill use test data only.
+- **`BEFORE_PICTURES=true` runs the app of the base commit** once more, as the check of an app that does not start does, with the tester's
+  rights and in the same way. It comes after the result, and changes none.
+- **Diagrams and charts are written by the runner.** An agent gives names and arrows only: no Mermaid, link or HTML of
+  its own reaches the pull request through them. What the names say is as true as the verifier's summary.
+- **The page of `/factory:explain`** loads nothing from outside and runs no script, since text and code of others are in it.
+
 ## The loop
 
 The loop runs work without anyone at the machine, so it adds nothing that a run does not
@@ -375,6 +393,7 @@ The document of a [project](running.md#projects-from-an-idea-to-milestones) deci
 
 - Issues, labels, comments, the branch and the draft PR, plus optionally the claim commit
   and the feature's spec and plan ([what reaches GitHub](configuration.md#what-reaches-github)).
+- The tester's pictures, only with `PR_PICTURES=true` and only to a private repository ([its pictures](#its-pictures)).
 - Everything the runner posts is scrubbed of AWS keys, GitHub, Slack and API tokens, JWTs,
   bearer tokens, private keys, `password=...` values and emails. The filter works by
   patterns: a safety net, not a guarantee. Your own answers are never altered:

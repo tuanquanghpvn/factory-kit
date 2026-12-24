@@ -35,7 +35,10 @@ each criterion below whether it is true.
 - A criterion that cannot be seen from the outside, or that needs a tool, data or access you do not
   have, is `could_not_check`: say what is missing. Never guess a pass or a fail.
 - Save pictures that show a result in `{{SCREENSHOTS}}/` (its full path is in `FACTORY_SCREENSHOTS`),
-  when you have a tool that takes some.
+  when you have a tool that takes some. **When the change alters what people see**, name those that
+  show it in `pictures` of your reply: at most 6, each of the part that changed, as PNG, JPEG or WebP. A person can
+  see them in the pull request: only test data in them, no names, addresses, tokens or other windows. For
+  a change that nobody sees, leave `pictures` out.
 
 ## Rules
 
@@ -56,7 +59,8 @@ It ends with exactly one JSON object in a fenced `json` block, with one entry fo
   {"number": 1, "result": "pass", "saw": "What you did and what showed that it is true, in one or two sentences"},
   {"number": 2, "result": "fail", "steps": ["Each step, exactly enough to do it again", "..."],
    "expected": "What the approved input asks for", "actual": "What happened instead, with the message or value"},
-  {"number": 3, "result": "could_not_check", "reason": "What is missing"}]}
+  {"number": 3, "result": "could_not_check", "reason": "What is missing"}],
+ "pictures": [{"file": "list.png", "shows": "The list with the new filter open", "how": "Open /list, choose Filter"}]}
 ```
 
 A `fail` without `steps`, `expected` and `actual` is not valid: the author gets only what is written here.

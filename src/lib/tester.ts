@@ -1,6 +1,7 @@
 // The tester: its settings, what it reports, and how that is shown. src/run/tester.ts runs it.
 import { config } from './config.ts';
 import { parseJson } from './files.ts';
+import type { Picture } from './pictures.ts';
 import { cleanText } from './reviewers.ts';
 import { fence, inertLine, lastJsonBlock, plural } from './text.ts';
 
@@ -47,6 +48,7 @@ export interface Trial {
   sha: string; withApp: boolean;
   problem: string;   // the app does not start, and that is this change's fault; else ''
   tried: Tried[]; screenshots: number;
+  pictures?: Picture[];   // of the screenshots, those that show what people see now; not in older reports
 }
 
 const untried = (number: number, criterion: string, reason: string): Tried =>
@@ -133,8 +135,9 @@ export const trialMarkdown = (t: Trial): string => [
     : `### Criterion ${x.number}\n\n${shown(x.criterion)}\n\nResult: ${x.result}\n\n${shown(x.result === 'pass' ? x.saw : x.reason)}`)),
 ].join('\n\n') + '\n';
 
-/** The section of the pull request. What agents wrote is one inert line each, about 20000 characters in all. */
-export function trialForPr(t: Trial): string {
+/** The section of the pull request. What agents wrote is one inert line each, about 20000 characters in all.
+ *  PICTURES: those that GitHub can show, as Markdown. */
+export function trialForPr(t: Trial, pictures = ''): string {
   const line = (x: Tried): string => {
     const said = x.result === 'pass' ? x.saw : x.result === 'fail' ? x.actual : x.reason;
     return `- **${x.result.replaceAll('_', ' ')}**: ${inertLine(x.criterion, 300)}${said ? `<br>${x.result === 'could_not_check' ? 'Why' : 'Seen'}: ${inertLine(said, 300)}` : ''}`;
@@ -143,6 +146,7 @@ export function trialForPr(t: Trial): string {
   return ['## Tried in the running app',
     `A fresh Claude session ${t.withApp ? 'used the running app' : 'used it'} at \`${t.sha.slice(0, 12)}\` as a person would, as the repository's \`verify\` skill says. ${trialLine(t)}.`,
     [...some.map(line), ...(t.tried.length > some.length ? [`- ... and ${t.tried.length - some.length} more in the run's logs`] : [])].join('\n'),
+    ...(pictures ? [pictures] : []),
     ...(t.screenshots ? [`${plural(t.screenshots, 'screenshot')} in the run's folder on the machine that ran it.`] : []),
   ].join('\n\n');
 }

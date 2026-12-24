@@ -60,6 +60,7 @@ check "each attempt is a new session" '! grep -q -- "--resume" "$C/implementer-2
 check "the agent sees the number that stands" 'grep -q "The number now: \*\*60\*\*. The target: \*\*20\*\*" "$C/goal-2.prompt"'
 check "what measures is locked for the agent" 'grep -q "bench/run.js" "$C/implementer-1.env" && ! grep -q "{{" "$C/goal-1.prompt"'
 check "the pull request: reached, with every attempt" 'pr_body | grep -qx "## The goal: reached" && pr_body | grep -q "100 → 15, 85% better" && [ "$(pr_body | grep -c "^| [1-5] |")" = 5 ] && [ "$(pr_body | grep -c "| \*\*kept\*\*")" = 2 ] && ! pr_body | grep -q "{{\|factory-goal-result"'
+check "a chart of the attempts that were measured, above the table" 'pr_body | grep -qx "  bar \[100, 60, 59.5, 15\]" && pr_body | grep -qx "  line \[100, 60, 60, 15\]" && pr_body | grep -q "2 attempts gave no number" && [ "$(pr_body | grep -n "^xychart-beta\|^| # |" | cut -d: -f2 | cut -c1-5 | paste -sd" " -)" = "xycha | # |" ]'
 check "its title, its marker and how it was checked" 'grep -qx "perf: Make it cost less" "$FAKE_GH_DIR/prs/meta.txt" && pr_body | grep -q "locked_tests=bench/run.js,bench/data -->" && pr_body | grep -q "Measured by the runner, never by the agent"'
 check "the verifier judges a goal, with the numbers of the runner" 'grep -q "Is the gain real" "$C/verifier-1.prompt" && grep -q "MEASURE: before=100 now=15 .* reached=yes" "$C/verifier-1.prompt" && ! grep -q "{{" "$C/verifier-1.prompt"'
 check "no new test was asked for, none failed" '[ "$(rjq ".rounds | length")" = 1 ] && [ "$(rjq ".rounds[0].checks")" = pass ]'
@@ -93,6 +94,7 @@ check "it goes on: the attempt that was not judged is taken back, and handed to 
 check "nothing of it is in the change" '[ "$(on_branch src/cost.txt)" = 60 ] && ! on_branch src/draft.txt 2>/dev/null'
 check "three attempts without progress end it" '[ "$(effects)" = "kept 100>60, dropped 60>null, dropped 60>null, dropped 60>null" ] && [ "$(rjq ".goal.ended")" = stalled ]'
 check "the pull request says that the target was not reached, and what more would take" 'pr_body | grep -qx "## The goal: not reached" && pr_body | grep -q "The target is \*\*not\*\* reached.*after 3 attempts one after the other without progress" && pr_body | grep -q "What more would take.*a faster machine"'
+check "one number is no chart" '! pr_body | grep -q "xychart"'
 check "the cost of both runs counts" '[ "$(rjq ".goal.costs | length")" = 2 ]'
 
 echo "== goal: a question, then an answer"

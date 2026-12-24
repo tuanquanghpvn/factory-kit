@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { readJson, writeJson } from '../lib/files.ts';
 import { attemptsTable, compare, costOf, endText, reaches, resultRegion, showChange, showNumber, targetText, type Goal, type Journal, type Point } from '../lib/goal.ts';
+import { attemptsChart } from '../lib/goal-chart.ts';
 import { bugDir, inContext, record, type Run } from './run.ts';
 
 const journalFile = (r: Run): string => path.join(bugDir(r), 'journal.json');
@@ -55,6 +56,7 @@ export function goalSection(r: Run): string {
   const why = j.ended === 'target' ? 'The attempts reached the target, and later corrections cost some of it.' : endText(goal, j);
   return [resultRegion(goal, now, standing(goal, baselineOf(j), j.now, j.target), why),
     `Attempts: ${j.attempts.length}, kept: ${kept(j)}. Cost of the attempts: $${costOf(j)} of at most $${goal.maxCost}`,
+    attemptsChart(goal, j),
     attemptsTable(goal, j.attempts),
     ...(!reached && j.next ? [`**What more would take**, in the words of the agent: ${j.next}`] : [])].filter(Boolean).join('\n\n');
 }
