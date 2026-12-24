@@ -4,10 +4,10 @@ import path from 'node:path';
 import { config } from '../lib/config.ts';
 import { onEnd, parseJson, readText, remove, tempDir, utc, writeJson } from '../lib/files.ts';
 import { issueNumbers } from '../lib/github.ts';
-import { say } from '../lib/io.ts';
+import { exit, say } from '../lib/io.ts';
 import { enterRepo, inData, inKit, kit, LABEL, requireSetup } from '../lib/kit.ts';
 import { activeIn, claimFolder, hubRepos, overBudget, pauseWatch, reviewLockHeld, spentLastDay, usageLimitReset, type HubRepo } from '../lib/loop.ts';
-import { notify } from '../lib/news.ts';
+import { notify, notifyFor } from '../lib/news.ts';
 import { decisionsWaiting, resumableReady } from '../lib/parked.ts';
 import { run, sleep, start } from '../lib/proc.ts';
 import { runnableReadyIssues } from '../lib/queue.ts';
@@ -15,6 +15,7 @@ import { cleanUpWhenStopped } from '../lib/stop.ts';
 import { chomp, linesOf } from '../lib/text.ts';
 import { workerPid } from '../batch/state.ts';
 import { inWatch, pausedNow, watchLog } from './control.ts';
+import { handBackKilled } from './interrupted.ts';
 import { lastCheck, type Check } from './status.ts';
 
 /** What the check of one repository prints, as one line of JSON. */
@@ -27,7 +28,7 @@ export async function tick(only = ''): Promise<void> {
   const lock = inWatch('tick.lock');
   cleanUpWhenStopped();
   for (let i = 0; !claimFolder(lock); i++) {
-    if (i === 600) return;
+    if (i === 600) { say(`no check: another one holds ${lock} for 5 minutes`); exit(1); }
     await sleep(500);
   }
   onEnd(() => remove(lock));
@@ -82,15 +83,12 @@ async function checkApart({ key, checkout }: HubRepo, slots: number): Promise<Re
 }
 /** The first time a check finds that something holds the loop back, it is news; not again at every
  *  check while it stays so. */
-function tellHold({ key, data }: HubRepo, state: string): void {
-  const file = path.join(data, 'loop-hold');
+function tellHold(repo: HubRepo, state: string): void {
+  const file = path.join(repo.data, 'loop-hold');
   const hold = /^(waiting for you|cannot read|could not start|error)/.test(state) ? state.replace(/[:0-9(].*/s, '') : '';
   if (hold === chomp(readText(file) ?? '')) return;
   fs.writeFileSync(file, hold + '\n');
-  if (!hold) return;
-  const here = { key: kit.key, data: kit.data };
-  Object.assign(kit, { key, data });   // the news belongs to that repository
-  try { notify('Factory: the loop starts nothing new', state); } finally { Object.assign(kit, here); }
+  if (hold) notifyFor(repo, 'Factory: the loop starts nothing new', state);
 }
 
 // ---- one repository ---------------------------------------------------------------------------
@@ -100,6 +98,7 @@ export async function checkRepo(): Promise<void> {
   requireSetup();
   const c: Required<Omit<RepoCheck, 'at'>> = { key: kit.key, state: 'not watched', started: [], slots_left: Number(process.env['WATCH_SLOTS'] || 0) };
   if (config.WATCH) {
+    handBackKilled();
     startReviews(c);
     c.state = await startWork(c);
   }

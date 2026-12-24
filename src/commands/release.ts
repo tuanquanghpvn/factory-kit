@@ -14,6 +14,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { isActive } from '../batch/state.ts';
 import { config, loadConfig, readEnv } from '../lib/config.ts';
 import { isDir, isFile, remove } from '../lib/files.ts';
 import { gh, ghJson, ghMust } from '../lib/github.ts';
@@ -75,6 +76,7 @@ function keepPullRequest({ issue, to, yes }: Options, places: readonly Place[], 
   if (!yes) confirm();
   for (const { worktree } of places) git(['worktree', 'remove', '--force', worktree]);
   remove(inData('bugs', `${issue}.lock`));
+  forgetKilled(issue);
   dropParked(issue);
   setOnlyLabel(issue, label);
   log(`#${issue} released -> ${label} (PR kept: ${url})`);
@@ -103,9 +105,15 @@ function removeAll({ issue, to, yes }: Options, places: readonly Place[]): void 
   }
   remove(bug);
   remove(`${bug}.lock`);
+  forgetKilled(issue);
   dropParked(issue);
   setOnlyLabel(issue, label);
   log(`#${issue} released -> ${label}`);
+}
+
+/** What a run that was killed left: the loop would hand its issue back. */
+function forgetKilled(issue: string): void {
+  if (!isActive(Number(issue))) remove(inData('active', `${issue}.json`));
 }
 
 function lostCommits(branch: string): string {

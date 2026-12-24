@@ -1,5 +1,6 @@
 // Which issue this run works on, and whether its text and comments may be acted on.
 import fs from 'node:fs';
+import { groupOf, whoIs } from '../lib/alive.ts';
 import { config } from '../lib/config.ts';
 import { utc, writeJson } from '../lib/files.ts';
 import { hasLabel, issueEditor, issueNumbers, resolveIssueNumber, viewIssue } from '../lib/github.ts';
@@ -33,7 +34,7 @@ export async function pick(r: Run, asked: string): Promise<void> {
   r.issue = issue;
   // Visible to factory batch status and factory status while this run works on the issue.
   r.active = inData('active', `${issue}.json`);
-  writeJson(r.active, { issue, run_id: r.id, run_dir: r.dir, pid: process.pid, started_at: utc(), dry_run: r.dry });
+  writeJson(r.active, { issue, run_id: r.id, run_dir: r.dir, pid: process.pid, who: whoIs(), group: groupOf(), started_at: utc(), dry_run: r.dry });
   readIssue(r);
 }
 
