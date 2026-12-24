@@ -17,6 +17,7 @@ import { extraArgs } from '../lib/tools.ts';
 import { autoEnv, endedByAuto, handBackEarly, isAuto, refusedCalls, type Denial } from './auto.ts';
 import { findingsNote, takeAnswers } from './findings.ts';
 import { handBack, handbackQuestion, saveParked, signature, startOver } from './handback.ts';
+import { missingIn, refusedAsMissing } from './missing.ts';
 import { contractNote, GATES, questionNote } from './rules.ts';
 import { inRun, lastLine, outcome, record, removeWorktree, stopPoint, tail, textOf, type Run } from './run.ts';
 
@@ -127,11 +128,14 @@ export function readCall(r: Run, role: Role, out: string, resumed = ''): Call {
   if (!judges(role) && call.ok) {
     // The author's own account, for a hand-back and the PR. Its question is kept apart, except in a
     // review round, whose hand-back has no place of its own for it.
-    r.agent.summary = chomp(sanitizeAgentText(r.phase === 'review' ? call.result : withoutBlock('QUESTION', call.result)));
+    r.agent.summary = chomp(sanitizeAgentText(r.phase === 'review' ? call.result : withoutBlock('MISSING', withoutBlock('QUESTION', call.result))));
+    r.missing.said = missingIn(call.result);
     r.agent.session = call.session || r.agent.session;
     r.agent.feedback = '';
     takeAnswers(r, call.result);
   }
+  // What the tester may use is a setting of its own (TESTER_TOOLS).
+  if (role !== 'tester') r.missing.refused.push(...refusedAsMissing(e?.permission_denials ?? []));
   const { claude } = r.json;
   claude.calls.push({ role, session: call.session, ok: call.ok, permission_mode: mode, model: modelOf(role) || 'default', cost_usd: cost, session_cost_usd: total,
     turns: e?.num_turns ?? 0, denied, transcript: `${path.basename(stream)}.gz` });

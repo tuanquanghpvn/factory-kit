@@ -41,6 +41,7 @@ export const BLOCK = {
 export type Block = readonly [begin: string, end: string];
 export const ROOTCAUSE_MARK = '<!-- factory-rootcause:v1 -->';
 export const PARK_MARK = '<!-- factory-park:v1 -->';   // the runner handed the issue back
+export const REFUSED_MARK = '<!-- factory-resume-refused:v1 -->';   // the saved work could not continue; the question before still holds
 
 export interface Kit {
   readonly dir: string;    // the kit
@@ -49,6 +50,7 @@ export interface Kit {
   key: string;             // owner__repo; '' without a usable origin
   data: string;            // '' without a key
   worktrees: string;       // set by loadConfig, which knows WORKTREE_ROOT
+  remote: string;          // owner/name of a repository without a checkout here (--repo), else ''
 }
 
 const home = process.env['HOME'] || '~';
@@ -56,7 +58,7 @@ const hubDir = process.env['FACTORY_HUB_DIR'] || path.join(home, '.factory-hub')
 export const kit: Kit = {
   dir: fs.realpathSync(path.join(import.meta.dirname, '..', '..')),
   hub: realDir(hubDir) ?? hubDir,
-  repo: '', key: '', data: '', worktrees: '',
+  repo: '', key: '', data: '', worktrees: '', remote: '',
 };
 
 /** owner__repo from a git remote URL (scp-like ssh, ssh://, https://, or a local path): the last
@@ -87,11 +89,13 @@ export function useRepo(dir: string): void {
 useRepo(process.env['FACTORY_REPO'] || process.cwd());
 
 export const inData = (...parts: string[]): string => path.join(kit.data, ...parts);
+export const inHub = (...parts: string[]): string => path.join(kit.hub, ...parts);
 export const inKit = (...parts: string[]): string => path.join(kit.dir, ...parts);
 
 /** Why the factory cannot serve this checkout, or null. Two clones of one repository on one
  *  machine would share locks, runs and worktrees, so only the registered one counts. */
 export function repoProblem(): string | null {
+  if (kit.remote) return `${kit.remote} is not set up on this machine, and this needs its checkout. Run it on the machine that has it`;
   if (!kit.repo) return 'not inside a git repository. Run factory commands from a checkout of the repository they serve.';
   if (!kit.key) return `${kit.repo} has no usable 'origin' remote; the factory names a repository's data after it (owner__repo).`;
   const have = readText(inData('checkout'))?.trim();
@@ -122,6 +126,9 @@ export function worktreeFor(branch: string, otherwise: string): string {
   }
   return otherwise;
 }
+
+/** The repository as GitHub names it. */
+export const repoOfKey = (key: string): string => key.replace('__', '/');
 
 /** How to tell the user to run a factory command: through the terminal command. */
 export const fcmd = (name: string): string => `factory ${name}`;

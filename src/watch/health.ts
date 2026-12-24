@@ -29,6 +29,10 @@ export function checksStopped({ data }: HubRepo): string | null {
   return `no check has ended since ${utc(since)}, though pid ${runner.pid} should make them`;
 }
 
+/** For a person who listens: also a runner that is gone since a moment, when the next check is not late yet. */
+export const loopProblem = (repo: HubRepo): string | null =>
+  checksStopped(repo) ?? (runnerOf(repo.data) ? null : 'nothing makes its checks now: its session or terminal is closed');
+
 export interface Health { repo: HubRepo; stopped: string | null }
 /** Every repository of this machine where the loop is on. */
 export const loopHealth = (): Health[] => [
