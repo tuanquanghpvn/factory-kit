@@ -14,6 +14,8 @@ collect: |
   gh run list --branch "$BASE_BRANCH" --status failure --created ">=${SINCE%T*}" --limit 10 \
     --json workflowName,displayTitle,createdAt,url --jq '.[] | "\(.createdAt)  \(.workflowName)  \(.displayTitle)  \(.url)"' > "$dir/ci" 2> /dev/null || true
   if [ -s "$dir/ci" ]; then echo "== Failed runs on GitHub Actions since ${SINCE%T*}:"; cat "$dir/ci"; fi
+  factory-steward --evidence "$SINCE" > "$dir/steward" 2> /dev/null || true
+  if [ -s "$dir/steward" ]; then echo "== Checks that failed on pull requests, though not because of them:"; cat "$dir/steward"; fi
 max_open_issues: 2
 max_cost: 1
 kind: bug

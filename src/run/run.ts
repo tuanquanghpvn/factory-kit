@@ -54,9 +54,24 @@ export interface ReviewItem {
 /** The human's review of an open pull request, which a review round answers. */
 export interface HumanReview {
   items: ReviewItem[]; from: string; prBody: string; head: string;
+  gathered: string;                          // up to when it has what people said (steward/people.ts)
   markImplBase: string; markBaseSha: string;
   /** Its latest answer to each item: "R1: fixed ...". */
   answers: Map<string, string>;
+}
+
+/** A review round that nobody asked for: the steward found a conflict with the base, or failed checks. */
+export interface StewardRound {
+  kind: 'conflict' | 'ci'; round: number;    // round: of those that this pull request may have
+  checks: string[]; logs: { file: string; text: string }[];
+  baseRed: boolean;                          // checks fail on the base branch too: not to be merged for a repair
+}
+/** The base branch merged into the branch of an open pull request, in this round (merge.ts). */
+export interface Merge {
+  tip: string; from: string;                 // the base's commit, and the one where the two parted
+  conflicts: string[]; taken: string[];      // taken: tests that stay as the base has them
+  implBase: string; baseSha: string;         // what the change is measured from after it
+  installed: boolean;                        // its dependencies
 }
 
 /** What the deterministic checks of a round said. */
@@ -104,6 +119,8 @@ export interface Run {
     review: { baseline: number; target: number | null; before: Point | null; after: Point } | null;
   };
   human: HumanReview | null;
+  steward: StewardRound | null; merge: Merge | null;
+  leftLabels: string[];    // of an earlier state, for the claim to take off
   pr: string;              // its link
 
   /** What the working agent said last; a hand-back needs it at any moment. */
@@ -214,7 +231,7 @@ export function newRun(dry: boolean): Run {
     parked: null, finishOnly: false, answers: [], answersFrom: '', handedBackAt: '',
     bug: { investigateBase: '', baseSha: '', sha: '', at: '', locked: [], repro: '', status: '', askedRun: '', askedAt: '' },
     goal: { journal: null, trying: 0, review: null },
-    human: null, pr: '',
+    human: null, steward: null, merge: null, leftLabels: [], pr: '',
     agent: { role: 'implementer', session: '', lastSession: '', question: '', feedback: '', summary: '', reason: '' },
     missing: { said: [], refused: [] },
     round: 1, roundLimit: config.MAX_ROUNDS, reviewTurns: 0, turn: 'first',

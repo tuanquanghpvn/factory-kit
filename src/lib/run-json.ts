@@ -52,6 +52,8 @@ export interface RunJson {
   branch?: string; base?: string; worktree?: string;
   pr_url?: string;
   review?: { items: number; fixed?: number; declined?: number; answered?: number };
+  /** A round of the steward, which no person asked for; merged: the commit of the base that it brought in. */
+  steward?: { kind: 'conflict' | 'ci'; round: number; checks: string[]; merged: string | null };
   back_to_human?: boolean;   // GitHub took the label that asks for the human
   question?: string;         // what a hand-back with saved work asks
   missing?: Missing[];       // what a hand-back did not have; left out when nothing is known

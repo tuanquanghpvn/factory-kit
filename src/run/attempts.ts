@@ -307,4 +307,8 @@ async function afterReview(r: Run, human: HumanReview, head: string, broken: (p:
   if (from === undefined) { log('  the state before any attempt could not be measured, and the pull request does not say it'); return; }
   r.goal.review = { baseline: from, target: targetFor(goal, from) ?? known?.target ?? null, before: 'what' in before ? null : before, after };
   if (!('what' in before)) worse(before, after);
+  // Nobody asked for this round: without the gain there is no reason for the pull request, and a person decides.
+  if (r.steward && !('what' in baseline) && compare(goal, baseline, after) !== 1) {
+    fix(r.checks, 'goal_lost', `Nothing is left of what the pull request gained: ${goal.metric} ${showChange(goal, baseline.median, after.median)}, against the same base without it. Repair it so that the gain stays. If \`${r.base}\` itself made the gain needless, stop and say so.`);
+  }
 }

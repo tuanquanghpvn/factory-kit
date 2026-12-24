@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# weight: 280
+# weight: 320
 # shellcheck disable=SC2034,SC2154,SC2016
 # shellcheck source=../lib.sh
 . "$(dirname "$0")/../lib.sh"
@@ -278,5 +278,28 @@ check "a command whose files nobody knows, and a file that is not there: warning
 check "--check-file locks more, --unlock less; one that is not there is refused" 'G --check-file scripts/limit.sh | grep -qx "check_file: scripts/limit.sh" && ! G --must-pass "bash scripts/limit.sh" --unlock scripts/limit.sh | grep -q "^check_file: scripts" && ! G --check-file scripts/no.sh >/dev/null'
 node -e 'const p = JSON.parse(fs.readFileSync("package.json")); p.scripts.limit = "bash ./scripts/limit.sh"; fs.writeFileSync("package.json", JSON.stringify(p))'; git commit -qam limit; git push -q origin main
 check "the file behind a script of package.json is found" 'G --must-pass "npm run -s limit" | grep -qx "check_file: scripts/limit.sh"'
+
+echo "== goal: the steward keeps its pull request ready"
+goal_setup
+attempt 1 15 'sed "s/^module/\/\/ faster\nmodule/" src/math.js > src/m; mv src/m src/math.js'
+run good "$GOAL_N"; echo STEWARD=true >> "$ST/config.conf"; next_second; rm -f "$C"/*.count; B1="factory/goal-$GOAL_N"
+on_main x; also_on_main src/other.txt x; steward
+check "a conflict of a goal starts a round" 'labels_of "$GOAL_N" | grep -q factory:steward'
+# The first turn loses the gain while it resolves the conflict; the second gets most of it back.
+cat > "$C/review-do" <<'EOF'
+if [ -e "$D/lost" ]; then echo 25 > src/cost.txt; else : > "$D/lost"; echo 100 > src/cost.txt; fi
+EOF
+run good "$GOAL_N"
+check "one that leaves nothing of the gain gets another turn" '[ "$RC" -eq 0 ] && [ "$(rjq ".rounds | map(.categories | join(\",\")) | join(\"|\")")" = "goal_lost|" ]'
+check "it is merged, not rewritten, and waits for the review" '[ "$(labels_of "$GOAL_N")" = factory:awaiting-review ] && git fetch -q && git merge-base --is-ancestor origin/main "origin/$B1" && [ "$(git show "origin/$B1:src/cost.txt")" = 25 ]'
+check "the pull request says what the round did to the number, and that the base came in" 'jq -r ".[0].comments[-1].body" "$FAKE_GH_DIR/prs.json" | grep -q "15 → 25, 66.7% worse. .*the repair.*missed now.*This round merged .main."'
+check "and the description has the new number" 'grep -q "after a round of the steward" <<<"$(jq -r ".[0].body" "$FAKE_GH_DIR/prs.json")" && grep -q "100 → 25" <<<"$(jq -r ".[0].body" "$FAKE_GH_DIR/prs.json")"'
+"${B}factory-batch" review "$GOAL_N" "Shorter." >/dev/null 2>&1
+check "words for the review of a goal reach its pull request, and the round runs" 'grep -q "Shorter." "$FAKE_GH_DIR/prs/comments-100.md" && until_so "[ \"\$(labels_of $GOAL_N)\" = factory:awaiting-review ]"'
+until_so '"${B}factory-batch" status 2>&1 | grep -qi "done\|finished"'
+rm "$C/review-do"; git clone -q -b "$B1" "$ORIGIN" "$W/person" 2>/dev/null; echo 3 > "$W/person/bench/data/size.txt"
+git -C "$W/person" -c user.name=t -c user.email=t@t commit -qam "another size"; git -C "$W/person" push -q; also_on_main bench/data/size.txt 2; next_second
+steward; run good "$GOAL_N"
+check "a conflict in a locked folder is for the human, before an agent starts" '[ "$RC" -eq 6 ] && [ "$(rjq .reason_category)" = conflict_for_human ] && [ "$(labels_of "$GOAL_N")" = factory:awaiting-review ]'
 
 finish

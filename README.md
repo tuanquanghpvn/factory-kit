@@ -97,6 +97,7 @@ back?". The same commands work in a terminal, as `factory <command>`.
 | The checks (types, lint, tests, build), size limits, protected files | `.factory/config.conf` in your repository, shared with your team |
 | What the product is, your design rules, your threat model | [Principles documents](docs/configuration.md#principles-documents) in your repository; `/factory:init principles` drafts them with you |
 | Reviewers, models, budgets, who may queue work | `config.conf` in `~/.factory-hub/repos/<owner__repo>/`, only on your machine |
+| Whether open pull requests are kept ready (conflicts, failed checks) | `STEWARD=true` in the hub's config ([the steward](docs/running.md#the-steward-a-pull-request-stays-ready)) |
 | What it looks for by itself, and when | `.factory/routines/` in your repository ([routines](docs/running.md#routines-looking-for-work)) |
 | What the agents are told, what issues look like | `prompts/` and `templates/` in that same folder |
 

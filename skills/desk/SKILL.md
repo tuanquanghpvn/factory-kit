@@ -68,7 +68,7 @@ ANSWER
 Use another end word when a line of the text is `ANSWER`. `--test-change "PATH: REASON"` only when they
 agreed to that very file. `work` is `elsewhere`: the same command posts the answer, and the machine that
 has the work continues. `work` is `none`: nothing was saved, so an answer continues nothing; show why it
-stopped, and offer to release it.
+stopped, and offer to release it, with the command in `next`.
 
 **A root cause** (`root_cause`), **the measurement of a goal** (`measurement`) **or an issue to approve** (`approval`).
 
@@ -95,6 +95,10 @@ factory-batch review 57 --repo owner/name --file - <<'REVIEW'
 Name it product, not result.
 REVIEW
 ```
+
+With a `question` the steward cannot keep the pull request ready any more, and that says why: show it first. The
+human repairs the branch, or asks for changes that say how. The `repairs` of a repository are no decisions: the
+factory repairs them next.
 
 "Explain PR 57": follow `skills/explain/SKILL.md` of the kit, with `--repo`; the page stays on this machine.
 A thorough review is `/factory:code-review 57` in a session of that repository.

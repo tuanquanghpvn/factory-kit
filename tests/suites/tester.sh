@@ -72,7 +72,7 @@ const fence = '`'.repeat(3);
 console.log(fence + '\n@someone\n' + 'y'.repeat(3000000));
 JS
 tw "APP_START_CMD='[ ! -e test/mul.test.js ] || { node $TMP_PRINT; exit 3; }; exec node app.js'" MAX_ROUNDS=1; go good
-check "what it printed is cut, and cannot leave its code block" '[ "$RC" -eq 6 ] && [ "$(handed | wc -c)" -lt 60000 ] && handed | grep -qx "\`\`\`\`" && handed | grep -q "characters left out"'
+check "what it printed is cut, and cannot leave its code block" '[ "$RC" -eq 6 ] && [ "$(handed | wc -c)" -lt 60000 ] && grep -qx "\`\`\`\`" <<<"$(handed)" && grep -q "characters left out" <<<"$(handed)"'
 rm -f "$TMP_PRINT"
 tw; echo "APP_START_CMD='exit 1'" > .factory/config.conf; git commit -qam x; git push -q origin main; echo "APP_START_CMD='node app.js'" >> "$ST/config.conf"; go good
 check "your own start command in the hub wins over the repository's" 'accepted && [ "$(starts) $(tried)" = "1 pass" ]'
