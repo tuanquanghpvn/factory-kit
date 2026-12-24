@@ -25,7 +25,11 @@ check "a person's comment is no hand-back" '[ "$(list | jq -r ".[0].model")" = c
 export FAKE_SCENARIO=good; "${B}factory-watch" on >/dev/null 2>&1; : > "$FAKE_GH_DIR/calls.log"; tick; tick
 check "the first look only notes the model" '[ "$(jq -r .ran "$ST/model-seen.json")" = claude-old-1 ] && [ "$(told || true)" = 0 ] && ! grep -q "factory:too-hard" "$FAKE_GH_DIR/calls.log"'
 : > "$FAKE_GH_DIR/calls.log"; tick; check "without a change GitHub is not asked" '! grep -q "factory:too-hard" "$FAKE_GH_DIR/calls.log"'
-echo 'IMPLEMENT_MODEL="claude-new-2"' >> "$ST/config.conf"; tick; tick
+echo 'IMPLEMENT_MODEL="claude-old-1"' >> "$ST/config.conf"; tick
+check "the same model under its own name is no other one" '[ "$(list | jq ".[0].other_model")" = false ] && [ "$(told || true)" = 0 ]'
+echo 'IMPLEMENT_MODEL="claude-new-2"' >> "$ST/config.conf"; FAKE_GH_NO_COMMENTS=1 tick
+check "GitHub does not say who gave up: not noted as looked at" '[ "$(told || true)" = 0 ] && [ "$(jq -r .asked "$ST/model-seen.json")" = claude-old-1 ] && ! FAKE_GH_NO_COMMENTS=1 "${B}factory-status" --too-hard >/dev/null 2>&1'
+tick; tick
 check "after a change it is suggested, once" '[ "$(told)" = 1 ] && grep "could be tried again" "$ST/news.jsonl" | grep -q "with claude-new-2.*#1"'
 check "nothing was started or relabeled for it" '[ "$(labels_of 1)" = factory:needs-info ]'
 check "the list says so" '[ "$(list | jq ".[0].other_model")" = true ] && "${B}factory-status" --too-hard 2>/dev/null | grep -q "another model writes here now"'

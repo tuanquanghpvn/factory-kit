@@ -197,6 +197,8 @@ next to it. A run that ends at once with `tester_config` has a wrong `TESTER` or
 | `... contains a factory marker comment` | Remove `<!-- factory-... -->` lines from the spec, plan, report or template; the scripts add the markers |
 | `milestone N ... cannot get an issue now` | The milestone before is not merged yet, or stuck: `factory project N` says which issue it waits for |
 | `nothing can be created for the project` | Its document was edited after you approved it. Look at the tracking issue, then `factory project revise N` with the document you approve |
+| `#N is a person's project`, or its document counts for nothing since the factory's account changed it | Run `factory project revise N --document FILE --why TEXT` with `gh` signed in as someone in `ALLOWED_AUTHORS`; the same document will do |
+| `could not read the pull requests on GitHub` | What is merged is not known, so nothing was changed. Run it again |
 | `... built or being built, so the contract stays as it is` | `factory project revise` cannot change a task that has its issue. Put the change into a new task, or close the issue first |
 | `issue body is N bytes` | GitHub allows about 65 KB. Split the work into smaller issues |
 

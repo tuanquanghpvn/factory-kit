@@ -148,8 +148,17 @@ different and what it means for the rest, and propose the change: which tasks ch
 factory-project revise <N> --document <file> --why "<what turned out differently>"
 ```
 
-What is merged or being built keeps its contract; to change such a task the human closes its issue first. The command
+What is merged or being built keeps its contract; to change such a task that is not merged, the human closes its issue first.
+New tasks go into the current milestone or a later one. The command
 says on the tracking issue what changed and why.
+
+- **The human merged a task from a branch of their own:** it counts when that pull request says `Closes #<issue>` and went into
+  the base branch, which must be the repository's default branch: GitHub links the two only there. Otherwise the closed
+  issue holds the milestone up: take the task out of the plan, and out of the `depends_on` of the others.
+- **Merged work was reverted:** nobody notices, the task still counts as merged. Ask when the human mentions one, and put
+  the repair into a new task.
+- **The command says that it is a person's project:** gh is signed in as the factory's own account. The human runs it with gh
+  signed in as themselves; do not try another way.
 
 ## 8. The end
 

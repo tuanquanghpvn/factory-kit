@@ -74,6 +74,8 @@ test('another model: by what ran, else by what was asked for', () => {
   assert.ok(isOther({ asked: 'default', ran: 'x' }, { asked: 'default', ran: 'y' }), 'the default moved on');
   assert.ok(!isOther({ asked: 'default', ran: 'x' }, { asked: 'opus', ran: 'x' }), 'the same under another name');
   assert.ok(isOther({ asked: 'default', ran: 'x' }, { asked: 'opus', ran: '' }));
+  assert.ok(!isOther({ asked: 'default', ran: 'x' }, { asked: 'x', ran: '' }), 'named now, and not run yet');
+  assert.ok(!isOther({ asked: 'x[1m]', ran: '' }, { asked: 'default', ran: 'x' }));
 });
 test('the model that wrote: not a judge', () => {
   const call = (role: string, model_id: string): never => ({ role, model: 'default', model_id }) as never;

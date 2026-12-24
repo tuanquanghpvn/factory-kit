@@ -12,6 +12,8 @@
 #   FAKE_GH_CREATED     when the next issues are created (default: a fixed day)
 #   FAKE_GH_NO_ISSUES   issues can neither be listed (list) nor created (create); a file "down" in
 #                       $FAKE_GH_DIR does the same as list, from then on
+#   FAKE_GH_NO_PRS      pull requests cannot be listed
+#   FAKE_GH_NO_COMMENTS the comments of an issue cannot be read
 #   FAKE_GH_CREATE_ONLY no issue is created once there are so many
 #   FAKE_GH_FAIL_LABEL  the label that can neither be created nor put on
 #   FAKE_GH_ALSO        another machine creates an issue with this title right after the next one
@@ -146,6 +148,7 @@ case "$1 ${2:-}" in
        | select($l == "" or ([.labels[].name] | index($l) != null))
        | {number, title, url, createdAt, updatedAt, body, state, author, labels, stateReason: (.stateReason // "")}]' "$I" ;;
   "issue view")
+    [ -z "${FAKE_GH_NO_COMMENTS:-}" ] || [ "$(opt json "$@" || true)" != comments ] || { echo "gh: HTTP 502" >&2; exit 1; }
     jq --argjson n "$3" 'map(select(.number == $n))[0]
        | {number, title, body, author, labels, state, url, comments: ((.comments // []) | to_entries
           | map((.value | del(.editor)) + {id: "IC_\($n)_\(.key)", includesCreatedEdit: (.value | has("editor"))}))}' "$I" ;;
@@ -161,7 +164,7 @@ case "$1 ${2:-}" in
         --remove-label) remove_label "$n" "$2" ;;
         --title)        save --argjson n "$n" --arg t "$2" 'map(if .number == $n then .title = $t else . end)' ;;
         --body-file)    save --argjson n "$n" --rawfile b "$2" --arg a "$ACTOR" --arg t "$NOW" \
-                          'map(if .number == $n then .body = ($b | sub("\n+$"; "")) | .editor = $a | .edited_at = $t else . end)' ;;
+                          '($b | sub("\n+$"; "")) as $new | map(if .number == $n and .body != $new then .body = $new | .editor = $a | .edited_at = $t else . end)' ;;
       esac
       shift 2
     done ;;
@@ -249,6 +252,7 @@ case "$1 ${2:-}" in
     jq --argjson n "$n" --rawfile b "$f" --arg a "$ACTOR" --arg t "$NOW" \
       'map(if .number == $n then .comments += [{author: {login: $a}, body: $b, createdAt: $t}] else . end)' "$P" > "$P.tmp" && mv "$P.tmp" "$P" ;;
   "pr list")
+    [ -z "${FAKE_GH_NO_PRS:-}" ] || { echo "gh: HTTP 502" >&2; exit 1; }
     P="$S/prs.json"; [ -f "$P" ] || echo '[]' > "$P"
     heads='{}'; case "$(opt json "$@" || true)" in *headRefOid*) heads="$({ git ls-remote origin 'refs/heads/*' 2>/dev/null || true; } | jq -R 'split("\t") | {(.[1] | ltrimstr("refs/heads/")): .[0]}' | jq -s 'add // {}')" ;; esac
     st="$(opt state "$@" || echo open)"; q="$(opt search "$@" || true)"; hd="$(opt head "$@" || true)"; lb="$(opt label "$@" || true)"
@@ -256,6 +260,6 @@ case "$1 ${2:-}" in
        | select($hd == "" or .headRefName == $hd)
        | select($lb == "" or ([(.labels // [])[].name] | index($lb) != null))
        | select($q == "" or ($q | startswith("Revert") | not) or (.title | startswith("Revert")))
-       | . + {body: (.body // ""), isCrossRepository: (.isCrossRepository // false), headRefOid: (.headRefOid // $heads[.headRefName // ""] // "")}]' "$P" ;;
+       | . + {body: (.body // ""), closingIssuesReferences: (.closingIssuesReferences // []), isCrossRepository: (.isCrossRepository // false), headRefOid: (.headRefOid // $heads[.headRefName // ""] // "")}]' "$P" ;;
   *) echo "fake gh: unsupported: $*" >&2; exit 1 ;;
 esac

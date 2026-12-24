@@ -7,14 +7,15 @@ import { hasLabel, issuesWithLabel, viewIssue, type Issue } from '../lib/github.
 import { die } from '../lib/io.ts';
 import { block, contentHash, handoffField, hasBlock } from '../lib/issues.ts';
 import { fcmd, LABEL } from '../lib/kit.ts';
-import { featureIssues, lastPr, taskPr, type TaskIssue, type TaskPr } from '../lib/queue.ts';
+import { featureIssues, type TaskIssue } from '../lib/queue.ts';
+import { allPrs, mergedInto, taskPr, type Prs, type TaskPr } from '../lib/task-pr.ts';
 import { cleanControls, linesOf, plural } from '../lib/text.ts';
 import { readProject, type Milestone, type Project } from './document.ts';
 
-/** to_start: no issue of the milestone is there, and the one before is merged. incomplete: some are missing. stuck: one
- *  was closed without a merge, or two issues build the same task. invalid: the document does not count. */
+/** Of the first milestone that is not merged. to_start: none of its issues is there. incomplete: some are missing.
+ *  stuck: one was closed without a merge or merged into another branch, or two issues build the same task. invalid: the document does not count. */
 export type Stage = 'to_start' | 'incomplete' | 'running' | 'stuck' | 'finished' | 'invalid';
-export interface ProjectTask { id: string; goal: string; issue: number | null; url: string; state: 'none' | 'building' | 'review' | 'merged' | 'dropped' }
+export interface ProjectTask { id: string; goal: string; issue: number | null; url: string; state: 'none' | 'building' | 'review' | 'merged' | 'elsewhere' | 'dropped' }
 export interface ProjectState {
   issue: number; title: string; url: string; stage: Stage;
   milestone: number; milestones: number; milestone_title: string;   // the one that runs or can start, and how many there are
@@ -33,7 +34,9 @@ export function approvedProject(issue: Tracked): Project | string {
     return `its document was edited by hand after it was approved: change it with ${fcmd('project')} revise ${issue.number}`;
   }
   const { project, errors } = readProject(documentOf(body));
-  return notOurs(issue.number, issue) ?? project ?? `its document is not valid: ${errors[0]}`;
+  const why = notOurs(issue.number, issue);
+  if (why) return `${why}. When its document is right, someone in ALLOWED_AUTHORS puts it back: ${fcmd('project')} revise ${issue.number}, with gh signed in as themselves`;
+  return project ?? `its document is not valid: ${errors[0]}`;
 }
 
 /** Written by someone who decides, or by the factory. */
@@ -51,78 +54,83 @@ export const taskIdOf = (i: Pick<TaskIssue, 'body'>): string => handoffField('ta
 export const carries = (i: Pick<TaskIssue, 'body'>, contract: Contract): boolean =>
   linesOf(block('contract', i.body ?? '')).filter((l) => !l.startsWith('```')).join('\n') === contractYaml(contract).trimEnd();
 
-/** The task's pull request. One that was merged into another task's branch is on the trunk once that branch was
- *  merged there afterwards. */
-function landed(issue: number): TaskPr {
-  const own = taskPr(issue);
-  let pr = own;
-  for (let i = 0; pr.state === 'stacked' && i < 20; i++) {
-    const below = lastPr(pr.base);
-    if (below.mergedAt < pr.mergedAt) return own;
-    pr = below;
-  }
-  return pr.state === 'merged' ? { ...own, state: 'merged', mergedAt: pr.mergedAt } : own;
+export const UNREAD = 'could not read the pull requests on GitHub, so what is merged is not known: nothing was changed';
+/** The pull requests to judge by; the command ends when GitHub does not tell them. */
+export const readPrs = (): Prs => allPrs() ?? die(UNREAD);
+function prOf(i: TaskIssue, prs: Prs): TaskPr {
+  const pr = taskPr(i, prs);
+  return pr.state === 'unread' ? die(UNREAD) : pr;
 }
 
-interface Found { task: ProjectTask; mergedAt: string; twice: number[] }
+interface Found { task: ProjectTask; pr: TaskPr | null; twice: number[] }
 /** What became of one task. An issue that was closed without a merge counts no longer once the document asks for
  *  something else under that id. */
-function findTask(contract: Contract, children: readonly TaskIssue[]): Found {
-  const own = children.filter((i) => taskIdOf(i) === contract.id).map((i) => ({ i, pr: landed(i.number) })).map(({ i, pr }) => ({ i, pr, state: stateOfTask(i, pr.state) }))
+function findTask(contract: Contract, children: readonly TaskIssue[], prs: Prs): Found {
+  const own = children.filter((i) => taskIdOf(i) === contract.id).map((i) => { const pr = prOf(i, prs); return { i, pr, state: stateOfTask(i, pr) }; })
     .filter((o) => o.state !== 'dropped' || carries(o.i, contract)).sort((a, b) => b.i.number - a.i.number);
   const live = own.filter((o) => o.state !== 'dropped');
   const found = live.find((o) => o.state === 'merged') ?? live[0] ?? own[0];
   return {
     task: { id: contract.id, goal: cleanControls(contract.goal), issue: found?.i.number ?? null, url: found?.i.url ?? '', state: found?.state ?? 'none' },
-    mergedAt: found?.pr.mergedAt ?? '', twice: found?.state !== 'merged' && live.length > 1 ? live.map((o) => o.i.number).reverse() : [],
+    pr: found?.pr ?? null, twice: found?.state !== 'merged' && live.length > 1 ? live.map((o) => o.i.number).reverse() : [],
   };
 }
-function stateOfTask(i: TaskIssue, pr: TaskPr['state']): ProjectTask['state'] {
-  if (pr === 'merged') return 'merged';
+function stateOfTask(i: TaskIssue, pr: TaskPr): ProjectTask['state'] {
+  if (pr.state === 'merged') return 'merged';
+  if (pr.state === 'elsewhere') return pr.waits ? 'review' : 'elsewhere';
   if (i.state !== 'OPEN') return 'dropped';
-  if (pr === 'open' || pr === 'stacked') return 'review';
+  if (pr.state === 'open') return 'review';
   // Closed by a person who has not queued the issue again.
-  return pr === 'closed' && ![LABEL.ready, LABEL.progress, LABEL.needsInfo].some((l) => hasLabel(i, l)) ? 'dropped' : 'building';
+  return pr.state === 'closed' && ![LABEL.ready, LABEL.progress, LABEL.needsInfo].some((l) => hasLabel(i, l)) ? 'dropped' : 'building';
 }
 
 /** Those that are being built, wait for a review or are merged. */
-export const liveOnes = (children: readonly TaskIssue[]): TaskIssue[] => children.filter((i) => stateOfTask(i, landed(i.number).state) !== 'dropped');
+export const liveOnes = (children: readonly TaskIssue[], prs: Prs): TaskIssue[] => children.filter((i) => stateOfTask(i, prOf(i, prs)) !== 'dropped');
+/** How many milestones, from the first on, are merged. */
+export function milestonesOver({ milestones }: Project, children: readonly TaskIssue[], prs: Prs): number {
+  const open = milestones.findIndex((m) => m.tasks.some((t) => findTask(t, children, prs).task.state !== 'merged'));
+  return open < 0 ? milestones.length : open;
+}
 
 /** ISSUES: every feature issue. */
-export function stateOf(issue: Tracked, issues: readonly TaskIssue[]): ProjectState {
+export function stateOf(issue: Tracked, issues: readonly TaskIssue[], prs: Prs): ProjectState {
   const at = { issue: issue.number, title: cleanControls(issue.title), url: cleanControls(issue.url) };
   const project = approvedProject(issue);
   if (typeof project === 'string') return { ...at, stage: 'invalid', milestone: 0, milestones: 0, milestone_title: '', tasks: [], why: project, since: issue.updatedAt };
-  return { ...at, ...stand(project, childrenOf(issue.number, issues), issue) };
+  return { ...at, ...stand(project, childrenOf(issue.number, issues), prs, issue) };
 }
 const called = (m: Milestone): string => `milestone ${m.n} (${cleanControls(m.title)})`;
 const upper = (text: string): string => text.slice(0, 1).toUpperCase() + text.slice(1);
 
-/** A milestone starts only once the one before is merged, so the last one that has an issue is the current one. */
-function stand({ milestones }: Project, children: readonly TaskIssue[], issue: Tracked): Omit<ProjectState, 'issue' | 'title' | 'url'> {
-  const has = (id: string): boolean => children.some((i) => taskIdOf(i) === id);
-  const started = milestones.findLastIndex((m) => m.tasks.some((t) => has(t.id)));
-  const is = (m: Milestone, stage: Stage, tasks: ProjectTask[], why: string, since = issue.updatedAt): Omit<ProjectState, 'issue' | 'title' | 'url'> =>
-    ({ stage, milestone: m.n, milestones: milestones.length, milestone_title: cleanControls(m.title), tasks, why, since });
-  const none = (m: Milestone): ProjectTask[] => m.tasks.map((t) => ({ id: t.id, goal: cleanControls(t.goal), issue: null, url: '', state: 'none' }));
-
-  const m = milestones[Math.max(started, 0)]!;
-  if (started < 0) return is(m, 'to_start', none(m), `${upper(called(m))} can start: ${plural(m.tasks.length, 'issue')} to create.`, issue.createdAt);
-  const found = m.tasks.map((t) => findTask(t, children));
+/** The current milestone is the first one that is not merged. A later one can have issues already, when the plan was
+ *  changed after they were created: they are built in the order of their dependencies, and it gets no more until then. */
+function stand(project: Project, children: readonly TaskIssue[], prs: Prs, issue: Tracked): Omit<ProjectState, 'issue' | 'title' | 'url'> {
+  const { milestones } = project;
+  const over = milestonesOver(project, children, prs);
+  const [before, m] = [milestones[over - 1], milestones[over] ?? milestones.at(-1)!];
+  const found = m.tasks.map((t) => findTask(t, children, prs));
   const tasks = found.map((f) => f.task);
-  const merged = tasks.filter((t) => t.state === 'merged').length;
-  if (merged === tasks.length) {
-    const since = found.map((f) => f.mergedAt).sort().at(-1) || issue.updatedAt;
-    const next = milestones[started + 1];
-    return next ? is(next, 'to_start', none(next), `${upper(called(m))} is merged. Go on with ${called(next)}, ${plural(next.tasks.length, 'issue')}, or adjust the plan first?`, since)
-      : is(m, 'finished', tasks, 'Every milestone is merged. Try the whole, then close the project, or add a milestone.', since);
+  const ahead = milestones.slice(over + 1).flatMap((x) => x.tasks.flatMap((t) => children.filter((i) => i.state === 'OPEN' && taskIdOf(i) === t.id).map((i) => `#${i.number}`)));
+  const is = (stage: Stage, why: string, since = issue.updatedAt): Omit<ProjectState, 'issue' | 'title' | 'url'> => ({
+    stage, milestone: m.n, milestones: milestones.length, milestone_title: cleanControls(m.title), tasks, since,
+    why: ahead.length ? `${why} A later milestone has issues already: ${ahead.join(', ')}.` : why,
+  });
+  const mergedAt = (x: Milestone): string => x.tasks.map((t) => findTask(t, children, prs).pr?.mergedAt ?? '').sort().at(-1) || issue.updatedAt;
+
+  if (over === milestones.length) return is('finished', 'Every milestone is merged. Try the whole, then close the project, or add a milestone.', mergedAt(m));
+  if (tasks.every((t) => t.state === 'none')) {
+    return before ? is('to_start', `${upper(called(before))} is merged. Go on with ${called(m)}, ${plural(tasks.length, 'issue')}, or adjust the plan first?`, mergedAt(before))
+      : is('to_start', `${upper(called(m))} can start: ${plural(tasks.length, 'issue')} to create.`, issue.createdAt);
   }
-  const twice = found.flatMap((f) => (f.twice.length ? [`${f.twice.map((n) => `#${n}`).join(' and ')} both build ${f.task.id}: close one`] : []));
-  const dropped = tasks.filter((t) => t.state === 'dropped').map((t) => `#${t.issue} (${t.id}) was closed without a merge`);
-  if (twice.length || dropped.length) return is(m, 'stuck', tasks, `${upper(called(m))} cannot end as planned: ${[...twice, ...dropped].join('; ')}.`);
+  const wrong = found.flatMap(({ task: t, pr, twice }) => [
+    ...(twice.length ? [`${twice.map((n) => `#${n}`).join(' and ')} both build ${t.id}: close one`] : []),
+    ...(t.state === 'dropped' ? [`#${t.issue} (${t.id}) was closed without a merge`] : []),
+    ...(t.state === 'elsewhere' ? [`#${t.issue} (${t.id}) ${cleanControls(mergedInto(pr!))}: merge that branch there too`] : []),
+  ]);
+  if (wrong.length) return is('stuck', `${upper(called(m))} cannot end as planned: ${wrong.join('; ')}.`);
   const missing = tasks.filter((t) => t.state === 'none').map((t) => t.id);
-  if (missing.length) return is(m, 'incomplete', tasks, `${upper(called(m))}: ${tasks.length - missing.length} of ${plural(tasks.length, 'issue')} created. Missing: ${missing.join(', ')}.`);
-  return is(m, 'running', tasks, `${upper(called(m))}: ${merged} of ${tasks.length} merged.`);
+  if (missing.length) return is('incomplete', `${upper(called(m))}: ${tasks.length - missing.length} of ${plural(tasks.length, 'issue')} created. Missing: ${missing.join(', ')}.`);
+  return is('running', `${upper(called(m))}: ${tasks.filter((t) => t.state === 'merged').length} of ${tasks.length} merged.`);
 }
 
 /** Every open project; null when GitHub could not be asked. Without one only that is asked. */
@@ -130,7 +138,8 @@ export function projectStates(): ProjectState[] | null {
   const open = issuesWithLabel(LABEL.project, TRACKED);
   if (!open?.length) return open && [];
   const issues = featureIssues(1000);
-  return issues && open.map((i) => stateOf(i, issues));
+  const prs = issues && allPrs();
+  return issues && prs && open.map((i) => stateOf(i, issues, prs));
 }
 
 /** The tracking issue N; ends the command when it is none, or closed. */
@@ -151,10 +160,11 @@ export function taskOfProject(n: number, id: string): { contract: Contract; mile
   const contract = milestone.tasks.find((t) => t.id === id)!;
   const issues = featureIssues(1000) ?? die('could not read the issues on GitHub: nothing was created');
   const children = childrenOf(n, issues);
-  const { task } = findTask(contract, children);
+  const prs = readPrs();
+  const { task } = findTask(contract, children, prs);
   if (task.state === 'dropped') die(`#${task.issue} builds ${id} and was closed without a merge: reopen it, or change or remove the task with ${fcmd('project')} revise ${n}`);
   if (task.issue !== null) return { contract, milestone, built: task };
-  const now = stand(project, children, issue);
+  const now = stand(project, children, prs, issue);
   if (milestone.n !== now.milestone) die(`${called(milestone)} cannot get an issue now: ${now.why}`);
   return { contract, milestone, built: null };
 }

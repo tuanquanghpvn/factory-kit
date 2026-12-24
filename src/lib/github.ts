@@ -16,7 +16,7 @@ export interface PullRequest {
   number: number; url: string; title: string; body: string | null; state: 'OPEN' | 'CLOSED' | 'MERGED'; isDraft: boolean;
   headRefName: string; headRefOid: string; baseRefName: string; isCrossRepository: boolean;
   author: Login | null; labels: Named[]; createdAt: string; mergedAt: string | null; closedAt: string | null;
-  autoMergeRequest?: object | null;
+  autoMergeRequest?: object | null; closingIssuesReferences: { url: string }[];
 }
 
 /** The output of gh, or null when it failed (its message is shown unless told otherwise). */
@@ -44,10 +44,17 @@ export const viewIssue = <K extends keyof Issue>(n: number | string, fields: rea
   ghJson(['issue', 'view', String(n), '--json', fields.join(',')], options);
 export const viewPr = <K extends keyof PullRequest>(n: number | string, fields: readonly K[], options?: RunOptions): Pick<PullRequest, K> | null =>
   ghJson(['pr', 'view', String(n), '--json', fields.join(',')], options);
-/** The last pull request of a branch, open or not. */
-export function prOfBranch<K extends keyof PullRequest>(branch: string, fields: readonly K[]): Pick<PullRequest, K | 'number'> | null {
-  const list = ghJson<Pick<PullRequest, K | 'number'>[]>(['pr', 'list', '--head', branch, '--state', 'all', '--json', [...new Set(['number', ...fields])].join(',')]);
-  return list?.sort((a, b) => a.number - b.number).at(-1) ?? null;
+/** The pull requests of a branch of this repository, open or not, oldest first: a fork can have a branch of the
+ *  same name. Null when GitHub could not be asked. */
+export function prsOfBranch<K extends keyof PullRequest>(branch: string, fields: readonly K[]): Pick<PullRequest, K | 'number'>[] | null {
+  const list = ghJson<Pick<PullRequest, K | 'number' | 'isCrossRepository'>[]>(['pr', 'list', '--head', branch, '--state', 'all',
+    '--json', [...new Set(['number', 'isCrossRepository', ...fields])].join(',')]);
+  return list?.filter((p) => !p.isCrossRepository).sort((a, b) => a.number - b.number) ?? null;
+}
+/** The last of them; null without one, undefined when GitHub could not be asked. */
+export function prOfBranch<K extends keyof PullRequest>(branch: string, fields: readonly K[]): Pick<PullRequest, K | 'number'> | null | undefined {
+  const list = prsOfBranch(branch, fields);
+  return list ? list.at(-1) ?? null : undefined;
 }
 export const hasLabel = (item: { labels: Named[] }, label: string): boolean => item.labels.some((l) => l.name === label);
 

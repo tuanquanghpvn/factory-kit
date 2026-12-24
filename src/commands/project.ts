@@ -33,7 +33,7 @@ import { requireCommands } from '../lib/proc.ts';
 import { featureIssues, type TaskIssue } from '../lib/queue.ts';
 import { chomp, oneLine } from '../lib/text.ts';
 import { readProject, type Project } from '../project/document.ts';
-import { approvedProject, carries, childrenOf, documentOf, isOurs, liveOnes, projectStates, stateOf, taskIdOf, trackingIssue, TRACKED, type ProjectState } from '../project/state.ts';
+import { approvedProject, carries, childrenOf, documentOf, isOurs, liveOnes, milestonesOver, projectStates, readPrs, stateOf, taskIdOf, trackingIssue, TRACKED, type ProjectState, type Tracked } from '../project/state.ts';
 import { projectLines } from '../project/text.ts';
 
 export default function project(args: string[]): number | void {
@@ -65,7 +65,7 @@ function status(args: string[]): void {
   goThere();
   const unread = 'could not read the projects on GitHub';
   const states: ProjectState[] = n === undefined ? projectStates() ?? die(unread)
-    : [stateOf(trackingIssue(Number(n.replace('#', ''))), featureIssues(1000) ?? die(unread))];
+    : [stateOf(trackingIssue(Number(n.replace('#', ''))), featureIssues(1000) ?? die(unread), readPrs())];
   if (json) say(JSON.stringify(n === undefined ? states : states[0], null, 2));
   else say(states.length ? states.flatMap(projectLines).join('\n') : 'No open project.');
 }
@@ -170,8 +170,12 @@ function revise(n: number, args: string[], help: string): void {
     const before = mdSection('Overview', old.split('\n---\n')[0] ?? '');
     const overview = overviewSection(given) || (before && `## Overview\n\n${before}`);
     const body = bodyOf(doc, title, overview);
-    keepWhatIsBuilt(doc.project, children);
+    keepWhatIsBuilt(doc.project, issue, children);
     if (given.on('--dry-run')) { out(body); err(`\n[factory] dry run: #${n} not changed. ${changes.join('; ')}\n`); return; }
+    // GitHub then names the factory as the last editor, and the approval of a person would be gone.
+    if (isFactoryAccount(signedIn()) && !isFactoryAccount(issue.author?.login ?? '')) {
+      die(`#${n} is a person's project, and gh is signed in as the factory's own account: what it writes there would not count. Nothing was changed: someone in ALLOWED_AUTHORS runs this with gh signed in as themselves`);
+    }
     if (gh(['issue', 'edit', String(n), '--title', title, '--body-file', bodyFile(body)]) === null) die(`could not change #${n}`);
     const note = `<!-- factory-project-changed:v1 -->\n**The plan of this project was changed.** ${why}\n\n${changes.map((c) => `- ${c}`).join('\n')}\n`;
     if (!commentOn(n, bodyFile(note))) log(`changed, but the comment that says why could not be posted on #${n}`);
@@ -181,17 +185,22 @@ function revise(n: number, args: string[], help: string): void {
 
 /** Ends the command when DOC gives another contract to a task that is built or being built, or puts new work into a
  *  milestone that is over. */
-function keepWhatIsBuilt({ milestones }: Project, children: readonly TaskIssue[]): void {
-  const live = liveOnes(children);
+function keepWhatIsBuilt({ milestones }: Project, issue: Tracked, children: readonly TaskIssue[]): void {
+  const prs = readPrs();
+  const live = liveOnes(children, prs);
   const tasks = milestones.flatMap((m) => m.tasks);
   const other = live.filter((i) => { const t = tasks.find((x) => x.id === taskIdOf(i)); return !t || !carries(i, t); });
   if (other.length) {
     die(`${other.map((i) => `#${i.number} (${taskIdOf(i)})`).join(', ')}: built or being built, so the contract stays as it is. Leave it as it was and put the change into a new task, or close the issue first. Nothing was changed`);
   }
   const has = (id: string): boolean => live.some((i) => taskIdOf(i) === id);
-  const started = milestones.findLastIndex((m) => m.tasks.some((t) => has(t.id)));
-  const late = milestones.slice(0, Math.max(started, 0)).flatMap((m) => m.tasks.filter((t) => !has(t.id)).map((t) => t.id));
-  if (late.length) die(`${late.join(', ')}: milestone ${started} has begun, and new work belongs there or later. Nothing was changed`);
+  // Without a plan that counts, what has begun is taken for merged.
+  const before = approvedProject(issue);
+  const over = typeof before === 'string' ? milestones.findLastIndex((m) => m.tasks.some((t) => has(t.id))) : milestonesOver(before, children, prs);
+  for (const m of milestones.slice(0, Math.max(over, 0))) {
+    const late = m.tasks.filter((t) => !has(t.id)).map((t) => t.id);
+    if (late.length) die(`${late.join(', ')}: milestone ${m.n} is merged${typeof before === 'string' ? ', or a later one has begun' : ''}, so new work belongs into a later one. Nothing was changed`);
+  }
 }
 /** What is different, a line for each task. */
 function compare(old: string, project: Project): string[] {

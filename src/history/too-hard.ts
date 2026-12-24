@@ -40,7 +40,14 @@ export function modelNow(): Model | null {
   const last = readHistory().runs.map((r) => writerIn(r.claude?.calls ?? [])).findLast((m) => m?.asked === asked && m.ran);
   return last ?? { asked, ran: '' };
 }
-export const isOther = (then: Model, now: Model): boolean => (then.ran && now.ran ? then.ran !== now.ran : then.asked !== now.asked);
+/** Without its [1m]: that is the same model. */
+const bare = (name: string): string => name.replace(/\[.*\]$/, '');
+/** By what ran, where both are known; else no name of one is a name of the other. */
+export function isOther(then: Model, now: Model): boolean {
+  if (then.ran && now.ran) return bare(then.ran) !== bare(now.ran);
+  const names = [now.asked, now.ran].filter(Boolean).map(bare);
+  return ![then.asked, then.ran].some((n) => n && names.includes(bare(n)));
+}
 
 export interface TooHard {
   issue: number; title: string; url: string; kind: Kind; closed: boolean; reason: string; since: string;
@@ -57,20 +64,27 @@ export function tooHardOnes(): TooHard[] | null {
   if (!list?.length) return list && [];
   knowAccounts();
   const now = modelNow();
-  return list.sort((a, b) => b.number - a.number).flatMap((i) => {
+  const found: TooHard[] = [];
+  for (const i of list.sort((a, b) => b.number - a.number)) {
     const closed = i.state !== 'OPEN';
-    if (!closed && MOVED_ON.some((l) => hasLabel(i, l))) return [];
-    const back = lastHandback(viewIssue(i.number, ['comments']) ?? {});
+    if (!closed && MOVED_ON.some((l) => hasLabel(i, l))) continue;
+    const issue = viewIssue(i.number, ['comments']);
+    if (!issue) return null;
+    const back = lastHandback(issue);
     const mark = readMark(back?.body ?? '');
     const kind = KINDS.find((k) => hasLabel(i, LABEL[k]));
-    if (!back || !mark || !kind || (closed && prOfBranch(branchOf(kind, i.number), ['state'])?.state === 'MERGED')) return [];
+    if (!back || !mark || !kind) continue;
+    const pr = closed ? prOfBranch(branchOf(kind, i.number), ['state']) : null;
+    if (pr === undefined) return null;
+    if (pr?.state === 'MERGED') continue;
     const at = ` --repo ${repoOfKey(kit.key)}`;
-    return [{
+    found.push({
       issue: i.number, title: cleanControls(i.title), url: cleanControls(i.url), kind, closed, reason: mark.reason, since: back.createdAt,
       model: mark.model.ran || mark.model.asked, other_model: now && isOther(mark.model, now),
       next: `${closed ? `gh issue reopen ${i.number}${at}; ` : ''}${fcmd('release')} ${i.number} --to ready${at}`,
-    }];
-  });
+    });
+  }
+  return found;
 }
 export function tooHardLines(all: readonly TooHard[]): string[] {
   if (!all.length) return ['Nothing was given up as too hard.'];

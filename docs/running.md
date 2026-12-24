@@ -391,9 +391,12 @@ hash. Nothing is built from that issue itself.
   reviewed as any other.
 - **The last task of a milestone tries the whole.** It depends on all the others, and its acceptance criteria say what a person
   does from start to end; [the tester](configuration.md#the-tester) tries them in the running app.
-- **When reality differs from the plan** (an issue was closed without a merge), the project is stuck and asks. The session
+- **When reality differs from the plan** (an issue was closed without a merge, or its work was merged into another branch), the project is stuck and asks. The session
   proposes another plan for the rest, and `factory project revise` puts the one you approve in place, with the reason as a
-  comment. What is merged or being built keeps its contract.
+  comment. What is merged or being built keeps its contract, and a milestone that is merged gets no new tasks.
+- **What counts as merged:** the pull request of the issue is on the issue's base branch, directly or through a stack. Work
+  that you merged from a branch of your own counts when its pull request closes the issue ("Closes #14", into the default branch: GitHub links the two only there). **A revert after the
+  merge is not noticed:** the task still counts as merged, so put the repair into a new task with `revise`.
 - **No repository yet?** `/factory:new` plans first, and asks before it creates one. You make the first commit
   together with the session, with gates that run; from there on the factory builds.
 
@@ -409,8 +412,9 @@ factory project revise 12 --document shop.md --why "Payment needs its own servic
 **Where it stands is read from GitHub only**: the tracking issue, the issues that name it, and their pull requests. So any
 machine shows the same, also with `--repo OWNER/NAME`. Creating is safe to repeat: a task that has its issue prints that one. Two
 machines that create the same milestone at the same moment can still make two issues for a task; the project then says which, and
-you close one. A document that was edited by hand, or by someone who is not in `ALLOWED_AUTHORS`, counts for nothing until `revise` puts
-an approved one back.
+you close one. A document that was edited by hand, or by someone who is not in `ALLOWED_AUTHORS`, counts for nothing until someone who is in it
+puts an approved one back with `revise`. [The factory's own account](#a-github-account-for-the-factory) can revise only a
+project that it created.
 
 ## Asking for changes on a pull request
 
