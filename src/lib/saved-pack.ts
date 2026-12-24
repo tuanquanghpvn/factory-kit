@@ -15,7 +15,7 @@ import { inData, kit } from './kit.ts';
 import { saveEnv, savedStateOf } from './parked.ts';
 import { git, run } from './proc.ts';
 import { isAncestor, treeOf } from './saved-ref.ts';
-import { looksSecret, scrubSecrets, sha256 } from './text.ts';
+import { looksSecret, scrubSecrets, sha256, SOURCE_FILE } from './text.ts';
 
 // ---- its shape -----------------------------------------------------------------------------
 const SHA = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
@@ -91,7 +91,7 @@ function findingsProblem(text: string): string {
 }
 
 // ---- what may be in the files ----------------------------------------------------------------
-const inRepo = (args: readonly string[], options = {}) => run('git', args, { stderr: 'drop', cwd: kit.repo, ...options });
+const inRepo = (args: readonly string[], options = {}) => run('git', ['-c', 'core.quotePath=false', ...args], { stderr: 'drop', cwd: kit.repo, ...options });
 
 /** Why the files of TREE, compared with BASE, may not travel: a protected path (Claude Code would load
  *  settings from one), the folder the runner writes its own files to, a link that leaves the repository, a
@@ -111,13 +111,26 @@ export function filesProblem(base: string, tree: string): string {
     if (mode !== '120000') continue;
     const to = inRepo(['cat-file', 'blob', blob]).stdout;
     const at = path.posix.normalize(path.posix.join(path.posix.dirname(file), to));
-    if (!to || to.startsWith('/') || at === '..' || at.startsWith('../') || at.split('/').some((p) => p.toLowerCase() === '.git')) return `\`${file}\` is a link that leaves the repository`;
+    // x/.. is not where x is, when x is a link itself.
+    const back = /(?:^|\/)(?!\.{1,2}\/)[^/]+\/(?:\.?\/)*\.\.(?:\/|$)/.test(to);
+    if (!to || back || to.startsWith('/') || at === '..' || at.startsWith('../') || at.split('/').some((p) => p.toLowerCase() === '.git')) return `\`${file}\` is a link that leaves the repository`;
   }
   return '';
 }
 
-const SECRET_FILE = /(?:^|\/)(?:\.env(?:\.(?!(?:example|sample|template|dist|defaults?)$)[^/]+)?|\.envrc|\.npmrc|\.netrc|\.pypirc|\.git-credentials|\.htpasswd|id_(?:rsa|dsa|ecdsa|ed25519)|credentials(?:\.json)?|secrets?\.(?:json|ya?ml|toml)|service[-_]?account[^/]*\.json|[^/]+\.(?:pem|key|p12|pfx|jks|keystore|ppk|tfstate)|\.(?:aws|ssh)\/.*)$/i;
-export const isSecretFile = (file: string): boolean => SECRET_FILE.test(file);
+const SECRET_FILE = /^(?:\.envrc|\.npmrc|\.netrc|\.pypirc|\.git-credentials|\.htpasswd|id_(?:rsa|dsa|ecdsa|ed25519)|credentials(?:\.json)?|secrets?\.(?:json|ya?ml|toml)|service[-_]?account.*\.json|.+\.(?:pem|key|p12|pfx|jks|keystore|ppk|tfstate))$/i;
+const TEMPLATE = /(?:^|[._-])(?:example|sample|template|dist|defaults?)$/i;
+/** .env, .env.local, .env-prod, prod.env, env.local; not env.ts or .env.example. */
+function isEnvFile(name: string): boolean {
+  const m = /^(.*\.|)env((?:\.|(?<=^(?:.*\.)env)-).+|)$/i.exec(name);
+  const [before = '', after = ''] = m?.slice(1) ?? [];
+  if (!before && !after) return false;
+  return !TEMPLATE.test(before.replace(/\.$/, '')) && !TEMPLATE.test(after) && !SOURCE_FILE.test(after);
+}
+export const isSecretFile = (file: string): boolean => {
+  const name = path.posix.basename(file);
+  return SECRET_FILE.test(name) || isEnvFile(name) || /(?:^|\/)\.(?:aws|ssh)\//i.test(file);
+};
 
 /** The first file that looks like a secret, or holds one, in what origin does not have yet: each commit up
  *  to HEAD, and the uncommitted files. '' without one, null when it cannot be told. */
@@ -127,14 +140,17 @@ export function secretIn(base: string, head: string, work: string): string | nul
   const files = [inRepo(['log', '--name-only', '-z', '--format=', ...plain, '--diff-filter=d', ...fresh]),
     inRepo(['diff', '--name-only', '-z', ...plain, '--diff-filter=d', head, work])];
   const patch = ['-p', '-U0', '--text', '--src-prefix=a/', '--dst-prefix=b/', ...plain];
-  const texts = [inRepo(['log', '--cc', '--format=%B', ...patch, ...fresh]), inRepo(['diff', ...patch, head, work])];
-  if ([...files, ...texts].some((r) => r.code !== 0)) return null;
+  const texts = [inRepo(['log', '--cc', '--format=', ...patch, ...fresh]), inRepo(['diff', ...patch, head, work])];
+  const messages = inRepo(['log', '-z', '--format=%B', ...fresh]);
+  if ([...files, ...texts, messages].some((r) => r.code !== 0)) return null;
   const named = files.flatMap((r) => r.stdout.split('\0')).map((f) => f.replace(/^\n+/, '')).find(isSecretFile);
   if (named) return named;
+  if (messages.stdout.split('\0').some((m) => looksSecret(m))) return 'a commit message';
   for (const part of texts.flatMap((r) => r.stdout.split(/^(?=diff --(?:git|cc|combined) )/m))) {
     // What was removed is not new. The rest, without the marks of the diff.
     const added = part.split('\n').filter((l) => !/^ ?-/.test(l)).map((l) => l.replace(/^[ +]{1,2}/, '')).join('\n');
-    if (looksSecret(added)) return /^\+\+\+ b\/(.*)$/m.exec(part)?.[1]?.replace(/\t$/, '') ?? 'a commit message';
+    const file = /^\+\+\+ "?b\/(.*?)"?\t?$/m.exec(part)?.[1] ?? '';
+    if (looksSecret(added, file)) return file || 'a changed file';
   }
   return '';
 }
@@ -266,8 +282,24 @@ export function putFiles(tip: string, worktree: string): boolean {
   if (!work) return false;
   const there = { cwd: worktree };
   // Then back to uncommitted, as they were.
-  if (inRepo(['read-tree', '-m', '-u', 'HEAD', work], there).code === 0 && inRepo(['reset', '-q'], there).code === 0 && snapshot(worktree) === work) return true;
+  if (inRepo(['read-tree', '-m', '-u', 'HEAD', work], there).code === 0 && inRepo(['reset', '-q'], there).code === 0
+    && showIgnored(work, worktree) && hasFiles(work, worktree)) return true;
   inRepo(['reset', '-q', '--hard'], there);
   inRepo(['clean', '-fdq'], there);
   return false;
+}
+/** The worktree has just the files of WORK. Files in the index count also when this machine's own git ignores
+ *  would leave them out, so WORK is the index they are compared with. */
+function hasFiles(work: string, worktree: string): boolean {
+  const there = { cwd: worktree, env: { GIT_INDEX_FILE: path.join(tempDir('factory-index'), 'index') } };
+  return inRepo(['read-tree', work], there).code === 0 && inRepo(['add', '-A'], there).code === 0 && inRepo(['write-tree'], there).stdout.trim() === work;
+}
+/** New files that only this machine ignores would not be seen by the agent or in the next snapshot: git is told
+ *  that they are to be added. */
+function showIgnored(work: string, worktree: string): boolean {
+  const added = inRepo(['diff', '--name-only', '-z', '--no-renames', '--diff-filter=A', 'HEAD', work], { cwd: worktree });
+  if (added.code !== 0) return false;
+  const ignored = added.stdout ? inRepo(['check-ignore', '-z', '--stdin'], { cwd: worktree, input: added.stdout }) : null;
+  if (ignored && ignored.code > 1) return false;
+  return !ignored?.stdout || inRepo(['add', '-N', '-f', '--pathspec-from-file=-', '--pathspec-file-nul'], { cwd: worktree, input: ignored.stdout, env: { GIT_LITERAL_PATHSPECS: '1' } }).code === 0;
 }

@@ -48,9 +48,19 @@ test('what looks like a credential in code, and what does not', () => {
   for (const t of ['token: string;', 'function login(password: string) {}', 'mail me@example.com', 'const token = process.env.TOKEN1234;', "password: 'your password 1'", 'password = "${PASSWORD_1}"',
     'Basic understanding of responsibilities', 'secret = getSecret("name1234")', 'the token: abcdef123456 is text', '[REDACTED TOKEN]']) assert.ok(!looksSecret(t), t);
 });
+test('credentials in the forms of services and of config files, and what only looks like one', () => {
+  const of = (...parts: string[]): string => parts.join('');   // so that no scanner takes this file for a leak
+  const r = 'a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8';
+  for (const t of [of('sk_', 'live_', r.slice(0, 24)), of('AI', 'za', r.slice(0, 35)), of('glp', 'at-', r.slice(0, 20)), of('np', 'm_', r), of('//registry.npmjs.org/:_auth', 'Token=', r),
+    of('token: ', 'glp', 'at-', r.slice(0, 20)), of('postgres://app:', 'hunter2x', '@db.internal/x'), of('redis://:', 'hunter2x', '@cache:6379'), of('pass', 'word: hunter2hunter')]) assert.ok(looksSecret(t), t);
+  for (const t of [of('pass', 'word: correcthorse'), of('  api_', 'key: abcdefghijkl'), of('- db.pass', 'word = correcthorse')]) assert.ok(looksSecret(t, 'conf/app.yml'), t);
+  for (const t of ['password: changeme', 'password: ${DB_PASSWORD}', 'api_key: {{ vault_key }}', 'password: string', 'password: postgres', 'secret: my-app-secret', 'token: write', 'key: value', 'password: "<your password>"',
+    'postgres://user:password@localhost/x', 'postgres://postgres:postgres@localhost/x', 'postgres://app:${PW}@db/x', 'http://localhost:8080/@scope']) assert.ok(!looksSecret(t, 'conf/app.yml'), t);
+  for (const t of ['password: hashPassword', '  token: refreshToken2,', 'secret: config.secret1', '  api_key: apiKeyFromStore,']) assert.ok(!looksSecret(t, 'src/a.ts'), t);
+});
 test('files that hold secrets by their name', () => {
-  for (const f of ['.env', 'a/.env.local', '.npmrc', 'certs/server.pem', 'id_rsa', 'x/credentials.json', 'infra/terraform.tfstate', '.aws/config']) assert.ok(isSecretFile(f), f);
-  for (const f of ['.env.example', 'a/.env.sample', 'src/env.ts', 'src/keys.ts', 'docs/secrets.md', 'my.environment', 'src/credentials.ts']) assert.ok(!isSecretFile(f), f);
+  for (const f of ['.env', 'a/.env.local', '.npmrc', 'certs/server.pem', 'id_rsa', 'x/credentials.json', 'infra/terraform.tfstate', '.aws/config', 'prod.env', '.env-prod', 'conf/env.local', 'a/.env.production.local']) assert.ok(isSecretFile(f), f);
+  for (const f of ['.env.example', 'a/.env.sample', 'src/env.ts', 'src/keys.ts', 'docs/secrets.md', 'my.environment', 'src/credentials.ts', 'src/env.test.ts', 'src/env.d.ts', 'env.py', 'prod.env.example', '.env-example', 'env', 'src/env/index.js']) assert.ok(!isSecretFile(f), f);
 });
 
 const work = (): string => snapshot(repo)!;
@@ -65,6 +75,9 @@ test('a secret is found in the uncommitted files, in each commit and in its mess
   git(repo, 'reset', '-q', '--hard', base);
   git(repo, 'commit', '-q', '--allow-empty', '-m', leak);
   assert.equal(secretIn(base, git(repo, 'rev-parse', 'HEAD'), work()), 'a commit message');
+  git(repo, 'reset', '-q', '--hard', base);
+  git(repo, 'commit', '-q', '--allow-empty', '-m', `x\n\n- ${leak}`);
+  assert.equal(secretIn(base, git(repo, 'rev-parse', 'HEAD'), work()), 'a commit message', 'a line that begins like a removed one');
   git(repo, 'reset', '-q', '--hard', base);
   write(path.join(repo, 'old.txt'), leak);
   const known = commit(repo);
