@@ -162,6 +162,34 @@ merge_pr() {
   jq --argjson n "$n" --arg t "$(date -u +%Y-%m-%dT%H:%M:%SZ)" 'map(if .number == $n then .state = "MERGED" | .mergedAt = $t else . end)' \
     "$FAKE_GH_DIR/prs.json" > "$W/p" && mv "$W/p" "$FAKE_GH_DIR/prs.json"
 }
+# The steward (tests/suites/steward*.sh).
+head_of() { git ls-remote origin "refs/heads/$1" | cut -f1; }
+# sw [SETTING...] : a world with the steward on, and the draft PR #100 of issue 1.
+sw() { setup; printf '%s\n' STEWARD=true "$@" >> "$ST/config.conf"; run good; next_second; rm -f "$FAKE_CLAUDE_DIR"/*.count; H="$(head_of factory/feat-1)"; M="$(head_of main)"; }
+steward() { OUT="$("${B}factory-steward" "$@" 2>&1)"; RC=$?; }
+# ci SHA NAME CONCLUSION [RUN] : a check of that commit; RUN of GitHub Actions, whose job has the same number.
+ci() {
+  local C="$FAKE_GH_DIR/checks.json"; [ -f "$C" ] || echo '{}' > "$C"
+  jq --arg s "$1" --arg n "$2" --arg c "$3" --arg r "${4:-}" '.[$s] = ((.[$s] // []) | map(select(.name != $n))) + [{id: (($r | tonumber? // 0) + 1), name: $n,
+    status: (if $c == "pending" then "in_progress" else "completed" end), conclusion: (if $c == "pending" then null else $c end), started_at: (now | todate),
+    details_url: (if $r == "" then "https://ci.example.com/1" else "https://github.com/me/demo/actions/runs/\($r)/job/\($r)" end), output: {summary: "3 tests failed"}}]' "$C" > "$C.tmp" && mv "$C.tmp" "$C"
+}
+# on_main TEXT : a commit on origin's main that conflicts with mul: sub() and its test, with TEXT.
+on_main() {
+  rm -rf "$W/other"; git clone -q "$ORIGIN" "$W/other" 2>/dev/null; git -C "$W/other" config user.email t@t; git -C "$W/other" config user.name t
+  printf 'function add(a, b) { return a + b; }\nfunction sub(a, b) { return a - b; } // %s\nmodule.exports = { add, sub };\n' "$1" > "$W/other/src/math.js"
+  printf "const test = require('node:test');\nconst assert = require('node:assert');\nconst { sub } = require('../src/math.js');\ntest('sub', () => assert.strictEqual(sub(3, 2), 1));\n" > "$W/other/test/sub.test.js"
+  git -C "$W/other" add -A; git -C "$W/other" commit -q -m "add sub"; git -C "$W/other" push -q origin main; M="$(head_of main)"
+}
+# no_conflict_on_main FILE TEXT : one that does not.
+also_on_main() {
+  rm -rf "$W/other"; git clone -q "$ORIGIN" "$W/other" 2>/dev/null; git -C "$W/other" config user.email t@t; git -C "$W/other" config user.name t
+  mkdir -p "$W/other/$(dirname "$1")"; printf '%s\n' "$2" > "$W/other/$1"; git -C "$W/other" add -A; git -C "$W/other" commit -q -m "main: $1"; git -C "$W/other" push -q origin main; M="$(head_of main)"
+}
+pr_state() { jq --arg s "$1" 'map(if .number == 100 then .state = $s else . end)' "$FAKE_GH_DIR/prs.json" > "$W/p" && mv "$W/p" "$FAKE_GH_DIR/prs.json"; }
+pr_says() { cat "$FAKE_GH_DIR/prs/comments-${1:-100}.md" 2>/dev/null; }
+approved_by() { local P="$FAKE_GH_DIR/prs.json"; jq --arg w "$1" --arg s "$2" --arg t "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '(.[] | select(.number == 100) | .reviews) += [{state: $s, body: "", author: {login: $w}, submittedAt: $t}]' "$P" > "$P.tmp" && mv "$P.tmp" "$P"; }
+
 stack_setup() {
   setup
   mkdir -p docs/plans

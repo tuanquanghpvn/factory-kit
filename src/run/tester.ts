@@ -227,7 +227,7 @@ function humanNote(r: Run): string {
   return [
     ...(agents ? [`**The agent in the conversation answered questions while this was built, not a person** (${agents}, marked in \`${answersPath(r)}\`). Such an answer is no decision: it only repeats the source it names, and wins over nothing.`] : []),
     ...(answerCount(r) > agents ? [`**The human answered questions while this was built**, in \`${answersPath(r)}\`. Their answers are binding, and win over the criteria where they answer something.`] : []),
-    ...(r.phase === 'review' ? [`**The human has reviewed this change**: \`${contextFile('review.md')}\`. Where a comment asks for other behavior than a criterion, the comment wins, unless \`${contextFile('review-responses.md')}\` says that it was declined.`] : []),
+    ...(r.phase === 'review' && !r.steward ? [`**The human has reviewed this change**: \`${contextFile('review.md')}\`. Where a comment asks for other behavior than a criterion, the comment wins, unless \`${contextFile('review-responses.md')}\` says that it was declined.`] : []),
   ].join('\n\n');
 }
 

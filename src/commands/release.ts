@@ -143,7 +143,7 @@ function confirm(): void {
 }
 
 function setOnlyLabel(issue: string, label: string): void {
-  for (const l of [LABEL.progress, LABEL.needsInfo, LABEL.review, LABEL.fixReview, LABEL.ready, LABEL.changes]) {
+  for (const l of [LABEL.progress, LABEL.needsInfo, LABEL.review, LABEL.fixReview, LABEL.ready, LABEL.changes, LABEL.steward]) {
     if (l !== label) gh(['issue', 'edit', issue, '--remove-label', l], { stderr: 'drop' });
   }
   ghMust(['issue', 'edit', issue, '--add-label', label]);

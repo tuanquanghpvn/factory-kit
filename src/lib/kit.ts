@@ -23,6 +23,7 @@ export const LABEL = {
   rejected: 'factory:rejected',
   fixReview: 'factory:fix-review',        // bug: root cause posted, waiting for your approval
   changes: 'factory:changes-requested',   // you reviewed the draft PR: the factory addresses your comments
+  steward: 'factory:steward',             // STEWARD: a conflict or a failed check of the draft PR is worked on next
   feature: 'factory:feature',
   bug: 'factory:bug',
   codeReview: 'factory:review-requested', // on any PR: the factory reviews it (/factory:code-review)

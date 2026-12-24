@@ -36,6 +36,7 @@ const defaults = {
   REVIEW_REMINDER_RUNS: 10,
   REVIEW_COMMENTS_FROM: 'everyone', REVIEW_BOTS: false,
   WATCH: false, WATCH_MAX_ACTIVE: 1, WATCH_INTERVAL: 300,
+  STEWARD: false, STEWARD_ROUNDS: 3,
   MAX_COST_PER_RUN: '', MAX_COST_PER_DAY: '', NOTIFY_WEBHOOK: '',   // empty: no limit, none
   CODE_REVIEW_RUN_CODE: 'allowed', CODE_REVIEW_MAX_LINES: 3000, CODE_REVIEW_CODEX: false, CODE_REVIEW_HOLD: 7200,
   WORKTREE_ROOT: path.join(process.env['HOME'] || '~', 'factory-worktrees'),

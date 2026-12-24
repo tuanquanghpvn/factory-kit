@@ -45,7 +45,7 @@ function summary({ runs: all, outcomes }: History, { since, until }: Period) {
   const top = (values: string[]): { k: string | null; n: number }[] => counts(values).slice(0, 3).map(({ key, count }) => ({ k: key, n: count }));
   return {
     runs: runs.length, issues: new Set(runs.map((r) => r.issue ?? null)).size,
-    opened: opened.length, updated: withOutcome(runs, 'pr_updated').length, root_causes: withOutcome(runs, 'root_cause_posted').length,
+    opened: opened.length, updated: withOutcome(runs, 'pr_updated').filter((r) => !r.steward).length, root_causes: withOutcome(runs, 'root_cause_posted').length,
     handed_back: back.length, handed_back_pct: percent(back.length, worked.length),
     first_round_pct: percent(opened.filter((r) => r.rounds_to_accept === 1).length, opened.length),
     avg_rounds: mean(opened.map((r) => r.rounds_to_accept ?? 1)),

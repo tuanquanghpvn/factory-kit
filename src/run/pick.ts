@@ -8,8 +8,9 @@ import { die, exit, log } from '../lib/io.ts';
 import { inData, LABEL } from '../lib/kit.ts';
 import { notify } from '../lib/news.ts';
 import { decisionsWaiting, dropEditedComments, resumableReady, savedStateOf } from '../lib/parked.ts';
-import { runnableReadyIssues } from '../lib/queue.ts';
+import { reviewRounds, runnableReadyIssues, wantsRound } from '../lib/queue.ts';
 import { askApproval, refuseIssue } from './handback.ts';
+import { newSteward } from './steward.ts';
 import { endWith, inRun, outcome, record, step, type Run } from './run.ts';
 
 /** ASKED: the issue the human named, or the factory's pull request for it; '' for the next one. */
@@ -21,7 +22,7 @@ export async function pick(r: Run, asked: string): Promise<void> {
   log(`decisions waiting for you (PRs, bug root causes, open questions): ${waiting} (limit ${config.MAX_REVIEW})`);
   // Review changes you asked for, then saved work that is ready again, finish work already in flight:
   // they go first, and the limit does not hold them back.
-  const inFlight = named || issueNumbers(LABEL.changes)[0] || resumableReady()[0] || 0;
+  const inFlight = named || reviewRounds()[0] || resumableReady()[0] || 0;
   if (!(inFlight && finishesWork(inFlight)) && waiting >= config.MAX_REVIEW) {
     log('too many decisions are waiting for you. Review PRs, approve root causes or answer questions first; producing more is not progress.');
     notify('Factory stopped', `Decisions waiting: ${waiting}/${config.MAX_REVIEW}`);
@@ -52,6 +53,7 @@ function finishesWork(issue: number): boolean {
   const labels = viewIssue(issue, ['labels']);
   if (!labels) return false;
   if (hasLabel(labels, LABEL.changes)) log(`#${issue}: you requested changes on its PR; that goes first and is not held back by the limit`);
+  else if (wantsRound(labels)) log(`#${issue}: its pull request conflicts with its base or a check fails; that goes first and is not held back by the limit`);
   else if (hasLabel(labels, LABEL.ready) && savedStateOf(issue)) log(`#${issue}: its saved work continues; that goes before new work and is not held back by the limit`);
   else return false;
   return true;
@@ -67,11 +69,15 @@ function readIssue(r: Run): void {
   fs.writeFileSync(inRun(r, 'body.md'), r.body + '\n');
   log(`#${n} ${r.title}`);
   if (issue.state !== 'OPEN') { outcome(r, 'refused', 'not_open', `#${n} is not open`); die(`#${n} is not open`); }
-  if (hasLabel(issue, LABEL.changes)) r.phase = 'review';
+  if (wantsRound(issue)) r.phase = 'review';
   else if (!hasLabel(issue, LABEL.ready)) {
     outcome(r, 'refused', 'not_ready', `not labeled ${LABEL.ready} or ${LABEL.changes}`);
     die(`#${n} is not labeled ${LABEL.ready} or ${LABEL.changes} (claimed, parked, waiting for review, or never queued)`);
   }
+
+  // What a person asked for goes first; that round then takes the steward's label off too.
+  if (r.phase === 'review' && !hasLabel(issue, LABEL.changes)) r.steward = newSteward();
+  if (config.STEWARD) r.leftLabels = [LABEL.steward, LABEL.needsInfo].filter((l) => hasLabel(issue, l));
 
   // Issue text becomes instructions to an agent with a shell on this Mac. Untrusted authors are refused
   // without the runner writing anything back.
@@ -80,7 +86,7 @@ function readIssue(r: Run): void {
   // approves it can then be put on.
   if (doubt?.category === 'not_approved') {
     if (r.phase !== 'review') refuseIssue(r, doubt.why, doubt.category);
-    askApproval(r, doubt, issue.comments ?? []);
+    if (!r.steward) askApproval(r, doubt, issue.comments ?? []);
   }
   if (doubt) {
     log(`${doubt.why.replace(/\.$/, '')}. Refusing.`);

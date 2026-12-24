@@ -13,8 +13,10 @@ import { branchExists, defaultBaseBranch, kit, LABEL, worktreeFor } from '../lib
 import { answersFrom, byAgent, handbackAt, issueAnswers, validAnswersRange } from '../lib/parked.ts';
 import { dependencyState, prMarkerField } from '../lib/queue.ts';
 import { sha256 } from '../lib/text.ts';
+import { changesRequested, handedOverAt, talkOn } from '../steward/people.ts';
+import { planSteward } from './steward.ts';
 import { refuseResume, signature, startOver } from './handback.ts';
-import { bugDir, endWith, inRun, INVESTIGATED_KEYS, isResumedBuild, isResumedInvestigation, outcome, PARKED_KEYS, parkedDir, record, type ReviewItem, type Run } from './run.ts';
+import { bugDir, endWith, inRun, INVESTIGATED_KEYS, isResumedBuild, isResumedInvestigation, outcome, PARKED_KEYS, parkedDir, record, type HumanReview, type ReviewItem, type Run } from './run.ts';
 
 /** Sets the phase, the branch, the base and what is known from before; refuses what cannot go on. */
 export function plan(r: Run): void {
@@ -191,34 +193,42 @@ type ReviewedPr = Pick<PullRequest, 'number' | 'url' | 'body' | 'createdAt' | 'b
 const shaIn = (text: string): string => /^[0-9a-f]*/.exec(text)?.[0] ?? '';
 
 function planReview(r: Run): void {
+  if (r.steward) { planSteward(r, (pr) => { r.human = reviewOf(r, { ...pr, baseRefName: pr.base }, [], ''); return r.human.items; }); return; }
   // Asking for changes is a decision: it counts only from someone in ALLOWED_AUTHORS. The factory may have
   // put the label back since (a usage limit): what a person asked after the last hand-over still stands.
   const events = issueEvents(r.issue) ?? exit(1);
   const last = events.findLast((e) => isLabeled(e, LABEL.changes))?.actor?.login ?? '';
-  const by = allowed(last) ? last : askedBy(events.slice(events.findLastIndex((e) => isLabeled(e, LABEL.review)) + 1), LABEL.changes).by || last;
+  let by = allowed(last) ? last : askedBy(events.slice(events.findLastIndex((e) => isLabeled(e, LABEL.review)) + 1), LABEL.changes).by || last;
+  const list = ghJson<ReviewedPr[]>(['pr', 'list', '--head', r.branch, '--state', 'open', '--json', 'number,url,body,createdAt,baseRefName'], { stderr: 'show' }) ?? exit(1);
+  const pr = list[0];
+  const since = pr && handedOverAt(events, pr.createdAt);
+  // The steward puts the label on for who requested changes on GitHub.
+  const talk = config.STEWARD && pr && !allowed(by) ? talkOn(repoName(), pr.number) : null;
+  if (talk) by = changesRequested(talk, since!) || by;
   if (!allowed(by)) {
     log(`#${r.issue}: ${LABEL.changes} was not applied by someone in ALLOWED_AUTHORS (by '${by || '?'}'). Refusing.`);
     endWith(r, 6, 'refused', 'untrusted_requester', by || 'unknown');
   }
-  const list = ghJson<ReviewedPr[]>(['pr', 'list', '--head', r.branch, '--state', 'open', '--json', 'number,url,body,createdAt,baseRefName'], { stderr: 'show' }) ?? exit(1);
-  const pr = list[0];
-  if (!pr) {
+  if (!pr || !since) {
     log(`#${r.issue} has no open pull request from ${r.branch}: nothing to revise. Refusing.`);
     return endWith(r, 6, 'refused', 'no_open_pr', r.branch);
   }
   r.pr = pr.url;
-  const body = pr.body ?? '';
-  readMarker(r, pr);
-  const since = events.findLast((e) => isLabeled(e, LABEL.review))?.created_at || pr.createdAt;
   const { items, from } = gatherReview(pr, since);
-  r.human = { items, from, prBody: body, head: '', markImplBase: shaIn(prMarkerField(body, 'impl_base')), markBaseSha: shaIn(prMarkerField(body, 'base_sha')), answers: new Map() };
+  r.human = reviewOf(r, pr, items, from);
   writeJson(inRun(r, 'review-items.json'), items);
   log(`PR ${r.pr}: ${items.length} review item(s) since ${since}, comments from: ${from} (requested by @${by})`);
   if (!items.length) nothingToAddress(r, from, since);
 }
 
+function reviewOf(r: Run, pr: Omit<ReviewedPr, 'createdAt'>, items: ReviewItem[], from: string): HumanReview {
+  const body = pr.body ?? '';
+  readMarker(r, pr);
+  return { items, from, prBody: body, head: '', markImplBase: shaIn(prMarkerField(body, 'impl_base')), markBaseSha: shaIn(prMarkerField(body, 'base_sha')), answers: new Map() };
+}
+
 /** The factory wrote in the PR body when it opened it what a review round needs. */
-function readMarker(r: Run, pr: ReviewedPr): void {
+function readMarker(r: Run, pr: Omit<ReviewedPr, 'createdAt'>): void {
   const mark = (key: string): string => prMarkerField(pr.body ?? '', key);
   r.bug.locked = mark('locked_tests').split(',').filter(Boolean);
   // A stacked PR builds on the branch it targets now; the trunk is where it lands.

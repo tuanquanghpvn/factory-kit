@@ -2,17 +2,20 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { config } from '../lib/config.ts';
-import { isDir, remove, withLock } from '../lib/files.ts';
+import { isDir, remove, withLock, writeJson } from '../lib/files.ts';
 import { hasLabel, setLabel, viewIssue } from '../lib/github.ts';
 import { exit, log } from '../lib/io.ts';
 import { branchExists, dropBaseWorktree, fcmd, inData, installDeps, LABEL } from '../lib/kit.ts';
+import { changeStart } from '../lib/merges.ts';
 import { newsStarted, notify } from '../lib/news.ts';
 import { claimIssueLock, savedStateOf, worktreePrint } from '../lib/parked.ts';
 import { gitMust, gitOk, run } from '../lib/proc.ts';
 import { fence, linesOf, sanitizeAgentText } from '../lib/text.ts';
 import { refuseResume, removeProbes, startOver } from './handback.ts';
+import { conflictItem, planMerge } from './merge.ts';
 import { isCleanPrint } from './plan.ts';
-import { endWith, head, headOf, inRun, inWorktree, removeWorktree, show, runGates, sha12, step, stopPoint, tail, textOf, uncommitted, type Parked, type Run } from './run.ts';
+import { askedBefore, callOff, roundStarted } from './steward.ts';
+import { endWith, head, headOf, inRun, inWorktree, removeWorktree, show, runGates, sha12, step, stopPoint, tail, textOf, uncommitted, type Merge, type Parked, type Run } from './run.ts';
 
 /** One run at a time works on an issue. Only a run that continues saved work takes over the lock of a run
  *  that was killed: it then checks that the worktree is as it was saved. */
@@ -40,7 +43,9 @@ async function openReviewed(r: Run): Promise<void> {
   takeLock(r);
   // Start from the PR as it is on origin, including any commits you pushed to it.
   gitMust(['fetch', '-q', 'origin', `+refs/heads/${r.base}:refs/remotes/origin/${r.base}`, `+refs/heads/${r.branch}:refs/remotes/origin/${r.branch}`]);
+  const planned = human.head;
   const reviewed = human.head = gitMust(['rev-parse', `refs/remotes/origin/${r.branch}`]);
+  if (r.steward && planned !== reviewed) callOff(r, 'someone pushed to it meanwhile');
   const onPr = (commit: string): boolean => gitOk(['merge-base', '--is-ancestor', commit, reviewed]);
   if (isDir(r.worktree)) {
     if (uncommitted(r) || !onPr(headOf(r))) {
@@ -57,13 +62,36 @@ async function openReviewed(r: Run): Promise<void> {
     await setUp(r);
   }
   // Where the change starts, from the PR marker; for a PR without one, its merge base.
-  if (human.markImplBase && onPr(human.markImplBase)) r.implBase = human.markImplBase;
-  else {
-    r.implBase = gitMust(['merge-base', `refs/remotes/origin/${r.base}`, reviewed]);
-    log(`no factory marker in the PR body: measuring the change from the merge base ${sha12(r.implBase)}`);
+  const tip = gitMust(['rev-parse', `refs/remotes/origin/${r.base}`]);
+  const based = gitMust(['merge-base', tip, reviewed]);
+  let start = human.markImplBase;
+  if (!start || !onPr(start)) {
+    start = based;
+    log(`no factory marker in the PR body: measuring the change from the merge base ${sha12(start)}`);
   }
-  r.baseSha = human.markBaseSha && gitOk(['cat-file', '-e', `${human.markBaseSha}^{commit}`]) ? human.markBaseSha : r.implBase;
+  const base = human.markBaseSha && gitOk(['cat-file', '-e', `${human.markBaseSha}^{commit}`]) ? human.markBaseSha : start;
+  r.merge = mergeFor(r, tip, start, base);
+  // What the base brought by a merge is not part of the change, whoever merged it.
+  const from = r.merge ?? changeStart(start, base, based);
+  if (!from) log(`${r.base} was merged into the branch and changed what the work was built on: what it brought counts as part of the change`);
+  ({ implBase: r.implBase, baseSha: r.baseSha } = from ?? { implBase: start, baseSha: base });
   log(`revising PR ${r.pr} from ${sha12(reviewed)} (change starts at ${sha12(r.implBase)})`);
+}
+
+/** The merge of the base that this round starts with, after the claim. */
+function mergeFor(r: Run, tip: string, start: string, base: string): Merge | null {
+  const human = r.human!;
+  const m = planMerge(r, human.head, tip, start, base);
+  if (r.steward?.kind === 'conflict') {
+    if (typeof m === 'string') endWith(r, 6, 'refused', 'conflict_for_human', m);
+    if (!m) callOff(r, 'the conflict is gone');
+  } else if (typeof m === 'string') { log(`${r.base} is not merged into the branch: ${m}`); return null; }
+  if (m?.conflicts.length) {
+    human.items.push({ id: `R${human.items.length + 1}`, kind: `conflict with \`${r.base}\``, by: '', assoc: '', bot: true, trusted: false, at: '', where: null, hunk: null,
+      body: conflictItem(r, m, human.head, r.steward ? '' : askedBefore(r, human.head)) });
+    writeJson(inRun(r, 'review-items.json'), human.items);
+  }
+  return m;
 }
 
 /** The fix starts where the investigation ended. */
@@ -238,7 +266,8 @@ export async function claim(r: Run): Promise<void> {
   // No stop between the push and the label: from the push on GitHub shows the claim.
   r.stage = 'claimed';
   // Ready next to a review round is the approval of an edit (approval.ts), or left over: not more work.
-  if (!setLabel(r.issue, r.phase === 'review' ? [LABEL.changes, LABEL.ready] : LABEL.ready, LABEL.progress)) exit(1);
+  if (!setLabel(r.issue, r.steward ? LABEL.steward : r.phase === 'review' ? [LABEL.changes, LABEL.ready, ...r.leftLabels] : LABEL.ready, LABEL.progress)) exit(1);
+  if (r.steward) roundStarted(r);
   await stopPoint(r);
   const now = viewIssue(r.issue, ['labels'], { stderr: 'show' });
   if (!now || !hasLabel(now, LABEL.progress)) { log(`could not confirm ${LABEL.progress}`); exit(1); }

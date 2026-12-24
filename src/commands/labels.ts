@@ -15,14 +15,18 @@ const LABELS: readonly [name: string, color: string, description: string][] = [
   [LABEL.rejected, 'B60205', 'PR rejected on review'],
   [LABEL.fixReview, 'FBCA04', 'Bug: root cause posted; approve by putting ready-to-implement back'],
   [LABEL.changes, 'C5DEF5', 'You reviewed the draft PR; the factory addresses your comments'],
+  [LABEL.steward, 'C5DEF5', 'The draft PR conflicts with its base or a check fails; the factory repairs it (STEWARD)'],
   [LABEL.feature, 'A2EEEF', 'Factory feature (spec + plan)'],
   [LABEL.bug, 'D73A4A', 'Factory bug (investigate, then fix)'],
   [LABEL.codeReview, 'BFD4F2', 'On a PR: the factory reviews it and posts comments (never approves)'],
 ];
 
-/** In the repository of the current folder; false when GitHub refused one. */
-export const createLabels = (): boolean => LABELS.every(([name, color, description]) => {
-  if (gh(['label', 'create', name, '--color', color, '--description', description, '--force']) === null) return false;
+/** In the repository of the current folder; false when GitHub refused it. */
+export const createLabel = (label: string): boolean => LABELS.filter(([name]) => name === label).every(([name, color, description]) =>
+  gh(['label', 'create', name, '--color', color, '--description', description, '--force']) !== null);
+/** All of them; false when GitHub refused one. */
+export const createLabels = (): boolean => LABELS.every(([name]) => {
+  if (!createLabel(name)) return false;
   say(`  ok  ${name}`);
   return true;
 });

@@ -46,7 +46,7 @@ function prOutcome(pr: Pr, runs: readonly Run[], reverts: readonly Revert[], at:
     changes_requested: pr.reviews.filter((r) => r.state === 'CHANGES_REQUESTED').length,
     review_comments: reviews.length + pr.comments.length,
     commits_after_factory: pushed < 0 ? null : pr.commits.length - pushed - 1,
-    factory_revisions: runs.filter((r) => r.outcome === 'pr_updated').length,
+    factory_revisions: runs.filter((r) => r.outcome === 'pr_updated' && !r.steward).length,
     reverted: revert !== undefined, revert_pr: revert?.url ?? null,
     feedback: [
       ...reviews.map((r) => ({ by: r.author?.login ?? null, at: r.submittedAt, kind: r.state, text: excerpt(r.body) })),

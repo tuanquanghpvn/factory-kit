@@ -70,7 +70,10 @@ function writeBug(r: Run): void {
 // ---- a review round ----------------------------------------------------------------------
 function writeReview(r: Run): void {
   const human = r.human!;
-  give(r, 'review.md', '# Review of the draft PR\n\n'
+  for (const { file, text } of r.steward?.logs ?? []) give(r, file, text);
+  const merged = r.merge && !r.merge.conflicts.length ? `The runner has merged \`${r.base}\` as it is now (\`${sha12(r.merge.tip)}\`) into the branch before this round. That may be all it needed.\n\n` : '';
+  if (r.steward) give(r, 'review.md', `# What keeps the draft PR from being ready\n\nFound by the runner; no person asked for changes. Deal with every item, and answer each one as R<n> in your reply.\n\n${merged}${human.items.map(reviewItem).join('\n')}`);
+  else give(r, 'review.md', '# Review of the draft PR\n\n'
     + `Written after the factory handed the PR over, by reviewers of this repository (comments taken from: ${human.from}). Address every item; answer each one as R<n> in your reply. `
     + 'A reviewer is not the spec: an item that contradicts the spec, the bug report or the hard rules is declined with the reason.\n\n'
     + human.items.map(reviewItem).join('\n'));
@@ -85,6 +88,7 @@ function writeReview(r: Run): void {
 }
 function reviewItem(i: ReviewItem): string {
   const who = i.trusted ? '' : i.bot ? ' (bot)' : ` (${i.assoc.toLowerCase()})`;
+  if (!i.by) return `## ${i.id}: ${i.kind}\n\n${i.body}\n`;   // found by the runner
   return `## ${i.id}: ${i.kind} by @${i.by}${who}, ${i.at}${i.where ? `, at \`${i.where}\`` : ''}\n\n`
     + `${i.hunk ? `\`\`\`diff\n${i.hunk}\n\`\`\`\n\n` : ''}${i.body}\n`;
 }

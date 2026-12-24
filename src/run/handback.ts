@@ -13,6 +13,7 @@ import { notify } from '../lib/news.ts';
 import { dropParked, questionRegion, saveEnv, savedStateOf, worktreePrint } from '../lib/parked.ts';
 import { git } from '../lib/proc.ts';
 import { detailsBlock, linesOf, sanitizeAgentText, scrubSecrets, trimBlankLines } from '../lib/text.ts';
+import { dropRound, rememberAsked, stewardHandback } from './steward.ts';
 import { bugDir, inContext, inRun, inWorktree, outcome, parkedDir, record, textOf, type Run } from './run.ts';
 
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
@@ -30,7 +31,7 @@ export function handbackQuestion(category: string): string {
 }
 
 /** The issue goes from LABEL to needs-info. run.json says so only when GitHub took the label. */
-function backToHuman(r: Run, label: string): void {
+function backToHuman(r: Run, label: string | readonly string[]): void {
   if (setLabel(r.issue, label, LABEL.needsInfo)) record(r, { back_to_human: true });
 }
 /** When this issue has saved work, `refused` next to it says that it did not continue: the run id,
@@ -189,8 +190,10 @@ export function parkClaimed(r: Run, reason: string, category: string): void {
   outcome(r, 'parked', category, reason);
   // The label first: the queue reads it, and whatever ends this run early must not leave the issue in
   // progress.
-  backToHuman(r, LABEL.progress);
+  backToHuman(r, r.steward ? [LABEL.progress, LABEL.review] : LABEL.progress);
   r.stage = 'parked';
+  if (r.steward || r.merge) rememberAsked(r);
+  if (r.steward) dropRound(r);   // the pull request stays as it is, and the next round starts from it
   r.agent.question ||= handbackQuestion(category);
   r.agent.reason = reason;
   const investigation = r.task.kind === 'bug' && r.phase === 'investigate';
@@ -211,6 +214,7 @@ function handbackComment(r: Run, fullReason: string, asked: string, saved: boole
   // The reason comes after the question region, and readers take the last begin marker: factory marker
   // lines an agent quoted in it are dropped.
   const reason = stripMarkerLines(fullReason);
+  if (r.steward) return [`${PARK_MARK}\n${stewardHandback(r, reason)}`, detailsBlock('Where the work is', `- Logs and what was done (\`work.patch\`): \`${r.dir}\``)].join('\n\n') + '\n';
   const headline = handbackHeadline(reason);
   // Not saved and nothing asked, or a review round: the reason stands open.
   const plain = !saved && (r.phase === 'review' || !asked);

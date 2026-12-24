@@ -52,6 +52,9 @@ export const hasLabel = (item: { labels: Named[] }, label: string): boolean => i
 /** Swaps an issue's label; false when GitHub refused. */
 export const setLabel = (issue: number | string, remove: string | readonly string[], add: string): boolean =>
   gh(['issue', 'edit', String(issue), ...[remove].flat().flatMap((l) => ['--remove-label', l]), '--add-label', add]) !== null;
+/** Takes labels off an issue; false when GitHub refused. */
+export const unlabel = (issue: number | string, ...labels: string[]): boolean =>
+  gh(['issue', 'edit', String(issue), ...labels.flatMap((l) => ['--remove-label', l])]) !== null;
 export const commentOn = (issue: number | string, bodyFile: string): boolean => gh(['issue', 'comment', String(issue), '--body-file', bodyFile]) !== null;
 
 export const me = (): string => ghJson<Login>(['api', 'user'], { stderr: 'show' })?.login ?? die('could not read who gh is signed in as');

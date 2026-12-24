@@ -4,6 +4,7 @@ import { Exit, log } from '../lib/io.ts';
 import { git, shieldPrograms } from '../lib/proc.ts';
 import { parkClaimed } from './handback.ts';
 import { resetWorktree, stopReviewers } from './review.ts';
+import { stewardRefused } from './steward.ts';
 import { finalize, hearSignals, inRun, outcome, removeWorktree, type Run } from './run.ts';
 
 /** Gives the exit code: that of the signal when the run was asked to stop. */
@@ -34,6 +35,7 @@ async function step(what: () => void | Promise<void>): Promise<void> {
 }
 
 function tidyUp(r: Run, code: number, stopped: boolean): void {
+  if (r.steward && r.stage === 'none' && code === 6 && !stopped && !r.dry) { stewardRefused(r); return; }
   if (r.stage === 'local') {
     log('cleaning up local worktree and branch');
     removeWorktree(r);

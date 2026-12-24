@@ -243,12 +243,26 @@ half_impl() {
   commit "feat: add mul, rounding open"; reply="$ASK"
 }
 
-# A review round (prompts/address-review.md): answer every item of the review file.
+# A review round (prompts/address-review.md), or one of the steward (prompts/keep-ready.md): answer every
+# item of the review file.
+#   A merge under way is resolved and committed. conflict-ask: it asks instead. With the file leave-merge it
+#   is left as it is once, with leave-markers it is committed with a marker in it once.
 #   review-miss: round 1 leaves the last item unanswered. With the file review-nocommit it changes nothing.
-if [ "$role" != verifier ] && grep -q -e "asked for changes" -e "answer each as R" "$D/$role-$n.prompt"; then
+if [ "$role" != verifier ] && grep -q -e "asked for changes" -e "You are the steward stage" -e "answer each as R" "$D/$role-$n.prompt"; then
   ids="$(grep -oE '^## R[0-9]+' "$CTX/review.md" | sed 's/^## //')"
   printf '%s\n' "$ids" > "$D/review-ids-$n"
-  [ -e "$D/review-nocommit" ] || { echo "// R1: addressed in review" >> src/math.js; commit "R1: address the review"; }
+  if git rev-parse -q --verify MERGE_HEAD >/dev/null; then
+    git status --porcelain > "$D/merge-status-$n"; cp src/math.js "$D/merge-math-$n.js"
+    if [ "$SC" = conflict-ask ]; then reply_json "$ASK"; exit 0; fi
+    if [ -e "$D/leave-merge" ]; then rm "$D/leave-merge"; else
+      printf 'function add(a, b) { return a + b; }\nfunction mul(a, b) { return a * b; }\nfunction sub(a, b) { return a - b; }\nmodule.exports = { add, mul, sub };\n' > src/math.js
+      [ ! -e "$D/leave-markers" ] || { rm "$D/leave-markers"; echo '// ' >> src/math.js; printf '/*\n<<<<<<< HEAD\n*/\n' >> src/math.js; }
+      [ ! -e "$D/moved-test" ] || cp "$D/moved-test" test/mul-more.test.js
+      git add -A; git commit -q --no-edit
+    fi
+  elif grep -q '^<<<<<<< ' src/math.js; then
+    grep -v -e '^<<<<<<< ' src/math.js > "$D/math"; cp "$D/math" src/math.js; commit "R1: no marker is left"
+  else [ -e "$D/review-nocommit" ] || { echo "// R1: addressed in review" >> src/math.js; commit "R1: address the review"; }; fi
   reply=""; last="$(printf '%s\n' "$ids" | tail -n 1)"
   for id in $ids; do
     [ "$SC" = review-miss ] && [ ! -e "$D/review-miss.done" ] && [ "$id" = "$last" ] && continue

@@ -23,7 +23,9 @@
 //   superpowers:receiving-code-review -> checks -> fresh verifier -> push to the PR
 //   and answer each comment. Goes before new work, and the review limit does not
 //   hold it back: it finishes work you already asked for.
-// It never merges.
+//   With STEWARD=true also for a conflict with the base and for checks that fail because
+//   of the change (the factory:steward label, see factory steward), without your asking.
+// It never merges a pull request.
 //
 // Exit codes: 0 done (PR opened, root cause posted, or nothing to do), 1 error,
 //             3 too many decisions waiting for you, 4 already claimed,
@@ -40,6 +42,7 @@ import { build } from '../run/build.ts';
 import { end } from '../run/end.ts';
 import { writeInputs } from '../run/inputs.ts';
 import { investigate } from '../run/investigate.ts';
+import { mergeBase } from '../run/merge.ts';
 import { pick } from '../run/pick.ts';
 import { plan } from '../run/plan.ts';
 import { finishOpenPr, openPr, updatePr } from '../run/pr.ts';
@@ -110,6 +113,7 @@ async function work(r: Run, issue: string): Promise<void> {
   writeNotes(r);
   prepareTester(r);
   if (r.phase === 'investigate') await investigate(r);
+  if (r.merge) await mergeBase(r);
   const built = await build(r);
   return r.phase === 'review' ? updatePr(r, built) : openPr(r, built);
 }

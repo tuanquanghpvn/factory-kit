@@ -10,7 +10,7 @@
 // At most one dependency may still be open; with more, the issue waits.
 import { config } from './config.ts';
 import { isFile } from './files.ts';
-import { ghJson, isFactoryBranch, issueNumbers, prOfBranch, viewIssue } from './github.ts';
+import { ghJson, hasLabel, isFactoryBranch, issueNumbers, prOfBranch, viewIssue, type Issue } from './github.ts';
 import { block, handoffField } from './issues.ts';
 import { inData, LABEL } from './kit.ts';
 import { notLocked, savedStateOf } from './parked.ts';
@@ -62,6 +62,11 @@ export function runnableReadyIssues(): number[] {
     return !deps || dependencyState(deps).state !== 'wait';
   })];
 }
+
+/** The issues whose open pull request gets another round: people asked for changes, or the steward found a
+ *  conflict or a failed check. */
+export const reviewRounds = (): number[] => [...new Set([...issueNumbers(LABEL.changes), ...(config.STEWARD ? issueNumbers(LABEL.steward) : [])])];
+export const wantsRound = (issue: Pick<Issue, 'labels'>): boolean => hasLabel(issue, LABEL.changes) || (config.STEWARD && hasLabel(issue, LABEL.steward));
 
 /** A value of the factory-pr:v1 marker of a PR body; '' without it. */
 export function prMarkerField(body: string, key: string): string {
