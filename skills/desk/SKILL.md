@@ -3,7 +3,7 @@ name: desk
 description: One conversation for every repository of the factory on this machine - tells the news of all of them, shows what needs a decision with the most urgent first, and acts on the right issue or pull request with the human's words. Use when the human types /factory:desk, asks what needs them across repositories, or wants to answer, approve, ask for changes, start, release or turn the loop on or off for a repository other than the current one.
 argument-hint: "[owner/name]"
 disable-model-invocation: true
-allowed-tools: Bash(factory-status) Bash(factory-status *) Bash(factory-batch status *) Bash(factory-batch questions *) Bash(factory-batch log *) Bash(factory-batch answer *) Bash(factory-loop status *) Bash(factory-loop wait *) Bash(gh issue view *) Bash(gh pr view *) Bash(gh pr diff *) Read
+allowed-tools: Bash(factory-status) Bash(factory-status *) Bash(factory-batch status *) Bash(factory-batch questions *) Bash(factory-batch log *) Bash(factory-batch answer *) Bash(factory-loop status *) Bash(factory-loop wait *) Bash(factory-explain *) Bash(gh issue view *) Bash(gh pr view *) Bash(gh pr diff *) Read
 ---
 
 # Factory: desk
@@ -96,6 +96,7 @@ Name it product, not result.
 REVIEW
 ```
 
+"Explain PR 57": follow `skills/explain/SKILL.md` of the kit, with `--repo`; the page stays on this machine.
 A thorough review is `/factory:code-review 57` in a session of that repository.
 
 ## Direct
