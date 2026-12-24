@@ -1,0 +1,67 @@
+import { heard } from './world.ts';
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { blockedBy, inOrder, type Decision } from '../../src/desk/order.ts';
+import { config } from '../../src/lib/config.ts';
+import { setSignedIn } from '../../src/lib/accounts.ts';
+import { PARK_MARK } from '../../src/lib/kit.ts';
+import { questionOn, questionRegion } from '../../src/lib/parked.ts';
+import { takeRepo } from '../../src/lib/at-repo.ts';
+import { newDecisions, toldAfter } from '../../src/loop/wait-all.ts';
+
+const decision = (issue: number, more: Partial<Decision> = {}): Decision => ({
+  repo: 'me/a', kind: 'review', issue, pr: null, title: '', url: '', risk: '', blocks: [], holds: 0, since: '2026-01-02', labeled: 'T1', question: '', run_id: '',
+  work: null, missing: [], next: '', ...more,
+});
+const order = (...all: Decision[]): number[] => inOrder(all).map((d) => d.issue);
+
+test('first what holds up the most, then the risk, then the kind, then the oldest', () => {
+  assert.deepEqual(order(decision(1, { risk: 'high' }), decision(2, { holds: 1, risk: 'low' }), decision(3, { holds: 3 })), [3, 2, 1]);
+  assert.deepEqual(order(decision(1, { risk: 'low' }), decision(2), decision(3, { risk: 'medium' }), decision(4, { risk: 'high' })), [4, 3, 2, 1], 'unknown is above low');
+  assert.deepEqual(order(decision(1), decision(2, { kind: 'approval' }), decision(3, { kind: 'root_cause' }), decision(4, { kind: 'question' }), decision(5, { kind: 'proposal' })), [4, 3, 2, 1, 5]);
+  assert.deepEqual(order(decision(1, { kind: 'proposal' }), decision(2, { kind: 'review', risk: 'low' })), [2, 1]);
+  assert.deepEqual(order(decision(1), decision(2, { since: '2026-01-01' })), [2, 1]);
+});
+test('what waits for an issue, also through another one', () => {
+  const waiting = [{ issue: 2, on: [1] }, { issue: 3, on: [2] }, { issue: 4, on: [9] }];
+  const none = (): boolean => false;
+  assert.deepEqual(blockedBy(1, waiting, none, true), [2, 3]);
+  assert.deepEqual(blockedBy(5, waiting, none, true), []);
+  assert.deepEqual(blockedBy(1, [{ issue: 2, on: [1] }, { issue: 1, on: [2] }], none, true), [2], 'a circle ends');
+});
+test('an open pull request holds nothing up, unless STACKING is off or a second one is open', () => {
+  const pr = (n: number): boolean => n === 1 || n === 5;
+  assert.deepEqual(blockedBy(1, [{ issue: 2, on: [1, 7] }], pr, true), [], 'it waits for 7');
+  assert.deepEqual(blockedBy(1, [{ issue: 2, on: [1] }], pr, false), [2]);
+  assert.deepEqual(blockedBy(1, [{ issue: 2, on: [1, 5] }], pr, true), [2]);
+});
+
+test('a decision is told once, and again when it came back', () => {
+  const [a, b] = [decision(1), decision(1, { repo: 'me/b', kind: 'question', run_id: 'R1' })];
+  const none = { errors: [] };
+  const told = toldAfter([], { decisions: [a, b], ...none });
+  assert.deepEqual(newDecisions(told, [a, b]), []);
+  assert.deepEqual(newDecisions(told, [{ ...b, run_id: 'R2' }]).length, 1, 'another run asks');
+  assert.deepEqual(newDecisions(told, [{ ...a, labeled: 'T2' }]).length, 1, 'it went on and came back, and nobody looked in between');
+  assert.deepEqual(newDecisions(toldAfter(told, { decisions: [b], ...none }), [a, b]), [a], 'gone in between');
+  assert.deepEqual(newDecisions(toldAfter(told, { decisions: [b], errors: [{ repo: 'me/a', why: '' }] }), [a, b]), [], 'not read in between');
+});
+
+test('the question on an issue counts only from the factory, with the run that asked', () => {
+  Object.assign(config, { ALLOWED_AUTHORS: 'me' });
+  setSignedIn('me');
+  const body = `${PARK_MARK}\n${questionRegion('Comma?\n- yes')}\n- Logs: \`/x/runs/20260101T000000Z-7\`\n`;
+  const by = (login: string, text = body): { comments: object[] } => ({ comments: [{ id: '1', author: { login }, createdAt: '2026-01-01T00:00:01Z', body: text }] });
+  assert.deepEqual(questionOn(by('me') as never), { run: '20260101T000000Z-7', question: 'Comma?\n- yes', at: '2026-01-01T00:00:01Z' });
+  assert.equal(questionOn(by('stranger') as never), null);
+  assert.equal(questionOn(by('me', body.replace(/<!-- factory-question.*?-->/g, '')) as never), null, 'nothing was saved');
+});
+
+test('--repo takes one full name', () => {
+  for (const args of [['--repo'], ['--repo', 'x'], ['--repo', 'me/x/y'], ['--repo', '../x'], ['--repo', 'me/a', '--repo', 'me/b']]) {
+    assert.ok(heard(() => takeRepo([...args])).ended, args.join(' '));
+  }
+  const args = ['answer', '1', 'text'];
+  takeRepo(args);
+  assert.equal(args.length, 3);
+});

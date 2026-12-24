@@ -3,22 +3,21 @@
 // and with their source. Everything is checked before the first write.
 import fs from 'node:fs';
 import path from 'node:path';
-import { allowed, isFactoryAccount, knowAccounts, signedIn } from '../lib/accounts.ts';
 import { agentAnswerComment, type Source } from '../lib/agent-answers.ts';
 import { distrusted, notApproved, rootCauseApproved } from '../lib/approval.ts';
 import { config, readEnv } from '../lib/config.ts';
-import { tempDir } from '../lib/files.ts';
-import { commentOn, hasLabel, setLabel, viewIssue, type Issue } from '../lib/github.ts';
+import { commentOn, hasLabel, lastLabeled, setLabel, viewIssue, type Issue } from '../lib/github.ts';
 import { checkTestChange } from '../lib/issues.ts';
 import { die, err, say } from '../lib/io.ts';
-import { fcmd, inData, LABEL } from '../lib/kit.ts';
-import { answersTestChanges, dropEditedComments, handbackAt, isFactoryComment, issueAnswers, savedStateOf } from '../lib/parked.ts';
+import { fcmd, inData, kit, LABEL } from '../lib/kit.ts';
+import { answersTestChanges, dropEditedComments, handbackAt, issueAnswers, questionOn, ranHere, saidSince, savedStateOf } from '../lib/parked.ts';
 import { sleep } from '../lib/proc.ts';
 import { linesOf, oneLine, scrubSecrets } from '../lib/text.ts';
 import { startBatch } from './control.ts';
 import { queueAnswered } from './queue.ts';
 import { checkSource, parseSource } from './source.ts';
 import { currentBatch, has, isActive, textOf, workerPid } from './state.ts';
+import { bodyFile, quotedQuestion, refuseCredentials, requireCounted, requireCountedAuthor, textOption, unknownOption } from './words.ts';
 
 /** AGENT: the source of an answer that the agent of the conversation gives by itself; null for a person's. */
 export interface Answer { text: string; testChanges: string[]; agent: Source | null }
@@ -34,14 +33,9 @@ export function parseAnswer(args: string[], folder: string): Answer {
     if (a === '--test-change') { testChanges.push(oneLine(args.shift() ?? die(`${a} needs "PATH: REASON"`))); continue; }
     if (a === '--by-agent') { byAgent = true; continue; }
     if (a === '--source') { source = args.shift() ?? die(`${a} needs "WHERE: QUOTE"`); continue; }
-    if (a !== '--file' && a.startsWith('--')) die(`unknown argument: ${a.split(/\s/)[0]} (a text that starts with -- goes through --file -)`);
-    const text = a;
-    const from = a === '--file' ? args.shift() || die(`${a} needs a path, or - for standard input`) : null;
+    const text = textOption(a, args, folder) ?? unknownOption(a);
     if (read) die('the answer is one text: put it in quotes, or use --file');
-    read = from === null ? () => text : () => {
-      try { return fs.readFileSync(from === '-' ? 0 : path.resolve(folder, from), 'utf8'); }
-      catch { return die(`could not read ${from}: nothing was posted`); }
-    };
+    read = text;
   }
   if (source !== null && !byAgent) die('--source goes with --by-agent only: nothing was posted');
   if (byAgent && source === null) die('--by-agent needs --source "WHERE: QUOTE": an answer that is not written anywhere is for a person to give. Nothing was posted');
@@ -61,18 +55,14 @@ export async function answer(n: number, { text, testChanges, agent }: Answer): P
     if (stillEnding(n)) die(`the run that handed #${n} back is still ending: nothing was posted. Try again in a moment`);
     issue = waitingIssue(n);
   }
-  const file = savedStateOf(n);
+  const file = kit.remote ? null : savedStateOf(n);
   const saved = file === null ? null : readEnv(file, ['PARKED_RUN', 'PARKED_AT', 'PARKED_PHASE', 'PARKED_REASON', 'SAVED_HANDED_BACK_AT', 'SAVED_IMPL_BASE', 'SAVED_TRUNK', 'SAVED_ROOTCAUSE_STATUS']);
-  if (file === null || !saved) {
-    return die(`no saved work of #${n} on this machine, so an answer would not continue it: nothing was posted. If another machine handed it back, answer there; to start over: ${fcmd('release')} ${n} --to ready`);
-  }
+  if (file === null || !saved) { answerElsewhere(n, issue, { text, testChanges, agent }); return; }
   requireCountedAuthor(agent !== null);
   if (dropEditedComments(issue) === null) die(`could not read who edited a comment on #${n}: nothing was posted. Try again`);
 
   const words = /\S/.test(text) ? text : testChanges.length ? '' : die('the answer is empty: nothing was posted');
-  if (isFactoryComment({ body: words })) {
-    die("the text holds a factory marker (<!-- factory-...) or starts like one of the factory's comments, so it would not count as yours. Nothing was posted");
-  }
+  requireCounted(words);
   if (testChanges.length) requireAsked(n, issue, file, saved.SAVED_HANDED_BACK_AT || handbackAt(issue, saved.PARKED_RUN));
   const testLines = testLinesOf(n, testChanges, saved.SAVED_IMPL_BASE);
   // The label approves an issue of the factory's own account: not what this person has not seen.
@@ -95,13 +85,7 @@ export async function answer(n: number, { text, testChanges, agent }: Answer): P
     die('the text leaves a code fence open, so the --test-change lines after it would not count: close the fence. Nothing was posted');
   }
 
-  // The comment goes first: whatever sees the label finds the answer.
-  const bodyFile = path.join(tempDir('factory-answer'), 'body.md');
-  fs.writeFileSync(bodyFile, body);
-  if (!commentOn(n, bodyFile)) die(`could not post the answer on #${n}; its label was not changed`);
-  if (!setLabel(n, LABEL.needsInfo, LABEL.ready)) {
-    die(`the answer is on the issue, but the label could not be changed. Do not answer again: replace ${LABEL.needsInfo} with ${LABEL.ready} on #${n}, then ${fcmd('batch')} start ${n}`);
-  }
+  post(n, body);
   say(`#${n}: ${agent ? `the agent's answer, from ${agent.where},` : 'your answer'} is on the issue (${LABEL.ready})`);
 
   if (await runNextInBatch(n)) return;
@@ -111,6 +95,44 @@ export async function answer(n: number, { text, testChanges, agent }: Answer): P
   // A batch can also have started in between (the loop sees the label), and then start refuses.
   if (await runNextInBatch(n)) return;
   die(`no batch was started, but the answer is on the issue and #${n} stays ready: it runs with the loop, or with ${fcmd('batch')} start ${n}`);
+}
+
+/** The comment goes first: whatever sees the label finds the answer. */
+function post(n: number, body: string): void {
+  if (!commentOn(n, bodyFile(body))) die(`could not post the answer on #${n}; its label was not changed`);
+  if (!setLabel(n, LABEL.needsInfo, LABEL.ready)) {
+    die(`the answer is on the issue, but the label could not be changed. Do not answer again: replace ${LABEL.needsInfo} with ${LABEL.ready} on #${n}, then ${fcmd('batch')} start ${n}`);
+  }
+}
+
+/** Another machine handed the issue back and has its work: the answer goes on the issue, and that machine
+ *  continues. Nothing starts here. */
+function answerElsewhere(n: number, issue: Waiting, { text, testChanges, agent }: Answer): void {
+  requireCountedAuthor(agent !== null);
+  if (dropEditedComments(issue) === null) die(`could not read who edited a comment on #${n}: nothing was posted. Try again`);
+  const asked = questionOn(issue);
+  if (!asked || ranHere(asked.run)) {
+    die(`no saved work of #${n}${kit.remote ? '' : ' on this machine'}${asked ? '' : ', and no question of another machine on it'}, so an answer would not continue it: nothing was posted. To start over: ${fcmd('release')} ${n} --to ready`);
+  }
+  // Its run may still be writing: an answer under the question before would not count for the new one.
+  const labeled = lastLabeled(n, LABEL.needsInfo)?.at ?? '';
+  if (!saidSince(issue, labeled)) {
+    die(`#${n} was handed back at ${labeled}, and what it asks now is not on the issue yet: nothing was posted. Try again in a minute. Still the same: read the issue, and continue on the machine that has its work`);
+  }
+  // What the question was asked for, and the texts an agent may quote, are known only where the work is.
+  if (agent) die(`--by-agent: the work of #${n} is on another machine, so what its question is about cannot be checked here: a person has to answer. Nothing was posted`);
+  if (testChanges.length) {
+    die(`--test-change: the work of #${n} is on another machine, so the path cannot be checked here. Nothing was posted. Write the line \`- \`PATH\`: REASON\` in the text of the answer: that machine checks it`);
+  }
+  if (!/\S/.test(text)) die('the answer is empty: nothing was posted');
+  requireCounted(text);
+  refuseCredentials(text);
+  // The label may approve nothing that this person has not seen, also when this machine does not know the
+  // factory's account of the other one.
+  const why = distrusted(n, issue)?.why;
+  if (why) die(`${why} Nothing was posted: read the issue on GitHub, answer there in a comment, then put ${LABEL.ready} on it`);
+  post(n, quotedQuestion(asked.question.split('\n')) + text);
+  say(`#${n}: your answer is on the issue (${LABEL.ready}). Its work is on another machine (run ${asked.run}), which continues it: with its loop, or with ${fcmd('batch')} start ${n} there`);
 }
 
 // ---- checks ----------------------------------------------------------------------------
@@ -123,16 +145,6 @@ function waitingIssue(n: number): Waiting {
 function stillEnding(n: number): boolean {
   const b = currentBatch();
   return isActive(n) || (workerPid() !== null && b !== null && has(b, `running/${n}`));
-}
-/** A person's answer counts only from someone in ALLOWED_AUTHORS; that of the agent also from the
- *  factory's own account. */
-function requireCountedAuthor(byAgent: boolean): void {
-  const me = signedIn();
-  knowAccounts();
-  if (allowed(me) || (byAgent && isFactoryAccount(me))) return;
-  die(isFactoryAccount(me)
-    ? `gh is signed in as '${me}', the factory's own account (FACTORY_ACCOUNT), which decides nothing: the answer would not count. Nothing was posted. A person answers on the issue, or here with gh signed in as themselves`
-    : `gh is signed in as '${me}', who is not in ALLOWED_AUTHORS (${config.ALLOWED_AUTHORS}): the answer would not count. Nothing was posted`);
 }
 /** The agent may only answer what an agent of the factory asked, and its label must approve nothing: what
  *  needs a person's approval has it already. */
@@ -162,14 +174,6 @@ function testLinesOf(n: number, testChanges: readonly string[], base: string): s
     return `- \`${change.path}\`: ${change.reason}\n`;
   }).join('');
 }
-/** Your words are never altered, so a credential in them is refused, not scrubbed. Only what has the
- *  form of one: an email address or "token: comma" is ordinary text. */
-function refuseCredentials(text: string): void {
-  const credentials = (t: string): number => t.match(/\[REDACTED (PRIVATE KEY|AWS KEY|TOKEN|JWT)\]/g)?.length ?? 0;
-  if (credentials(scrubSecrets(text, { quiet: true })) > credentials(text)) {
-    die('the answer holds what looks like a key or token, and the issue would show it: nothing was posted');
-  }
-}
 const countedChanges = (body: string): number =>
   answersTestChanges([{ kind: 'question', at: '1', by: '', body: '' }, { kind: 'answer', at: '2', by: '', body }], '1').length;
 
@@ -177,8 +181,6 @@ const countedChanges = (body: string): number =>
 function readQuestion(state: string): string {
   try { return fs.readFileSync(path.join(path.dirname(state), 'question.md'), 'utf8'); } catch { return ''; }
 }
-/** An HTML comment in the question must not pass for a factory marker. */
-const quotedQuestion = (asked: readonly string[]): string => (asked.length ? asked.map((l) => `> ${l.replaceAll('<!--', '&lt;!--')}\n`).join('') + '\n' : '');
 function commentText(asked: readonly string[], words: string, testLines: string): string {
   const gap = !testLines || !words ? '' : words.endsWith('\n') ? '\n' : '\n\n';
   return quotedQuestion(asked) + words + gap + testLines;

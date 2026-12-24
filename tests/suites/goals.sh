@@ -225,10 +225,16 @@ check "the guard: in this phase the product may not change" '[ "$(paste -sd"|" "
 check "only new files: the change of the product goes back" 'grep -q "may only add new files. Undo these: src/cost.txt" "$C/measure-2.prompt"'
 check "posted, and it waits for a person whatever BUG_FIX_REVIEW says" '[ "$RC" -eq 0 ] && [ "$(labels_of "$GOAL_N")" = "factory:fix-review" ] && [ "$(rjq .outcome)" = measurement_posted ] && [ "$(calls implementer)" = 0 ]'
 check "with the number of the runner, the target and the code" 'said_on "$GOAL_N" | grep -q "factory-measurement:v1" && said_on "$GOAL_N" | grep -q "\*\*cost, ms\*\* is \*\*100\*\* now" && said_on "$GOAL_N" | grep -q "so \*\*20\*\*" && said_on "$GOAL_N" | grep -q "^+const fs"'
+check "the desk shows it as what waits, with the command" '[ "$(factory-status --json 2>/dev/null | jq -r ".decisions[] | [.kind, .issue, .next] | join(\" \")")" = "measurement $GOAL_N factory batch approve $GOAL_N --repo me/demo" ] && factory-status --all 2>/dev/null | grep -q "measurement of a goal  #$GOAL_N"'
+factory-batch approve "$GOAL_N" > "$W/shown" 2>&1; CODE="$(sed -n 's/.*--seen \([0-9a-f]*\).*/\1/p' "$W/shown")"
+check "batch approve shows the number and the code, and approves nothing yet" '[ -n "$CODE" ] && grep -q "^> .*cost, ms.* is .*100.* now" "$W/shown" && [ "$(labels_of "$GOAL_N")" = factory:fix-review ]'
 approve "$GOAL_N" stranger; run good "$GOAL_N"
 check "approved by a stranger: refused" '[ "$RC" -eq 6 ] && [ "$(why)" = approval_missing ] && [ "$(calls implementer)" = 0 ]'
-say_on "$GOAL_N" "Look at the cache first."
-approve "$GOAL_N"; attempt 1 60; printf 'usage_limit s\n' > "$C/goal-do-2"; attempt 3 10
+next_second; gh issue edit "$GOAL_N" --remove-label factory:needs-info --add-label factory:fix-review >/dev/null   # a person puts it back
+factory-batch approve "$GOAL_N" > "$W/shown" 2>&1; CODE="$(sed -n 's/.*--seen \([0-9a-f]*\).*/\1/p' "$W/shown")"
+factory-batch approve "$GOAL_N" --seen "$CODE" "Look at the cache first." > "$W/approved" 2>&1
+check "approved with its code, the guidance on the issue" 'grep -q "measurement approved, with your guidance.*the attempts run" "$W/approved" && [ "$(labels_of "$GOAL_N")" = factory:ready-to-implement ]'
+attempt 1 60; printf 'usage_limit s\n' > "$C/goal-do-2"; attempt 3 10
 run good "$GOAL_N"
 check "approved: the attempts start, with what the person wrote" '[ "$RC" -eq 7 ] && [ "$(effects)" = "kept 100>60" ] && grep -q "Look at the cache first" "$(last_run_dir)/guidance.md" && grep -q "guidance.md" "$C/goal-1.prompt"'
 run good "$GOAL_N"

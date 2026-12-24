@@ -3,6 +3,7 @@ import { die, exit } from './io.ts';
 import { run, type RunOptions } from './proc.ts';
 import { parseJson } from './files.ts';
 import { branchOf, kindOfBranch } from './kinds.ts';
+import { kit } from './kit.ts';
 
 export interface Named { name: string }
 export interface Login { login: string }
@@ -55,8 +56,9 @@ export const setLabel = (issue: number | string, remove: string | readonly strin
 export const commentOn = (issue: number | string, bodyFile: string): boolean => gh(['issue', 'comment', String(issue), '--body-file', bodyFile]) !== null;
 
 export const me = (): string => ghJson<Login>(['api', 'user'], { stderr: 'show' })?.login ?? die('could not read who gh is signed in as');
-export const repoName = (): string => ghJson<{ nameWithOwner: string }>(['repo', 'view', '--json', 'nameWithOwner'], { stderr: 'show' })?.nameWithOwner ?? exit(1);
-export const repoVisibility = (): string => ghJson<{ visibility?: string }>(['repo', 'view', '--json', 'visibility'], { stderr: 'show' })?.visibility || 'UNKNOWN';
+// gh repo view goes by the current folder only, also with GH_REPO.
+export const repoName = (): string => kit.remote || (ghJson<{ nameWithOwner: string }>(['repo', 'view', '--json', 'nameWithOwner'], { stderr: 'show' })?.nameWithOwner ?? exit(1));
+export const repoVisibility = (): string => ghJson<{ visibility?: string }>(['repo', 'view', ...(kit.remote ? [kit.remote] : []), '--json', 'visibility'], { stderr: 'show' })?.visibility || 'UNKNOWN';
 
 export interface Edit { by: string; at: string; title: string; body: string }
 /** The last edit of the issue body, with the title and the body: who ('' when never edited, or when GitHub names nobody)
@@ -100,6 +102,11 @@ export function pages<T>(args: readonly string[], options: RunOptions = {}): T[]
 }
 /** What happened to an issue or pull request, the first one first; null when GitHub cannot be asked. */
 export const issueEvents = (issue: number | string): IssueEvent[] | null => pages<IssueEvent>([`repos/${repoName()}/issues/${issue}/events`]);
+/** When a label that WHICH accepts last came on, '' when none did; null when GitHub cannot be asked. REPO: owner/name. */
+export function labeledAt(repo: string, issue: number, which: (label: string) => boolean): string | null {
+  const events = pages<IssueEvent>([`repos/${repo}/issues/${issue}/events`]);
+  return events && (events.findLast((e) => e.event === 'labeled' && which(e.label?.name ?? ''))?.created_at ?? '');
+}
 export const isLabeled = (e: IssueEvent, label: string): boolean => e.event === 'labeled' && e.label?.name === label;
 /** The latest time a label was added, and by whom; null when it never was. The command ends when GitHub
  *  cannot be asked: that is not the same as nobody. */

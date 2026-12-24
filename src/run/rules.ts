@@ -38,7 +38,15 @@ FACTORY_QUESTION: end
   first when there are any.
 - When an existing test, or a file that configures the checks, must change, give it a line of its own in the block, in this form:
   \`\` - \`path\`: reason \`\`
-- An answer cannot lift protected paths, size limits or locked tests: do not ask for that.`;
+- An answer cannot lift protected paths, size limits or locked tests: do not ask for that.
+- When you lacked information or a permission (logs or data you may not read, a command that was
+  refused), name each in a second block above the final line. It grants nothing now: the human sees what to provide
+  or allow next time. Names only, never a secret or personal data:
+
+FACTORY_MISSING: begin
+- information: <what, and where it would be>
+- permission: <the tool or command, and what for>
+FACTORY_MISSING: end`;
 /** A review round saves nothing to continue, so it has no place for a question. */
 export const questionNote = (r: Run): string => (r.phase === 'review' ? '' : QUESTION_NOTE);
 

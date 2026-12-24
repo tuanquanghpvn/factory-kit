@@ -81,6 +81,15 @@ export function notApproved(n: number | string): string | null {
   return typeof found === 'string' ? `Whether #${n} is approved is not known: ${found}.` : found?.why ?? null;
 }
 
+/** Why the text of an issue of the factory's own account, or of a routine, waits for a person; null when it
+ *  does not, and for any other issue. */
+export function waitsForApproval(n: number | string, issue: Text): string | null {
+  knowAccounts();
+  if (!isFactoryAccount(issue.author?.login ?? '') && !proposalOf(issue.body ?? '')) return null;
+  const found = judge(n, issue);
+  return typeof found === 'string' ? `Whether #${n} is approved is not known: ${found}.` : found?.why ?? null;
+}
+
 /** Who approved a root cause, as the state of its fix keeps it. */
 export const approvedBy = (login: string): string => `approved by @${login}`;
 export const NOT_REVIEWED = 'not reviewed by a human (BUG_FIX_REVIEW=auto)';

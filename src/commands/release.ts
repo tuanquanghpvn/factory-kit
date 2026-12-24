@@ -3,6 +3,7 @@
 //   factory-release 42              # back to factory:ready-to-implement
 //   factory-release 42 --to info    # park as factory:needs-info instead
 //   factory-release 42 --yes        # no confirmation prompt
+//   factory-release 42 --repo me/x  # of another repository that is set up on this machine
 //
 // Removes the local worktree, the local branch and the remote branch
 // (factory/feat-42, factory/fix-42 or factory/goal-42), and what a hand-back, an
@@ -17,6 +18,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isActive } from '../batch/state.ts';
 import { notApproved } from '../lib/approval.ts';
+import { takeRepo } from '../lib/at-repo.ts';
 import { loadConfig, readEnv } from '../lib/config.ts';
 import { isDir, isFile, remove } from '../lib/files.ts';
 import { gh, ghJson, ghMust } from '../lib/github.ts';
@@ -30,6 +32,7 @@ interface Options { issue: string; to: string | null; yes: boolean }
 interface Place { branch: string; worktree: string }
 
 export default function release(args: string[]): number {
+  if (!args.includes('--help') && !args.includes('-h')) takeRepo(args);
   const o = parse(args);
   if (!o) { out(usage(import.meta.filename)); return 0; }
   loadConfig();

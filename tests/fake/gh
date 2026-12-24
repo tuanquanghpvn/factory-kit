@@ -6,6 +6,9 @@
 #   FAKE_GH_VISIBILITY  PRIVATE (default) or PUBLIC
 #   FAKE_GH_SLOW_COMMENT seconds each issue comment takes
 #   FAKE_GH_NO_EDITOR   who last edited a comment cannot be read
+#   FAKE_GH_ROOT        several repositories: one folder like $FAKE_GH_DIR for each, named owner__repo. Which one
+#                       a call means is as in the real CLI: GH_REPO, else the origin of the current folder
+#                       ("repo view" never looks at GH_REPO); one that is not there cannot be reached
 #   FAKE_GH_CREATED     when the next issues are created (default: a fixed day)
 #   FAKE_GH_NO_ISSUES   issues can neither be listed (list) nor created (create); a file "down" in
 #                       $FAKE_GH_DIR does the same as list, from then on
@@ -15,8 +18,25 @@
 # that is gone. Like the real CLI, "issue view" only says that it was edited. An issue has `editor`
 # and `edited_at` for its body.
 set -euo pipefail
-S="${FAKE_GH_DIR:?}"
+S="${FAKE_GH_DIR:?}"; REPO=me/demo
+if [ -n "${FAKE_GH_ROOT:-}" ]; then
+  REPO="${GH_REPO:-}"
+  case "$1 ${2:-}" in
+    "repo view") REPO=""; case "${3:-}" in ''|-*) ;; *) REPO="$3" ;; esac ;;
+    "api repos/"*) REPO="$(cut -d/ -f2,3 <<<"$2")" ;;
+    "api graphql") o=""; r=""; for a in "$@"; do case "$a" in o=*) o="${a#o=}" ;; r=*) r="${a#r=}" ;; esac; done; [ -z "$o" ] || REPO="$o/$r" ;;
+    "api user"|"auth status") REPO=none ;;
+  esac
+  [ -n "$REPO" ] || REPO="$(git remote get-url origin 2>/dev/null | sed -E 's|\.git$||; s|.*/([^/]+/[^/]+)$|\1|')"
+  [ -n "$REPO" ] || { echo "failed to run git: fatal: not a git repository" >&2; exit 1; }
+  if [ "$REPO" != none ]; then
+    S="$FAKE_GH_ROOT/${REPO/\//__}"
+    [ -d "$S" ] || { echo "GraphQL: Could not resolve to a Repository with the name '$REPO'." >&2; exit 1; }
+    FAKE_GH_REPO="$REPO"
+  fi
+fi
 # Parallel runs call gh at the same time: one call at a time, like a real server.
+export REPO
 until mkdir "$S/.lock" 2>/dev/null; do sleep 0.05; done
 trap 'rmdir "$S/.lock" 2>/dev/null' EXIT
 trap 'exit 143' TERM INT
@@ -83,7 +103,7 @@ case "$1 ${2:-}" in
           echo 'gh: Unprocessable Entity (HTTP 422): pull_request_review_thread.line must be part of the diff' >&2; exit 1
         fi
         mkdir -p "$S/prs"; k=1; while [ -e "$S/prs/review-$n-$k.json" ]; do k=$((k + 1)); done; cp "$f" "$S/prs/review-$n-$k.json"
-        jq -n --arg n "$n" --arg k "$k" '{id: ($k | tonumber), html_url: "https://github.com/me/demo/pull/\($n)#pullrequestreview-\($k)"}' ;;
+        jq -n --arg n "$n" --arg k "$k" '{id: ($k | tonumber), html_url: "https://github.com/\(env.REPO)/pull/\($n)#pullrequestreview-\($k)"}' ;;
       *)
         n="$(printf '%s' "$2" | sed -E 's|.*/issues/([0-9]+)/events$|\1|')"
         if jq -e --argjson n "$n" 'map(select(.number == $n)) | length > 0' "$I" >/dev/null; then
@@ -103,7 +123,7 @@ case "$1 ${2:-}" in
     label="$(opt label "$@" || true)"; st="$(opt state "$@" || echo open)"
     jq --arg l "$label" --arg st "$st" '[.[] | select(($st == "all") or (.state | ascii_downcase) == $st)
        | select($l == "" or ([.labels[].name] | index($l) != null))
-       | {number, title, url, createdAt, updatedAt, body, state, labels, stateReason: (.stateReason // "")}]' "$I" ;;
+       | {number, title, url, createdAt, updatedAt, body, state, author, labels, stateReason: (.stateReason // "")}]' "$I" ;;
   "issue view")
     jq --argjson n "$3" 'map(select(.number == $n))[0]
        | {number, title, body, author, labels, state, url, comments: ((.comments // []) | to_entries
@@ -134,11 +154,11 @@ case "$1 ${2:-}" in
     n="$(jq 'map(.number) | max // 0 | . + 1' "$I")"
     save --argjson n "$n" --arg t "$title" --arg b "$body" --arg now "$NOW" --arg a "$ACTOR" --arg made "${FAKE_GH_CREATED:-}" \
       '. + [{number: $n, title: $t, body: $b, author: {login: $a}, editor: null, state: "OPEN",
-             labels: [], events: [], comments: [], url: "https://github.com/me/demo/issues/\($n)",
+             labels: [], events: [], comments: [], url: "https://github.com/\(env.REPO)/issues/\($n)",
              createdAt: (if $made != "" then $made else "2026-12-12T00:00:\($n | tostring | if length < 2 then "0" + . else . end)Z" end), updatedAt: $now}]'
     while IFS= read -r l; do [ -n "$l" ] && add_label "$n" "$l"; done < <(opts label "$@")
     [ -z "${FAKE_GH_ALSO:-}" ] || save --argjson n "$n" --arg t "$FAKE_GH_ALSO" 'if any(.[]; .title == $t) then . else . + [(map(select(.number == $n))[0] | .number += 1 | .title = $t | .body = "" | .labels = [])] end'
-    echo "https://github.com/me/demo/issues/$n" ;;
+    echo "https://github.com/$REPO/issues/$n" ;;
   "pr create")
     mkdir -p "$S/prs"
     head="$(opt head "$@")"
@@ -155,10 +175,10 @@ case "$1 ${2:-}" in
     sha="$(git ls-remote origin "refs/heads/$head" 2>/dev/null | cut -f1)"
     jq --argjson n "$num" --arg t "$(opt title "$@")" --arg h "$head" --arg sha "$sha" --arg now "$NOW" --argjson d "$draft" --arg a "$ACTOR" \
       --rawfile body "$S/prs/body.md" --arg base "$(opt base "$@")" \
-      '. + [{number: $n, url: "https://github.com/me/demo/pull/\($n)", title: $t, author: {login: $a}, headRefName: $h, baseRefName: $base, isDraft: $d,
+      '. + [{number: $n, url: "https://github.com/\(env.REPO)/pull/\($n)", title: $t, author: {login: $a}, headRefName: $h, baseRefName: $base, isDraft: $d,
              state: "OPEN", createdAt: $now, mergedAt: null, closedAt: null, reviews: [], comments: [],
              review_comments: [], body: $body, commits: [{oid: $sha}]}]' "$P" > "$P.tmp" && mv "$P.tmp" "$P"
-    echo "https://github.com/me/demo/pull/$num" ;;
+    echo "https://github.com/$REPO/pull/$num" ;;
   "pr view")
     P="$S/prs.json"; [ -f "$P" ] || echo '[]' > "$P"
     n="$(printf '%s' "$3" | sed -E 's|.*/pull/([0-9]+)$|\1|')"
@@ -193,7 +213,7 @@ case "$1 ${2:-}" in
       'map(if .number == $n then .comments += [{author: {login: $a}, body: $b, createdAt: $t}] else . end)' "$P" > "$P.tmp" && mv "$P.tmp" "$P" ;;
   "pr list")
     P="$S/prs.json"; [ -f "$P" ] || echo '[]' > "$P"
-    sha=""; [ -z "$(opt head "$@" || true)" ] || sha="$(git ls-remote origin "refs/heads/$(opt head "$@")" 2>/dev/null | cut -f1)"
+    sha=""; [ -z "$(opt head "$@" || true)" ] || sha="$(git ls-remote origin "refs/heads/$(opt head "$@")" 2>/dev/null | cut -f1 || true)"
     st="$(opt state "$@" || echo open)"; q="$(opt search "$@" || true)"; hd="$(opt head "$@" || true)"; lb="$(opt label "$@" || true)"
     jq --arg st "$st" --arg q "$q" --arg hd "$hd" --arg lb "$lb" --arg sha "$sha" '[.[] | select(($st == "all") or (.state | ascii_downcase) == $st)
        | select($hd == "" or .headRefName == $hd)
