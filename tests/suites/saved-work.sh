@@ -14,7 +14,7 @@ at() { # A | B : from now on every command runs on that machine
 }
 two() { # [SETTING...] : both machines share saved work
   setup; mkdir -p "$W/b/claude"
-  git clone -q "$ORIGIN" "$W/b/repo"; at B
+  git clone -q -b main "$ORIGIN" "$W/b/repo"; at B
   git config user.email t@t; git config user.name t; git config push.negotiate false
   "${B}factory-init" > "$W/install-b.log" 2>&1
   for m in A B; do
@@ -101,6 +101,13 @@ at B; run good 1
 check "claimed work is refused, and says how to free it" '[ "$RC" -eq 4 ] && grep -q "release 1 --claim" <<<"$OUT" && [ "$(runnable)" = "" ] && [ ! -e "$ST/parked/1" ]'
 factory-release 1 --claim --yes > "$W/free.log" 2>&1; RC1=$?; run good 1
 check "freed, it goes on here" '[ "$RC1" -eq 0 ] && [ "$RC" -eq 0 ] && [ -z "$(tip feat-1)" ]'
+two WATCH=true; run ask-dirty; say_on 1 "Up."; ready_again 1; at B; export FAKE_SCENARIO=good
+FAKE_SLEEP=60 "${B}factory-batch" start 1 >/dev/null 2>&1; until_running 1 7.
+kill -9 "$(cat "$ST/batch/worker.lock/pid")"; for p in "$(jq .pid "$ST/active/1.json")" "$(cat "$FAKE_CLAUDE_DIR/implementer-1.pid")"; do kill -9 -- "-$(ps -o pgid= -p "$p" | tr -d ' ')" 2>/dev/null; done; sleep 1
+"${B}factory-watch" tick
+check "a run killed while it continues shared work is handed back; the work stays claimed" '[ "$(labels_of 1)" = "factory:needs-info" ] && comments_of 1 | grep -c "The run was killed" >/dev/null && subject feat-1 | grep -c "^factory: claimed by run" >/dev/null'
+ready_again 1; run good 1
+check "...and goes on where it was" '[ "$RC" -eq 0 ] && [ -z "$(tip feat-1)" ] && [ "$(labels_of 1)" = "factory:awaiting-review" ]'
 two; run ask-dirty; at B
 check "work that is not claimed cannot be freed" '! factory-release 1 --claim --yes > "$W/free.log" 2>&1 && grep -q "not claimed" "$W/free.log"'
 factory-release 1 --yes > "$W/rel.log" 2>&1; run good 1
@@ -133,8 +140,7 @@ two FACTORY_ACCOUNT=robot ALLOWED_AUTHORS=me; export FAKE_GH_ACTOR=robot; run as
 export FAKE_GH_ACTOR=me; say_on 1 "Up."; ready_again 1; export FAKE_GH_ACTOR=robot; run good 1
 check "its comment names the work, which B continues" '[ "$RC" -eq 0 ] && [ "$(labels_of 1)" = "factory:awaiting-review" ] && [ -z "$(tip feat-1)" ]'
 N="$(new_feature "By the factory")"; OUT="$("${B}factory-release" "$N" --claim --yes 2>&1)"; RC=$?; export FAKE_GH_ACTOR=me
-check "freeing a claim approves none of its issues" '[ "$RC" -ne 0 ] && grep -q "has not been approved" <<<"$OUT" && [ "$(labels_of "$N")" = "" ]' || true
-grep -q "has not been approved" <<<"$OUT" || { echo "DIAG N=$N RC=$RC labels=$(labels_of "$N")"; echo "$OUT"; FAKE_GH_ACTOR=robot "${B}factory-feature" --spec docs/superpowers/specs/2026-12-12-mul-design.md --plan docs/superpowers/plans/2026-12-12-mul.md --title again --done-when ok; }
+check "freeing a claim approves none of its issues" '[ "$RC" -ne 0 ] && grep -q "has not been approved" <<<"$OUT" && [ "$(labels_of "$N")" = "" ]'
 
 echo "== what does not leave the machine"
 kept() { [ "$RC" -eq 6 ] && [ -z "$(tip feat-1)" ] && [ "$(where)" = "here $1" ] && [ -f "$ST/parked/1/state.env" ] && comments_of 1 | grep -q "It can only continue on this machine: $2" && ! comments_of 1 | grep -q factory-saved; }
@@ -159,7 +165,7 @@ check "an origin that refuses it: handed back all the same" 'kept push_failed "i
 echo "== what comes from origin is not trusted"
 # forge EDIT : work on origin that somebody who can push made from the real one.
 forge() {
-  local t="$W/forge" c; rm -rf "$t"; git clone -q "$ORIGIN" "$t" 2>/dev/null
+  local t="$W/forge" c; rm -rf "$t"; git clone -q -b main "$ORIGIN" "$t"
   ( cd "$t" && git config user.email x@x && git config user.name x && git fetch -q origin "$REF/feat-1:s" && git checkout -q s && eval "$1" && git add -Af && git commit -qm "factory: saved work of #1 (run x)" && git push -q origin "HEAD:$REF/feat-1" ) || bad "forge: $1"
   FORGED="$(git -C "$t" rev-parse "HEAD^{tree}")"
 }

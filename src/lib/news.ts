@@ -83,6 +83,13 @@ export function notify(title: string, message: string, options: NotifyOptions = 
   run('osascript', ['-e', `display notification ${text(message)} with title ${text(title)}`], { stderr: 'drop' });
 }
 
+/** News of another repository than the one this command serves. */
+export function notifyFor({ key, data }: { key: string; data: string }, title: string, message: string): void {
+  const here = { key: kit.key, data: kit.data };
+  Object.assign(kit, { key, data });
+  try { notify(title, message); } finally { Object.assign(kit, here); }
+}
+
 /** POST to NOTIFY_WEBHOOK, for a phone. A Slack incoming webhook gets {"text": ...}; anything else
  *  (ntfy.sh, a self-hosted ntfy) gets the plain text, with the title and link as ntfy headers.
  *  Secrets are scrubbed; a failure never stops a run. */

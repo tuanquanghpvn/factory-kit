@@ -251,7 +251,6 @@ AGENTS="$(pgrep -f "fake/claude.*$W/")"   # of this world only: other suites may
 "${B}factory-batch" wait --timeout 60 >/dev/null 2>&1
 S="$(batch_status)"
 check "stopped issues handed back with stopped_by_user" '[ "$(jq -c "[.batch.finished[] | .reason_category] | unique" <<<"$S")" = "[\"stopped_by_user\"]" ] && [ "$(labels_of 1)" = "factory:needs-info" ] && [ "$(labels_of "$N2")" = "factory:needs-info" ]'
-[ "$(jq -c "[.batch.finished[] | .reason_category] | unique" <<<"$S")" = "[\"stopped_by_user\"]" ] || { echo DIAG; jq -c .batch <<<"$S"; labels_of 1; labels_of "$N2"; tail -n 15 "$ST"/batch/*/worker.log "$ST"/batch/*/issue-*.log; }
 check "the agents were stopped too" '[ -n "$AGENTS" ] && ! pgrep -f "fake/claude.*$W/" >/dev/null && [ -z "$(ls $ST/active)" ]'
 check "the stop is in the history" '[ "$(jq -r "select(.issue == 1) | .reason_category" $ST/history/runs.jsonl | tail -n 1)" = stopped_by_user ]'
 

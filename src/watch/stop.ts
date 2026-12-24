@@ -1,14 +1,14 @@
 // Stops what the factory runs on this machine, in every repository.
 import path from 'node:path';
-import { stopBatch } from '../batch/control.ts';
-import { currentBatch, workerPid } from '../batch/state.ts';
+import { signalRuns, stopBatch } from '../batch/control.ts';
+import { currentBatch, has, workerPid } from '../batch/state.ts';
 import { names } from '../lib/files.ts';
 import { log } from '../lib/io.ts';
 import { fcmd } from '../lib/kit.ts';
-import { hubRepos, pauseWatch, runningPid } from '../lib/loop.ts';
-import { signal } from '../lib/proc.ts';
+import { activeIn, hubRepos, pauseWatch, runningPid } from '../lib/loop.ts';
+import { signal, sleep } from '../lib/proc.ts';
 import { activeRoutine } from '../routines/record.ts';
-import { UNTIL_RESUMED } from './control.ts';
+import { inWatch, UNTIL_RESUMED } from './control.ts';
 
 /** Whether one ran there. */
 export function stopRoutine(data: string, key: string, now: boolean): boolean {
@@ -24,11 +24,16 @@ export function stopRoutine(data: string, key: string, now: boolean): boolean {
 export function stopEverything(now: boolean): void {
   pauseWatch(UNTIL_RESUMED, 'stopped with factory stop');
   log(`loop paused (start it again with: ${fcmd('loop')} resume, or ${fcmd('loop')} start in a repository)`);
+  if (!stopRunning(now)) log('nothing was running');
+}
+/** Whether anything ran. */
+function stopRunning(now: boolean): boolean {
   let found = false;
   for (const { key, data } of hubRepos()) {
     const batch = workerPid(data) === null ? null : currentBatch(data);
-    if (batch) {
-      found = true;
+    if (batch) found = true;
+    if (batch && now && has(batch, 'stop-now')) signalRuns(batch);   // asked before: for a run that had only just started
+    else if (batch) {
       log(`${key}: stopping its batch${now ? ' now' : ''}`);
       stopBatch(batch, now, data);
     }
@@ -42,5 +47,18 @@ export function stopEverything(now: boolean): void {
     }
     if (stopRoutine(data, key, now)) found = true;
   }
-  if (!found) log('nothing was running');
+  return found;
+}
+
+/** Stops all work now and waits until it is handed back, at most SECONDS: for a container or a service,
+ *  whose end kills what is left. The loop stays on and is not paused. */
+export async function handBackAll(seconds: number): Promise<void> {
+  const end = Date.now() + seconds * 1000;
+  // A check that still goes on can start something at any moment.
+  const busy = (): boolean => runningPid(inWatch('tick.lock', 'pid')) !== null || hubRepos().some((r) => activeIn(r.data) > 0);
+  for (let i = 0; busy(); i++) {
+    if (Date.now() >= end) { log(`still running after ${seconds} s: the next check hands it back`); return; }
+    if (i % 10 === 0) stopRunning(true);
+    await sleep(500);
+  }
 }

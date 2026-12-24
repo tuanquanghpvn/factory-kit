@@ -64,9 +64,13 @@ export function stopBatch(b: Batch, now: boolean, data = kit.data): void {
   fs.writeFileSync(fileOf(b, 'stop'), '');
   if (!now) { say(`batch ${b.id} will finish what is running and start nothing new`); return; }
   fs.writeFileSync(fileOf(b, 'stop-now'), '');
+  signalRuns(b);
+  say(`stopping batch ${b.id} now: running issues are being handed back`);
+}
+/** Only while its worker lives: else the process ids can belong to others. */
+export function signalRuns(b: Batch): void {
   for (const n of names(fileOf(b, 'running'))) {
     const pid = Number(textOf(b, `running/${n}`));
     if (pid > 0) signal(-pid, 'SIGTERM');
   }
-  say(`stopping batch ${b.id} now: running issues are being handed back`);
 }

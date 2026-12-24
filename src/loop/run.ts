@@ -4,12 +4,13 @@ import fs from 'node:fs';
 import { now, onEnd, remove, utc } from '../lib/files.ts';
 import { die, say } from '../lib/io.ts';
 import { fcmd, inData, inKit, installHubCommand, kit } from '../lib/kit.ts';
-import { claimFolder, loopListening, loopsIn } from '../lib/loop.ts';
+import { claimFolder, loopListening, loopsIn, runnerOf } from '../lib/loop.ts';
 import { newsCount, newsTold } from '../lib/news.ts';
 import { sleep, start, which } from '../lib/proc.ts';
 import { cleanUpWhenStopped } from '../lib/stop.ts';
 import { inWatch } from '../watch/control.ts';
-import { lastCheck, runnerOf } from '../watch/status.ts';
+import { beat } from '../watch/health.ts';
+import { lastCheck } from '../watch/status.ts';
 
 export const pollMs = (): number => Number(process.env['FACTORY_BATCH_POLL'] || 15) * 1000;
 export function runnerText(): string {
@@ -36,7 +37,7 @@ export async function runLoop(interval: number, session: boolean): Promise<void>
   while (loopsIn(kit.key)) {
     if (now() >= next) {
       next = now() + interval;
-      await check();
+      if (await check()) beat(interval);
     }
     // A session reads this output only when the command ends. So when nobody told the news for a while,
     // ending is how to make the session listen again.
@@ -53,13 +54,17 @@ export async function runLoop(interval: number, session: boolean): Promise<void>
   say(`loop: off in ${kit.key}`);
 }
 
-/** After an update of the plugin this kit's folder can be gone while the loop still runs: the terminal
- *  command finds the new one. */
-async function check(): Promise<void> {
-  const own = which(inKit('bin', 'factory-watch'));
-  const [command, args] = own ? [own, ['tick', kit.key]] : [path.join(kit.hub, 'bin', 'factory'), ['watch', 'tick', kit.key]];
-  await start(command, args, { stdout: inWatch('watch.log'), append: true }).done;
+/** The command line of factory NAME. After an update of the plugin this kit's folder can be gone while the
+ *  loop still runs: the terminal command finds the new one. */
+export function factoryCommand(name: string, args: string[]): [string, string[]] {
+  const own = which(inKit('bin', `factory-${name}`));
+  return own ? [own, args] : [path.join(kit.hub, 'bin', 'factory'), [name, ...args]];
+}
+/** One check; whether it came to its end. */
+async function check(): Promise<boolean> {
+  const code = await start(...factoryCommand('watch', ['tick', kit.key]), { stdout: inWatch('watch.log'), append: true }).done;
   for (const r of lastCheck()?.repos ?? []) {
     if (r.key === kit.key && r.started?.length) say(`${r.at} started ${r.started.join(', ')}`);
   }
+  return code === 0;
 }

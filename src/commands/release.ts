@@ -19,6 +19,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { isActive } from '../batch/state.ts';
 import { notApproved } from '../lib/approval.ts';
 import { config, loadConfig, readEnv } from '../lib/config.ts';
 import { isDir, isFile, remove } from '../lib/files.ts';
@@ -99,6 +100,7 @@ function keepPullRequest({ issue, to, yes }: Options, places: readonly Place[], 
   if (!yes) confirm();
   for (const { worktree } of places) removeLocal(worktree);
   remove(inData('bugs', `${issue}.lock`));
+  forgetKilled(issue);
   dropParked(issue);
   releaseSaved(Number(issue));
   setOnlyLabel(issue, label);
@@ -130,10 +132,16 @@ function removeAll({ issue, to, yes }: Options, places: readonly Place[]): void 
   }
   remove(bug);
   remove(`${bug}.lock`);
+  forgetKilled(issue);
   dropParked(issue);
   releaseSaved(Number(issue));
   setOnlyLabel(issue, label);
   log(`#${issue} released -> ${label}`);
+}
+
+/** What a run that was killed left: the loop would hand its issue back. */
+function forgetKilled(issue: string): void {
+  if (!isActive(Number(issue))) remove(inData('active', `${issue}.json`));
 }
 
 /** The worktree, and the one of the base commit that a killed run can leave. */
@@ -141,6 +149,7 @@ function removeLocal(worktree: string): void {
   git(['worktree', 'remove', '--force', worktree]);
   dropBaseWorktree(worktree);
 }
+
 function lostCommits(branch: string): string {
   const base = defaultBaseBranch();
   const n = git(['rev-list', '--count', `refs/heads/${branch}`, '--not', `refs/remotes/origin/${base}`]);
