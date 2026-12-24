@@ -238,6 +238,7 @@ async function picturesBefore(r: Run, dir: string, pictures: Picture[], outs: st
 // ---- the session ------------------------------------------------------------------------------
 /** Runs one, and ends it when the run is stopped. late: it was not done in SECONDS. */
 async function session(r: Run, promptFile: string, out: string, status: string, app: App | null, seconds: number): Promise<{ ok: boolean; late: boolean; result: string }> {
+  await stopPoint(r);
   const started = launch(r, 'tester', promptFile, out, { status, seconds,
     env: { FACTORY_SCREENSHOTS: inContext(r, 'screenshots'), ...(app ? appEnv(app.port) : {}) } });
   try {

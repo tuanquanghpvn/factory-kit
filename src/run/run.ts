@@ -17,6 +17,7 @@ import type { Said } from '../lib/parked.ts';
 import { git, gitMust, run, sleep, start, type StartOptions, type Started } from '../lib/proc.ts';
 import type { Missing, RunJson } from '../lib/run-json.ts';
 import { sameName } from '../lib/same-name.ts';
+import { endStarted } from '../lib/stop.ts';
 import { superpowers } from '../lib/superpowers.ts';
 import type { Trial } from '../lib/tester.ts';
 import { linesOf, sha256 } from '../lib/text.ts';
@@ -278,7 +279,8 @@ export async function finalize(r: Run, code: number): Promise<void> {
 // ---- stops ---------------------------------------------------------------------------
 // Asked to stop (factory batch stop --now, Ctrl-C, terminal closed): the programs in this process
 // group got the signal too. Node runs a signal handler only while the run waits, so the handler just
-// notes the stop, and it takes effect at the next stopPoint, once the program at work has ended.
+// notes the stop, and it takes effect at the next stopPoint, once the program at work has ended. One that
+// was only just starting has missed the signal: endStarted ends it. Before an agent starts there is a stopPoint.
 
 const STOPS = { SIGTERM: 143, SIGINT: 130, SIGHUP: 129 } as const;
 export function listenForStops(r: Run): void {
@@ -289,6 +291,7 @@ export function listenForStops(r: Run): void {
       r.stop.code = code;
       log('stop requested');
       r.stop.raise();
+      endStarted(() => r.stop.ending);
     });
   }
 }

@@ -902,7 +902,8 @@ or on the issue ([how](#when-an-issue-needs-you-answering)); the bot takes no an
   open their PRs, nothing new starts.
 - **`factory loop stop --now`**: running issues are stopped too. A claimed issue is handed
   back to `factory:needs-info` with the reason `stopped_by_user`, and its worktree is kept.
-  An issue not claimed yet stays ready and nothing changes on GitHub.
+  An issue not claimed yet stays ready and nothing changes on GitHub. No agent starts after that, and one that
+  is just starting is ended too.
 - **`factory loop stop --all [--now]`** (the same as `factory stop [--now]`): every
   repository's loop, batch and code review on this machine; the loop is paused until
   `factory loop start` or `factory loop resume`. Running reviews stop without posting with

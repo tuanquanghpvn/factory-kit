@@ -8,7 +8,7 @@ import { fcmd } from '../lib/kit.ts';
 import { activeIn, hubRepos, pauseWatch, runningPid } from '../lib/loop.ts';
 import { signal, sleep } from '../lib/proc.ts';
 import { activeRoutine } from '../routines/record.ts';
-import { inWatch, UNTIL_RESUMED } from './control.ts';
+import { inWatch, STOPPED, STOPPED_NOW, UNTIL_RESUMED } from './control.ts';
 
 /** Whether one ran there. */
 export function stopRoutine(data: string, key: string, now: boolean): boolean {
@@ -22,7 +22,7 @@ export function stopRoutine(data: string, key: string, now: boolean): boolean {
 
 /** NOW: running issues are handed back, code reviews and routines stopped; else they finish. */
 export function stopEverything(now: boolean): void {
-  pauseWatch(UNTIL_RESUMED, 'stopped with factory stop');
+  pauseWatch(UNTIL_RESUMED, now ? STOPPED_NOW : STOPPED);   // first: a check that is under way starts nothing after it
   log(`loop paused (start it again with: ${fcmd('loop')} resume, or ${fcmd('loop')} start in a repository)`);
   if (!stopRunning(now)) log('nothing was running');
 }

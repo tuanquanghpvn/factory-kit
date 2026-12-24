@@ -76,6 +76,34 @@ test('the sign-in: only names that are set, OpenAI only for a reviewer, never Gi
   assert.ok(signInNames('reviewer').includes('OPENAI_API_KEY') && !signInNames('reviewer').includes('GH_TOKEN'));
 });
 
+test('a stop reaches the program in the container also while it is only starting there', () => {
+  const dir = inWorld('stop');
+  const log = path.join(dir, 'docker.log');
+  write(path.join(dir, 'docker'), '#!/bin/sh\necho "$*" >> "$DOCKER_LOG"\ncase "$*" in *--stop*) : ;; *) exec sleep 20 ;; esac\n');
+  fs.chmodSync(path.join(dir, 'docker'), 0o755);
+  // The signal comes right before or after docker is started, or before anything is.
+  const early = write(path.join(dir, 'early.cjs'), `const cp = require('node:child_process'); const { spawn } = cp;
+    if (process.env.STOP_AT === 'first') process.once('newListener', () => setImmediate(() => process.kill(process.pid, 'SIGTERM')));
+    else cp.spawn = (c, a, o) => { cp.spawn = spawn; const child = spawn(c, a, o); process.kill(process.pid, 'SIGTERM'); return child; };`);
+  const outside = (at: string): { status: number | null; said: string[] } => {
+    fs.rmSync(log, { force: true });
+    const { status } = spawnSync(process.execPath, ['--require', early, path.join(import.meta.dirname, '../../src/container/outside.cjs'), '1', 'box', '7', '/inside.cjs', 'exec', 'box', 'claude'],
+      { env: { ...process.env, PATH: `${dir}:${process.env['PATH']}`, DOCKER_LOG: log, STOP_AT: at }, timeout: 15_000, stdio: 'ignore' });
+    return { status, said: fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').sort() : [] };
+  };
+  assert.deepEqual(outside('first'), { status: 143, said: [] });
+  assert.equal(outside('spawned').status, 143);
+  assert.ok(fs.readFileSync(log, 'utf8').includes('exec box node /inside.cjs --stop 7 1'));
+});
+test('in the container nothing starts that was stopped before', () => {
+  const [id, made] = [`test-${process.pid}`, inWorld('made')];
+  const inside = path.join(import.meta.dirname, '../../src/container/inside.cjs');
+  spawnSync(process.execPath, [inside, '--stop', id, '1']);
+  assert.equal(spawnSync(process.execPath, [inside, id, process.execPath, '-e', `require('fs').writeFileSync(${JSON.stringify(made)}, '')`]).status, 143);
+  assert.equal(fs.existsSync(made), false);
+  assert.equal(spawnSync(process.execPath, [inside, id, 'sh', '-c', 'exit 3']).status, 3);   // the stop was for that one
+});
+
 const here = ['rev-parse HEAD', '-c core.quotePath=false diff --name-status main HEAD', 'diff main..HEAD', 'diff --quiet a b -- .', 'show HEAD:a', 'push -q origin HEAD:refs/heads/x', 'cat-file -e x', 'symbolic-ref -q HEAD', 'merge-base --is-ancestor a b', 'ls-tree -r HEAD'];
 const there = ['status --porcelain', 'diff', 'diff HEAD', 'diff --cached --binary abc', 'diff --cached a b', 'diff --no-index a b', 'add -A', 'commit -m x', 'commit -m show', 'checkout -q -- .', 'reset --hard x', 'clean -fd', 'ls-files -z',
   'symbolic-ref HEAD refs/heads/x', 'symbolic-ref --delete HEAD', 'worktree add x', 'update-index --refresh', 'stash', 'made-up', 'rev-parse -q --verify MERGE_HEAD', 'merge -q --no-ff x', 'diff --stat HEAD -- a b', '-C /x status'];

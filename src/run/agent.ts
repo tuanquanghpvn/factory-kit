@@ -176,6 +176,7 @@ export async function callClaude(r: Run, role: Role, promptFile: string, out: st
     if (left) log(`  ended ${left} process(es) that a session had left running`);
   };
   endLeft();   // of a run that was killed
+  await stopPoint(r);
   await launch(r, role, promptFile, out, { resume, ...alone }).done;
   remove(`${out}.status`);
   endLeft();
