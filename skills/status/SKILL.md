@@ -20,6 +20,7 @@ reason, tell the human to run `/factory:init` here, and stop.
 |---|---|
 | Nothing (bare `/factory:status`), "what's going on", "what needs me" | Now |
 | An issue number, "how is 12 going", "why was 12 handed back", its log | One issue |
+| What was too hard, or "can we try the old ones again" with a new model | `factory-status --too-hard`: show each with its reason, the model that gave up and its command. The human decides which to offer again, and runs it or tells `/factory:run` |
 | A period, numbers, cost, "how are we doing" | Say: `/factory:improve` shows the numbers and what to change |
 
 ## Now
@@ -38,6 +39,7 @@ Answer in this order, leaving out what is empty:
    For the others, the reason from the latest factory comment. If the decisions waiting
    (draft PRs, root causes, measurements, open questions) have reached `MAX_REVIEW`, say plainly that
    nothing new starts until the human decides.
+   Projects: which milestone each is in; one that can go on, or is stuck, continues with `/factory:new N`.
    Proposals of routines (`factory:proposed`) come last: say how many and their titles, and that a bug is approved
    with `factory:ready-to-implement`, a feature or a goal with `/factory:new N`, and that closing one rejects it. They
    hold nothing back.

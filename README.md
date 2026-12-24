@@ -75,7 +75,7 @@ history stay: they live in `~/.factory-hub`, not in the plugin.
 
 | Command | What it is for |
 |---|---|
-| **`/factory:new <sentence>`** | Start work: plan a feature, describe a bug or set a goal, and end with an issue you approve |
+| **`/factory:new <sentence>`** | Start work: plan a feature, describe a bug or set a goal, and end with an issue you approve. Or bring only an idea: it becomes a [project](docs/running.md#projects-from-an-idea-to-milestones), built one milestone after the other |
 | **`/factory:run <N...>`** | Build these issues now, or address your comments on a pull request |
 | **`/factory:loop start\|stop`** | Let it work by itself: the open session checks GitHub every few minutes, builds what is ready, and tells you what starts, what is ready and what needs you |
 | **`/factory:loop monitor`** | Get the same news in another session, with what you missed |

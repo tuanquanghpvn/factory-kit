@@ -61,7 +61,7 @@ case " $* " in *" stream-json "*) case " $* " in *" --verbose "*) ;; *)
   echo "Error: When using --print, --output-format=stream-json requires --verbose" >&2; exit 1 ;; esac ;; esac
 emit() { # emit RESULT_EVENT_JSON
   if [ "$STREAM" -eq 1 ]; then
-    jq -n -c --arg role "$role" --arg m "${FAKE_MODE:-$MODE}" '{type: "system", subtype: "init", session_id: "sess-fake", permissionMode: $m, tools: ["Bash", "Edit"], model: "fake"}'
+    jq -n -c --arg role "$role" --arg m "${FAKE_MODE:-$MODE}" '{type: "system", subtype: "init", session_id: "sess-fake", permissionMode: $m, tools: ["Bash", "Edit"], model: (env.FAKE_MODEL // "fake")}'
     jq -n -c --arg role "$role" '{type: "assistant", session_id: "sess-fake",
       message: {role: "assistant", content: [{type: "text", text: ("working as " + $role)},
                                              {type: "tool_use", id: "t1", name: "Bash", input: {command: "npm test"}}]}}'

@@ -29,10 +29,10 @@ export const block = (name: BlockName, body: string): string => (blockLines(name
 export const hasBlock = (name: BlockName, body: string): boolean => blockLines(name, body, true) !== null;
 
 /** Pins what the human approved: spec + plan for a feature, the bug report for a bug, the goal with its
- *  measurement and limits, the task contract, and the list of existing tests that may change. Any later edit to those blocks in the
+ *  measurement and limits, the document of a project, the task contract, and the list of existing tests that may change. Any later edit to those blocks in the
  *  issue body changes it, and the runner refuses the issue. (An issue without a contract or a tests
  *  block hashes exactly as before those existed.) */
-export function contentHash(kind: Kind, body: string): string {
+export function contentHash(kind: Kind | 'project', body: string): string {
   const text = (name: BlockName): string => (blockLines(name, body, false) ?? []).map((l) => l + '\n').join('');
   let all = kind !== 'feature' ? text(kind) : `${text('spec')}\n--factory-plan--\n${text('plan')}`;
   for (const name of ['contract', 'tests'] as const) if (hasBlock(name, body)) all += `\n--factory-${name}--\n${text(name)}`;
@@ -182,7 +182,7 @@ export const fillTemplate = (template: string, values: Record<string, string>): 
   });
 
 /** Fills in the content hash and checks the size. */
-export function finishIssueBody(body: string, kind: Kind): string {
+export function finishIssueBody(body: string, kind: Kind | 'project'): string {
   const lines = body.split('\n');
   const at = lines.indexOf('content_sha256: PENDING', Math.max(lines.indexOf(BLOCK.handoff[0]), 0));
   if (at >= 0 && lines.includes(BLOCK.handoff[0])) lines[at] = `content_sha256: ${contentHash(kind, body)}`;

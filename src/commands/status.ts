@@ -7,6 +7,8 @@
 //                             that of every repository of the hub, in one list
 //   factory status ... --repo OWNER/NAME
 //                             another repository; when it is not on this machine, what GitHub says
+//   factory status --too-hard [--json] [--repo OWNER/NAME]
+//                             what was given up as too hard, by which model, and how to try it again
 //   factory status --paths    where everything is, as JSON (for skills: they never build paths themselves)
 //   factory status --check    exit 0 when this repository is set up, 3 with a one-line reason when not
 
@@ -15,6 +17,7 @@ import { batchStatus, statusLines } from '../batch/status.ts';
 import { hubState } from '../desk/all.ts';
 import { repoState } from '../desk/state.ts';
 import { hubText } from '../desk/text.ts';
+import { tooHardLines, tooHardOnes } from '../history/too-hard.ts';
 import { takeRepo } from '../lib/at-repo.ts';
 import { config, loadConfig, principles } from '../lib/config.ts';
 import { isFile } from '../lib/files.ts';
@@ -27,6 +30,8 @@ import { git, requireCommands } from '../lib/proc.ts';
 import { reviewerList } from '../lib/reviewers.ts';
 import { SUPERPOWERS, superpowers, superpowersInstalled } from '../lib/superpowers.ts';
 import { tools } from '../lib/tools.ts';
+import { projectStates } from '../project/state.ts';
+import { projectLine } from '../project/text.ts';
 import { proposalOf } from '../routines/marker.ts';
 
 export default function status(args: string[]): number | void | Promise<number> {
@@ -35,15 +40,20 @@ export default function status(args: string[]): number | void | Promise<number> 
   takeRepo(args);
   const [all, json] = ['--all', '--json'].map((o) => args.includes(o));
   const [option = '', ...others] = args.filter((a) => a !== '--all' && a !== '--json');
-  if (others.length || !['', '--paths', '--check'].includes(option)) die(`unknown argument: ${others[0] ?? option} (see --help)`);
+  if (others.length || !['', '--paths', '--check', '--too-hard'].includes(option)) die(`unknown argument: ${others[0] ?? option} (see --help)`);
   loadConfig();
   if (option === '--paths') return say(JSON.stringify(paths(), null, 2));
   if (option === '--check') return check();
   requireCommands('gh');
+  if (all && option) die('--too-hard is for one repository');
   if (all) return printAll(json!);
   if (!kit.remote) {
     enterRepo();
     requireSetup();
+  }
+  if (option === '--too-hard') {
+    const list = tooHardOnes() ?? die('could not read the issues on GitHub');
+    return say(json ? JSON.stringify(list, null, 2) : tooHardLines(list).join('\n'));
   }
   if (!json && !kit.remote) return printStatus();
   const state = repoState();
@@ -62,7 +72,7 @@ function paths() {
   const onBase = kit.repo ? principlesAt(base, kit.repo).map((p) => p.path) : [];
   return {
     kit: kit.dir, version: kitVersion(), repo: kit.repo, key: kit.key, hub: kit.hub, data: kit.data, worktrees: kit.worktrees,
-    docs: { specs: `${kit.data}/docs/specs`, plans: `${kit.data}/docs/plans`, bugs: `${kit.data}/docs/bugs`, goals: `${kit.data}/docs/goals` },
+    docs: { specs: `${kit.data}/docs/specs`, plans: `${kit.data}/docs/plans`, bugs: `${kit.data}/docs/bugs`, goals: `${kit.data}/docs/goals`, projects: `${kit.data}/docs/projects` },
     superpowers: {
       found: sp !== null, version: sp?.version ?? '', id: sp?.id ?? '', skills: sp?.skills ?? '',
       dependency: SUPERPOWERS, installed: superpowersInstalled(),
@@ -88,6 +98,8 @@ function printStatus(): void {
   section('On this machine', statusLines(batchStatus()).map((l) => `  ${l}`));
 
   proposals();
+  const projects = projectStates();
+  if (projects?.length) section(`Projects (${projects.length})`, projects.map((p) => `  ${projectLine(p)}${['running', 'finished'].includes(p.stage) ? '' : `  (/factory:new ${p.issue})`}`));
   issues(LABEL.review, 'Draft PRs waiting for your review');
   issues(LABEL.fixReview, 'Bug root causes waiting for your approval, and measurements of goals (put ready-to-implement back to approve)');
   issues(LABEL.needsInfo, 'Handed back to you', openQuestions());

@@ -21,7 +21,7 @@ import { notApproved } from '../lib/approval.ts';
 import { takeRepo } from '../lib/at-repo.ts';
 import { loadConfig, readEnv } from '../lib/config.ts';
 import { isDir, isFile, remove } from '../lib/files.ts';
-import { gh, ghJson, ghMust } from '../lib/github.ts';
+import { gh, ghMust, prsOfBranch } from '../lib/github.ts';
 import { die, exit, log, out, readLine, say, usage } from '../lib/io.ts';
 import { baseWorktree, branchExists, defaultBaseBranch, dropBaseWorktree, enterRepo, fcmd, inData, kit, LABEL, requireSetup, worktreeFor } from '../lib/kit.ts';
 import { branchOf, folderOf, KINDS } from '../lib/kinds.ts';
@@ -67,7 +67,8 @@ function parse(args: string[]): Options | null {
 /** An open one on a branch of the issue: deleting that branch would close it. */
 function openPullRequest(places: readonly Place[]): string | null {
   for (const { branch } of places) {
-    const url = ghJson<{ url: string }[]>(['pr', 'list', '--head', branch, '--state', 'open', '--json', 'url'])?.[0]?.url;
+    const prs = prsOfBranch(branch, ['url', 'state']) ?? die('could not read the pull requests on GitHub: nothing was removed');
+    const url = prs.find((p) => p.state === 'OPEN')?.url;
     if (url) return url;
   }
   return null;
