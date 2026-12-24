@@ -1,5 +1,5 @@
 // What git would merge, and where a change starts once its base was merged into its branch.
-import { git, gitOk, run } from './proc.ts';
+import { gitOk, run } from './proc.ts';
 
 export const isAncestor = (older: string, newer: string, cwd?: string): boolean => gitOk(['merge-base', '--is-ancestor', older, newer], cwd);
 
@@ -29,5 +29,3 @@ export function changeStart(start: string, base: string, based: string, cwd?: st
   const made = run('git', ['commit-tree', merged.tree, '-p', start, '-p', based, '-m', 'factory: where the change starts'], { cwd, env, stderr: 'drop' });
   return made.code === 0 ? { implBase: made.stdout.trim(), baseSha: based } : null;
 }
-/** The last commit of the base branch that BRANCH has. */
-export const basedOn = (base: string, branch: string, cwd?: string): string | null => git(['merge-base', base, branch], cwd);

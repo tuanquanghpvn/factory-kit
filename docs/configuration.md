@@ -79,6 +79,7 @@ for machine settings such as `WORKTREE_ROOT`, in `~/.factory-hub/config.conf`.
 | `WATCH` | `false` | The loop works in this repository: it runs its ready issues and requested code reviews by itself. Set by `factory loop start` / `stop` ([the loop](running.md#the-loop-working-by-itself)) |
 | `WATCH_MAX_ACTIVE` | 1 | Batches and code reviews the loop lets run at once on this machine, every repository together; a machine setting |
 | `WATCH_INTERVAL` | 300 | Seconds between the loop's checks; a machine setting |
+| `WATCH_STALE_AFTER` | 1800 | Seconds after which a check that was due and has not ended counts as stopped ([is it still working?](linux-docker.md#is-it-still-working)); a machine setting |
 | `STEWARD` | `false` | `true`: the loop keeps open PRs of the factory ready: it repairs conflicts with the base and checks that fail because of the change, and GitHub's "Request changes" starts a review round ([the steward](running.md#the-steward-a-pull-request-stays-ready)). Only in your own config |
 | `STEWARD_ROUNDS` | 3 | Repairs of the steward for one PR, at most; review rounds do not count. Only in your own config |
 | `ROUTINES_MAX_WEEKLY` | 5 | Issues that all [routines](running.md#routines-looking-for-work) of a repository together may create in seven days; the rest is kept in a digest. 0: every proposal goes there |
@@ -386,6 +387,7 @@ it hides itself without any other ignore rule.
 | Bug investigation state between the two phases, or handed back to resume | `bugs/N/` |
 | A feature or a fix that was handed back, or paused by a usage limit: where it stopped, its question, why, and the agent's summary. Gone when its PR opens or with `factory release` | `parked/N/` |
 | Background batches | `batch/` |
+| What runs now; when the loop's last good check ended; since when its checks have stopped | `active/`, `loop-beat`, `loop-stopped` |
 | Specs, plans and bug reports, out of git | `docs/specs`, `docs/plans`, `docs/bugs` |
 | Prompt, permission and template overrides | `prompts/`, `settings/`, `templates/` |
 | [The steward](running.md#the-steward-a-pull-request-stays-ready): rounds of each PR, and `evidence.jsonl` (flaky checks, and those that fail on the base branch); its log is `steward.log` | `steward/` |

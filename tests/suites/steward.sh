@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# weight: 150
+# weight: 145
 # shellcheck disable=SC2034,SC2154
 # shellcheck source=../lib.sh
 . "$(dirname "$0")/../lib.sh"

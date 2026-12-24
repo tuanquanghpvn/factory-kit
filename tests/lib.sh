@@ -106,6 +106,7 @@ EOF
 }
 approve() { # issue [actor]
   next_second
+  gh issue edit "$1" --remove-label factory:ready-to-implement   # who puts it back counts, not who adds what is there
   FAKE_GH_ACTOR="${2:-me}" gh issue edit "$1" --remove-label factory:fix-review --add-label factory:ready-to-implement
 }
 last_run_dir() { ls -td $ST/runs/* | head -n 1; }
@@ -243,7 +244,7 @@ add_pr() { # number author fork(true|false) body [label] : a PR on refs/pull/N/h
 # robot : a world where the factory runs as robot; me is the person who decides.
 robot() { export FAKE_GH_ACTOR=me; setup; printf 'FACTORY_ACCOUNT=robot\nALLOWED_AUTHORS="me robot"\n' >> "$ST/config.conf"; export FAKE_GH_ACTOR=robot; }
 as() { local who="$1"; shift; FAKE_GH_ACTOR="$who" "$@"; }
-ready() { next_second; as "$1" gh issue edit "$2" --remove-label factory:needs-info --add-label factory:ready-to-implement; }   # LOGIN N
+ready() { next_second; as "$1" gh issue edit "$2" --remove-label factory:needs-info --remove-label factory:ready-to-implement --add-label factory:ready-to-implement; }   # LOGIN N
 swap() { as "$1" gh issue edit "${4:-1}" --remove-label "factory:$2" --add-label "factory:$3"; }   # LOGIN FROM TO [N]
 in_issue() { # N JQ [ARG...] : changes the issue, a second later. $t: now
   local n="$1" f="$2"; shift 2; next_second

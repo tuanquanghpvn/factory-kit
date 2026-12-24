@@ -52,7 +52,8 @@ Answer in this order, leaving out what is empty:
    `MAX_COST_PER_DAY`. On here (the entry of `.repositories` whose `key` is `.here`) but its
    `runner` is null: say first and plainly that nothing
    makes the checks, since the session that did is closed, and that `/factory:loop start`
-   runs it again. A last check that says `cannot read`: give the fix it names.
+   runs it again. Its `stopped` is set though it has a `runner`: say first
+   that its checks hang, with that text. A last check that says `cannot read`: give the fix it names.
 4. **The steward**, when `factory-status` shows its section: PRs with a conflict or a failed check that are
    repaired next. `factory-steward --dry-run` says what it finds on each open PR.
 5. **Stacked PRs and waiting issues**, when there are any: `factory-restack --dry-run`

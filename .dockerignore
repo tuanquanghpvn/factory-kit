@@ -1,0 +1,10 @@
+# Not in the image: history, secrets, and what only this checkout has.
+.git
+.github
+**/node_modules
+**/.env*
+docker/*.env
+docker/secrets
+docs/superpowers
+.superpowers
+.claude/settings.local.json

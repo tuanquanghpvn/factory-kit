@@ -1,13 +1,11 @@
 // What runs now, and how the last batch goes.
 import path from 'node:path';
-import { isDir, names, now, readJson, readJsonLines, readText, remove } from '../lib/files.ts';
+import { stillRuns } from '../lib/alive.ts';
+import { isDir, names, now, readJson, readJsonLines, readText } from '../lib/files.ts';
 import { inData } from '../lib/kit.ts';
-import { pidRunning } from '../lib/proc.ts';
 import { queued } from './queue.ts';
-import { currentBatch, fileOf, has, textOf, workerPid, type Finished, type Meta } from './state.ts';
+import { currentBatch, fileOf, has, textOf, workerPid, type Active, type Finished, type Meta } from './state.ts';
 
-/** <data>/active/N.json, which a run writes. */
-interface Active { issue: number; pid: number; run_id: string; run_dir: string; started_at: string; dry_run?: boolean }
 interface Running extends Active { title: string; stage: string; elapsed_s: number; stage_elapsed_s: number }
 interface BatchStatus extends Meta { state: string; queued: number[]; finished: Finished[]; halted: string | null; ended_at: string | null }
 export interface Status { running: Running[]; batch: BatchStatus | null }
@@ -19,7 +17,7 @@ function runningNow(): Running[] {
   return names(inData('active')).filter((f) => f.endsWith('.json')).flatMap((f) => {
     const a = readJson<Active>(inData('active', f));
     if (!a?.pid) return [];   // it ends, or is still being written
-    if (!pidRunning(a.pid)) { remove(inData('active', f)); return []; }
+    if (!stillRuns(a.pid, a.who)) return [];   // killed: the loop looks after its issue (watch/interrupted.ts)
     const [at, stage = ''] = (readText(path.join(a.run_dir ?? '', 'stage')) ?? '').split('\n')[0]!.split('\t');
     const title = readJson<{ title?: string }>(path.join(a.run_dir ?? '', 'run.json'))?.title ?? '';
     return [{ ...a, title, stage, elapsed_s: since(a.started_at), stage_elapsed_s: since(at || a.started_at) }];

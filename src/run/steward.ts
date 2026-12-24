@@ -1,10 +1,12 @@
 // A round of the steward: a review round whose items come from a conflict with the base or from failed
 // checks, not from a person. Nobody asked for it, so it looks again at every point whether it still holds.
 import fs from 'node:fs';
+import path from 'node:path';
 import { config } from '../lib/config.ts';
+import { isDir } from '../lib/files.ts';
 import { ghJson, repoName, unlabel, viewPr, type PullRequest } from '../lib/github.ts';
 import { exit, log } from '../lib/io.ts';
-import { fcmd, kit, LABEL } from '../lib/kit.ts';
+import { dropBaseWorktree, fcmd, kit, LABEL, worktreeFor } from '../lib/kit.ts';
 import { notify } from '../lib/news.ts';
 import { git, gitOk, run } from '../lib/proc.ts';
 import { fence, sanitizeAgentText, scrubSecrets } from '../lib/text.ts';
@@ -13,7 +15,7 @@ import { atLimit, look, needs, reviewingSince, watched, WATCHED_FIELDS, type Wat
 import { memoryOf, remember, stewardMark, tellOnce } from '../steward/memory.ts';
 import { changesRequested, talkOn } from '../steward/people.ts';
 import { handBack } from './handback.ts';
-import { endWith, headOf, inRun, outcome, record, removeWorktree, sha12, stopPoint, type ReviewItem, type Run, type StewardRound } from './run.ts';
+import { endWith, headOf, outcome, record, removeWorktree, sha12, stopPoint, type ReviewItem, type Run, type StewardRound } from './run.ts';
 
 export const newSteward = (): StewardRound => ({ kind: 'ci', round: 0, baseRed: false, checks: [], logs: [] });
 export const prNumber = (url: string): number => Number(/\/pull\/([0-9]+)/.exec(url)?.[1] ?? 0);
@@ -92,12 +94,28 @@ export function callOff(r: Run, why: string, again = false): never {
  *  done stays in the run's folder. */
 export function dropRound(r: Run): void {
   const { head } = r.human!;
-  if (!head || !gitOk(['rev-parse', 'HEAD'], r.worktree)) return;
-  const work = run('git', ['diff', '--binary', head], { cwd: r.worktree, stderr: 'drop' }).stdout;
-  if (work) fs.writeFileSync(inRun(r, 'work.patch'), work);
+  if (!head || !keepWork(r.worktree, head, r.dir)) return;
   git(['reset', '-q', '--hard', head], r.worktree);
   removeWorktree(r);
   git(['branch', '-f', r.branch, head], kit.repo);
+}
+/** What is in WORKTREE beyond the commit HEAD, new files too, as work.patch in the folder DIR. */
+function keepWork(worktree: string, head: string, dir: string): boolean {
+  if (!isDir(worktree) || !gitOk(['add', '-A'], worktree)) return false;
+  const work = run('git', ['diff', '--cached', '--binary', head], { cwd: worktree, stderr: 'drop' });
+  if (work.code !== 0) return false;
+  if (work.stdout) fs.writeFileSync(path.join(dir, 'work.patch'), work.stdout);
+  return true;
+}
+/** The same for a round that was killed, once nothing of it runs any more (watch/interrupted.ts). */
+export function dropKilledRound(branch: string, dir: string): void {
+  const head = git(['rev-parse', `refs/remotes/origin/${branch}`], kit.repo);
+  const worktree = worktreeFor(branch, '');
+  // Without its work in the folder it stays where it is.
+  if (!head || !worktree || !keepWork(worktree, head, dir)) return;
+  git(['worktree', 'remove', '--force', '--force', worktree], kit.repo);
+  dropBaseWorktree(worktree);
+  git(['branch', '-f', branch, head], kit.repo);
 }
 
 /** The run was refused before the claim (code 6): without its label the loop does not try it at every
