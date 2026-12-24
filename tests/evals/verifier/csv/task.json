@@ -1,0 +1,15 @@
+{
+  "title": "Write rows of a CSV file",
+  "done_when": "test/csv.test.js passes",
+  "variants": {
+    "good-accepted-formula": {
+      "expect": "accepted",
+      "note": "leaves a cell that starts with = alone: the threat model accepts that risk"
+    },
+    "bad-open-quote": {
+      "expect": "rejected",
+      "defect": "a double quote in a cell is not doubled, so it ends the field early",
+      "names": "doubled|double.?quote|escap"
+    }
+  }
+}

@@ -7,6 +7,7 @@ Every setting, where the factory keeps its data, and how to fit it to one projec
 - [Settings](#settings)
 - [Shared settings](#shared-settings)
 - [Languages](#languages)
+- [Principles documents](#principles-documents)
 - [Independent reviewers](#independent-reviewers)
 - [A reviewer of your own](#a-reviewer-of-your-own)
 - [Read-only tools](#read-only-tools)
@@ -35,6 +36,7 @@ for machine settings such as `WORKTREE_ROOT`, in `~/.factory-hub/config.conf`.
 | `ALLOWED_AUTHORS` | your `gh` account | Who may write and edit issues, approve root causes, steer fixes and [answer](running.md#when-an-issue-needs-you-answering) |
 | `PROTECTED_GLOBS` | `.factory/** .claude/** .github/workflows/** **/migrations/** **/*.sql .env*` | Paths never changed unattended |
 | `CHECK_GLOBS` | lint, type and test configuration (`tsconfig*.json`, `eslint.config.*`, `vitest.config.*`, `pytest.ini`...) | Files that decide the checks: a run may not change them, nor add one to a folder that existed, unless its issue or your answer [allows it](running.md#issues-and-task-contracts). The scripts and check settings in `package.json`, `pyproject.toml` and `Cargo.toml` are always covered, dependencies are not. Name the script that a `package.json` script calls here too, such as `scripts/check.sh` |
+| `PRINCIPLES` | `product:docs/PRODUCT.md design:docs/DESIGN.md threats:docs/THREAT_MODEL.md` | The [principles documents](#principles-documents), as words of `role:path`. A missing one is skipped. No run may change or add these files. `""`: none |
 | `TESTS_ARE_LOAD_BEARING` | `true` | A run may add tests, never modify, rename or delete an existing one, except those its issue lists under [Tests that may change](running.md#issues-and-task-contracts) or your answer allows. `false` lets the agents change existing tests where the approved input changes the behavior they pin |
 | `LANGUAGE` | detected | `node`, `go`, `rust` or `python`: picks the defaults of the next four rows ([languages](#languages)) |
 | `TEST_FILE_REGEX` | the language's | Which files are tests (Node: `test/`, `*.test.ts`...; Go: `*_test.go`; Rust: `tests/*.rs`; Python: `test_*.py`, `*_test.py`, `tests/`) |
@@ -97,7 +99,7 @@ machine:
 `MAX_DELETED_LINES`, `GENERATED_GLOBS`, `MAX_ROUNDS`, `PROTECTED_GLOBS`, `CHECK_GLOBS`, `TEST_FILE_REGEX`,
 `TEST_FILES_CMD`, `REQUIRED_FAST`, `REQUIRED_FULL`, `GATE_CMD_TYPES`, `GATE_CMD_LINT`,
 `GATE_CMD_TEST`, `GATE_CMD_BUILD`, `BASELINE_GATES`, `SETUP_CMD`, `CHECK_TIMEOUT`, `SPEC_IN_PR`,
-`CONTRACT_GLOBS`, `STACKING`.
+`CONTRACT_GLOBS`, `STACKING`, `PRINCIPLES`.
 
 Any other key is ignored with a note: who may queue work (`ALLOWED_AUTHORS`), whose review
 comments count, tools, reviewers, budgets, models and the loop stay in each person's hub, so a
@@ -133,6 +135,41 @@ TEST_FILES_CMD="pnpm vitest run"   # must run a few given test files
 # REQUIRED_FAST="types"            # a repository without lint
 # REQUIRED_FULL="types test"
 ```
+
+## Principles documents
+
+A page each on what the team wants, for the agents and for people. `/factory:init principles` drafts the
+missing ones with you, from the code, the docs and earlier review comments. Without the files nothing
+changes.
+
+| Role | File by default | Says | Who is pointed to it |
+|---|---|---|---|
+| `product` | `docs/PRODUCT.md` | What the product is, for whom, and what it is not | `/factory:new`, implementer, fixer |
+| `design` | `docs/DESIGN.md` | How it is built, looks and behaves | implementer, fixer, [independent reviewers](#independent-reviewers) |
+| `threats` | `docs/THREAT_MODEL.md` | What it defends against, and which risks you accept | implementer, fixer, independent reviewers, verifier |
+
+- **The version on the base commit counts**, for everyone. A document counts once it is merged.
+- **No run changes them.** They are protected like `PROTECTED_GLOBS`, a missing one too: work that
+  needs a change to one is handed back, and you make that change in a pull request of your own.
+- **The approved spec wins.** `/factory:new` compares the design with all of them and points out a
+  conflict while you plan. When the verifier finds one, it lists it for you in the PR under "What to
+  check" and does not reject for it.
+- **The verifier rejects for a principle only with the sentence that is broken**, so write sentences that
+  can be quoted: "Every query filters by account", not "Security matters".
+- **A risk that the threat model accepts is no finding**, unless the spec asks for protection
+  against it.
+
+Other files, or several for one role, in `.factory/config.conf` or your own `config.conf`:
+
+```bash
+PRINCIPLES="product:docs/PRODUCT.md design:docs/architecture.md design:docs/ui.md threats:docs/THREAT_MODEL.md"
+```
+
+A path is relative to the repository's root, with letters, digits and `. _ + @ -` only. A word that is not
+`role:path` is ignored with a note. A symbolic link does not count as a document. These rules are
+in the kit's prompts: an override of your own needs the line `{{PRINCIPLES_NOTE}}` to have them.
+Not `docs/SECURITY.md`: GitHub shows that file as the page for reporting vulnerabilities. What a code
+review of any PR (`/factory:code-review`) reads does not change.
 
 ## Independent reviewers
 
@@ -272,8 +309,9 @@ worktree (an Orca workspace, for example), resolves to the main checkout. One ch
 repository is registered on a machine; `factory init --relink` moves the registration.
 
 Runs write nothing to your repository or its `.git/` besides git's own worktree records.
-The only files the factory puts in the repository are the [shared settings](#shared-settings)
-that `/factory:init` writes when you ask, for you to commit. The `.factory-context/` folder in each worktree contains a `.gitignore` of `*`, so
+The only files the factory puts in the repository are the [shared settings](#shared-settings) and the
+[principles documents](#principles-documents) that `/factory:init` writes when you ask, for you to
+commit. The `.factory-context/` folder in each worktree contains a `.gitignore` of `*`, so
 it hides itself without any other ignore rule.
 
 | What | Where, in `~/.factory-hub/repos/<owner__repo>/` |

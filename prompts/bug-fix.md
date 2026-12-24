@@ -17,6 +17,8 @@ Fix the bug in GitHub issue #{{ISSUE}} "{{TITLE}}" at its root cause, in this wo
 
 {{TOOLS_NOTE}}
 
+{{PRINCIPLES_NOTE}}
+
 ## How
 
 Use `superpowers:systematic-debugging`, Phase 4, steps 2 to 5:
