@@ -17,7 +17,7 @@ const defaults = {
   GATE_CMD_TYPES: '', GATE_CMD_LINT: '', GATE_CMD_TEST: '', GATE_CMD_BUILD: '',
   BASELINE_GATES: 'full', SETUP_CMD: '', CHECK_TIMEOUT: 900,
   REMOVE_WORKTREE_ON_SUCCESS: true,
-  FEATURE_BRANCH_PREFIX: 'factory/feat-', BUG_BRANCH_PREFIX: 'factory/fix-',
+  FEATURE_BRANCH_PREFIX: 'factory/feat-', BUG_BRANCH_PREFIX: 'factory/fix-', GOAL_BRANCH_PREFIX: 'factory/goal-',
   BUG_FIX_REVIEW: 'human', ALLOW_TOOLS_ON_PUBLIC_REPO: false,
   SPEC_IN_PR: true, REMOTE_CLAIM: true, CONTEXT_DIR: '.factory-context',
   SUPERPOWERS_SCRIPT_DIRS: '',

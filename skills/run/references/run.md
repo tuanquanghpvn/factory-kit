@@ -39,13 +39,13 @@ Run `factory-status`, `factory-batch status --json` and `factory-batch questions
   new work, and an open question counts toward the limit.
 - A batch is already running: report it. To add issues to it:
   `factory-batch add N ...`.
-- The decisions waiting for the human (draft PRs, root causes and open questions) have
+- The decisions waiting for the human (draft PRs, root causes, measurements and open questions) have
   reached the limit: say so first. A batch would start nothing new until the human
   reviews, approves or answers; review changes and answered issues still run.
 
 ## 2. Agree on what to run
 
-Propose, in a few lines: the ready issues with number, title and kind (feature or bug), in
+Propose, in a few lines: the ready issues with number, title and kind (feature, bug or goal), in
 the order they would run, and how. Then wait for the human's answer.
 
 - Named issues ("12 and 14") -> `start 12 14`.
@@ -92,8 +92,8 @@ Summarize, in this order:
 
 1. Draft PRs to review, with links, including PRs updated after the human's review
    (outcome `pr_updated`: the answers to each comment are on the PR).
-2. Bug root causes waiting for approval. The human approves by putting
-   `factory:ready-to-implement` back on the issue, and can comment first to steer the fix.
+2. Root causes of bugs, and measurements of goals (outcome `measurement_posted`), waiting for approval. The human approves by putting
+   `factory:ready-to-implement` back on the issue, and can comment first to steer the fix or the attempts.
 3. Issues handed back, each with its reason (`outcome` and `reason_category`; the issue
    comment has the details). Those in `factory-batch questions` continue where they
    stopped once the human answers: here ([questions.md](questions.md)), or in a comment on

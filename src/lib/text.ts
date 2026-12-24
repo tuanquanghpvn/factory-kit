@@ -86,7 +86,7 @@ export function fenceAfter(line: string, fence: string): string {
 }
 
 /** Conventional Commits title: keeps one the human already wrote. */
-export const conventionalTitle = (type: 'feat' | 'fix', title: string): string =>
+export const conventionalTitle = (type: 'feat' | 'fix' | 'perf', title: string): string =>
   /^[a-z][^]*: /i.test(title) ? title : `${type}: ${title}`;
 
 // --- blocks in an agent's reply -------------------------------------------------
