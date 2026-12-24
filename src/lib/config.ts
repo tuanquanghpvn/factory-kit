@@ -19,7 +19,7 @@ const defaults = {
   REMOVE_WORKTREE_ON_SUCCESS: true,
   FEATURE_BRANCH_PREFIX: 'factory/feat-', BUG_BRANCH_PREFIX: 'factory/fix-',
   BUG_FIX_REVIEW: 'human', ALLOW_TOOLS_ON_PUBLIC_REPO: false,
-  SPEC_IN_PR: true, REMOTE_CLAIM: true, CONTEXT_DIR: '.factory-context',
+  SPEC_IN_PR: true, REMOTE_CLAIM: true, SAVED_WORK: 'local', ALLOW_SAVED_WORK_ON_PUBLIC_REPO: false, CONTEXT_DIR: '.factory-context',
   SUPERPOWERS_SCRIPT_DIRS: '',
   CLAUDE_BIN: 'claude', IMPLEMENT_MODEL: '', VERIFY_MODEL: '', CLAUDE_EXTRA_ARGS: '',
   IMPLEMENT_EFFORT: '', VERIFY_EFFORT: '', IMPLEMENT_PERMISSION_MODE: 'dontAsk',
@@ -104,6 +104,10 @@ export function loadConfig(): Config {
   if (!['dontAsk', 'auto'].includes(config.IMPLEMENT_PERMISSION_MODE)) {
     warn(`IMPLEMENT_PERMISSION_MODE must be dontAsk or auto, not '${config.IMPLEMENT_PERMISSION_MODE}': using dontAsk`);
     config.IMPLEMENT_PERMISSION_MODE = 'dontAsk';
+  }
+  if (!['local', 'remote'].includes(config.SAVED_WORK)) {
+    warn(`SAVED_WORK must be local or remote, not '${config.SAVED_WORK}': using local`);
+    config.SAVED_WORK = 'local';
   }
   const { bad } = readPrinciples(config.PRINCIPLES);
   if (bad.length) warn(`PRINCIPLES: ignored ${bad.map((w) => `'${w}'`).join(', ')}: each word is role:path, with a role of ${PRINCIPLE_ROLES.join(', ')} and a path in the repository`);

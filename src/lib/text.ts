@@ -55,6 +55,19 @@ export function scrubSecrets(text: string, { quiet = false } = {}): string {
   return text;
 }
 
+/** Whether source code or a config file holds a credential. Stricter than scrubSecrets, which would take
+ *  every email address and `token: string` for one: what has the form of a key or token, and a value with
+ *  a digit in it that is given to a name such as password or api_key. A net too, not a guarantee. */
+export function looksSecret(text: string): boolean {
+  const count = (t: string): number => t.match(/\[REDACTED (?:PRIVATE KEY|AWS KEY|TOKEN|JWT)\]/g)?.length ?? 0;
+  const name = '(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key)';
+  return count(scrubSecrets(text, { quiet: true })) > count(text)
+    || /-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(text)
+    || /\b(?:Bearer|Basic)\s+(?=\S*[0-9])[A-Za-z0-9._~+/-]{20,}/.test(text)
+    || new RegExp(`${name}["']?\\s*(?::=|=>|[:=])\\s*(["'\`])(?=[^"'\`]*[0-9])(?=[^"'\`]*[A-Za-z])[^\\s"'\`{}$<>]{8,}\\1`, 'i').test(text)
+    || new RegExp(`^\\s*(?:export\\s+)?[A-Z0-9_]*${name}[A-Z0-9_]*=(?=\\S*[0-9])[^\\s"'{}$<>()]{8,}\\s*$`, 'im').test(text);
+}
+
 /** Text of an agent must not be able to forge the runner's machine-readable lines or close a marker
  *  block early. Also scrubbed, and at most about 20000 characters. */
 export function sanitizeAgentText(text: string): string {
