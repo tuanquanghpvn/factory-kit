@@ -104,7 +104,7 @@ factory-release 1 --claim --yes > "$W/free.log" 2>&1; RC1=$?; run good 1
 check "freed, it goes on here" '[ "$RC1" -eq 0 ] && [ "$RC" -eq 0 ] && [ -z "$(tip feat-1)" ]'
 two WATCH=true; run ask-dirty; say_on 1 "Up."; ready_again 1; at B; export FAKE_SCENARIO=good
 FAKE_SLEEP=60 "${B}factory-batch" start 1 >/dev/null 2>&1; until_running 1 7.
-kill -9 "$(cat "$ST/batch/worker.lock/pid")"; for p in "$(jq .pid "$ST/active/1.json")" "$(cat "$FAKE_CLAUDE_DIR/implementer-1.pid")"; do kill -9 -- "-$(ps -o pgid= -p "$p" | tr -d ' ')" 2>/dev/null; done; sleep 1
+PID="$(jq .pid "$ST/active/1.json")"; kill -9 "$(cat "$ST/batch/worker.lock/pid")"; for p in "$PID" "$(cat "$FAKE_CLAUDE_DIR/implementer-1.pid")"; do kill -9 -- "-$(ps -o pgid= -p "$p" | tr -d ' ')" 2>/dev/null; done; while kill -0 "$PID" 2>/dev/null; do sleep 0.2; done
 "${B}factory-watch" tick
 check "a run killed while it continues shared work is handed back; the work stays claimed" '[ "$(labels_of 1)" = "factory:needs-info" ] && comments_of 1 | grep -c "The run was killed" >/dev/null && subject feat-1 | grep -c "^factory: claimed by run" >/dev/null'
 ready_again 1; run good 1
