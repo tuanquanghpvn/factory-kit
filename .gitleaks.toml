@@ -11,4 +11,5 @@ regexes = [
   '''AKIAABCDEFGHIJKLMNOP''',
   '''ghp_abcdefghijklmnopqrstuvwxyz0123456789''',
   '''^abcdef123456$''',
+  '''^abcdef0123456789$''',
 ]

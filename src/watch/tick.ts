@@ -3,14 +3,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { config } from '../lib/config.ts';
 import { onEnd, parseJson, readText, remove, tempDir, utc, writeJson } from '../lib/files.ts';
-import { issueNumbers } from '../lib/github.ts';
 import { exit, say } from '../lib/io.ts';
-import { enterRepo, inData, inKit, kit, LABEL, requireSetup } from '../lib/kit.ts';
+import { enterRepo, inData, inKit, kit, requireSetup } from '../lib/kit.ts';
 import { activeIn, claimFolder, hubRepos, overBudget, pauseWatch, reviewLockHeld, spentLastDay, usageLimitReset, type HubRepo } from '../lib/loop.ts';
 import { notify, notifyFor } from '../lib/news.ts';
 import { decisionsWaiting, resumableReady } from '../lib/parked.ts';
 import { run, sleep, start } from '../lib/proc.ts';
-import { runnableReadyIssues } from '../lib/queue.ts';
+import { reviewRounds, runnableReadyIssues } from '../lib/queue.ts';
 import { cleanUpWhenStopped } from '../lib/stop.ts';
 import { chomp, linesOf, oneLine } from '../lib/text.ts';
 import { workerPid } from '../batch/state.ts';
@@ -170,12 +169,14 @@ function startReviews(c: Slots): void {
 }
 /** Starts a batch when there is something to run and room for it. The state of this repository. */
 async function startWork(c: Slots): Promise<string> {
+  // First, also next to a batch: that takes up what this finds. It starts no agent.
+  if (config.STEWARD) await start(inKit('bin', 'factory-steward'), [], { stdout: inData('steward.log'), stderr: inData('steward.log'), append: true }).done;
   if (workerPid() !== null) return 'batch running';
   // Stacked PRs whose base moved or merged: replayed before new work starts on top of them.
   if (config.STACKING) await start(inKit('bin', 'factory-restack'), [], { stdout: inData('restack.log'), append: true }).done;
   // Ready issues that wait for a task they depend on, or that another machine has claimed, do not
   // count: no batch for them.
-  const changes = issueNumbers(LABEL.changes).length;
+  const changes = reviewRounds().length;
   const saved = resumableReady().length;
   const ready = runnableReadyIssues().length;
   if (!changes && !ready) return c.started.length ? 'reviewing' : 'idle';

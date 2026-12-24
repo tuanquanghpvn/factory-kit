@@ -12,6 +12,7 @@ export const LABELS: readonly [name: string, color: string, description: string]
   [LABEL.rejected, 'B60205', 'PR rejected on review'],
   [LABEL.fixReview, 'FBCA04', 'Root cause or measurement posted; approve by putting ready-to-implement back'],
   [LABEL.changes, 'C5DEF5', 'You reviewed the draft PR; the factory addresses your comments'],
+  [LABEL.steward, 'C5DEF5', 'The draft PR conflicts with its base or a check fails; the factory repairs it (STEWARD)'],
   [LABEL.feature, 'A2EEEF', 'Factory feature (spec + plan)'],
   [LABEL.bug, 'D73A4A', 'Factory bug (investigate, then fix)'],
   [LABEL.goal, 'C2E0C6', 'Factory goal (a number to reach, attempt by attempt)'],

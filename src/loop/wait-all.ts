@@ -24,8 +24,10 @@ interface Told { news: Record<string, number>; decisions: string[]; stopped?: st
 const KEPT = 20;
 const NEWS = 20;
 
-/** The same issue that waits again, after it went on in between, is a new decision. */
-const idOf = (d: Pick<Decision, 'repo' | 'issue' | 'kind' | 'run_id' | 'labeled'>): string => `${d.repo}#${d.issue} ${d.kind} ${d.labeled} ${d.run_id}`.trimEnd();
+/** The same issue that waits again, after it went on in between, is a new decision. So is a pull request that the steward
+ *  cannot keep ready any more. */
+const idOf = (d: Pick<Decision, 'repo' | 'issue' | 'kind' | 'run_id' | 'labeled' | 'question'>): string =>
+  `${d.repo}#${d.issue} ${d.kind} ${d.labeled} ${d.run_id}${d.kind === 'review' && d.question ? 'stuck' : ''}`.trimEnd();
 /** What is told once this answer was: all that waits now. A repository that could not be read keeps what
  *  was told of it. */
 export const toldAfter = (told: readonly string[], { decisions, errors }: Pick<HubState, 'decisions' | 'errors'>): string[] =>

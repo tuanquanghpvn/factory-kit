@@ -67,10 +67,11 @@ export function roundLine(r: Run): string {
   const goal = goalOf(r);
   const { target, before, after } = review;
   const change = before ? `measured before and after this round: ${showChange(goal, before.median, after.median)}` : `measured after this round: ${showNumber(after.median)} (before it, it could not be measured)`;
-  const worse = before && compare(goal, before, after) === -1 ? '. **That is worse beyond the noise**: decide whether what you asked for is worth it' : '';
+  const worse = before && compare(goal, before, after) === -1 ? `. **That is worse beyond the noise**: decide whether ${r.steward ? 'the repair' : 'what you asked for'} is worth it` : '';
   const missed = target === null || reaches(goal, target, after.median) ? ''
     : `. **The target (${showNumber(target)}) is ${before && reaches(goal, target, before.median) ? 'missed now' : 'not reached'}**`;
-  return `- ${goal.metric}, ${change}${worse}${missed}\n`;
+  const merged = r.merge ? `. This round merged \`${r.base}\`, which can have changed the number too` : '';
+  return `- ${goal.metric}, ${change}${worse}${missed}${merged}\n`;
 }
 /** The same region after a review round; '' when the round did not measure. */
 export function reviewedResult(r: Run): string {
@@ -78,6 +79,6 @@ export function reviewedResult(r: Run): string {
   if (!review) return '';
   const goal = goalOf(r);
   const { baseline, target, before, after } = review;
-  const lost = target !== null && before && reaches(goal, target, before.median) ? 'It was, before the changes that a review asked for.' : '';
-  return resultRegion(goal, { baseline, now: after.median, target }, `${standing(goal, showNumber(baseline), after, target)}\n- Measured again after a review (run \`${r.id}\`); the attempts below were measured before it`, lost);
+  const lost = target !== null && before && reaches(goal, target, before.median) ? `It was, before ${r.steward ? 'the steward repaired this pull request' : 'the changes that a review asked for'}.` : '';
+  return resultRegion(goal, { baseline, now: after.median, target }, `${standing(goal, showNumber(baseline), after, target)}\n- Measured again after ${r.steward ? 'a round of the steward' : 'a review'} (run \`${r.id}\`); the attempts below were measured before it`, lost);
 }

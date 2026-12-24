@@ -15,6 +15,7 @@
 - [Two plugins named factory](#two-plugins-named-factory)
 - [Superpowers is missing or loads twice](#superpowers-is-missing-or-loads-twice)
 - [The loop does not start anything](#the-loop-does-not-start-anything)
+- [The steward did nothing on a pull request](#the-steward-did-nothing-on-a-pull-request)
 - [A stacked PR was not moved](#a-stacked-pr-was-not-moved)
 - [Gates MISCONFIGURED on Go, Rust or Python](#gates-misconfigured-on-go-rust-or-python)
 - [A code review was read only](#a-code-review-was-read-only)
@@ -70,6 +71,7 @@ comment on the issue (where one is needed) and then `factory:ready-to-implement`
 | `budget_exceeded` | The run cost more than `MAX_COST_PER_RUN`. Look at the log for a loop (the same failure round after round), then continue, with guidance if it was one: the next run has its own budget. Or raise the limit, or split the issue |
 | `usage_limit` | A bug's run hit Claude's usage limit: continue after the reset (a feature or a goal goes back to the queue by itself, and continues) |
 | `verifier_changed_branch`, `check:prove_restore_failed` | The worktree cannot be trusted, or a goal's branch is not at the commit that was measured. Nothing was saved or pushed: release and run again |
+| `push_failed` | The push of a steward round was refused though the PR had not moved: the comment has git's message. A token without the `workflow` scope cannot push a merge that brings workflow files |
 | `branch_moved` | Someone pushed to the PR while the factory revised it. Release (the PR is kept) and put `factory:changes-requested` back |
 
 ## Run it again
@@ -288,6 +290,24 @@ version it uses on its first line.
   that process and start the loop again. Without one, as for `NOT RUNNING`.
 - **No check for a long time** though it runs: the machine slept (the missed check comes when it
   wakes), or a check fails: `~/.factory-hub/watch/watch.log` says why.
+
+## The steward did nothing on a pull request
+
+`factory steward --dry-run` says what it finds on each PR, and `steward.log` in the repository's data folder what
+the loop did.
+
+- **`STEWARD is off`**: set `STEWARD=true` in the hub's `config.conf`.
+- **"@x is reviewing it: waits"**: someone reviewed or commented since the last push. Request changes to let it go on.
+- **"@x approved it: waits"**, or **"it is set to merge by itself"**: a push would change what was approved, or go in unseen. Request
+  changes, dismiss the approval, or turn auto-merge off.
+- **"its checks still run"**: it waits for all of them; one that has been pending for 6 hours is ignored.
+- **"this commit had its round"**: it was tried once and nothing was pushed. `factory steward N` tries again.
+- **"STEWARD_ROUNDS (3) is reached"**: the PR needs you, or a higher limit.
+- **The PR is not listed**: its issue must be in `factory:awaiting-review`, without a run or a request on it.
+- **The PR says "could not start here"** (`conflict_for_human`): the conflict is in protected files, locked
+  tests or files that decide the checks, or the base changed the spec that the work was built on.
+- **A run ended as `called_off`**: when it started or was about to push, the PR was merged, closed, pushed to, ready,
+  or under review. Nothing was pushed.
 
 ## A stacked PR was not moved
 

@@ -1,0 +1,3 @@
+#!/usr/bin/env node
+// factory-steward - keep the factory's open pull requests ready to merge (STEWARD=true).
+require('../src/boot.cjs')('steward');
