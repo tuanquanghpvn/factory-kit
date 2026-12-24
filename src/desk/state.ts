@@ -13,6 +13,7 @@ import { loopsIn, runnerOf } from '../lib/loop.ts';
 import { handbackOn, notLocked, questionOn, questions, saidSince, savedStateOf, type Question } from '../lib/parked.ts';
 import { dependencyState, runnableReadyIssues } from '../lib/queue.ts';
 import type { RunJson } from '../lib/run-json.ts';
+import { goneElsewhere, sharedElsewhere } from '../lib/saved.ts';
 import { chomp, cleanControls } from '../lib/text.ts';
 import { projectStates, type ProjectState } from '../project/state.ts';
 import { memoryOf, stewardStop } from '../steward/memory.ts';
@@ -74,7 +75,8 @@ export function repoState(): RepoState {
   const batch = (what: string, i: Listed): string => `${fcmd('batch')} ${what} ${i.number}`;
   // A run sets the label before it has said why: until it ends there is nothing to decide.
   const settled = (i: Listed): boolean => !isActive(i.number);
-  const asked = (kit.remote ? [] : questions([])) ?? die(`could not read the open questions of ${repo} on GitHub`);
+  // The question of work that went on elsewhere (SAVED_WORK=remote) is the last one on the issue.
+  const asked = (kit.remote ? [] : questions([])?.filter((q) => !goneElsewhere(q.issue))) ?? die(`could not read the open questions of ${repo} on GitHub`);
   // What a routine or the factory's own account wrote waits for a person. An issue of that account can have no
   // label but its kind.
   const written = [...known.values(), ...listed(LABEL.proposed), ...(config.FACTORY_ACCOUNT ? [...listed(LABEL.feature), ...listed(LABEL.bug), ...listed(LABEL.goal)] : [])];
@@ -167,7 +169,8 @@ function questionOf(n: number, asked: readonly Question[], at: string): Partial<
 /** Why a ready issue does not start. */
 function whyHeld(n: number, waits?: string): string {
   if (waits) return `waits for what it depends on: ${waits}`;
-  return savedStateOf(n) && !notLocked(n) ? 'a run still holds it' : 'another machine has claimed it: its branch is on origin';
+  if (savedStateOf(n) && !notLocked(n)) return 'a run still holds it';
+  return (kit.remote ? '' : sharedElsewhere(n)) || 'another machine has claimed it: its branch is on origin';
 }
 /** What keeps the whole repository from starting. */
 function heldRepo(full: boolean, count: number, toRun: number, batch: { state: string; halted: string | null } | null): RepoState['held'] {

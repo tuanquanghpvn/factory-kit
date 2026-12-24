@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# weight: 191
+# weight: 215
 # shellcheck disable=SC2034,SC2154
 # shellcheck source=../lib.sh
 . "$(dirname "$0")/../lib.sh"
@@ -45,6 +45,17 @@ FAKE_GH_ACTOR=me gh issue edit 2 --remove-label factory:fix-review --add-label f
 next_second; FAKE_GH_ACTOR=me gh issue edit 2 --remove-label factory:ready-to-implement --add-label factory:ready-to-implement
 run bug-good 2
 check "guidance included" '[ "$RC" -eq 0 ] && grep -q "parseFloat" "$(last_run_dir)/guidance.md"'
+
+echo "== bug: the root cause that was approved is not there any more"
+posted() { jq "map(if .number == 2 then .comments |= (map(if (.body | contains(\"factory-rootcause:v1\")) then $1 else . end) | map(select(. != null))) else . end)" "$FAKE_GH_DIR/issues.json" > "$W/i.json" && mv "$W/i.json" "$FAKE_GH_DIR/issues.json"; }
+for how in deleted edited; do
+  setup; make_bug; run bug-good 2
+  if [ $how = deleted ]; then posted null; else posted '(.body += "x" | .editor = "stranger")'; fi
+  approve 2; run bug-good 2
+  check "its comment was $how: no fix" '[ "$RC" -eq 6 ] && [ "$(jq -r .reason_category "$(last_run_dir)/run.json")" = approval_missing ] && [ ! -e "$FAKE_CLAUDE_DIR/fixer.count" ] && [ "$(labels_of 2)" = factory:needs-info ]'
+done
+setup; make_bug; run bug-good 2; posted '(.body |= sub("<!-- factory-investigated:v1 [0-9a-f]+ -->\n"; ""))'; approve 2; run bug-good 2
+check "one of an older version, which did not name its commit, still counts" '[ "$RC" -eq 0 ] && [ "$(labels_of 2)" = factory:awaiting-review ]'
 
 echo "== bug: BUG_FIX_REVIEW=auto goes straight from investigation to the fix"
 setup; printf 'BUG_FIX_REVIEW=auto\n' >> $ST/config.conf; make_bug

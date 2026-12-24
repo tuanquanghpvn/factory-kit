@@ -12,10 +12,12 @@ import { changeStart } from '../lib/merges.ts';
 import { newsStarted, notify } from '../lib/news.ts';
 import { claimIssueLock, savedStateOf, worktreePrint } from '../lib/parked.ts';
 import { git, gitMust, gitOk, run } from '../lib/proc.ts';
+import { restoreFiles } from '../lib/saved.ts';
 import { fence, linesOf, sanitizeAgentText } from '../lib/text.ts';
 import { refuseResume, removeProbes, startOver } from './handback.ts';
 import { conflictItem, planMerge } from './merge.ts';
 import { isCleanPrint } from './plan.ts';
+import { claimWork } from './shared.ts';
 import { askedBefore, callOff, roundStarted } from './steward.ts';
 import { endWith, head, headOf, inRun, inWorktree, removeWorktree, show, runGates, sha12, step, stopPoint, tail, textOf, uncommitted, type Merge, type Parked, type Run } from './run.ts';
 
@@ -237,7 +239,15 @@ async function openParkedWorktree(r: Run, p: Parked): Promise<void> {
     }
     await setUp(r);
     r.treeNote = 'The worktree was deleted and has been made again from the branch; nothing was uncommitted.';
-    if (!clean) {
+    const files = clean ? 'none' : restoreFiles(r.issue, r.worktree);
+    if (files === 'failed') {
+      refuseResume(r, `Its uncommitted changes, which were shared on origin, could not be put into a new worktree here as they were. Nothing was claimed, and they are still on origin. `
+        + `Something on this machine changes files that git checks out (a filter, line endings, a file system that does not tell a.txt from A.txt), or its setup made one of them. To start over: ${startOver(r)}.`, 'saved_files');
+    }
+    if (files === 'done') {
+      r.treeNote = 'The worktree has been made again, with the uncommitted changes it stopped with (`git status`, `git diff`). Commit what belongs to the change and discard the rest.';
+      log(`${r.worktree} made from ${r.branch}, with the uncommitted changes from the saved work on origin`);
+    } else if (!clean) {
       r.treeNote = 'The worktree was deleted and has been made again from the branch: its uncommitted changes are lost.';
       log(`${r.worktree} was deleted: made again from ${r.branch}, its uncommitted changes are lost`);
     }
@@ -286,6 +296,7 @@ export async function claim(r: Run): Promise<void> {
       }
     } else log('REMOTE_CLAIM=false: claimed locally only');
   }
+  claimWork(r);
   // No stop between the push and the label: from the push on GitHub shows the claim.
   r.stage = 'claimed';
   // Ready next to a review round is the approval of an edit (approval.ts), or left over: not more work.

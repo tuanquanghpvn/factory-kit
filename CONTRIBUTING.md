@@ -105,7 +105,8 @@ locks work, above all before a release.
 - **The guarantees do not get weaker:** never merge, only `ALLOWED_AUTHORS`, read-only
   tools, nothing written into the served repository except what the human asks
   `/factory:init` to write, no force push except `factory restack`'s leased push to an open
-  stacked PR's own branch, and the shared `.factory/config.conf` never widens trust. A
+  stacked PR's own branch (the factory's own `refs/factory/` are no branches: they are pushed
+  without force and deleted with a lease), and the shared `.factory/config.conf` never widens trust. A
   change that touches them says so in the pull request.
 - **Changelog:** add a line under `## Unreleased` at the top of
   [CHANGELOG.md](CHANGELOG.md) for anything users notice. Do not change `version` in

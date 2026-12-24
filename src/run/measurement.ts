@@ -12,6 +12,7 @@ import { fcmd, LABEL, MEASUREMENT_MARK } from '../lib/kit.ts';
 import { notify } from '../lib/news.ts';
 import { dropParked, saveEnv } from '../lib/parked.ts';
 import { gitMust } from '../lib/proc.ts';
+import { investigatedMarker } from '../lib/saved-marks.ts';
 import { detailsBlock, fence, sanitizeAgentText, scrubSecrets } from '../lib/text.ts';
 import { agentTurn, prompt, recordRound, statusOf, stopBuild } from './agent.ts';
 import { changes, checkCommitted, checkGates, checking, fatal, fix, passes, pathsOf, protectedOnes, stopWhenFatal } from './checks.ts';
@@ -20,6 +21,7 @@ import { contextFile, giveAnswers } from './inputs.ts';
 import { goalOf, readJournal, saveJournal } from './journal.ts';
 import { measureAt } from './measure.ts';
 import { FINAL_IMPLEMENT } from './rules.ts';
+import { sharedNote, shareWork } from './shared.ts';
 import { bugDir, endWith, headOf, inContext, inRun, inWorktree, lastLine, parkedDir, step, stopPoint, tail, textOf, type Checks, type INVESTIGATED_KEYS, type Run } from './run.ts';
 
 const REPORT = 'measurement.md';
@@ -159,6 +161,7 @@ function save(r: Run, point: Point): void {
   } satisfies Record<(typeof INVESTIGATED_KEYS)[number], string>);
   dropParked(r.issue);
   if (config.REMOTE_CLAIM) gitMust(['push', '-q', 'origin', `HEAD:refs/heads/${r.branch}`], r.worktree);
+  shareWork(r);
 }
 
 async function post(r: Run, point: Point): Promise<void> {
@@ -168,7 +171,9 @@ async function post(r: Run, point: Point): Promise<void> {
   const report = sanitizeAgentText(textOf(inContext(r, REPORT))).trim();
   const diff = inWorktree(r, ['diff', `${r.implBase}..HEAD`]) ?? '';
   const file = inRun(r, 'measurement-comment.md');
+  const where = r.shared ? `\n${sharedNote(r)}\n` : '';
   fs.writeFileSync(file, scrubSecrets(`${MEASUREMENT_MARK}
+${investigatedMarker(r.bug.sha)}
 **Factory wrote the measurement for this goal. Your decision is needed.**
 
 - **${goal.metric}** is **${showNumber(point.median)}** now, measured by the runner (${point.samples.map(showNumber).join(', ')})
@@ -183,7 +188,7 @@ ${report}
 - Approve: put \`${LABEL.ready}\` back and run \`${fcmd('run')} ${r.issue}\`. The attempts start then.
 - Steer: comment on this issue first; your comments go to every attempt.
 - Not the right measurement: \`${fcmd('release')} ${r.issue} --to info\`, and create the goal again with what it must measure.
-
+${where}
 ${detailsBlock('The measurement itself', fence(diff, 'diff', 40_000))}
 `));
   if (!commentOn(r.issue, file)) exit(1);

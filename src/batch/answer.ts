@@ -12,6 +12,8 @@ import { die, err, say } from '../lib/io.ts';
 import { fcmd, inData, kit, LABEL } from '../lib/kit.ts';
 import { answersTestChanges, dropEditedComments, handbackAt, issueAnswers, questionOn, ranHere, saidSince, savedStateOf } from '../lib/parked.ts';
 import { sleep } from '../lib/proc.ts';
+import { bringSaved, goneElsewhere, settleSaved } from '../lib/saved.ts';
+import { sharing } from '../lib/saved-ref.ts';
 import { linesOf, oneLine, scrubSecrets } from '../lib/text.ts';
 import { startBatch } from './control.ts';
 import { queueAnswered } from './queue.ts';
@@ -55,7 +57,9 @@ export async function answer(n: number, { text, testChanges, agent }: Answer): P
     if (stillEnding(n)) die(`the run that handed #${n} back is still ending: nothing was posted. Try again in a moment`);
     issue = waitingIssue(n);
   }
-  const file = kit.remote ? null : savedStateOf(n);
+  if (!kit.remote) settleSaved(true);
+  if (!kit.remote && sharing() && savedStateOf(n) === null) bringForAnswer(n, issue, agent !== null);
+  const file = kit.remote || goneElsewhere(n) ? null : savedStateOf(n);
   const saved = file === null ? null : readEnv(file, ['PARKED_RUN', 'PARKED_AT', 'PARKED_PHASE', 'PARKED_REASON', 'SAVED_HANDED_BACK_AT', 'SAVED_IMPL_BASE', 'SAVED_TRUNK', 'SAVED_ROOTCAUSE_STATUS']);
   if (file === null || !saved) { answerElsewhere(n, issue, { text, testChanges, agent }); return; }
   requireCountedAuthor(agent !== null);
@@ -141,6 +145,16 @@ function waitingIssue(n: number): Waiting {
   if (issue.state !== 'OPEN') die(`#${n} is not open on GitHub: nothing was posted`);
   if (!hasLabel(issue, LABEL.needsInfo)) die(`#${n} is not waiting for an answer (it is not labeled ${LABEL.needsInfo}): nothing was posted`);
   return issue;
+}
+/** Work that another machine shared, so that the answer is checked against it and continues it here. When that
+ *  machine still has it, the answer only goes on the issue (answerElsewhere). */
+function bringForAnswer(n: number, issue: Waiting, byAgent: boolean): void {
+  requireCountedAuthor(byAgent);
+  if (dropEditedComments(issue) === null) die(`could not read who edited a comment on #${n}: nothing was posted. Try again`);
+  const got = bringSaved(n);
+  if (typeof got === 'string') return;
+  if (got.not !== 'free') die(`#${n}: ${got.why.replace(/\.$/, '')}. Nothing was posted`);
+  say(`#${n}: ${got.why}`);
 }
 function stillEnding(n: number): boolean {
   const b = currentBatch();

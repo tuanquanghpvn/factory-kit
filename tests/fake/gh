@@ -98,11 +98,17 @@ case "$1 ${2:-}" in
       exit 0
     fi
     n=""; for a in "$@"; do case "$a" in n=*) n="${a#n=}" ;; esac; done
+    if grep -q COMMENT_DELETED_EVENT <<<"$*"; then   # an issue has `deleted`: [{createdAt, actor, deletedCommentAuthor}]
+      jq --argjson n "$n" '{data:{repository:{issue:{timelineItems:{nodes: (map(select(.number == $n))[0].deleted // [])}}}}}' "$I"; exit 0
+    fi
     jq --argjson n "$n" 'map(select(.number == $n))[0] | {data:{repository:{issue:{title, body, lastEditedAt: .edited_at,
        editor: (.editor | if . then {login: .} else null end)}}}}' "$I" ;;
   "api repos/"*)
     R="${2%%\?*}"   # without its query
     case "$R" in
+      */git/commits/*)   # as origin has it
+        git -C "$ORIGIN" log -1 --format='%H %T %P' "${R##*/}" -- 2>/dev/null \
+          | jq -R 'split(" ") | {sha: .[0], tree: {sha: .[1]}, parents: (.[2:] | map(select(. != "") | {sha: .}))}' ;;
       */issues/*/comments)   # of a pull request, in the form of the REST API
         n="$(printf '%s' "$R" | sed -E 's|.*/issues/([0-9]+)/comments$|\1|')"
         jq --argjson n "$n" "$REST"'map(select(.number == $n))[0].comments // [] | map({user: (.author | person), body, created_at: .createdAt})' "$S/prs.json" ;;

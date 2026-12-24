@@ -98,7 +98,8 @@ Summarize, in this order:
    comment has the details). Those in `factory-batch questions` continue where they
    stopped once the human answers: here ([questions.md](questions.md)), or in a comment on
    the issue with `factory:ready-to-implement` put back after it. `factory release` would
-   delete that work. The others have no saved work: the comment says what to fix, then
+   delete that work. With `SAVED_WORK=remote` the comment also says whether another machine can
+   continue it. The others have no saved work: the comment says what to fix, then
    `factory release N` and run them again.
 4. Why the batch stopped early, if it did (`halted`: too many decisions waiting, a red
    base branch, or a wrong reviewer setting).

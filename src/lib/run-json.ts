@@ -57,6 +57,7 @@ export interface RunJson {
   steward?: { kind: 'conflict' | 'ci'; round: number; checks: string[]; merged: string | null };
   back_to_human?: boolean;   // GitHub took the label that asks for the human
   question?: string;         // what a hand-back with saved work asks
+  saved_work?: { at: 'origin' | 'here'; why: string };   // SAVED_WORK=remote: here: why it was not shared
   missing?: Missing[];       // what a hand-back did not have; left out when nothing is known
   resumed?: { run: string; reason: string; answers: number; by_agent?: number };   // by_agent: of these, by the agent in the conversation
   reviewers?: Pass[]; findings?: RunFinding[];

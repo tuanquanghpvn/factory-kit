@@ -16,6 +16,7 @@ import { dropParked, questionRegion, saveEnv, savedStateOf, worktreePrint } from
 import { git } from '../lib/proc.ts';
 import { detailsBlock, linesOf, sanitizeAgentText, scrubSecrets, trimBlankLines } from '../lib/text.ts';
 import { allMissing } from './missing.ts';
+import { dropWork, sharedMark, sharedNote, shareWork } from './shared.ts';
 import { dropRound, rememberAsked, sayStopped, stewardHandback } from './steward.ts';
 import { bugDir, inContext, inRun, inWorktree, outcome, parkedDir, record, textOf, type Run } from './run.ts';
 
@@ -154,8 +155,10 @@ function saveInvestigation(r: Run, category: string): boolean {
   const head = inWorktree(r, ['rev-parse', 'HEAD']);
   if (!head) return false;
   removeProbes(r);
-  return saveHandback(r, path.join(bugDir(r), 'investigation.env'), 'investigate', category,
+  const saved = saveHandback(r, path.join(bugDir(r), 'investigation.env'), 'investigate', category,
     { INVESTIGATE_BASE: r.bug.investigateBase || head, SAVED_BASE_SHA: r.baseSha });
+  if (saved) shareWork(r);
+  return saved;
 }
 
 /** Where a handed-back feature, fix or goal continues. False when nothing is saved: a review round, nothing
@@ -164,7 +167,7 @@ function saveInvestigation(r: Run, category: string): boolean {
  *  without its commit. */
 export function saveParked(r: Run, category: string): boolean {
   if (r.phase === 'review' || !r.implBase) return false;
-  if (category === 'verifier_changed_branch' || category === 'check:prove_restore_failed') { dropParked(r.issue); return false; }
+  if (category === 'verifier_changed_branch' || category === 'check:prove_restore_failed') { dropParked(r.issue); dropWork(r); return false; }
   const dir = parkedDir(r);
   const saved = saveHandback(r, path.join(dir, 'state.env'), r.phase, category, {
     // After a turn that auto mode ended, a new session: the old one would go on from its refusals.
@@ -176,6 +179,7 @@ export function saveParked(r: Run, category: string): boolean {
   if (saved && store !== null) {
     try { writeAtomic(path.join(dir, 'findings.json'), store); } catch { log(`could not save the reviewers' findings in ${dir}`); }
   }
+  if (saved) shareWork(r);
   return saved;
 }
 
@@ -237,7 +241,7 @@ function handbackComment(r: Run, fullReason: string, asked: string, saved: boole
     const goesOn = investigation ? 'the investigation resumes from its branch with your answers' : 'the work continues from where it stopped';
     parts.push(`**What it needs from you:**\n\n${questionRegion(r.agent.question)}`,
       `**How to answer:** Answer on this issue, then put \`${LABEL.ready}\` back and run \`${fcmd('run')} ${r.issue}\`: ${goesOn}. `
-      + `Or, on this machine, in one step: \`${fcmd('batch')} answer ${r.issue} "your answer"\`, or \`/factory:run\` in Claude Code.`);
+      + `Or, on ${r.shared?.commit ? 'any machine that shares saved work' : 'this machine'}, in one step: \`${fcmd('batch')} answer ${r.issue} "your answer"\`, or \`/factory:run\` in Claude Code.`);
   } else {
     if (!plain) parts.push(`**What it asked:**\n\n${asked}`);   // no region: there is nothing to resume
     parts.push(`**To retry:** Retry after fixing the cause: ${startOver(r)} then \`${fcmd('run')} ${r.issue}\``);
@@ -249,6 +253,7 @@ function handbackComment(r: Run, fullReason: string, asked: string, saved: boole
   more.push(detailsBlock('Where the work is', [
     `- Branch \`${r.branch}\` (${config.REMOTE_CLAIM ? 'pushed to origin' : 'local only'}) and worktree \`${r.worktree}\` were kept for inspection.`,
     `- Logs: \`${r.dir}\``,
+    ...(saved && r.shared ? [`- ${sharedNote(r)}`] : []),
     ...(saved ? [`- To start over instead: ${startOver(r)}.`] : []),
   ].join('\n')));
   if (saved && investigation) {
@@ -257,5 +262,5 @@ function handbackComment(r: Run, fullReason: string, asked: string, saved: boole
     const report = textOf(inContext(r, 'rootcause.md')) || textOf(inContext(r, 'previous-rootcause.md'));
     if (report) more.push(detailsBlock('Investigation report', sanitizeAgentText(report)));
   }
-  return `${[...parts, more.join('\n')].join('\n\n')}\n`;
+  return `${[...parts, more.join('\n')].join('\n\n')}\n${sharedMark(r)}`;
 }

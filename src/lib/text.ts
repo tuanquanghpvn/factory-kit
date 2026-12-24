@@ -56,12 +56,53 @@ export function scrubSecrets(text: string, { quiet = false } = {}): string {
   swap(/(?<![A-Za-z0-9])xox[abprs]-[A-Za-z0-9-]{10,}/g, '[REDACTED TOKEN]');
   swap(/\b[0-9]{8,12}:[A-Za-z0-9_-]{35}\b/g, '[REDACTED TOKEN]');
   swap(/(?<![A-Za-z0-9])sk-(?:ant-)?[A-Za-z0-9_-]{20,}/g, '[REDACTED TOKEN]');
+  swap(/(?<![A-Za-z0-9])[rs]k_live_[A-Za-z0-9]{16,}/g, '[REDACTED TOKEN]');
+  swap(/(?<![A-Za-z0-9])AIza[A-Za-z0-9_-]{35}/g, '[REDACTED TOKEN]');
+  swap(/(?<![A-Za-z0-9])glpat-[A-Za-z0-9_-]{20,}/g, '[REDACTED TOKEN]');
+  swap(/(?<![A-Za-z0-9])npm_[A-Za-z0-9]{36,}\b/g, '[REDACTED TOKEN]');
+  swap(/(_authToken\s*=\s*)[^\s"'`$<>{}]{8,}/g, '$1[REDACTED TOKEN]');
+  swap(/(\b[a-z][a-z0-9+.-]{1,20}:\/\/[^\s:/@"'<>]*:)[^\s@/"'<>`$[]{3,}(?=@)/gi, '$1[REDACTED]');
   swap(/(?<![A-Za-z0-9])eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g, '[REDACTED JWT]');
   swap(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/-]{16,}=*/g, '$1 [REDACTED]');
-  swap(/\b((?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key)["']?\s*[:=]\s*["']?)[^\s"',;]{6,}/gi, '$1[REDACTED]');
+  swap(/\b((?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key)["']?\s*[:=]\s*["']?)(?!\[REDACTED)[^\s"',;]{6,}/gi, '$1[REDACTED]');
   swap(/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, '[REDACTED EMAIL]');
   if (n && !quiet) log(`  scrubbed ${n} secret-like value(s)`);
   return text;
+}
+
+/** Program code and documents, by the end of the name: a value without quotes there is a name or prose. */
+export const SOURCE_FILE = /\.(?:[cm]?[jt]sx?|py|rb|go|rs|java|kts?|scala|cs|php|swift|c|h|cc|cpp|hpp|m|ex|exs|erl|lua|pl|r|dart|zig|ps1|vue|svelte|html?|s?css|less|sql|proto|graphql|md|mdx|rst)$/i;
+const CONFIG_FILE = /(?:\.(?:ya?ml|toml|ini|cfg|conf|config|properties|tfvars|env)|(?:^|\/)\.[^/]*(?:rc|env[^/]*))$/i;
+const SECRET_KEY = '(?:password|passwd|passphrase|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key)';
+/** Values that stand for a password, or are none. */
+const NO_SECRET = /^(?:[x*.\-_?]+|null|nil|none|undefined|true|false|yes|no|str|string|text|number|integer|boolean|object|array|optional|required|inherit|write|read|user(?:name)?|pass(?:word|wd)?|pwd|secret|token|key|api[_-]?key|postgres(?:ql)?|mysql|redis|root|admin|guest|test(?:ing)?|dev|local|example|sample|dummy|fake|placeholder|redacted|todo|tbd|(?:change|replace)[-_]?(?:me|this|it).*|(?:your|my|some|the)[-_].*)$/i;
+/** KEY gets VALUE, without quotes or with, on a line of its own, as in YAML or an .ini file. */
+function assignsSecret(text: string, config: boolean): boolean {
+  const line = new RegExp(`^[ \\t]*(?:- +)?["']?([\\w.-]*${SECRET_KEY})["']?[ \\t]*[:=][ \\t]*(["']?)([^\\s"'\`{}$<>()\\[\\],;]{6,})\\2[ \\t]*(?:#.*)?$`, 'gim');
+  return [...text.matchAll(line)].some(([, key = '', quote, value = '']) => {
+    if (NO_SECRET.test(value) || /^(?:[/~.&*!%|]|[a-z][a-z0-9+.-]*:\/\/|[\w.-]+(?:\/[\w.-]+)+\.\w{1,5}$)/i.test(value)) return false;
+    if (!quote && /^[a-z_$][\w$]*(?:\.[a-z_$][\w$]*)+$/i.test(value)) return false;   // a.name.in.code
+    const mixed = /[0-9]/.test(value) && /[a-z]/i.test(value) && value.length >= 8;
+    return mixed || (config && /(?:pass(?:word|wd|phrase)|pwd|key)$/i.test(key) && !/^[0-9]{1,5}$/.test(value));
+  });
+}
+/** A password in a URL, as in a connection string; not one that says it is an example. */
+const urlSecret = (text: string): boolean => [...text.matchAll(/\b[a-z][a-z0-9+.-]{1,20}:\/\/([^\s:/@"'`<>{}$]*):([^\s@/"'`<>{}$%][^\s@/"'`<>{}]{2,})@[\w[]/gi)]
+  .some(([, user, password = '']) => password !== user && !NO_SECRET.test(password));
+
+/** Whether source code, a config file or a commit message holds a credential; FILE is the name, where there is one. Stricter
+ *  than scrubSecrets, which would take every email address and `token: string` for one: what has the form
+ *  of a key or token, a password in a URL, and a value that is given to a name such as password or api_key.
+ *  A net too, not a guarantee. */
+export function looksSecret(text: string, file = ''): boolean {
+  const count = (t: string): number => t.match(/\[REDACTED (?:PRIVATE KEY|AWS KEY|TOKEN|JWT)\]/g)?.length ?? 0;
+  return count(scrubSecrets(text, { quiet: true })) > count(text)
+    || /-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(text)
+    || /\b(?:Bearer|Basic)\s+(?=\S*[0-9])[A-Za-z0-9._~+/-]{20,}/.test(text)
+    || urlSecret(text)
+    || (!SOURCE_FILE.test(file) && assignsSecret(text, CONFIG_FILE.test(file)))
+    || new RegExp(`${SECRET_KEY}["']?\\s*(?::=|=>|[:=])\\s*(["'\`])(?=[^"'\`]*[0-9])(?=[^"'\`]*[A-Za-z])[^\\s"'\`{}$<>]{8,}\\1`, 'i').test(text)
+    || new RegExp(`^\\s*(?:export\\s+)?[A-Z0-9_]*${SECRET_KEY}[A-Z0-9_]*=(?=\\S*[0-9])[^\\s"'{}$<>()]{8,}\\s*$`, 'im').test(text);
 }
 
 /** Text of an agent must not be able to forge the runner's machine-readable lines or close a marker
