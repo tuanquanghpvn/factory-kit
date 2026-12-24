@@ -158,5 +158,5 @@ jobs:
         run: python3 tests/docs/check-links.py
       - name: Mermaid diagrams
         run: |
-          (cd tests/docs && npm install --no-save --no-package-lock --silent mermaid jsdom)
+          (cd tests/docs && npm install --no-save --no-package-lock --silent mermaid mermaid11@npm:mermaid@11.4.1 jsdom)
           node tests/docs/check-mermaid.mjs

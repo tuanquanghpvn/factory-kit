@@ -285,7 +285,7 @@ check "exit 5, explained, no claim" '[ "$RC" -eq 5 ] && grep -q "Commit the lock
 
 echo "== a new file takes the name of an existing test, but for a capital"
 setup; run clash
-check "the agent has to take it out, and then it passes" '[ "$RC" -eq 0 ] && jq -c "[.rounds[].categories[]]" "$(last_run_dir)/run.json" | grep -q name_clash && grep -q "there is .test/add.test.js" "$(last_run_dir)"/checks-*.md && ! git show --name-only --format= factory/feat-1 | grep -q Add'
+check "the agent has to take it out, and then it passes" '[ "$RC" -eq 0 ] && jq -c "[.rounds[].categories[]]" "$(last_run_dir)/run.json" | grep -q name_clash && grep -q "there is .test/add.test.js" "$(last_run_dir)"/checks-*.md && ! git ls-tree -r --name-only factory/feat-1 | grep -q Add'
 
 echo "== dry run"
 setup; run good --dry-run

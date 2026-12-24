@@ -8,6 +8,9 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 
 ### Added
 
+- **Upper and lower case do not get past a check:** `.GitHub/workflows/x.yml` is protected like `.github/workflows/x.yml`, the same goes for
+  locked tests and for the files that decide the checks, and no new file may have the name of another one but for its case (`name_clash`):
+  on macOS and Windows it would take its place.
 - **Each run in a container of its own** (`RUN_IN=container`, in the hub; off by default). Agents, reviewers, the tester's app,
   the setup, gates and tests work in a new container that has the worktree and no GitHub token, nothing else of the machine, limits
   for processors and memory (`RUN_CPUS`, `RUN_MEMORY`), and a network that reaches Claude, the package registries and what
@@ -15,6 +18,13 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
   commits back: no hook, setting or link that an agent leaves is followed there. With the factory itself in a container,
   `docker/compose.engine.yaml` gives it an engine of its own ([how](docs/linux-docker.md#each-run-in-a-container),
   [what it does not stop](docs/security.md#each-run-in-a-container)).
+- **Pictures only where they help** ([pictures](docs/configuration.md#pictures)). A pull request that alters a flow or a structure shows it before
+  and after, from the verifier. A goal with at least 3 measured attempts gets a chart above their table. The tester names the
+  pictures that show what people see now, and with `BEFORE_PICTURES=true` takes the same ones of the app before the change. They
+  stay on your machine, unless you set `PR_PICTURES=true` in the hub and the repository is private. An override of
+  `prompts/verify-*.md` or `prompts/try-app.md` needs the new part to get them; without it nothing changes.
+- **"Explain PR 57"**, or `/factory:explain 57`: one page about a pull request that stays on your machine
+  ([running](docs/running.md#a-page-that-explains-a-pull-request)). `factory explain` is the command behind it.
 - **Projects:** `/factory:new` also takes only an idea, or a whole system, with or without a repository. You approve one
   document with the product, the architecture and milestones, and then the issues of each milestone once the one before is
   merged. The desk asks whether to go on or to change the plan, and says when reality differs from it. Everything is read from

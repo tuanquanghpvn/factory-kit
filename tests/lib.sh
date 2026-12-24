@@ -297,6 +297,32 @@ SH
   chmod +x "$W/bin/gh"; PATH="$W/bin:$PATH"; run good; PATH="$P"
 }
 
+# ---- the tester ---------------------------------------------------------------------------------
+# tw [CONFIG LINE...] : a world whose main has the skill of the tester and an app: a server on $PORT
+# with a child of its own. $W/pids: the processes of every start.
+tw() {
+  setup; C="$FAKE_CLAUDE_DIR"; export APP_PIDS="$W/pids"; : > "$APP_PIDS"
+  mkdir -p .claude/skills/verify .factory
+  printf -- '---\nname: verify\ndescription: d\n---\nOpen /. The approved version.\n' > .claude/skills/verify/SKILL.md
+  cat > app.js <<'JS'
+const fs = require('node:fs');
+const math = require('./src/math.js');
+const child = require('node:child_process').spawn('sleep', ['300'], { stdio: 'ignore' });
+fs.appendFileSync(process.env.APP_PIDS, process.pid + ' ' + child.pid + '\n');
+require('node:http').createServer((q, s) => s.end((math.mul ? 'mul ' + math.mul(2, 3) : 'no mul') + ' on ' + process.env.PORT)).listen(process.env.PORT);
+console.log('the app listens');
+JS
+  echo "APP_START_CMD='node app.js'" > .factory/config.conf
+  git add -A; git commit -q -m "an app, and how to try it"; git push -q origin main
+  [ $# -eq 0 ] || printf '%s\n' "$@" >> "$ST/config.conf"
+}
+starts() { wc -l < "$APP_PIDS" | tr -d ' '; }
+# Every process of every start is gone (a few tries: the kernel may still be busy with them).
+app_gone() { local i p left; for i in $(seq 1 40); do left=0
+  # shellcheck disable=SC2013
+  for p in $(cat "$APP_PIDS"); do ! kill -0 "$p" 2>/dev/null || left=1; done
+  [ "$left" -eq 0 ] && return 0; sleep 0.1; done; return 1; }
+
 # ---- several repositories in one hub (FAKE_GH_ROOT, HUB_OVERRIDE) ------------------------------
 # world NAME : sets up me/NAME. at NAME : go on in the world of that repository.
 at() { local v="WORLD_$1"; W="${!v}"; ST="$FACTORY_HUB_DIR/repos/me__$1"; export FAKE_GH_DIR="$W/gh" FAKE_CLAUDE_DIR="$W/claude" FACTORY_WORKTREE_ROOT="$W/wt"; cd "$W/repo" || exit 1; }

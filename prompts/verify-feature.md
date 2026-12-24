@@ -85,6 +85,8 @@ TITLE: <at most 72 characters, imperative, what the change does; no "feat:" pref
   has one. Leave the section empty when there is nothing to flag.>
 FACTORY_SUMMARY: end
 
+{{> flow-diagram}}
+
 Then, as the very last line, exactly one of:
 
 FACTORY_VERIFY: verdict=accepted

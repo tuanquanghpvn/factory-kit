@@ -21,6 +21,16 @@ export function bytesIn(file: string): Buffer | null {
   const got = sh(there, '[ -f "$1" ] && exec cat "$1"', [file]);
   return got.code === 0 ? got.stdout : null;
 }
+/** The same for a plain file, no link, of at most MOST bytes. */
+export function plainBytesIn(file: string, most: number): Buffer | null {
+  const there = placeOf(file);
+  if (!there) {
+    const s = fs.lstatSync(file, { throwIfNoEntry: false });
+    return s?.isFile() && s.size <= most ? bytesIn(file) : null;
+  }
+  const got = sh(there, '[ -f "$1" ] && [ ! -L "$1" ] && exec head -c "$2" "$1"', [file, String(most + 1)]);
+  return got.code === 0 && got.stdout.length <= most ? got.stdout : null;
+}
 export const readIn = (file: string): string | null => bytesIn(file)?.toString('utf8') ?? null;
 /** Writes it, and makes its folder. In a container a link in its place goes: it leads nowhere there. */
 export function writeIn(file: string, text: string | Uint8Array): void {

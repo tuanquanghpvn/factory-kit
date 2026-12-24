@@ -88,15 +88,20 @@ check "replaced while the run works: it stops, says so, and nothing was pushed" 
 [ "$(why)" = worktree_tampered ] || tail -n 20 "$W/out"
 
 echo "== container: a bug, with a reviewer and the tester in the running app"
-world bug good REVIEWERS=claude BUG_FIX_REVIEW=auto
+world bug good REVIEWERS=claude BUG_FIX_REVIEW=auto BEFORE_PICTURES=true
+png() { printf '\211PNG\r\n\032\n\000\000\000\015IHDR1234567890123crc.\000\000\000\012IDAT%scrc.\000\000\000\000IENDcrc.' "$1"; }
+mkdir -p "$W/state"; png "after 1234" > "$W/state/after.png"; png "before 123" > "$W/state/before.png"
+echo 'cp "$D/before.png" "$FACTORY_SCREENSHOTS/list.png"' > "$W/state/before-do"
+echo '{"criteria":[{"number":1,"result":"pass","saw":"It."},{"number":2,"result":"pass","saw":"It."}],"pictures":[{"file":"list.png","shows":"The list"},{"file":"link.png","shows":"A link"}]}' > "$W/state/tester-result-1"
 mkdir -p .claude/skills/verify .factory; printf -- '---\nname: verify\ndescription: d\n---\nOpen /.\n' > .claude/skills/verify/SKILL.md
 echo "require('node:http').createServer((q, s) => s.end('sum ' + require('./src/math.js').add('2', '3'))).listen(process.env.PORT); console.log('the app listens');" > app.js
 printf '*.db\n' > .gitignore; echo "APP_START_CMD='node app.js'" > .factory/config.conf; git add -A; git commit -qm app; git push -q origin main
-echo 'cp "$D/tester-$n.app" "$FACTORY_SCREENSHOTS/seen.txt"; ln -s /etc/passwd "$FACTORY_SCREENSHOTS/link.txt"; echo x > left.db; echo "// x" >> src/math.js' > "$W/state/tester-do"; image bug good
+echo 'cp "$D/tester-$n.app" "$FACTORY_SCREENSHOTS/seen.txt"; cp "$D/after.png" "$FACTORY_SCREENSHOTS/list.png"; ln -s "$D/after.png" "$FACTORY_SCREENSHOTS/link.png"; ln -s /etc/passwd "$FACTORY_SCREENSHOTS/link.txt"; echo x > left.db; echo "// x" >> src/math.js' > "$W/state/tester-do"; image bug good
 make_bug; run good "$BUG_N"
 check "investigated, fixed, reviewed, tried and judged" '[ "$RC" -eq 0 ] && [ "$(rjq "[.outcome, .tester[0].result, .reviewers[0].status] | join(\" \")")" = "pr_opened pass reviewed" ]'
 [ "$RC" -eq 0 ] || echo "$OUT" | tail -n 25
 check "the tester saw the app with the change; a link is no picture" '[ "$(cat "$(last_run_dir)/tester/1/screenshots/seen.txt")" = "sum 5" ] && [ ! -e "$(last_run_dir)/tester/1/screenshots/link.txt" ] && grep -q "the app listens" "$(last_run_dir)/tester/1/app.log"'
+check "the picture that it names, of the app before the change too, and not the link" '[ "$(rjq ".tester[0].pictures | [.after, .before] | join(\" \")")" = "1 1" ] && grep -aq "before 123" "$(last_run_dir)/tester/1/before/list.png" && grep -aq "after 1234" "$(last_run_dir)/tester/1/screenshots/list.png"'
 check "what it left is gone, in ignored files too" '[ ! -e "$WTD/fix-$BUG_N/left.db" ] && ! git show "factory/fix-$BUG_N:src/math.js" | grep -q "// x"'
 
 echo "== container: a goal"
