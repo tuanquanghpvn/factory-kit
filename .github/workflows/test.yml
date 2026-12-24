@@ -76,6 +76,23 @@ jobs:
       - name: Build the image, and run it with the fake GitHub and Claude
         run: bash tests/docker/run.sh
 
+  run-in-container:
+    name: each run in a container
+    runs-on: ubuntu-latest
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Runs with an agent that tries to get out
+        run: bash tests/docker/container.sh
+      - name: The factory in a container, with an engine of its own
+        run: bash tests/docker/engine.sh
+
   shellcheck:
     name: shellcheck and actionlint
     runs-on: ubuntu-latest
@@ -85,7 +102,7 @@ jobs:
         with:
           persist-credentials: false
       - name: shellcheck
-        run: shellcheck -x -S warning bin/factory scripts/*.sh reviewers/*.sh hooks/guard.sh tests/*.sh tests/suites/*.sh tests/unit/ask tests/fake/* tests/evals/run.sh tests/evals/claude docker/*.sh tests/docker/*.sh
+        run: shellcheck -x -S warning bin/factory scripts/*.sh reviewers/*.sh hooks/guard.sh tests/*.sh tests/suites/*.sh tests/unit/ask tests/fake/* tests/evals/run.sh tests/evals/claude docker/*.sh tests/docker/*.sh tests/docker/fkrun/claude tests/docker/fkrun/escape.sh
       - name: actionlint (the workflows, and shellcheck on their scripts)
         run: pipx run --spec actionlint-py==1.7.12.25 actionlint
 

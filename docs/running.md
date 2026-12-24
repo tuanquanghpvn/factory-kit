@@ -715,7 +715,7 @@ public repository takes PRs from anyone. So:
 | The PR | What happens |
 |---|---|
 | By someone in `ALLOWED_AUTHORS`, from a branch of this repository | Checked out in a worktree (`review-pr-57`), dependencies installed, `gates.sh full` run; the session may run a test there. The worktree is removed when the review is posted or discarded |
-| Anyone else's, or from a fork, or `CODE_REVIEW_RUN_CODE=never` | **Read only:** the PR's files are copied into a folder that is not a repository, and nothing from the PR runs |
+| Anyone else's, or from a fork, or `CODE_REVIEW_RUN_CODE=never`, or `RUN_IN=container` | **Read only:** the PR's files are copied into a folder that is not a repository, and nothing from the PR runs |
 
 **What Codex gets.** In a private repository the whole repository at the PR's commit, so
 that it can find what a diff alone hides. For a fork, or in a public repository, it is

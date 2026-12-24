@@ -8,6 +8,13 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 
 ### Added
 
+- **Each run in a container of its own** (`RUN_IN=container`, in the hub; off by default). Agents, reviewers, the tester's app,
+  the setup, gates and tests work in a new container that has the worktree and no GitHub token, nothing else of the machine, limits
+  for processors and memory (`RUN_CPUS`, `RUN_MEMORY`), and a network that reaches Claude, the package registries and what
+  `NETWORK_ALLOW` names. The factory outside picks, claims, pushes and opens the pull request, and takes only checked
+  commits back: no hook, setting or link that an agent leaves is followed there. With the factory itself in a container,
+  `docker/compose.engine.yaml` gives it an engine of its own ([how](docs/linux-docker.md#each-run-in-a-container),
+  [what it does not stop](docs/security.md#each-run-in-a-container)).
 - **The steward keeps a draft pull request ready**, with `STEWARD=true` in the hub (default `false`). A conflict
   with the base and a check that fails because of the change start a round of their own, with the gates, the
   tester and a fresh verifier before the push, never by force. A check that fails on the base branch too, or passes when it

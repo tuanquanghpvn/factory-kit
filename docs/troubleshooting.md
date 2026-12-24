@@ -7,6 +7,7 @@
 - [Denied tool calls](#denied-tool-calls)
 - [Claude Code did not start](#claude-code-did-not-start)
 - [The run refused to start](#the-run-refused-to-start)
+- [A run in a container does not start, or misses something](#a-run-in-a-container-does-not-start-or-misses-something)
 - [A reviewer did not review](#a-reviewer-did-not-review)
 - [Creating the issue was refused](#creating-the-issue-was-refused)
 - [Not set up, or registered at another checkout](#not-set-up-or-registered-at-another-checkout)
@@ -57,6 +58,7 @@ comment on the issue (where one is needed) and then `factory:ready-to-implement`
 | `rounds_exhausted` with `check_config_changed` | The agent kept changing what decides the checks, such as a `package.json` script or `tsconfig.json`. If the work needs it, allow that file: `factory batch answer N --test-change "PATH: REASON"` |
 | `rounds_exhausted` with `prove_timeout` or `repro_timeout` | A test hangs without the change instead of failing, usually in a loop without a limit. Continue with guidance on which wait to bound; raise `CHECK_TIMEOUT` only if the tests are healthy and slow |
 | `not_approved` | [The factory's own account](running.md#a-github-account-for-the-factory), or a [routine](running.md#routines-looking-for-work), wrote the issue, and no person approved its title and text as they are now, or one took the approval back: read it on GitHub, then put `factory:ready-to-implement` on it |
+| `container_lost` | With `RUN_IN=container`: the container ended under the run, since the engine was restarted, somebody removed it, or the run needed more than `RUN_MEMORY`. The work is saved: continue, with a higher limit if that was it |
 | `goal_no_gain` | No attempt at the [goal](running.md#goals) made the number better; the comment lists them. Put the label back for as many attempts again, best with an idea in a comment, or close the issue |
 | `goal_met_already`, `goal_too_noisy`, `goal_target_unclear` | Found with the first measurement, before any attempt: the target is reached already, lies within the noise, or is a factor of 0. Create the goal again with another target, more samples or a quieter measurement |
 | `goal_not_measurable` | The command of the goal failed, gave no number, or its checkout could not be set up; the comment has the output. When the cause is on this machine, correct it and put the label back. When it needs a change on the base branch, `factory release N --to ready` after it: the saved work stays on the state it began with |
@@ -154,6 +156,24 @@ To skip this check, set `CLAUDE_PREFLIGHT=false`.
 | No open pull request | The PR was merged or closed; nothing to revise |
 | No review comments to address | Comment on the PR first; only comments after the last handover count, from the reviewers `REVIEW_COMMENTS_FROM` allows. The label goes back to `awaiting-review` |
 | A pull request the factory did not open | The number given is a PR whose branch is not `factory/feat-N` or `factory/fix-N` |
+
+## A run in a container does not start, or misses something
+
+With [`RUN_IN=container`](linux-docker.md#each-run-in-a-container), before anything is claimed:
+
+| The log says | What to do |
+|---|---|
+| `the container engine does not answer` | Start Docker or OrbStack |
+| `the engine has no image` | Build the one that `RUN_IMAGE` names: a run pulls none |
+| `lacks ...` | Add it to the image, and build that again |
+| `no sign-in for Claude Code` | `claude setup-token`, and its token as `CLAUDE_CODE_OAUTH_TOKEN` where the factory starts. The loop must be started again to see it |
+
+Later, a command of your project fails that works on your machine:
+
+- **It cannot reach a host:** the end of the log names what the network refused. Add it to `NETWORK_ALLOW`.
+- **It is not there:** build an image on top of `factory-kit` with it
+  ([your project's own tools](linux-docker.md#your-projects-own-tools)).
+- **It was killed** (exit 137): raise `RUN_MEMORY`.
 
 ## A reviewer did not review
 
@@ -338,7 +358,7 @@ detection is wrong, and set the commands your CI runs: `/factory:init` writes th
 
 The review says why, in its last line. A PR is checked out and run only when its author
 is in `ALLOWED_AUTHORS`, it comes from a branch of this repository (not a fork), and
-`CODE_REVIEW_RUN_CODE` is not `never`. A read-only review is still a full review of the
+`CODE_REVIEW_RUN_CODE` is not `never` and `RUN_IN` is `host`. A read-only review is still a full review of the
 code; it just cannot run the tests, and says where running them would settle a doubt.
 
 ## A code review says the pull request is already being reviewed

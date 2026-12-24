@@ -10,6 +10,7 @@ with [several machines](running.md#several-machines).
 - [A Mac mini or a Linux VM](#a-mac-mini-or-a-linux-vm)
 - [In a container](#in-a-container)
 - [Your project's own tools](#your-projects-own-tools)
+- [Each run in a container](#each-run-in-a-container)
 - [Is it still working?](#is-it-still-working)
 - [After a restart](#after-a-restart)
 
@@ -20,6 +21,9 @@ with [several machines](running.md#several-machines).
 | A Mac mini | Projects that need macOS or Xcode | An agent works as your user, with what that user can read |
 | A Linux VM | A server you have already | The same: give the factory a user of its own |
 | A container | Everything that builds on Linux | An agent reaches only the container and its volumes. Your home folder and the Docker socket are not in it |
+
+On each of the three, [each run can have a container of its own](#each-run-in-a-container) as well. That is
+the strongest border: an agent then has neither your GitHub token nor an open network.
 
 ## A Mac mini or a Linux VM
 
@@ -143,6 +147,82 @@ FACTORY_IMAGE=my-factory docker compose up -d --no-build
 
 Gates that start containers themselves do not work in here, since the Docker socket is not in the
 container. Let CI run those.
+
+## Each run in a container
+
+With `RUN_IN=container` the factory splits in two. The part that decides (it picks, claims, checks, pushes and
+opens the pull request) stays where it is, with the GitHub token. All that runs code of the repository
+goes into a new container for each run: the agents, the reviewers, the tester with its app, the setup, the gates,
+the tests and the measurements. The container has the worktree and no other folder of the machine
+([Security](security.md#each-run-in-a-container)).
+
+1. Docker Engine 28 or later (Docker Desktop, OrbStack or Linux), and the image, from a clone of the kit:
+
+   ```bash
+   docker build -f docker/Dockerfile -t factory-kit .
+   ```
+
+   Your project needs more, such as Python or a browser? Build [an image on top](#your-projects-own-tools) and name
+   it in `RUN_IMAGE`. It needs Node 22.18 or later, git, bash, tar and Claude Code. Build it again to
+   update Claude Code; the kit itself is copied in at each run, so it is always the one you use.
+2. A sign-in for Claude that can be given away: `claude setup-token` prints one. Set it as
+   `CLAUDE_CODE_OAUTH_TOKEN` (or `ANTHROPIC_API_KEY`) where the factory starts. The one in your keychain or in
+   `~/.claude` is not passed on.
+3. In `~/.factory-hub/config.conf`, or in that of one repository:
+
+   ```bash
+   RUN_IN=container
+   ```
+
+Each run says at once what is missing, before it claims anything, and nothing ever runs on the machine
+instead. When a run ends, its container, its network and its proxy are gone; also when the factory is killed.
+
+### Its network
+
+A run reaches these hosts on port 443, through a proxy, and nothing else: `api.anthropic.com`, and the
+registries of npm, Yarn, PyPI, crates.io, Go, RubyGems, Maven, Gradle, Packagist and NuGet.
+`NETWORK_ALLOW` adds more. What was refused is at the end of the run's log, and in `container/network.log` in its
+folder. Programs find the proxy in `HTTPS_PROXY`; one that ignores it reaches nothing.
+
+### What is different
+
+- **What agents had on your machine is not there:** plugins but superpowers, MCP servers that are programs of
+  yours, credentials such as `~/.aws`. A server must be in the image, or be a host in `NETWORK_ALLOW`.
+  `factory tools set-env` still passes what you name.
+- **`codex` as a reviewer** needs its CLI in the image, `OPENAI_API_KEY` or `CODEX_API_KEY` in the environment,
+  and its host in `NETWORK_ALLOW`. Without them it does not review, and the run goes on.
+- **Continuing** a handed-back issue starts a new session: the old one ended with its container. The commits, the
+  uncommitted files, the summary and your answers are all there.
+- **A [round of the steward](running.md#the-steward-a-pull-request-stays-ready) that was killed** leaves its folder in that of
+  the run (`worktree`), since git on this machine does not look into files that an agent wrote.
+- **Not supported:** Git LFS (files stay pointers), signed commits, submodules, and gates that start containers. The
+  repository's git hooks do not run. Dependencies are installed for Linux: on a Mac, install again in a worktree that
+  you want to use yourself.
+- **Code reviews** only read ([running](running.md#code-review-factorycode-review)): they get no container, so no code of a
+  pull request runs.
+- **[Routines](running.md#routines-looking-for-work)** still work on the machine, on code that is merged.
+
+### When the factory itself is in a container
+
+It then needs an engine to make the runs' containers with. From the safest to the least safe:
+
+1. **The factory on the machine, the runs in containers:** all of the above, and nothing else to set up.
+2. **The factory in a container, with an engine of its own** that has nothing but the worktrees:
+
+   ```bash
+   docker build -f docker/Dockerfile -t factory-kit .
+   export COMPOSE_FILE=docker/compose.yaml:docker/compose.secrets.yaml:docker/compose.engine.yaml
+   docker compose up -d --build
+   docker save factory-kit | docker compose exec -T factory docker load   # RUN_IMAGE, once for each new image
+   docker compose exec factory bash -c 'echo RUN_IN=container >> "$FACTORY_HUB_DIR/config.conf"'
+   ```
+
+   The engine's container is privileged, as Docker in Docker has to be. No agent works in it, but one that broke
+   out of its run's container would be root there. Use a virtual machine when that matters.
+3. **Not supported: the machine's own Docker socket in the factory's container.** Who has it is root on the
+   machine, and its engine would look for the worktrees at paths that only the container has.
+
+In no case is a socket of an engine in the container where the agents work.
 
 ## Is it still working?
 
