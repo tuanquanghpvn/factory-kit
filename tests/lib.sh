@@ -21,11 +21,11 @@ next_second() { local s; s="$(date +%s)"; while [ "$(date +%s)" = "$s" ]; do sle
 # agents_go : the fake agents that FAKE_SLEEP keeps working finish now.
 agents_go() { : > "$FAKE_CLAUDE_DIR/go"; }
 
-# The issue's state labels (kind labels factory:feature / factory:bug left out).
+# The issue's state labels (kind labels factory:feature / factory:bug / factory:goal left out).
 labels_of() { jq -r --argjson n "$1" 'map(select(.number == $n))[0].labels | map(.name)
-  | map(select(. != "factory:feature" and . != "factory:bug")) | join(",")' "$FAKE_GH_DIR/issues.json"; }
+  | map(select(. != "factory:feature" and . != "factory:bug" and . != "factory:goal")) | join(",")' "$FAKE_GH_DIR/issues.json"; }
 kind_of() { jq -r --argjson n "$1" 'map(select(.number == $n))[0].labels | map(.name)
-  | map(select(. == "factory:feature" or . == "factory:bug")) | join(",")' "$FAKE_GH_DIR/issues.json"; }
+  | map(select(. == "factory:feature" or . == "factory:bug" or . == "factory:goal")) | join(",")' "$FAKE_GH_DIR/issues.json"; }
 
 # setup : fresh world in $W, cwd = repo, $B = how to call commands, $ST data, $WTD worktrees.
 # A run does not check that main is green first (that takes a fifth of it), unless BASELINE=full.

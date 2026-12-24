@@ -18,9 +18,9 @@ import { autoEnv, endedByAuto, handBackEarly, isAuto, refusedCalls, type Denial 
 import { findingsNote, takeAnswers } from './findings.ts';
 import { handBack, handbackQuestion, saveParked, signature, startOver } from './handback.ts';
 import { contractNote, GATES, questionNote } from './rules.ts';
-import { inRun, lastLine, outcome, record, removeWorktree, stopPoint, tail, textOf, type Run } from './run.ts';
+import { codeLimit, inRun, lastLine, outcome, record, removeWorktree, stopPoint, tail, textOf, type Run } from './run.ts';
 
-export type Role = 'implementer' | 'investigator' | 'fixer' | 'verifier' | 'reviewer' | 'tester';
+export type Role = 'implementer' | 'investigator' | 'fixer' | 'measurer' | 'verifier' | 'reviewer' | 'tester';
 /** It reads the work and does none of it: a session of its own every time, whose reply is never the
  *  author's. */
 const judges = (role: Role): boolean => role === 'verifier' || role === 'reviewer' || role === 'tester';
@@ -31,7 +31,7 @@ export function prompt(r: Run, template: string, name: string, values: Record<st
   fs.writeFileSync(file, render(kitFile(`prompts/${template}`), {
     ISSUE: r.issue, TITLE: r.title, DONE_WHEN: r.task.doneWhen, BRANCH: r.branch, IMPL_BASE: r.implBase, BASE_SHA: r.baseSha,
     GATES, GATE_LEVEL: r.task.gateLevel, TEST_RULE: r.notes.testRule, TEST_CHANGES_NOTE: r.notes.testChanges, PROTECTED: protectedGlobs(),
-    MAX_LINES: config.MAX_CHANGED_LINES, MAX_TEST_LINES: config.MAX_TEST_LINES, MAX_DELETED_LINES: config.MAX_DELETED_LINES, MAX_ROUNDS: r.roundLimit,
+    MAX_LINES: codeLimit(r), MAX_TEST_LINES: config.MAX_TEST_LINES, MAX_DELETED_LINES: config.MAX_DELETED_LINES, MAX_ROUNDS: r.roundLimit,
     CONTEXT_DIR: config.CONTEXT_DIR, TOOLS_NOTE: r.notes.tools, PRINCIPLES_NOTE: '', CONTRACT_NOTE: contractNote(r), QUESTION_NOTE: questionNote(r),
     CHECKS_NOTE: r.checks.note, FINDINGS_NOTE: findingsNote(r), LOCKED_CSV: r.bug.locked.join(','), ...values,
   }));
@@ -139,7 +139,8 @@ export function readCall(r: Run, role: Role, out: string, resumed = ''): Call {
   claude.turns += e?.num_turns ?? 0;
   claude.denied = [...new Set([...claude.denied, ...denied])].sort();
   record(r);
-  if (!judges(role)) checkBudget(r, { role, call });   // what a judge says is read first
+  // What a judge says is read first, and an attempt at a goal is judged first.
+  if (!judges(role) && !r.goal.trying) checkBudget(r, { role, call });
   return call;
 }
 /** What Claude Code had reported for that session by the end of its last call, in this run or an earlier
@@ -245,7 +246,7 @@ function localTime(epoch: number): string {
   return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`;
 }
 /** Ends the run when one of these files reports a usage or rate limit of Claude Code. Nothing is wrong
- *  with the issue, and the watch pauses until the limit resets. A feature goes back to the queue with its
+ *  with the issue, and the watch pauses until the limit resets. A feature or a goal goes back to the queue with its
  *  work saved, a review round as it was. A bug is handed back with its work saved, and waits for the
  *  label. */
 export function stopForUsageLimit(r: Run, ...files: string[]): void {

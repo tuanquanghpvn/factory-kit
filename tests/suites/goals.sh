@@ -1,0 +1,204 @@
+#!/usr/bin/env bash
+# weight: 176
+# shellcheck disable=SC2034,SC2154,SC2016
+# shellcheck source=../lib.sh
+. "$(dirname "$0")/../lib.sh"
+
+# The number is in src/cost.txt. With src/noise the samples lie apart; src/broken makes something else worse.
+goal_setup() { # [there|to_write] [more factory-goal options] -> GOAL_N
+  local kind="${1:-there}"; shift || true
+  setup; C="$FAKE_CLAUDE_DIR"
+  mkdir -p bench/data; echo 100 > src/cost.txt; echo 1 > bench/data/size.txt
+  cat > bench/run.js <<'EOF'
+const fs = require('node:fs');
+const cost = fs.readFileSync('src/cost.txt', 'utf8').trim();
+const counter = 'bench-count.tmp';
+const n = fs.existsSync(counter) ? Number(fs.readFileSync(counter, 'utf8')) : 0;
+fs.writeFileSync(counter, String(n + 1));
+if (cost === 'crash') { console.error('it crashed'); process.exit(3); }
+console.log('measuring with size ' + fs.readFileSync('bench/data/size.txt', 'utf8').trim());
+console.log(fs.existsSync('src/noise') ? Number(cost) + (n % 2 ? 60 : 0) : cost);
+EOF
+  if [ "$kind" = to_write ]; then git rm -rq --cached bench 2>/dev/null; mv bench "$W/bench"; set -- --to-write "$@"; fi
+  git add -A; git commit -q -m "a cost"; git push -q origin main
+  printf 'Users wait too long.\n\nWhat must not change: the result of add().\n' > "$W/brief.md"
+  GOAL_N="$(factory-goal --brief "$W/brief.md" --title "Cost less" --metric "cost, ms" --measure "node bench/run.js" --measure-file bench/run.js --measure-file bench/data \
+    --better lower --target 5x --samples 3 --must-pass "test ! -e src/broken" --max-cost 50 --max-stalled 3 "$@" 2> "$W/goal.err")"; GOAL_N="${GOAL_N##*/}"
+}
+# attempt K COST [MORE] : what the fake agent does in its K-th attempt.
+attempt() { printf 'echo %s > src/cost.txt\n%s\ncommit "try %s"\n' "$2" "${3:-:}" "$1" > "$C/goal-do-$1"; }
+rjq() { jq -r "$1" "$(last_run_dir)/run.json"; }
+effects() { rjq '[.goal.attempts[] | "\(.result) \(.from)>\(.to)"] | join(", ")'; }
+on_branch() { git show "factory/goal-$GOAL_N:$1"; }
+said_on() { cat "$FAKE_GH_DIR/comments/$1.md"; }
+calls() { cat "$C/$1.count" 2>/dev/null || echo 0; }
+
+echo "== goal: attempts are measured, kept or taken back, until the target"
+goal_setup there --max-stalled 4
+check "queued as a goal, its number pinned" '[ "$(labels_of "$GOAL_N") $(kind_of "$GOAL_N")" = "factory:ready-to-implement factory:goal" ] && body_of "$GOAL_N" | grep -qx "kind: goal" && body_of "$GOAL_N" | grep -qx "measuring_file: bench/data"'
+attempt 1 60
+attempt 2 59.5
+attempt 3 30 'echo x > src/broken'
+attempt 4 5 'echo 9 > bench/data/size.txt'
+echo 'git checkout -q HEAD~1 -- bench src; commit "undo it all"' > "$C/goal-repair-do-1"
+attempt 5 15
+run good "$GOAL_N"
+check "a draft pull request" '[ "$RC" -eq 0 ] && [ "$(labels_of "$GOAL_N")" = "factory:awaiting-review" ] && [ "$(rjq .outcome)" = pr_opened ]'
+check "each attempt as the runner measured it" '[ "$(effects)" = "kept 100>60, dropped 60>59.5, dropped 60>null, dropped 60>null, kept 60>15" ]'
+check "why each was dropped" '[ "$(rjq "[.goal.attempts[] | .why] | join(\"|\")")" = "|not better beyond the noise (3)|something got worse: '"'"'test ! -e src/broken'"'"' exited 1|it changed nothing in the end|" ]'
+check "one commit for each that was kept, with its numbers" '[ "$(git log --format=%s "origin/main..factory/goal-$GOAL_N" | grep -v "^factory: claim" | paste -sd"|" -)" = "perf: idea 5|perf: idea 1" ] && git log -1 --format=%b "factory/goal-$GOAL_N" | grep -q "60 → 15, 75% better"'
+check "nothing of a dropped one is left" '[ "$(on_branch src/cost.txt)" = 15 ] && ! on_branch src/broken 2>/dev/null && [ "$(on_branch bench/data/size.txt)" = 1 ]'
+check "a dropped change stays in the run" 'grep -q "src/broken" "$(last_run_dir)/attempt-3.patch"'
+check "the next attempt reads what was dropped, and why" 'grep -q "not better beyond the noise" "$C/goal-3.journal" && grep -q "something got worse" "$C/goal-4.journal"'
+check "each attempt is a new session" '! grep -q -- "--resume" "$C/implementer-2.args"'
+check "the agent sees the number that stands" 'grep -q "The number now: \*\*60\*\*. The target: \*\*20\*\*" "$C/goal-2.prompt"'
+check "what measures is locked for the agent" 'grep -q "bench/run.js" "$C/implementer-1.env" && ! grep -q "{{" "$C/goal-1.prompt"'
+check "the pull request: reached, with every attempt" 'pr_body | grep -qx "## The goal: reached" && pr_body | grep -q "100 → 15, 85% better" && [ "$(pr_body | grep -c "^| [1-5] |")" = 5 ] && [ "$(pr_body | grep -c "| \*\*kept\*\*")" = 2 ] && ! pr_body | grep -q "{{\|factory-goal-result"'
+check "its title, its marker and how it was checked" 'grep -qx "perf: Make it cost less" "$FAKE_GH_DIR/prs/meta.txt" && pr_body | grep -q "locked_tests=bench/run.js,bench/data -->" && pr_body | grep -q "Measured by the runner, never by the agent"'
+check "the verifier judges a goal, with the numbers of the runner" 'grep -q "Is the gain real" "$C/verifier-1.prompt" && grep -q "MEASURE: before=100 now=15 .* reached=yes" "$C/verifier-1.prompt" && ! grep -q "{{" "$C/verifier-1.prompt"'
+check "no new test was asked for, none failed" '[ "$(rjq ".rounds | length")" = 1 ] && [ "$(rjq ".rounds[0].checks")" = pass ]'
+check "the state is gone, the attempts stay in run.json" '[ ! -e "$ST/bugs/$GOAL_N" ] && [ ! -e "$ST/parked/$GOAL_N" ] && [ "$(rjq ".goal.ended")" = target ]'
+check "the place of the measurement is gone" '[ -z "$(find "$WTD" -maxdepth 1 -name "*-base")" ]'
+
+echo "== goal: a review round measures before and after"
+next_second; add_review me review "Make it simpler."
+gh issue edit "$GOAL_N" --remove-label factory:awaiting-review --add-label factory:changes-requested >/dev/null
+# The first turn breaks what must not get worse; the second corrects it, at the cost of some of the gain.
+cat > "$C/review-do" <<'EOF'
+if [ -e "$D/broke" ]; then git rm -q src/broken; echo 25 > src/cost.txt; else : > "$D/broke"; echo x > src/broken; fi
+EOF
+run good "$GOAL_N"
+check "a review round that breaks what must not get worse gets another turn" '[ "$RC" -eq 0 ] && [ "$(rjq ".rounds | map(.categories | join(\",\")) | join(\"|\")")" = "goal_broken|" ]'
+check "the answer on the pull request has the number before and after, and says that it is worse" 'jq -r ".[0].comments[-1].body" "$FAKE_GH_DIR/prs.json" | grep -q "15 → 25, 66.7% worse. \*\*That is worse beyond the noise"'
+check "the verifier is told so" 'grep -q "The number got worse with the last changes" "$C/verifier-2.prompt"'
+check "every attempt stays in the description" '[ "$(jq -r ".[0].body" "$FAKE_GH_DIR/prs.json" | grep -c "^| [1-5] |")" = 5 ]'
+
+echo "== goal: a usage limit in the middle, then no idea left"
+goal_setup
+attempt 1 60
+printf 'echo 40 > src/cost.txt\necho draft > src/draft.txt\nusage_limit s\n' > "$C/goal-do-2"
+run good "$GOAL_N"
+check "back in the queue by itself, with what stands" '[ "$RC" -eq 7 ] && [ "$(labels_of "$GOAL_N")" = "factory:ready-to-implement" ] && [ "$(jq -r ".attempts | length" "$ST/bugs/$GOAL_N/journal.json")" = 1 ]'
+rm -f "$ST"/watch/paused* 2>/dev/null
+run good "$GOAL_N"
+check "it goes on: the attempt that was not judged is taken back, and handed to the next one" '[ "$RC" -eq 0 ] && grep -q "+40" "$C/goal-3.patch" && grep -q "src/draft.txt" "$C/goal-3.patch" && grep -q "interrupted.patch" "$C/goal-3.prompt" && [ ! -e "$C/goal-4.patch" ]'
+check "nothing of it is in the change" '[ "$(on_branch src/cost.txt)" = 60 ] && ! on_branch src/draft.txt 2>/dev/null'
+check "three attempts without progress end it" '[ "$(effects)" = "kept 100>60, dropped 60>null, dropped 60>null, dropped 60>null" ] && [ "$(rjq ".goal.ended")" = stalled ]'
+check "the pull request says that the target was not reached, and what more would take" 'pr_body | grep -qx "## The goal: not reached" && pr_body | grep -q "after 3 attempts one after the other without progress. The target is \*\*not\*\* reached" && pr_body | grep -q "What more would take.*a faster machine"'
+check "the cost of both runs counts" '[ "$(rjq ".goal.costs | length")" = 2 ]'
+
+echo "== goal: a question, then an answer"
+goal_setup
+printf '%s\n' 'echo 50 > src/cost.txt' "reply='May the first request be slower?" 'FACTORY_QUESTION: begin' 'May the first request be slower?' 'FACTORY_QUESTION: end' "FACTORY_IMPLEMENT: status=blocked reason=first request undecided'" > "$C/goal-do-1"
+attempt 2 10
+run good "$GOAL_N"
+check "handed back with the question, no attempt counted" '[ "$RC" -eq 6 ] && [ "$(why)" = agent_blocked ] && said_on "$GOAL_N" | grep -q "May the first request be slower" && [ "$(rjq ".goal.attempts | length")" = 0 ]'
+next_second; say_on "$GOAL_N" "Yes, by 10 ms."; ready_again "$GOAL_N"
+run good "$GOAL_N"
+check "the next attempt gets the answer" '[ "$RC" -eq 0 ] && grep -q "guidance.md" "$C/goal-2.prompt" && [ "$(effects)" = "kept 100>10" ]'
+
+echo "== goal: nothing helps"
+goal_setup
+attempt 1 100 'echo x > src/other.txt'
+attempt 2 crash
+attempt 3 fast
+run good "$GOAL_N"
+check "handed back with the table, no pull request" '[ "$RC" -eq 6 ] && [ "$(why)" = goal_no_gain ] && [ "$(labels_of "$GOAL_N")" = "factory:needs-info" ] && [ ! -e "$FAKE_GH_DIR/prs/body.md" ] && said_on "$GOAL_N" | grep -q "^| 1 | idea 1 | 100 → 100, no difference | dropped: not better |"'
+check "a crash and a word are no number" 'said_on "$GOAL_N" | grep -q "^| 2 .*no number: .*exited 3" && said_on "$GOAL_N" | grep -q "^| 3 .*no number: the last line .* is not a number"'
+check "the branch is as it was" '[ -z "$(git diff "origin/main..factory/goal-$GOAL_N")" ]'
+attempt 4 10; next_second; ready_again "$GOAL_N"; run good "$GOAL_N"
+check "the label back: more attempts, which know the first three" '[ "$RC" -eq 0 ] && [ "$(rjq ".goal.attempts | length")" = 4 ] && grep -q "^| 3 |" "$C/goal-4.journal"'
+
+echo "== goal: its cost limit, and the limit of a run"
+goal_setup there --max-cost 0.4
+attempt 1 60; attempt 2 50; attempt 3 40
+run good "$GOAL_N"
+check "no attempt starts once it cost that much; what stands goes to a pull request" '[ "$RC" -eq 0 ] && [ "$(calls goal)" = 2 ] && [ "$(rjq ".goal.ended")" = cost ] && pr_body | grep -q "It ended at its cost limit: .0.5 spent, .0.4 allowed"'
+goal_setup; echo 'MAX_COST_PER_RUN=0.4' >> "$ST/config.conf"
+check "told when the limit of a run is lower" 'grep -q "warning: MAX_COST_PER_RUN" <(factory-goal --brief "$W/brief.md" --title t --metric m --measure "node bench/run.js" --measure-file bench/run.js --better lower --target 1 --max-cost 9 --dry-run 2>&1 >/dev/null)'
+attempt 1 60; attempt 2 50; attempt 3 10
+run good "$GOAL_N"
+check "the attempt that went over it is judged first" '[ "$RC" -eq 6 ] && [ "$(why)" = budget_exceeded ] && [ "$(effects)" = "kept 100>60, kept 60>50" ]'
+echo 'MAX_COST_PER_RUN=' >> "$ST/config.conf"; next_second; ready_again "$GOAL_N"; run good "$GOAL_N"
+check "it goes on from there" '[ "$RC" -eq 0 ] && [ "$(effects)" = "kept 100>60, kept 60>50, kept 50>10" ] && [ ! -e "$C/goal-3.patch" ]'
+
+echo "== goal: rules hold for every attempt"
+goal_setup there --max-lines 20
+attempt 1 60 'mkdir -p .github/workflows; echo "on: push" > .github/workflows/x.yml'
+attempt 2 60 'echo "// changed" >> test/add.test.js'
+attempt 3 60 'seq 1 60 > src/long.txt'
+attempt 4 60 'echo "changed" > bench/data/more.txt'
+run good "$GOAL_N"
+check "protected paths, existing tests and size: dropped, without a measurement" '[ "$RC" -eq 6 ] && [ "$(rjq "[.goal.attempts[] | .why] | join(\"|\")")" = "it changes protected paths|it changes existing tests|the whole change would be too large" ] && [ ! -e "$(last_run_dir)/measure/attempt-1" ]'
+check "what the agent can correct gets one more turn, the others none" '[ "$(calls goal-repair)" = 1 ] && grep -q "test/add.test.js" "$C/goal-repair-1.prompt"'
+next_second; ready_again "$GOAL_N"; echo 'git rm -q bench/data/more.txt; commit "undo"' > "$C/goal-repair-do-2"; run good "$GOAL_N"
+check "a new file next to the data that measures is a change of it" 'grep -q "What measures the goal was changed: bench/data/more.txt" "$C/goal-repair-2.prompt" && [ "$(effects)" = "dropped 100>null, dropped 100>null, dropped 100>null, kept 100>60, dropped 60>null, dropped 60>null, dropped 60>null" ]'
+
+echo "== goal: noise"
+goal_setup
+attempt 1 50 'echo x > src/noise'
+run good "$GOAL_N"
+check "a gain as large as the samples lie apart is none" '[ "$(rjq ".goal.attempts[0].why")" = "not better beyond the noise (60)" ]'
+goal_setup; echo x > src/noise; git add -A; git commit -q -m noise; git push -q origin main; run good "$GOAL_N"
+check "a target closer than the noise is not better than chance: kept only when beyond it" '[ "$RC" -eq 6 ] && [ "$(why)" = goal_no_gain ]'
+goal_setup there --target 90 --noise 15; run good "$GOAL_N"
+check "a target within the noise is handed back before any attempt" '[ "$RC" -eq 6 ] && [ "$(why)" = goal_too_noisy ] && [ "$(calls implementer)" = 0 ]'
+
+echo "== goal: nothing to start from"
+goal_setup there --target 200; run good "$GOAL_N"
+check "met already: said, and no agent works" '[ "$RC" -eq 6 ] && [ "$(why)" = goal_met_already ] && [ "$(calls implementer)" = 0 ] && said_on "$GOAL_N" | grep -q "met already"'
+goal_setup there --must-pass "false"; run good "$GOAL_N"
+check "what must not get worse fails before any attempt" '[ "$RC" -eq 6 ] && [ "$(why)" = goal_check_fails ] && said_on "$GOAL_N" | grep -q "exited 1"'
+goal_setup; echo crash > src/cost.txt; git commit -qam crash; git push -q origin main; run good "$GOAL_N"
+check "it cannot be measured: with what it printed" '[ "$RC" -eq 6 ] && [ "$(why)" = goal_not_measurable ] && said_on "$GOAL_N" | grep -q "it crashed"'
+
+echo "== goal: after the attempts"
+goal_setup
+attempt 1 10
+echo 'echo 100 > src/cost.txt; commit "correct it"; echo "echo 12 > src/cost.txt; commit again" > "$D/goal-other-do"' > "$C/goal-other-do"
+run reject-once "$GOAL_N"
+check "a correction that costs the whole gain goes back; one that keeps it is measured" '[ "$RC" -eq 0 ] && [ "$(rjq ".rounds | map(.categories | join(\",\")) | join(\"|\")")" = "|goal_lost|" ] && [ "$(rjq ".goal.now.median")" = 12 ] && pr_body | grep -q "100 → 12, 88% better"'
+
+echo "== goal: the measurement is written first, and approved"
+goal_setup to_write; echo 'BUG_FIX_REVIEW=auto' >> "$ST/config.conf"
+report() { printf 'mkdir -p "$CTX"; printf "## What it measures\\nThe cost.\\n## How it works\\nIt reads it.\\n## What it does not show\\nMemory.\\n" > "$CTX/measurement.md"\n'; }
+{ echo "cp -R '$W/bench' bench; echo 90 > src/cost.txt"; report; echo 'commit "measure"'; } > "$C/measure-do-1"
+{ echo 'git checkout -q "$(base)" -- src/cost.txt'; report; echo 'commit "only measure"'; } > "$C/measure-do-2"
+run good "$GOAL_N"
+check "only new files: the change of the product goes back" 'grep -q "may only add new files. Undo these: src/cost.txt" "$C/measure-2.prompt"'
+check "posted, and it waits for a person whatever BUG_FIX_REVIEW says" '[ "$RC" -eq 0 ] && [ "$(labels_of "$GOAL_N")" = "factory:fix-review" ] && [ "$(rjq .outcome)" = measurement_posted ] && [ "$(calls implementer)" = 0 ]'
+check "with the number of the runner, the target and the code" 'said_on "$GOAL_N" | grep -q "factory-measurement:v1" && said_on "$GOAL_N" | grep -q "\*\*cost, ms\*\* is \*\*100\*\* now" && said_on "$GOAL_N" | grep -q "so \*\*20\*\*" && said_on "$GOAL_N" | grep -q "^+const fs"'
+approve "$GOAL_N" stranger; run good "$GOAL_N"
+check "approved by a stranger: refused" '[ "$RC" -eq 6 ] && [ "$(why)" = approval_missing ] && [ "$(calls implementer)" = 0 ]'
+say_on "$GOAL_N" "Look at the cache first."
+approve "$GOAL_N"; attempt 1 60; printf 'usage_limit s\n' > "$C/goal-do-2"; attempt 3 10
+run good "$GOAL_N"
+check "approved: the attempts start, with what the person wrote" '[ "$RC" -eq 7 ] && [ "$(effects)" = "kept 100>60" ] && grep -q "Look at the cache first" "$(last_run_dir)/guidance.md" && grep -q "guidance.md" "$C/goal-1.prompt"'
+run good "$GOAL_N"
+check "nobody approves the same measurement twice after a usage limit" '[ "$RC" -eq 0 ] && [ "$(effects)" = "kept 100>60, kept 60>10" ]'
+check "the measurement is in the pull request, locked, and said to be approved" 'on_branch bench/run.js >/dev/null && pr_body | grep -q "approved by @me" && pr_body | grep -q "locked_tests=bench/data/size.txt,bench/run.js -->"'
+
+echo "== goal: a measurement that does not work, and a question about it"
+goal_setup to_write
+{ echo "cp -R '$W/bench' bench; echo 'console.log(\"slow\")' > bench/run.js"; report; echo 'commit "measure"'; } > "$C/measure-do-1"
+echo "reply='Stopped.
+FACTORY_IMPLEMENT: status=blocked reason=which page counts'" > "$C/measure-do-2"
+run good "$GOAL_N"
+check "no number: the agent hears it; then its question comes back" '[ "$RC" -eq 6 ] && grep -q "is not a number" "$C/measure-2.prompt" && [ "$(why)" = agent_blocked ] && [ ! -e "$ST/bugs/$GOAL_N/state.env" ]'
+{ echo "cp '$W/bench/run.js' bench/run.js"; report; echo 'commit "measure"'; } > "$C/measure-do-3"
+next_second; say_on "$GOAL_N" "The start page."; ready_again "$GOAL_N"; run good "$GOAL_N"
+check "it goes on with the answer" '[ "$RC" -eq 0 ] && [ "$(rjq .outcome)" = measurement_posted ] && grep -q "Earlier work" "$C/measure-3.prompt" && ! grep -q "{{" "$C/measure-3.prompt"'
+check "release removes everything of it" 'factory-release "$GOAL_N" --yes >"$W/rel" 2>&1 && grep -q "goal state" "$W/rel" && [ ! -e "$ST/bugs/$GOAL_N" ] && ! git show-ref -q "factory/goal-$GOAL_N" && ! remote_has "factory/goal-$GOAL_N"'
+
+echo "== goal: what a person approved is what runs"
+goal_setup
+jq --argjson n "$GOAL_N" 'map(if .number == $n then .body |= sub("max_cost_usd: 50"; "max_cost_usd: 5000") else . end)' "$FAKE_GH_DIR/issues.json" > "$W/i" && mv "$W/i" "$FAKE_GH_DIR/issues.json"
+run good "$GOAL_N"
+check "a limit edited on GitHub: refused" '[ "$RC" -eq 6 ] && [ "$(why)" = hash_mismatch ] && [ "$(calls implementer)" = 0 ]'
+G() { factory-goal --brief "$W/brief.md" --title t --metric m --measure "node bench/run.js" --better lower --target 1 --max-cost 9 --dry-run "$@" 2>&1; }
+check "a measuring file that is not there: refused, unless it is to be written" '! G --measure-file bench/no.js >/dev/null && G --measure-file bench/no.js --to-write | grep -q "^measurement: to_write"'
+check "one that is there is not to be written" '! G --measure-file bench/run.js --to-write >/dev/null'
+check "a command that reaches outside, a limit that is missing: refused" '! G --must-pass "gh pr merge 1" >/dev/null && ! factory-goal --brief "$W/brief.md" --title t --metric m --measure x --better lower --target 1 --dry-run >/dev/null 2>&1'
+check "without a measuring file: a warning" 'G | grep -q "warning: no --measure-file"'
+
+finish

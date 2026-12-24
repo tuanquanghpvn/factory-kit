@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import { config } from '../lib/config.ts';
 import { readJson, remove } from '../lib/files.ts';
+import { compare, showChange } from '../lib/goal.ts';
 import { gh, ghMust, setLabel, viewPr } from '../lib/github.ts';
 import { exit, log, say } from '../lib/io.ts';
 import { fcmd, inData, LABEL } from '../lib/kit.ts';
@@ -17,6 +18,7 @@ import type { Build } from './build.ts';
 import { recordApprovedChanges } from './checks.ts';
 import { passesFile } from './findings.ts';
 import { handBack } from './handback.ts';
+import { goalSection, measureLine } from './journal.ts';
 import { openPrs } from './plan.ts';
 import { summaryRegion } from './summary.ts';
 import { answerCount, bugDir, headOf, inContext, inRun, outcome, record, removeWorktree, sha12, step, stopPoint, textOf, type HumanReview, type Run } from './run.ts';
@@ -51,7 +53,7 @@ export async function openPr(r: Run, b: Build): Promise<void> {
   const target = prBase(r);
   const file = inRun(r, 'pr-body.scrubbed.md');
   fs.writeFileSync(file, prBody(r, b, region, target.note));
-  const fields = ['--base', target.base, '--title', conventionalTitle(r.task.kind === 'bug' ? 'fix' : 'feat', title || r.title), '--body-file', file];
+  const fields = ['--base', target.base, '--title', conventionalTitle(({ feature: 'feat', bug: 'fix', goal: 'perf' } as const)[r.task.kind], title || r.title), '--body-file', file];
   if (r.pr) {
     log(`${r.pr} is open already: updating it`);
     ghMust(['pr', 'edit', r.pr, ...fields]);
@@ -81,6 +83,7 @@ const ANSWERS = '<!-- factory-answers -->';
 const AGENT_ANSWERS = '<!-- factory-agent-answers -->';
 const REVIEWERS = '<!-- factory-reviewers -->';
 const TESTER = '<!-- factory-tester -->';
+const GOAL = '<!-- factory-goal-result -->';
 
 function prBody(r: Run, b: Build, region: string, stackNote: string): string {
   const { task, checks: c } = r;
@@ -98,8 +101,9 @@ function prBody(r: Run, b: Build, region: string, stackNote: string): string {
     ...(tester ? [TESTER] : []),
     ...(reviewers ? [REVIEWERS] : []),
   ];
-  const file = prompt(r, bug ? 'pr-body-bug.md' : 'pr-body-feature.md', 'pr-body.md', {
+  const file = prompt(r, `pr-body-${task.kind}.md`, 'pr-body.md', {
     ...b.values, ROUND: r.round, GATES_LINE: c.gates, PROOF_LINE: c.proof, DIFF_STATS: c.diff, REPRO_LINE: r.bug.repro,
+    ...(task.goal ? { MEASURE_LINE: measureLine(r), GOAL_RESULT: GOAL } : {}),
     ORIGIN_LINE: task.origin && `\nFixes #${task.origin}`, SPEC_NOTE: r.notes.spec,
     ROOTCAUSE: bug ? sanitizeAgentText(textOf(inContext(r, 'rootcause.md'))).replace(/^#/gm, '##') : '',
     RUN_ID: r.id, RUN_DIR: r.dir, VERIFY_FINDINGS: b.verdict, IMPL_SUMMARY: b.notes || '_(none)_', SUMMARY_REGION: region,
@@ -110,8 +114,8 @@ function prBody(r: Run, b: Build, region: string, stackNote: string): string {
   });
   // The answers, the reviewers' findings and the tester's report go in at the end: nothing is filled in or squeezed in them.
   const body = scrubSecrets(textOf(file).replace(/\n{3,}/g, '\n\n')
-    .replace(/^<!-- factory-(answers|agent-answers|reviewers|tester) -->$/gm, (mark, name) =>
-      (name === 'answers' ? answers ?? mark : name === 'agent-answers' ? agentAnswers ?? mark : name === 'tester' ? tester : reviewers)));
+    .replace(/^<!-- factory-(answers|agent-answers|reviewers|tester|goal-result) -->$/gm, (mark, name) =>
+      (name === 'answers' ? answers ?? mark : name === 'agent-answers' ? agentAnswers ?? mark : name === 'tester' ? tester : name === 'goal-result' ? (task.goal ? goalSection(r) : mark) : reviewers)));
   if (!answerCount(r)) return body;
   // For review rounds: the saved state is gone by then. Set here, so that a repository's own template
   // gets it too.
@@ -140,7 +144,7 @@ async function finish(r: Run, head: string, rounds: number | null, diff: string)
   record(r, { pr_url: r.pr, head_sha: head, rounds_to_accept: rounds, diff });
   outcome(r, 'pr_opened', 'none', r.pr);
   if (config.REMOVE_WORKTREE_ON_SUCCESS) removeWorktree(r);
-  if (r.task.kind === 'bug') remove(bugDir(r));
+  if (r.task.kind !== 'feature') remove(bugDir(r));
   log(`draft PR: ${r.pr}`);
   log(`issue #${r.issue} -> ${LABEL.review}. Your move: review, then merge, request changes, or close.`);
   notify('Factory: draft PR ready', `#${r.issue} ${r.title}`, { link: r.pr });
@@ -196,8 +200,11 @@ function reviewReply(r: Run, human: HumanReview): string {
   const items = human.items.map((i) => `- **${i.id}** ${i.kind} by @${i.by}${i.where ? ` at \`${i.where}\`` : ''}: _${firstLine(i.body)}_\n  → ${human.answers.get(i.id) ?? 'no answer'}`);
   const evidence = `${r.checks.gates}\n${r.checks.proof}\nFACTORY_VERIFY: verdict=accepted (fresh session, round ${r.round} of ${r.roundLimit})`;
   const reviewers = [testerSection(r), reviewersSection(r)].filter(Boolean).join('\n\n');
+  const { review } = r.goal;
+  const number = review && r.task.goal ? `- ${r.task.goal.metric}, measured before and after this round: ${showChange(r.task.goal, review.before.median, review.after.median)}${
+    compare(r.task.goal, review.before, review.after) === -1 ? '. **That is worse beyond the noise**: decide whether what you asked for is worth it' : ''}\n` : '';
   return `<!-- factory-review-response -->\n**Factory addressed your review.**\n\n${items.join('\n')}\n\n**Evidence** (runner, not agent):\n\n${fence(evidence, 'text')}\n\n`
-    + `- Whole PR: ${r.checks.diff}\n- This round: \`${sha12(human.head)}..${sha12(headOf(r))}\`\n- Run \`${r.id}\`\n\n`
+    + `${number}- Whole PR: ${r.checks.diff}\n- This round: \`${sha12(human.head)}..${sha12(headOf(r))}\`\n- Run \`${r.id}\`\n\n`
     + `If this settles your review, approve or merge as usual. If not, comment again and put \`${LABEL.changes}\` back.\n${reviewers && `\n${reviewers}\n`}`;
 }
 

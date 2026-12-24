@@ -29,7 +29,7 @@ export async function openWorktree(r: Run): Promise<void> {
   await step(r, '3. worktree');
   if (r.phase === 'review') await openReviewed(r);
   else if (r.parked) await openSaved(r, r.parked);
-  else if (r.phase === 'fix') await openInvestigated(r);
+  else if (r.bug.sha) await openInvestigated(r);
   else await makeWorktree(r);
   dropBaseWorktree(r.worktree);   // of a run that was killed; the issue is this run's by now
   await stopPoint(r);
@@ -66,7 +66,7 @@ async function openReviewed(r: Run): Promise<void> {
   log(`revising PR ${r.pr} from ${sha12(reviewed)} (change starts at ${sha12(r.implBase)})`);
 }
 
-/** The fix starts where the investigation ended. */
+/** The fix starts where the investigation ended, and the attempts at a goal at the approved measurement. */
 async function openInvestigated(r: Run): Promise<void> {
   takeLock(r);
   r.baseSha = r.bug.baseSha;
@@ -79,10 +79,10 @@ async function openInvestigated(r: Run): Promise<void> {
     await setUp(r);
   }
   if (headOf(r) !== r.bug.sha || uncommitted(r)) {
-    log(`${r.worktree} is not at the investigated commit ${sha12(r.bug.sha)}, or has local changes. Clean it up, or release and investigate again.`);
+    log(`${r.worktree} is not at the approved commit ${sha12(r.bug.sha)}, or has local changes. Clean it up, or release and start again.`);
     endWith(r, 6, 'refused', 'worktree_changed', r.worktree);
   }
-  log(`resuming the investigated worktree ${r.worktree} at ${sha12(r.bug.sha)}`);
+  log(`resuming the approved worktree ${r.worktree} at ${sha12(r.bug.sha)}`);
 }
 
 async function openSaved(r: Run, p: Parked): Promise<void> {
@@ -117,7 +117,7 @@ async function makeWorktree(r: Run): Promise<void> {
     log(`origin already has ${r.branch}: another run owns #${r.issue}`);
     endWith(r, 4, 'claimed_elsewhere', 'remote_branch', r.branch);
   }
-  if (r.task.kind === 'bug') takeLock(r);
+  if (r.task.kind !== 'feature') takeLock(r);
   if (fs.existsSync(r.worktree) || run('git', ['worktree', 'add', '-q', '-b', r.branch, r.worktree, r.baseSha]).code !== 0) {
     log(`a local worktree or branch for #${r.issue} already exists: another run owns it`);
     endWith(r, 4, 'claimed_elsewhere', 'local_worktree', r.worktree);
@@ -225,7 +225,7 @@ const wrongCommit = (at: string, p: Parked): string => `it is at commit \`${sha1
 // ---- the claim -------------------------------------------------------------------------
 export async function claim(r: Run): Promise<void> {
   await step(r, '4. claim');
-  if ((r.phase === 'feature' || r.phase === 'investigate') && !r.parked) {
+  if (r.phase !== 'review' && !r.bug.sha && !r.parked) {
     if (config.REMOTE_CLAIM) {
       // The first non-forced push of this branch wins; a label alone is not a lock.
       gitMust(['commit', '-q', '--allow-empty', '-m', `factory: claim #${r.issue} (run ${r.id})`], r.worktree);

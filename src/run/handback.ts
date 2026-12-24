@@ -23,6 +23,9 @@ export function handbackQuestion(category: string): string {
     return 'An answer cannot allow this: change the setting or narrow the work. You can still give guidance, or put the label back to continue.';
   }
   if (category === 'not_approved') return 'Read the issue as it is now on GitHub, and put the label back there: that approves it, and the work continues.';
+  if (category === 'goal_no_gain') return 'Put the label back for as many attempts again, best with an idea in a comment, or close the issue. When its cost limit is used up, only a new goal goes on.';
+  if (['goal_met_already', 'goal_too_noisy', 'goal_target_unclear'].includes(category)) return 'The approved goal cannot be worked on as it is: close it, or create another one. With the label back it is measured again.';
+  if (['goal_not_measurable', 'goal_check_fails'].includes(category)) return 'Correct what fails (on the base branch, or on this machine), then put the label back: it is measured again.';
   if (category === 'auto_mode_stopped') return 'Say how to go on without the refused action, or put the label back to try again.';
   return ['budget_exceeded', 'stopped_by_user', 'runner_crashed', 'usage_limit', 'claude_call_failed'].includes(category)
     ? 'Nothing to decide: put the label back to continue.'
@@ -55,7 +58,7 @@ export function refuseIssue(r: Run, reason: string, category = 'invalid_issue'):
   if (r.dry) exit(6);
   writeRefused(r, reason);
   comment(r, 'park.md', `<!-- factory-invalid:v1 -->\n**Factory could not start this issue.**\n\n${reason}\n\n`
-    + `Fix the issue (or recreate it with \`${fcmd('feature')}\` or \`${fcmd('bug')}\`), then put the \`${LABEL.ready}\` label back.\n\n${signature(r)}`);
+    + `Fix the issue (or recreate it with \`${fcmd('feature')}\`, \`${fcmd('bug')}\` or \`${fcmd('goal')}\`), then put the \`${LABEL.ready}\` label back.\n\n${signature(r)}`);
   backToHuman(r, LABEL.ready);
   notify(`Factory: #${r.issue} could not start`, r.title, { link: r.url });
   return exit(6);
@@ -149,7 +152,7 @@ function saveInvestigation(r: Run, category: string): boolean {
     { INVESTIGATE_BASE: r.bug.investigateBase || head, SAVED_BASE_SHA: r.baseSha });
 }
 
-/** Where a handed-back feature or fix continues. False when nothing is saved: a review round, nothing
+/** Where a handed-back feature, fix or goal continues. False when nothing is saved: a review round, nothing
  *  built yet, or a worktree that cannot be trusted (then an older state must not resume it either). The
  *  findings go last: without the latest ones the reviewers repeat themselves, but no answer is there
  *  without its commit. */

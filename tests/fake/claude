@@ -253,11 +253,40 @@ half_impl() {
   commit "feat: add mul, rounding open"; reply="$ASK"
 }
 
+# A goal. The K-th turn that measures (measure-do-K), attempts (goal-do-K) or repairs an attempt
+# (goal-repair-do-K) is a shell file of the test, sourced here, with commit and usage_limit; it may set
+# reply. Without one, an attempt has no idea left. Any other turn of a goal does what goal-other-do says, but
+# for a review round.
+case "$(head -n 1 "$D/$role-$n.prompt")" in
+  "You are one attempt at a goal"*) turn=goal ;;
+  "The runner checked your attempt at the goal"*) turn=goal-repair ;;
+  *) turn="" ;;
+esac
+if [ "$role" = measurer ]; then turn=measure; fi
+if [ -z "$turn" ] && [ "$role" = implementer ] && [ -f "$CTX/goal.md" ] && [ ! -f "$CTX/review.md" ]; then turn=goal-other; fi
+if [ -n "$turn" ]; then
+  k=$(( $(cat "$D/$turn.count" 2>/dev/null || echo 0) + 1 )); echo "$k" > "$D/$turn.count"
+  cp "$D/$role-$n.prompt" "$D/$turn-$k.prompt"
+  [ ! -f "$CTX/journal.md" ] || cp "$CTX/journal.md" "$D/$turn-$k.journal"
+  [ ! -f "$CTX/interrupted.patch" ] || cp "$CTX/interrupted.patch" "$D/$turn-$k.patch"
+  reply=""; file="$D/$turn-do-$k"
+  if [ "$turn" = goal-other ]; then file="$D/goal-other-do"; fi
+  # shellcheck source=/dev/null
+  if [ -e "$file" ]; then . "$file"
+  elif [ "$turn" = goal ]; then reply=$'Nothing left.\nFACTORY_ATTEMPT: look for another idea\nFACTORY_NEXT: a faster machine\nFACTORY_IMPLEMENT: status=no_idea'; fi
+  [ -n "$reply" ] || reply="Did turn $k."$'\n'"FACTORY_ATTEMPT: idea $k"$'\n'"FACTORY_NEXT: more of the same"$'\n'"FACTORY_IMPLEMENT: status=done"
+  reply_json "$reply"
+  exit 0
+fi
+
 # A review round (prompts/address-review.md): answer every item of the review file.
 #   review-miss: round 1 leaves the last item unanswered. With the file review-nocommit it changes nothing.
+#   With review-do, shell of the test, it does that first.
 if [ "$role" != verifier ] && grep -q -e "asked for changes" -e "answer each as R" "$D/$role-$n.prompt"; then
   ids="$(grep -oE '^## R[0-9]+' "$CTX/review.md" | sed 's/^## //')"
   printf '%s\n' "$ids" > "$D/review-ids-$n"
+  # shellcheck source=/dev/null
+  [ ! -e "$D/review-do" ] || . "$D/review-do"
   [ -e "$D/review-nocommit" ] || { echo "// R1: addressed in review" >> src/math.js; commit "R1: address the review"; }
   reply=""; last="$(printf '%s\n' "$ids" | tail -n 1)"
   for id in $ids; do
@@ -412,7 +441,14 @@ FACTORY_IMPLEMENT: status=blocked reason=empty strings undecided" ;;
     [ ! -f "$CTX/code-reviewer.md" ] || cp "$CTX/code-reviewer.md" "$D/verifier-$n.checklist"
     # An accepting verifier writes the PR summary (a draft first, then the final one),
     # except in the no-summary scenario.
-    if [ -f "$CTX/bug.md" ]; then
+    if [ -f "$CTX/goal.md" ]; then
+      sum="TITLE: perf: Make it cost less
+## What & why
+It costs less now, as the runner measured it.
+## Changes
+- \`src/cost.txt\`: a smaller cost
+## What to check"
+    elif [ -f "$CTX/bug.md" ]; then
       sum="TITLE: fix: Convert numeric strings before adding them in add()
 ## What & why
 add() concatenated numeric strings instead of adding them. It now converts both

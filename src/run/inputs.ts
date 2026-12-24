@@ -6,12 +6,14 @@ import { allowed } from '../lib/accounts.ts';
 import { config } from '../lib/config.ts';
 import { isFile } from '../lib/files.ts';
 import type { Comment } from '../lib/github.ts';
+import { newJournal } from '../lib/goal.ts';
 import { block } from '../lib/issues.ts';
 import { log } from '../lib/io.ts';
 import { makeSelfIgnoring } from '../lib/kit.ts';
 import { agentAnswersMarkdown, answersMarkdown, answersTestChanges, byAgent, isFactoryComment, issueAnswers, lastHandback } from '../lib/parked.ts';
 import { git, gitMust, gitOk } from '../lib/proc.ts';
-import { answerCount, headOf, inContext, inRun, isResumedBuild, record, sha12, type ReviewItem, type Run } from './run.ts';
+import { giveJournal, readJournal } from './journal.ts';
+import { answerCount, headOf, inContext, inRun, isLocked, isResumedBuild, record, sha12, type ReviewItem, type Run } from './run.ts';
 import { testChangeOf } from './task.ts';
 
 /** A file in CONTEXT_DIR as the prompts name it. */
@@ -21,12 +23,13 @@ function give(r: Run, name: string, text: string): void {
   fs.writeFileSync(inContext(r, name), text);
   fs.writeFileSync(inRun(r, name), text);
 }
-const approved = (r: Run, name: 'spec' | 'plan' | 'bug'): string => { const text = block(name, r.body); return text && text + '\n'; };
+const approved = (r: Run, name: 'spec' | 'plan' | 'bug' | 'goal'): string => { const text = block(name, r.body); return text && text + '\n'; };
 
 export function writeInputs(r: Run): void {
   makeSelfIgnoring(inContext(r));   // hidden from git by its own .gitignore; nothing written to .git
   if (r.task.kind === 'feature') writeFeature(r);
-  else writeBug(r);
+  else if (r.task.kind === 'bug') writeBug(r);
+  else writeGoal(r);
   if (r.phase === 'review') writeReview(r);
   allowAnsweredTests(r);
 }
@@ -67,6 +70,15 @@ function writeBug(r: Run): void {
   } else r.implBase = r.bug.investigateBase = headOf(r);
 }
 
+function writeGoal(r: Run): void {
+  fs.writeFileSync(inContext(r, 'goal.md'), approved(r, 'goal'));
+  if (r.phase === 'review') return;
+  if (!isResumedBuild(r)) r.implBase = r.bug.sha || headOf(r);
+  if (r.phase === 'measure') return;
+  r.goal.journal = readJournal(r) ?? newJournal(r.task.goal!);
+  giveJournal(r);
+}
+
 // ---- a review round ----------------------------------------------------------------------
 function writeReview(r: Run): void {
   const human = r.human!;
@@ -75,6 +87,7 @@ function writeReview(r: Run): void {
     + 'A reviewer is not the spec: an item that contradicts the spec, the bug report or the hard rules is declined with the reason.\n\n'
     + human.items.map(reviewItem).join('\n'));
   if (answerCount(r)) give(r, 'answers.md', answersMarkdown(r.answers) + '\n');
+  if (r.task.kind === 'goal') fs.writeFileSync(inContext(r, 'journal.md'), `# The pull request description, with every attempt\n\n${human.prBody}\n`);
   if (r.task.kind !== 'bug') return;
   // The investigation state is gone once the PR opened; the PR description has the root cause.
   fs.writeFileSync(inContext(r, 'rootcause.md'), `# The pull request description, with the root cause report\n\n${human.prBody}\n`);
@@ -97,10 +110,11 @@ export const giveAnswers = (r: Run): void => give(r, 'guidance.md', answersMarkd
 const comments = (r: Run): Comment[] => (r.source.comments ?? []).filter((c) => allowed(c.author?.login ?? ''));
 const asGuidance = (list: readonly Comment[]): string => list.map((c) => `### @${c.author?.login}, ${c.createdAt}\n\n${c.body}\n`).join('\n');
 
-/** For the fixer: what the human wrote after the root cause was posted. */
+/** For the fixer, or the attempts at a goal: what the human wrote after the root cause or the measurement was
+ *  posted. */
 export function giveGuidance(r: Run, since: string): void {
   const said = comments(r).filter((c) => c.createdAt >= since && !isFactoryComment(c));
-  give(r, 'guidance.md', `${said.length ? asGuidance(said) : 'No guidance was written after the root cause report.'}\n`);
+  give(r, 'guidance.md', `${said.length ? asGuidance(said) : `No guidance was written after the ${r.task.goal ? 'measurement' : 'root cause report'}.`}\n`);
 }
 /** For the investigator: every comment of the human, oldest first, the answers of the agent apart from
  *  them, then the factory's last hand-back (report and open questions), so answers can be read against the
@@ -126,7 +140,7 @@ export function allowAnsweredTests(r: Run): void {
   for (const change of latest.values()) {
     const file = change.path;
     if (testChangeOf(r, file)) continue;
-    if (r.bug.locked.includes(file)) { ignored(file, 'is a locked regression test'); continue; }
+    if (isLocked(r, file)) { ignored(file, r.task.goal ? 'measures the goal' : 'is a locked regression test'); continue; }
     if (git(['cat-file', '-t', `${r.baseSha}:${file}`]) !== 'blob') { ignored(file, `is not a file at ${sha12(r.baseSha)}`); continue; }
     log(`an answer allows an existing test to change: ${file}`);
     r.testChanges.push(change);
