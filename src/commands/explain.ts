@@ -51,11 +51,23 @@ code{font-family:ui-monospace,monospace;font-size:.9em}table{border-collapse:col
 function page(title: string, url: string, body: string, pictures: readonly Named[]): string {
   const bad = /<\s*\/?\s*(script|meta|link|base|iframe|frame|object|embed|form|html|head|body)\b/i.exec(body);
   if (bad) die(`the body of the page may not hold <${bad[1]!.toLowerCase()}>`);
-  const filled = body.replace(/(<img\b[^>]*?\ssrc=)(["'])picture:([^"']*)\2/gi, (_, tag: string, _quote, name: string) => {
+  const data = (src: string): string => {
+    if (/^data:image\//i.test(src)) return src;
+    // Any other would show as broken: the page loads nothing.
+    const name = /^picture:(.*)$/.exec(src)?.[1] ?? die(`an <img> needs src="picture:NAME", not ${src ? `'${src.slice(0, 80)}'` : 'none'}`);
     const p = pictures.find((x) => x.name === name) ?? die(`no picture '${name}': there ${pictures.length ? `are ${pictures.map((x) => x.name).join(', ')}` : 'are none'}`);
-    const kind = pictureKind(p.file).replace('jpg', 'jpeg');
-    return `${tag}"data:image/${kind};base64,${fs.readFileSync(p.file).toString('base64')}"`;
+    return `data:image/${pictureKind(p.file).replace('jpg', 'jpeg')};base64,${fs.readFileSync(p.file).toString('base64')}`;
+  };
+  const filled = body.replace(/<img\b((?:"[^"]*"|'[^']*'|[^"'>])*)>?/gi, (_, attributes: string) => {
+    let src = '';
+    const others = attributes.replace(/([^\s=/"'>]+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s"'>]+))?/g, (all, name: string, value = '') => {
+      if (name.toLowerCase() !== 'src') return all as string;
+      src ||= String(value).replace(/^(["'])(.*)\1$/s, '$2').trim();
+      return '';
+    });
+    return `<img src="${data(src).replaceAll('"', '&quot;')}"${others.trimEnd()}>`;
   });
+  if (/(?:src|href)\s*=\s*["']?\s*picture:/i.test(filled)) die('picture:NAME works only as the src of an <img>');
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${POLICY}">
 <meta name="viewport" content="width=device-width"><title>${escaped(title)}</title><style>${STYLE}</style></head>

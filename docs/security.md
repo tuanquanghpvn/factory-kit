@@ -307,10 +307,11 @@ keeps the first rule, and is weaker on the other two. Know what you take on:
 A picture of an app can show names, addresses, a token in a corner. No filter can scrub a picture, so:
 
 - **They stay on your machine** unless you set `PR_PICTURES=true` in the hub **and** GitHub says at that moment that the
-  repository is private. Public, internal, unknown, or an `origin` that pushes to another repository: they stay. No file in the
+  repository is private. Public, internal, unknown, or an `origin` that pushes anywhere but to that repository on that host: they
+  stay. A host alias of your SSH configuration counts as another host. No file in the
   repository can turn it on.
-- **What goes out** is only what the tester named as showing the change, at most 6 with their pictures from before: PNG, JPEG or WebP by
-  content, not by name, no link, at most 5 MB each. An SVG or HTML file never goes out.
+- **What goes out** is only what the tester named as showing the change, at most 6 with their pictures from before: whole PNG, JPEG or WebP files by
+  their structure, not by name, with nothing behind their end, no link, at most 5 MB each. Their metadata goes along. An SVG or HTML file never goes out.
 - **What was pushed stays readable** for everyone who can read the repository, now or later
   ([before you make it public](configuration.md#pictures)). Let the `verify` skill use test data only.
 - **`BEFORE_PICTURES=true` runs the app of the base commit** once more, as the check of an app that does not start does, with the tester's

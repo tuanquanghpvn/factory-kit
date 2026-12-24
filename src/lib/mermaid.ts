@@ -1,15 +1,18 @@
 // Diagrams as Mermaid text, which GitHub draws by itself: the flow of a change before and after. The runner
 // writes the Mermaid; what an agent gives is only names, so it can neither break a diagram nor put in a link.
-import { cleanControls, linesOf, shorten } from './text.ts';
+import { cleanControls, inertLine, linesOf, shorten } from './text.ts';
 
-const SWAPPED: Record<string, string> = { '"': "'", '`': "'", '<': '‹', '>': '›', '{': '(', '}': ')', '[': '(', ']': ')', '|': '/', '\\': '/', ';': ',', '*': '∗' };
-/** Text of others as a quoted label: at most MAX characters, without what means something to Mermaid, to its
- *  Markdown or to HTML. */
+const SWAPPED: Record<string, string> = { '"': "'", '`': "'", '<': '‹', '>': '›', '{': '(', '}': ')', '[': '(', ']': ')', '|': '/', '\\': '/', ';': ',', '*': '∗', '~': '∼' };
+const GAP = '\u200b';   // takes no room, and what it parts is no sign any more
+/** Text of others as a quoted label: at most MAX characters, without what means something to Mermaid, to HTML or to
+ *  Markdown, as which Mermaid 11 reads a label (tests/docs/check-mermaid.mjs draws them). */
 export function mermaidLabel(text: string, max: number): string {
-  const plain = cleanControls(text.replace(/\s+/g, ' ')).replace(/\p{Cf}/gu, '').replace(/["`<>{}[\]|\\;*]/g, (c) => SWAPPED[c]!)
-    .replace(/%%+/g, '%').replace(/\$\$+/g, '$').replaceAll('://', ': //').trim()
-    .replace(/^(\d+)[.)]\s+/, '$1: ').replace(/^(?:[-+#]+\s+)+/, '');   // else Mermaid takes it for a list
-  return `"${shorten(plain, max) || '?'}"`;
+  const plain = cleanControls(text.replace(/\s+/g, ' ')).replace(/\p{Cf}/gu, '').replace(/["`<>{}[\]|\\;*~]/g, (c) => SWAPPED[c]!)
+    .replace(/%%+/g, '%').replace(/\$\$+/g, '$').replaceAll('://', ': //').trim();
+  const inert = shorten(plain, max).replaceAll('_', `${GAP}_${GAP}`)
+    .replace(/[@&](?=\S)|www(?=\.)|:(?=fa-)/gi, `$&${GAP}`)   // an address, an entity, an icon
+    .replace(/^(?=[^\p{L}\p{N}\u200b]|\d+[.)])/u, GAP);         // a list, a heading, a rule
+  return `"${inert || '?'}"`;
 }
 
 export const mermaidBlock = (lines: readonly string[]): string => ['```mermaid', ...lines, '```'].join('\n');
@@ -17,14 +20,18 @@ export const mermaidBlock = (lines: readonly string[]): string => ['```mermaid',
 // ---- the flow of a change ----------------------------------------------------------------
 interface Step { from: string; to: string; label: string }
 const MOST_STEPS = 12;
-const STEP = /^[ \t]*[-*][ \t]+(.+?)[ \t]*(?:->|→)[ \t]*(.+?)(?:[ \t]*:[ \t]+(.+?))?[ \t]*$/;
+const LONGEST = 300;
+const STEP = /^[-*] (.+?) ?(?:-+>|→) ?(.+?)(?: ?: (.+))?$/;   // of a line with single spaces
 const ARROW = /->|→/;
 
 function stepsIn(lines: readonly string[]): Step[] | string {
   const steps: Step[] = [];
   for (const l of lines.filter((x) => x.trim())) {
-    const [, from = '', to = '', label = ''] = STEP.exec(l.replaceAll('`', '')) ?? [];
-    if (!from || ARROW.test(to) || ARROW.test(label)) return `not a step: ${shorten(l.trim(), 80)}`;
+    const line = l.replaceAll('`', '').replace(/\s+/g, ' ').trim();
+    if (line.length > LONGEST) return `a step is longer than ${LONGEST} characters`;
+    const [, from = '', to = '', label = ''] = STEP.exec(line) ?? [];
+    // Also not the other arrows of Mermaid, nor its labels.
+    if (!from || / [-.=]+$|<$/.test(from) || to.startsWith('|') || ARROW.test(to) || ARROW.test(label)) return `not a step: ${shorten(l.trim(), 80)}`;
     steps.push({ from, to, label });
   }
   if (!steps.length) return 'a side of it has no steps';
@@ -50,8 +57,9 @@ export function flowDiagram(section: string): { markdown: string } | { problem: 
   const at = (name: string): number => lines.findIndex((l) => l.trim().toLowerCase() === `${name}:`);
   const [b, a] = [at('before'), at('after')];
   if (b < 0 || a < b) return { problem: 'it needs "Before:" and then "After:"' };
-  const words = shorten(lines.slice(0, b).join(' '), 400);
-  if (!words) return { problem: 'no sentence says the change in words' };
+  // Its first sign could open a block of code that takes in all that follows.
+  const words = inertLine(shorten(lines.slice(0, b).join(' '), 400), 400).replace(/^(?=[^\p{L}\p{N}])/u, GAP);
+  if (words === '') return { problem: 'no sentence says the change in words' };
   const before = stepsIn(lines.slice(b + 1, a));
   if (typeof before === 'string') return { problem: before };
   const after = stepsIn(lines.slice(a + 1));

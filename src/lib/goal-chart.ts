@@ -8,8 +8,12 @@ import { plural } from './text.ts';
 const FEWEST = 3;   // attempts; fewer are read faster in the table
 const MOST = 30;    // points; more labels run into each other
 
-/** A number as Mermaid reads it; '' for one that it does not: it knows no exponent. */
-const plain = (n: number): string => { const s = String(Number(n.toPrecision(6))); return s.includes('e') ? '' : s; };
+/** Writes numbers as Mermaid reads them, to about a 10,000th of RANGE; '' for one that it does not: it knows no
+ *  exponent. */
+function plainFor(range: number): (n: number) => string {
+  const digits = Math.min(100, Math.max(0, 4 - Math.floor(Math.log10(range))));
+  return (n) => { const s = String(Number(n.toFixed(digits))); return s.includes('e') ? '' : s; };
+}
 
 /** '' without a chart that helps. */
 export function attemptsChart(goal: Pick<Goal, 'better'>, j: Pick<Journal, 'metric' | 'baseline' | 'target' | 'attempts'>): string {
@@ -27,8 +31,9 @@ export function attemptsChart(goal: Pick<Goal, 'better'>, j: Pick<Journal, 'metr
   const pad = (high - low) / 20;
   const fromZero = low >= 0 && low < high / 2;
   const axis = [fromZero ? 0 : low - pad, high <= 0 ? Math.min(0, high + pad) : high + pad];
+  const plain = plainFor(high - low);
   const row = (numbers: readonly number[]): string => `[${numbers.map(plain).join(', ')}]`;
-  if ([...values, ...axis].some((n) => plain(n) === '')) return '';
+  if ([...values, ...axis].some((n) => plain(n) === '') || plain(axis[0]!) === plain(axis[1]!)) return '';
   const missing = j.attempts.length - measured.length;
   const said = [
     `Bars: what each attempt measured, kept or not; 0 is before the first. Line: what stood after it${j.target === null ? '' : `; the flat line is the target (${showNumber(j.target)})`}. ${goal.better === 'lower' ? 'Lower' : 'Higher'} is better.`,

@@ -77,6 +77,16 @@ export function repoKeyOfUrl(url: string): string | null {
   return `${owner}__${repo}`.replace(/[^A-Za-z0-9._-]/g, '_');
 }
 
+/** Where a remote is, as host/owner/name in lower case, from an https or ssh URL or user@host:path. '' for anything
+ *  else, such as a path on this machine. A host is what the URL says: an alias of the ssh configuration is another one. */
+export function placeOfUrl(url: string): string {
+  const short = /^(?:[^@:/]+@)?([^@:/]+):(?![:/])(.+)$/.exec(url);
+  const long = short || !/^(?:https|ssh):\/\//i.test(url) ? null : URL.parse(url);
+  const [host, where] = short ? [short[1]!, short[2]!] : [long?.host.replace(/:22$/, '') ?? '', long?.pathname ?? ''];
+  const name = where.replace(/^\/|\/$/g, '').replace(/\.git$/, '');
+  return host && name ? `${host}/${name}`.toLowerCase() : '';
+}
+
 /** Finds the repository of a folder, and points the kit at it. */
 export function useRepo(dir: string): void {
   kit.repo = kit.key = kit.data = '';

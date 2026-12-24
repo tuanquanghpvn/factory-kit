@@ -14,7 +14,7 @@ import { pictureKind, readPictures, type Picture } from '../lib/pictures.ts';
 import { principlesNote } from '../lib/principles.ts';
 import { git, gitOk, run, shieldPrograms, stopLimited } from '../lib/proc.ts';
 import { allUntried, readTried, TESTER_SKILL, testerRules, trialFeedback, trialLine, trialMarkdown, trialResult, triedUntilItEnded, type Trial, type Tried } from '../lib/tester.ts';
-import { fence } from '../lib/text.ts';
+import { cleanControls, fence } from '../lib/text.ts';
 import { launch, prompt, readCall, stopForUsageLimit } from './agent.ts';
 import { answersPath, contextFile } from './inputs.ts';
 import { resetWorktree } from './review.ts';
@@ -117,13 +117,20 @@ export async function tryApp(r: Run): Promise<string> {
   return result === 'fail' ? trialFeedback(trial, contextFile('tester.md')) : '';
 }
 
-/** Moves the pictures out of the worktree; how many. Only plain files: a link could lead anywhere. */
+/** Moves the pictures out of the worktree; how many. Only plain files: a link could lead anywhere. One that
+ *  cannot be read is left out: a picture never ends a run. */
 function keepScreenshots(from: string, to: string): number {
   const files = names(from).filter((n) => fs.lstatSync(path.join(from, n)).isFile());
   if (files.length) fs.mkdirSync(to, { recursive: true });
-  for (const n of files) fs.copyFileSync(path.join(from, n), path.join(to, n));
+  const kept = files.filter((n) => {
+    try { fs.copyFileSync(path.join(from, n), path.join(to, n)); return true; } catch {
+      remove(path.join(to, n));
+      log(`  the screenshot ${cleanControls(n)} cannot be read: left out`);
+      return false;
+    }
+  });
   remove(from);
-  return files.length;
+  return kept.length;
 }
 
 // ---- the app -----------------------------------------------------------------------------------
