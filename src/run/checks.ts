@@ -8,6 +8,7 @@ import { inKit } from '../lib/kit.ts';
 import { git, gitMust, gitOk } from '../lib/proc.ts';
 import { fence } from '../lib/text.ts';
 import { handBack } from './handback.ts';
+import { checkMerge } from './merge.ts';
 import { checkCommand, codeLimit, head, headOf, inRun, isLocked, lastLine, program, record, roundName, runGates, tail, textOf, uncommitted, type Checks, type Run } from './run.ts';
 import { testChangeOf } from './task.ts';
 
@@ -70,6 +71,8 @@ export const checkBuild = (r: Run): Promise<void> => checking(r, async (c) => {
   c.approved = [];
   c.note = '';
   c.proof = 'PROVE_TEST: status=SKIPPED reason=not-run';
+  await checkMerge(r, c);
+  if (!passes(c)) return;
   checkCommitted(r, c, 'Commit what belongs to the change and discard the rest:', 'No commits were made.');
   if (!passes(c)) return;
 

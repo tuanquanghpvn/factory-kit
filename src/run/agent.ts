@@ -22,6 +22,7 @@ import { handBack, handbackQuestion, saveParked, signature, startOver } from './
 import { missingIn, refusedAsMissing } from './missing.ts';
 import { contractNote, GATES, questionNote } from './rules.ts';
 import { sharedMark, sharedNote } from './shared.ts';
+import { dropRound, roundUndone } from './steward.ts';
 import { codeLimit, inRun, lastLine, outcome, record, removeWorktree, stopPoint, tail, textOf, type Run } from './run.ts';
 
 export type Role = 'implementer' | 'investigator' | 'fixer' | 'measurer' | 'verifier' | 'reviewer' | 'tester';
@@ -300,8 +301,11 @@ export function stopForUsageLimit(r: Run, ...files: string[]): void {
   }
   outcome(r, 'requeued', 'usage_limit', `Claude usage limit; back in the queue, resets around ${when}`);
   r.stage = 'requeued';
-  if (review) removeWorktree(r);
-  const back = review ? LABEL.changes : LABEL.ready;
+  if (r.steward) roundUndone(r, true);
+  // With the base merged in, the branch is ahead of the pull request: the next round starts from that.
+  if (r.steward || r.merge) dropRound(r);
+  else if (review) removeWorktree(r);
+  const back = r.steward ? LABEL.steward : review ? LABEL.changes : LABEL.ready;
   fs.writeFileSync(inRun(r, 'requeue.md'), `<!-- factory-requeue:v1 -->\n**Factory paused this issue: Claude Code reached its usage limit** (resets around ${when}). `
     + `Nothing is wrong with the issue: it is back in the queue as \`${back}\`, and the watch starts it again after the reset.${kept}\n\n${sharedMark(r)}${signature(r)}`);
   commentOn(r.issue, inRun(r, 'requeue.md'));

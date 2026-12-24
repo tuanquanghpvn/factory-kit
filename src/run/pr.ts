@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import { config } from '../lib/config.ts';
 import { readJson, remove } from '../lib/files.ts';
 import { replaceResult } from '../lib/goal.ts';
-import { gh, ghMust, setLabel, viewPr } from '../lib/github.ts';
+import { gh, ghMust, setLabel, unlabel, viewPr } from '../lib/github.ts';
 import { exit, log, say } from '../lib/io.ts';
 import { fcmd, inData, LABEL } from '../lib/kit.ts';
 import { notify } from '../lib/news.ts';
@@ -19,8 +19,10 @@ import type { Build } from './build.ts';
 import { recordApprovedChanges } from './checks.ts';
 import { passesFile } from './findings.ts';
 import { handBack } from './handback.ts';
+import { responseMark } from '../steward/people.ts';
 import { goalSection, measureLine, measuredHead, reviewedResult, roundLine } from './journal.ts';
 import { openPrs } from './plan.ts';
+import { notPushed, stewardReply, stillWanted } from './steward.ts';
 import { summaryRegion } from './summary.ts';
 import { answerCount, bugDir, headOf, inContext, inRun, outcome, record, removeWorktree, sha12, step, stopPoint, textOf, type HumanReview, type Run } from './run.ts';
 
@@ -31,7 +33,9 @@ const markVerified = (r: Run): boolean => gh(['pr', 'edit', r.pr, '--add-label',
  *  next run finishes. */
 async function toReview(r: Run): Promise<void> {
   await stopPoint(r);
-  if (!setLabel(r.issue, LABEL.progress, LABEL.review)) exit(1);
+  // After a round of the steward it waits for the same review as before: with the label put on again, what
+  // people wrote meanwhile would count as dealt with.
+  if (!(r.steward ? unlabel(r.issue, LABEL.progress) : setLabel(r.issue, LABEL.progress, LABEL.review))) exit(1);
   await stopPoint(r);
   r.stage = 'done';
 }
@@ -181,13 +185,16 @@ export async function updatePr(r: Run, b: Build): Promise<void> {
   await step(r, '10. update the pull request');
   asMeasured(r);
   const human = r.human!;
-  if (run('git', ['push', '-q', 'origin', `HEAD:refs/heads/${r.branch}`], { cwd: r.worktree }).code !== 0) {
+  if (r.steward) await stillWanted(r);
+  const push = run('git', ['push', '-q', 'origin', `HEAD:refs/heads/${r.branch}`], { cwd: r.worktree, ...(r.steward ? { stderr: 'keep' } : {}) });
+  if (push.code !== 0) {
     await stopPoint(r);
+    if (r.steward) notPushed(r, push.stderr);
     handBack(r, `Could not push to \`${r.branch}\`: it moved on origin while the factory worked (someone pushed to the PR). The PR is unchanged. To retry: \`${fcmd('release')} ${r.issue}\` (keeps the PR), then put \`${LABEL.changes}\` back.`, 'branch_moved');
   }
   await stopPoint(r);
   const reply = inRun(r, 'review-reply.md');
-  fs.writeFileSync(reply, scrubSecrets(reviewReply(r, human)));   // keeps its marker: never read back as review
+  fs.writeFileSync(reply, r.steward ? stewardReply(r) : scrubSecrets(reviewReply(r, human)));   // keeps its marker: never read back as review
   if (gh(['pr', 'comment', r.pr, '--body-file', reply]) === null) log('  (could not comment on the PR)');
   markVerified(r);
   updateDescription(r, b);
@@ -200,7 +207,7 @@ export async function updatePr(r: Run, b: Build): Promise<void> {
   if (config.REMOVE_WORKTREE_ON_SUCCESS) removeWorktree(r);
   log(`PR updated: ${r.pr}`);
   log(`issue #${r.issue} -> ${LABEL.review}. Your move: read the answers on the PR, then merge, comment again, or close.`);
-  notify('Factory: review addressed', `#${r.issue} ${r.title}`, { link: r.pr });
+  notify(r.steward ? 'Factory: a pull request was repaired' : 'Factory: review addressed', `#${r.issue} ${r.title}`, { link: r.pr });
   say(r.pr);
 }
 
@@ -209,17 +216,17 @@ function reviewReply(r: Run, human: HumanReview): string {
     const line = [...(body.split('\n')[0] ?? '')];
     return line.length > 120 ? `${line.slice(0, 117).join('')}...` : line.join('');
   };
-  const items = human.items.map((i) => `- **${i.id}** ${i.kind} by @${i.by}${i.where ? ` at \`${i.where}\`` : ''}: _${firstLine(i.body)}_\n  → ${human.answers.get(i.id) ?? 'no answer'}`);
+  const items = human.items.map((i) => `- **${i.id}** ${i.kind}${i.by && ` by @${i.by}`}${i.where ? ` at \`${i.where}\`` : ''}: _${firstLine(i.body)}_\n  → ${human.answers.get(i.id) ?? 'no answer'}`);
   const evidence = `${r.checks.gates}\n${r.checks.proof}\nFACTORY_VERIFY: verdict=accepted (fresh session, round ${r.round} of ${r.roundLimit})`;
   const reviewers = [testerSection(r), reviewersSection(r)].filter(Boolean).join('\n\n');
-  return `<!-- factory-review-response -->\n**Factory addressed your review.**\n\n${items.join('\n')}\n\n**Evidence** (runner, not agent):\n\n${fence(evidence, 'text')}\n\n`
+  return `${responseMark(human.gathered, headOf(r))}\n**Factory addressed your review.**\n\n${items.join('\n')}\n\n**Evidence** (runner, not agent):\n\n${fence(evidence, 'text')}\n\n`
     + `${roundLine(r)}- Whole PR: ${r.checks.diff}\n- This round: \`${sha12(human.head)}..${sha12(headOf(r))}\`\n- Run \`${r.id}\`\n\n`
     + `If this settles your review, approve or merge as usual. If not, comment again and put \`${LABEL.changes}\` back.\n${reviewers && `\n${reviewers}\n`}`;
 }
 
 /** The description describes the PR as it is now, not as it was first opened. */
 function updateDescription(r: Run, b: Build): void {
-  const { region } = summaryRegion(r, b, `Updated after review (run \`${r.id}\`): this part describes the whole PR as it is now.`);
+  const { region } = summaryRegion(r, b, `Updated after ${r.steward ? 'a round of the steward' : 'review'} (run \`${r.id}\`): this part describes the whole PR as it is now.`);
   const summed = replaceRegion(viewPr(r.pr, ['body'])?.body ?? '', scrubSecrets(region));
   const result = reviewedResult(r);
   const body = summed !== null && result ? replaceResult(summed, scrubSecrets(result)) : summed;

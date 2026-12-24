@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# weight: 120
+# weight: 145
 # shellcheck disable=SC2034,SC2154
 # shellcheck source=../lib.sh
 . "$(dirname "$0")/../lib.sh"
@@ -143,4 +143,21 @@ check "in run.json: what the agent said, and what was refused" '[ "$(jq -c "[.mi
 check "the desk and the numbers show it" 'desk | jq -e ".decisions[] | select(.missing != []) | .missing[0].what == \"aws logs tail\"" >/dev/null && [ "$("${B}factory-history" stats --json | jq -r ".missing[] | select(.key == \"permission: aws logs tail\") | .count")" = 1 ]'
 check "a copy without texts says only of what kind" '"${B}factory-history" share "$W/share" >/dev/null 2>&1; F="$(find "$W/share" -path "*me__alpha/runs.jsonl")"; [ -n "$F" ] && ! grep -q "aws logs" "$F" && grep -q "\"missing\":\[{\"kind\":\"permission\"" "$F"'
 
+echo "== desk: the steward"
+export -n FAKE_GH_ROOT; export HUB_OVERRIDE="$HERE_HUB"; world delta; unset HUB_OVERRIDE; export FAKE_GH_ROOT; at delta; run good 1; echo STEWARD=true >> "$ST/config.conf"; mkdir -p "$ST/steward"
+of_delta() { desk | jq -c "[(.decisions[] | select(.repo == \"me/delta\") | .kind, .question, .next), (.repos[] | select(.repo == \"me/delta\") | .repairs, .waiting)]"; }
+gh issue edit 1 --add-label factory:steward
+check "a pull request that is repaired next is no decision yet, and counts" '[ "$(of_delta)" = "[[1],1]" ]'
+gh issue edit 1 --remove-label factory:steward --add-label factory:in-progress
+check "nor while the round runs" '[ "$(of_delta)" = "[[],1]" ]'
+gh issue edit 1 --remove-label factory:in-progress
+ci "$(head_of factory/feat-1)" ext failure; echo STEWARD_ROUNDS=0 >> "$ST/config.conf"; steward
+check "one that it cannot keep ready says why" 'of_delta | grep -q "review.*Failed because of it: ext.*STEWARD_ROUNDS.*batch review 1 --repo me/delta"'
+ci "$(head_of factory/feat-1)" ext success; steward
+check "until it is ready again" '[ "$(of_delta | jq -r ".[1]")" = "" ]'
+sed -i.bak '/^STEWARD_ROUNDS=0/d' "$ST/config.conf"; ci "$(head_of factory/feat-1)" ext failure; steward; on_main x; rm -f "$FAKE_CLAUDE_DIR"/*.count; run conflict-ask 1
+check "a round that was handed back: what it says, and the way on" 'of_delta | grep -q "question.*steward could not finish its round.*factory release 1 --repo me/delta" && ! of_delta | grep -q "To go on"'
+"${B}factory-release" 1 --yes >/dev/null 2>&1
+check "which gives it back to the review" '[ "$(labels_of 1)" = factory:awaiting-review ]'
+sed -i.bak '/^STEWARD=true/d' "$ST/config.conf"
 finish

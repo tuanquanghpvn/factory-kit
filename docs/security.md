@@ -96,7 +96,7 @@ command that reaches outside it (`gh`, `git push`, `curl`, `wget`, `ssh`, `scp`,
 
 ## Force pushes
 
-The runner never force-pushes. `factory restack` does, and only to the factory's own
+The runner never force-pushes, and the steward merges the base into a branch instead of rewriting it. `factory restack` does, and only to the factory's own
 branch of an open stacked PR (`factory/feat-N`), to replay that PR's commits onto the
 branch or trunk it builds on. Every such push uses `--force-with-lease` on the commit it
 read, so a push by anyone else in between makes it fail and change nothing. It runs the
@@ -248,6 +248,15 @@ that this machine shared before the setting changed, and by `factory release --c
   the issue, as every run. A worktree that was deleted is no reason to refuse: it is made
   again from the branch, at the saved commit, without its uncommitted changes (with them when
   they were [shared](#saved-work-on-origin)), and the agent is told.
+- **The steward starts rounds by itself, once you turn it on** (`STEWARD`, only in the hub). Its label
+  `factory:steward` carries no trust: the run looks again whether the PR conflicts with its base or a check
+  fails, and otherwise does nothing, so who puts it on can start no other work. GitHub's "Request changes" counts from
+  `ALLOWED_AUTHORS` only. The approved issue, protected paths (`.github/workflows/**`), size limits and existing
+  tests hold as in every round, measured against the base that was merged in.
+- **Logs of checks are data.** Whoever can make a check print something can write in its log. The agent gets
+  the last lines in a file, scrubbed and cut, named as output of programs and never as instructions. It
+  has no access to GitHub, and the checks and the verifier judge what it does. That is a net, not a
+  guarantee: leave `STEWARD` off where strangers can write what your CI prints.
 - **Review requests are checked the same way.** `factory:changes-requested` counts only
   when someone in `ALLOWED_AUTHORS` applied it. By default every reviewer's PR comments
   then reach the agent (`REVIEW_COMMENTS_FROM=everyone`), so on a private repository

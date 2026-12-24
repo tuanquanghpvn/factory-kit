@@ -242,4 +242,12 @@ echo "== SAVED_WORK=local"
 setup; run ask; GIT_TRACE="$W/trace" factory-release 1 --yes > "$W/rel.log" 2>&1; RC=$?
 check "release does not ask origin for saved work, and says nothing of it" '[ "$RC" -eq 0 ] && [ -s "$W/trace" ] && ! grep -q "refs/factory" "$W/trace" && ! comments_of 1 | grep -q "factory-saved"'
 
+echo "== with the steward"
+sw SAVED_WORK=remote; on_main theirs; steward; run conflict-ask
+check "its round shares nothing: the pull request has the work" '[ "$RC" -eq 6 ] && [ "$(labels_of 1)" = factory:needs-info ] && [ -z "$(git ls-remote origin "refs/factory/*")" ] && [ ! -e "$ST/parked/1" ] && ! comments_of 1 | grep -q "factory-saved"'
+two STEWARD=true; run ask-dirty; S1="$(tip feat-1)"; say_on 1 "Round half up."; ready_again 1
+at B; run good; next_second; rm -f "$FAKE_CLAUDE_DIR"/*.count; H1="$(head_of factory/feat-1)"; on_main theirs; BASE="$M"; steward; run good
+check "a round on B merges the base into what A began" '[ -n "$S1" ] && [ "$RC" -eq 0 ] && [ "$(jq -r .steward.kind "$(last_run_dir)/run.json")" = conflict ] && [ "$(head_of factory/feat-1)" != "$H1" ] && git -C "$ORIGIN" merge-base --is-ancestor "$BASE" factory/feat-1 && [ -z "$(tip feat-1)" ]'
+at A; run good
+check "A still sees its work in the pull request, and forgets its copy" '[ ! -e "$ST/parked/1" ] && [ ! -e "$WTD/feat-1" ] && [ "$(labels_of 1)" = "factory:awaiting-review" ]'
 finish

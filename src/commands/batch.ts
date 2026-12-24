@@ -77,6 +77,7 @@ import { config, loadConfig } from '../lib/config.ts';
 import { isFile, names, readJson, readText } from '../lib/files.ts';
 import { gh, hasLabel, me, prOfBranch, resolveIssueNumber, setLabel, viewIssue } from '../lib/github.ts';
 import { die, numberOf, out, say, usage } from '../lib/io.ts';
+import { branchOf, KINDS } from '../lib/kinds.ts';
 import { ensureDataDirs, enterRepo, fcmd, inData, kit, LABEL, requireSetup } from '../lib/kit.ts';
 import { questions, questionsText, questionWatch, type Question } from '../lib/parked.ts';
 import { leaveClaudeSession, requireCommands, sleep } from '../lib/proc.ts';
@@ -207,7 +208,7 @@ function reviewWords(args: string[], folder: string): string {
 }
 /** Before the label: whatever sees that finds the words. */
 function commentOnPr(issue: number, words: string): void {
-  const pr = [config.FEATURE_BRANCH_PREFIX, config.BUG_BRANCH_PREFIX].map((p) => prOfBranch(`${p}${issue}`, ['state'])).find((p) => p?.state === 'OPEN');
+  const pr = KINDS.map((kind) => prOfBranch(branchOf(kind, issue), ['state'])).find((p) => p?.state === 'OPEN');
   if (!pr) die(`#${issue} has no open pull request of the factory, or GitHub could not say: nothing was changed`);
   if (gh(['pr', 'comment', String(pr.number), '--body-file', bodyFile(words)]) === null) die(`could not post your words on PR #${pr.number}; no label was changed`);
   say(`PR #${pr.number}: your words are on it`);

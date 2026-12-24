@@ -18,6 +18,7 @@ import { answersPath, contextFile, giveAnswers, giveGuidance } from './inputs.ts
 import { measureLine } from './journal.ts';
 import { passTitle, reviewersDue, reviewPass, verify } from './review.ts';
 import { FINAL_IMPLEMENT } from './rules.ts';
+import { stewardNote } from './steward.ts';
 import { testerDue, tryApp } from './tester.ts';
 import { answerCount, bugDir, inContext, inRun, inWorktree, isResumedBuild, lastLine, parkedDir, record, sha12, step, uncommitted, type HumanReview, type Run } from './run.ts';
 
@@ -127,14 +128,17 @@ function planAnswers(r: Run, human: HumanReview): Build {
     : goal ? `the goal \`${contextFile('goal.md')}\` (every attempt is in the PR description: \`${contextFile('journal.md')}\`); what measures it (${locked || 'no file was named'}) stays locked, and the runner measures again before it pushes`
     : `the spec \`${r.task.spec}\` and the plan \`${r.task.plan}\``;
   if (answerCount(r)) whatFor += `; and ${answersInput(r, answersPath(r))}`;
-  r.notes.testRule += ` Test files this PR added (absent at \`${sha12(r.baseSha)}\`) may be changed where the review asks.`;
-  r.notes.review = `**This change addresses the human's review of the draft PR.** Their comments are in \`${review}\`, and the author's one-line response to each in \`${contextFile('review-responses.md')}\` (the only part of the author's account you get, so you can judge what was declined). `
+  const points = r.steward ? 'what keeps the PR from being ready,' : 'the review comments';
+  r.notes.testRule += ` Test files this PR added (absent at \`${sha12(r.baseSha)}\`) may be changed where the ${r.steward ? 'points below ask' : 'review asks'}.`;
+  r.notes.review = r.steward ? `${stewardNote(r)} What was found is in \`${review}\`, and the author's one-line response to each item in \`${contextFile('review-responses.md')}\`. Nothing may change beyond that. `
+    + `Review the whole PR (\`git diff ${r.implBase}..HEAD\`), not only this round (\`git diff ${human.head}..HEAD\`).`
+    : `**This change addresses the human's review of the draft PR.** Their comments are in \`${review}\`, and the author's one-line response to each in \`${contextFile('review-responses.md')}\` (the only part of the author's account you get, so you can judge what was declined). `
     + 'Also check: every item marked fixed is actually fixed, correctly, with a test where behavior changed; every item declined has a sound technical reason, and a weak reason for not doing what the human asked is `[important]`; nothing changed beyond what the comments ask. '
     + `Review the whole PR (\`git diff ${r.implBase}..HEAD\`), not only this round (\`git diff ${human.head}..HEAD\`).`;
   return {
-    role: bug ? 'fixer' : 'implementer', firstPrompt: 'address-review.md', verifyPrompt: bug ? 'verify-bug.md' : goal ? 'verify-goal.md' : 'verify-feature.md', notes: '', verdict: '', method: '',
-    inputs: `the review comments \`${review}\` (answer each as R<n>), and ${whatFor}`,
-    reviewerInputs: `the review comments \`${review}\`, and ${whatFor}`,   // not theirs to answer
+    role: bug ? 'fixer' : 'implementer', firstPrompt: r.steward ? 'keep-ready.md' : 'address-review.md', verifyPrompt: bug ? 'verify-bug.md' : goal ? 'verify-goal.md' : 'verify-feature.md', notes: '', verdict: '', method: '',
+    inputs: `${points} \`${review}\` (answer each as R<n>), and ${whatFor}`,
+    reviewerInputs: `${points} \`${review}\`, and ${whatFor}`,   // not theirs to answer
     values: { ...(bug ? bugValues(r) : goal ? goalValues(r) : featureValues(r)), WHAT_FOR: whatFor, REVIEW_PATH: review, PR_URL: r.pr, REVIEW_HEAD: human.head },
   };
 }

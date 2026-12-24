@@ -2,14 +2,14 @@
 import fs from 'node:fs';
 import { config } from '../lib/config.ts';
 import { onEnd, readJson, readJsonLines, readText, remove, utc } from '../lib/files.ts';
-import { hasLabel, issueNumbers, viewIssue } from '../lib/github.ts';
+import { hasLabel, viewIssue } from '../lib/github.ts';
 import { exit, say } from '../lib/io.ts';
 import { inData, inKit, LABEL } from '../lib/kit.ts';
 import { claimFolder } from '../lib/loop.ts';
 import { notify } from '../lib/news.ts';
 import { decisionsWaiting } from '../lib/parked.ts';
 import { sleep, start, which } from '../lib/proc.ts';
-import { runnableReadyIssues } from '../lib/queue.ts';
+import { reviewRounds, runnableReadyIssues, wantsRound } from '../lib/queue.ts';
 import { continuable, hasSavedWork } from '../lib/saved.ts';
 import { cleanUpWhenStopped } from '../lib/stop.ts';
 import { close, closeWhenEmpty, halt, haltUnlessAnswered, haltUnlessAnswerQueued, putBack, queued, queueFirst, queueLast, take, takeNext } from './queue.ts';
@@ -70,7 +70,7 @@ function finish(b: Batch): void {
   fs.writeFileSync(fileOf(b, 'state'), 'done\n');
   remove(workerFolder());
   const results = readJsonLines<Finished>(fileOf(b, 'results.jsonl'));
-  const good = results.filter((r) => ['pr_opened', 'pr_updated', 'root_cause_posted', 'measurement_posted'].includes(r.outcome)).length;
+  const good = results.filter((r) => ['pr_opened', 'pr_updated', 'called_off', 'root_cause_posted', 'measurement_posted'].includes(r.outcome)).length;
   wlog(`batch done: ${results.length} issue(s), ${good} PR(s), root cause(s) or measurement(s)`);
   notify('Factory batch done', `${results.length} issue(s): ${good} PR(s), root cause(s) or measurement(s) ready for you`, { quiet: true });
 }
@@ -115,7 +115,7 @@ function popQueue(w: Worker): number | null {
 }
 /** Puts review changes and ISSUES in the queue, except what was tried in this batch or runs. */
 function queueUntried(w: Worker, put: (b: Batch, issues: number[]) => void, issues: readonly number[]): void {
-  const list = [...issueNumbers(LABEL.changes), ...issues].filter((n) => !w.tried.has(n) && !isRunning(w, n));
+  const list = [...reviewRounds(), ...issues].filter((n) => !w.tried.has(n) && !isRunning(w, n));
   if (list.length) put(w.batch, list);
 }
 const queueWhatCanRun = (w: Worker): void => queueUntried(w, queueLast, runnableReadyIssues());
@@ -123,13 +123,13 @@ const queueWhatCanRun = (w: Worker): void => queueUntried(w, queueLast, runnable
 /** It goes on with work in flight, so MAX_REVIEW does not hold it. */
 function finishesWork(n: number): boolean {
   const issue = viewIssue(n, ['labels']);
-  return !!issue && (hasLabel(issue, LABEL.changes) || (hasLabel(issue, LABEL.ready) && hasSavedWork(n)));
+  return !!issue && (wantsRound(issue) || (hasLabel(issue, LABEL.ready) && hasSavedWork(n)));
 }
 /** The first queued issue that finishes work in flight, out of the queue. */
 function takeFinishing(w: Worker): number | null {
   const waiting = queued(w.batch);
   if (waiting.length < 2) return null;   // only the one that is held
-  const finishing = [...issueNumbers(LABEL.changes), ...continuable()];
+  const finishing = [...reviewRounds(), ...continuable()];
   const n = waiting.find((q) => finishing.includes(q) && !isRunning(w, q));
   return n === undefined ? null : take(w.batch, n);
 }
@@ -174,5 +174,5 @@ function resultOf(b: Batch, n: number, code: number): { result: Finished; again:
     reason_category: r.reason_category || `exit_${code}`, pr_url: r.pr_url ?? null, duration_s: r.duration_s ?? null,
     cost_usd: r.claude?.cost_usd ?? null, exit_code: code,
   };
-  return { result, again: r.back_to_human === true || ['root_cause_posted', 'measurement_posted', 'pr_opened', 'pr_updated', 'waiting'].includes(result.outcome) };
+  return { result, again: r.back_to_human === true || ['root_cause_posted', 'measurement_posted', 'pr_opened', 'pr_updated', 'called_off', 'waiting'].includes(result.outcome) };
 }

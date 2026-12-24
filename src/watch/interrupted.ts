@@ -16,6 +16,8 @@ import { claimIssueLock, savedStateOf } from '../lib/parked.ts';
 import { git } from '../lib/proc.ts';
 import type { RunJson } from '../lib/run-json.ts';
 import { linesOf } from '../lib/text.ts';
+import { HANDBACK_MARK } from '../steward/memory.ts';
+import { dropKilledRound, sayStopped } from '../run/steward.ts';
 import { claimSubject } from '../run/worktree.ts';
 
 /** A run that was killed: its issue, its record and the file of that. */
@@ -47,7 +49,7 @@ function lookAfter(k: Killed): boolean {
   if (hasLabel(issue, LABEL.progress)) {
     const event = lastLabelEvent(n, LABEL.progress);
     if (event === undefined) return false;
-    if (event !== null && event === a.claim) return handBack(k, issue, LABEL.progress);
+    if (event !== null && event === a.claim) return handBack(k, issue, hasLabel(issue, LABEL.review) ? [LABEL.progress, LABEL.review] : LABEL.progress);   // both: a round of the steward
     tellOnly(k, issue);
     return true;
   }
@@ -77,16 +79,22 @@ function removeUnclaimed({ n, a }: Killed, branch: string): void {
 
 type Told = { title: string; url: string };
 /** The label first, as in run/handback.ts. False when GitHub did not take it. */
-function handBack(k: Killed, issue: Told, from: string): boolean {
+function handBack(k: Killed, issue: Told, from: string | string[]): boolean {
   const { n, a } = k;
   const how = howToGoOn(k);
   if (!still(k) || !setLabel(n, from, LABEL.needsInfo)) return false;
   const reason = 'The run was killed while it worked, for example because the machine or its container restarted. It could not save where it stopped.';
+  const run = readJson<RunJson>(path.join(a.run_dir ?? '', 'run.json'));
+  if (run?.steward && run.branch) {
+    const head = git(['rev-parse', `refs/remotes/origin/${run.branch}`], kit.repo);
+    if (head && run.pr_url) sayStopped(run.pr_url, n, run.steward.round, head);
+    dropKilledRound(run.branch, a.run_dir);
+  }
   const saved = savedStateOf(n);
   // Who has seen the question before this run must hear of it.
   if (saved) writeAtomic(path.join(path.dirname(saved), 'refused'), `${a.run_id}\n${reason}\n`);
   const comment = path.join(tempDir('factory-killed'), 'comment.md');
-  fs.writeFileSync(comment, `${PARK_MARK}\n**Factory handed this issue back to you.** ${reason}\n\n${how}\n\n<sub>run ${a.run_id}</sub>\n`);
+  fs.writeFileSync(comment, `${PARK_MARK}\n${run?.steward ? `${HANDBACK_MARK}\n` : ''}**Factory handed this issue back to you.** ${reason}\n\n${how}\n\n<sub>run ${a.run_id}</sub>\n`);
   commentOn(n, comment);
   recordEnd(a, 'parked', reason);
   log(`#${n}: its run ${a.run_id} was killed: handed back`);
@@ -96,6 +104,10 @@ function handBack(k: Killed, issue: Told, from: string): boolean {
 function howToGoOn({ n, a }: Killed): string {
   const again = `\`${fcmd('release')} ${n} --to ready\``;
   const run = readJson<RunJson>(path.join(a.run_dir ?? '', 'run.json'));
+  if (run?.steward) {
+    return `It was a round of the steward, and its pull request is as it was. What it had done is in \`${a.run_dir}\` (\`work.patch\`). `
+      + `Put \`${LABEL.review}\` back on this issue; \`${fcmd('steward')} ${n}\` then tries again.`;
+  }
   if (run?.phases?.at(-1) === 'review' || (run?.branch && prOfBranch(run.branch, ['state'])?.state === 'OPEN')) {
     return `Its pull request is as it was. \`${fcmd('release')} ${n}\` removes the unfinished worktree and keeps the pull request. Then set \`${LABEL.changes}\` on this issue again to have your review comments worked on.`;
   }

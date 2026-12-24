@@ -79,6 +79,8 @@ remove_label() { # issue label : an event only when it was there
          else . end)'
 }
 
+# shellcheck disable=SC2016
+REST='def person: {login, type: (if .login | endswith("[bot]") then "Bot" else "User" end)}; '
 case "$1 ${2:-}" in
   "auth status") exit 0 ;;
   "api user") jq -n --arg a "$ACTOR" '{login: $a}' ;;
@@ -98,15 +100,28 @@ case "$1 ${2:-}" in
     jq --argjson n "$n" 'map(select(.number == $n))[0] | {data:{repository:{issue:{title, body, lastEditedAt: .edited_at,
        editor: (.editor | if . then {login: .} else null end)}}}}' "$I" ;;
   "api repos/"*)
-    case "$2" in
+    R="${2%%\?*}"   # without its query
+    case "$R" in
       */git/commits/*)   # as origin has it
-        git -C "$(git remote get-url origin)" log -1 --format='%H %T %P' "${2##*/}" -- 2>/dev/null \
+        git -C "$(git remote get-url origin)" log -1 --format='%H %T %P' "${R##*/}" -- 2>/dev/null \
           | jq -R 'split(" ") | {sha: .[0], tree: {sha: .[1]}, parents: (.[2:] | map(select(. != "") | {sha: .}))}' ;;
+      */issues/*/comments)   # of a pull request, in the form of the REST API
+        n="$(printf '%s' "$R" | sed -E 's|.*/issues/([0-9]+)/comments$|\1|')"
+        jq --argjson n "$n" "$REST"'map(select(.number == $n))[0].comments // [] | map({user: (.author | person), body, created_at: .createdAt})' "$S/prs.json" ;;
+      */commits/*/check-runs|*/commits/*/status)   # checks.json, statuses.json: {SHA: [...]}
+        sha="$(printf '%s' "$R" | sed -E 's|.*/commits/([^/]+)/.*|\1|')"; f=checks.json; [ "${R##*/}" != status ] || f=statuses.json
+        if [ -e "$S/$f" ]; then jq --arg s "$sha" '.[$s] // []' "$S/$f"; else echo '[]'; fi ;;
+      */activity) cat "$S/activity.json" 2>/dev/null || echo '[]' ;;   # the pushes to a branch, the last one first
+      */actions/runs/*) cat "$S/attempt-${R##*/}" 2>/dev/null || echo 1 ;;
       */pulls/*/comments)   # inline review comments
-        n="$(printf '%s' "$2" | sed -E 's|.*/pulls/([0-9]+)/comments$|\1|')"
+        n="$(printf '%s' "$R" | sed -E 's|.*/pulls/([0-9]+)/comments$|\1|')"
         jq --argjson n "$n" 'map(select(.number == $n))[0].review_comments // []' "$S/prs.json" ;;
-      */pulls/*/reviews)    # POST a review (the factory's code review)
-        n="$(printf '%s' "$2" | sed -E 's|.*/pulls/([0-9]+)/reviews$|\1|')"; f="$(opt input "$@")"
+      */pulls/*/reviews)    # POST a review (the factory's code review), or read them
+        n="$(printf '%s' "$R" | sed -E 's|.*/pulls/([0-9]+)/reviews$|\1|')"; f="$(opt input "$@" || true)"
+        if [ -z "$f" ]; then
+          jq --argjson n "$n" "$REST"'map(select(.number == $n))[0].reviews // [] | to_entries | map({id: (.key + 1), user: (.value.author | person), state: .value.state, body: .value.body, submitted_at: .value.submittedAt})' "$S/prs.json"
+          exit 0
+        fi
         if [ -n "${FAKE_GH_REVIEW_422:-}" ] && [ "$(jq '.comments | length' "$f")" -gt 0 ]; then
           echo 'gh: Unprocessable Entity (HTTP 422): pull_request_review_thread.line must be part of the diff' >&2; exit 1
         fi
@@ -125,7 +140,7 @@ case "$1 ${2:-}" in
     jq -n '[ "factory:ready-to-implement","factory:in-progress","factory:awaiting-review","factory:needs-info",
              "factory:verified","factory:rejected","factory:fix-review","factory:changes-requested","factory:feature","factory:bug","factory:goal",
              "factory:review-requested" ] + $made | map({name: .})' --argjson made "$(sed -n 's/^label //p' "$S/labels.log" 2>/dev/null | jq -R . | jq -s 'map(select(. == "factory:proposed")) | unique')" ;;
-  "label create") echo "label $3" >> "$S/labels.log" ;;
+  "label create") echo "label $3" >> "$S/labels.log"; rm -f "$S/missing-label" ;;
   "issue list")
     [ "${FAKE_GH_NO_ISSUES:-}" != list ] && [ ! -e "$S/down" ] || { echo "gh: HTTP 502" >&2; exit 1; }
     label="$(opt label "$@" || true)"; st="$(opt state "$@" || echo open)"
@@ -137,6 +152,8 @@ case "$1 ${2:-}" in
        | {number, title, body, author, labels, state, url, comments: ((.comments // []) | to_entries
           | map((.value | del(.editor)) + {id: "IC_\($n)_\(.key)", includesCreatedEdit: (.value | has("editor"))}))}' "$I" ;;
   "issue edit")
+    # missing-label: a label that the repository does not have yet.
+    if [ -e "$S/missing-label" ] && opts add-label "$@" | grep -qxF "$(cat "$S/missing-label")"; then echo "'$(cat "$S/missing-label")' not found" >&2; exit 1; fi
     n="$3"; shift 3
     while [ $# -gt 0 ]; do
       case "$1" in
@@ -190,7 +207,15 @@ case "$1 ${2:-}" in
   "pr view")
     P="$S/prs.json"; [ -f "$P" ] || echo '[]' > "$P"
     n="$(printf '%s' "$3" | sed -E 's|.*/pull/([0-9]+)$|\1|')"
-    jq -e --argjson n "$n" 'map(select(.number == $n))[0] // error("no such pr")' "$P" ;;
+    h="$(jq -r --argjson n "$n" 'map(select(.number == $n))[0].headRefName // ""' "$P")"
+    sha="$(git ls-remote origin "refs/heads/${h:-none}" 2>/dev/null | cut -f1 || true)"
+    jq -e --argjson n "$n" --arg sha "$sha" 'map(select(.number == $n))[0] // error("no such pr") | .headRefOid //= $sha' "$P" ;;
+  "run rerun")   # rerun-ID: what the failed jobs of that run give this time; without it nothing comes
+    echo 2 > "$S/attempt-$3"
+    [ -e "$S/rerun-$3" ] || exit 0
+    jq --arg run "/runs/$3/" --arg c "$(cat "$S/rerun-$3")" 'map_values(map(if (.details_url | contains($run)) and .conclusion == "failure"
+      then .id += 1000 | .conclusion = $c else . end))' "$S/checks.json" > "$S/c.tmp" && mv "$S/c.tmp" "$S/checks.json" ;;
+  "run view") cat "$S/log-$(opt job "$@")" 2>/dev/null || { echo "log not found" >&2; exit 1; } ;;
   "pr edit")
     mkdir -p "$S/prs"; echo "pr edit $*" >> "$S/prs/edits.log"
     nb="$(opt base "$@" || true)"; P="$S/prs.json"
@@ -221,12 +246,12 @@ case "$1 ${2:-}" in
       'map(if .number == $n then .comments += [{author: {login: $a}, body: $b, createdAt: $t}] else . end)' "$P" > "$P.tmp" && mv "$P.tmp" "$P" ;;
   "pr list")
     P="$S/prs.json"; [ -f "$P" ] || echo '[]' > "$P"
-    sha=""; [ -z "$(opt head "$@" || true)" ] || sha="$(git ls-remote origin "refs/heads/$(opt head "$@")" 2>/dev/null | cut -f1 || true)"
+    heads='{}'; case "$(opt json "$@" || true)" in *headRefOid*) heads="$({ git ls-remote origin 'refs/heads/*' 2>/dev/null || true; } | jq -R 'split("\t") | {(.[1] | ltrimstr("refs/heads/")): .[0]}' | jq -s 'add // {}')" ;; esac
     st="$(opt state "$@" || echo open)"; q="$(opt search "$@" || true)"; hd="$(opt head "$@" || true)"; lb="$(opt label "$@" || true)"
-    jq --arg st "$st" --arg q "$q" --arg hd "$hd" --arg lb "$lb" --arg sha "$sha" '[.[] | select(($st == "all") or (.state | ascii_downcase) == $st)
+    jq --arg st "$st" --arg q "$q" --arg hd "$hd" --arg lb "$lb" --argjson heads "$heads" '[.[] | select(($st == "all") or (.state | ascii_downcase) == $st)
        | select($hd == "" or .headRefName == $hd)
        | select($lb == "" or ([(.labels // [])[].name] | index($lb) != null))
        | select($q == "" or ($q | startswith("Revert") | not) or (.title | startswith("Revert")))
-       | . + {body: (.body // ""), isCrossRepository: (.isCrossRepository // false), headRefOid: (.headRefOid // $sha)}]' "$P" ;;
+       | . + {body: (.body // ""), isCrossRepository: (.isCrossRepository // false), headRefOid: (.headRefOid // $heads[.headRefName // ""] // "")}]' "$P" ;;
   *) echo "fake gh: unsupported: $*" >&2; exit 1 ;;
 esac
