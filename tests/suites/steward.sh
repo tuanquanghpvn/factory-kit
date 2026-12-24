@@ -74,6 +74,9 @@ check "a later review round measures it the same way" '[ "$RC" -eq 0 ] && ! rj .
 echo "== steward: a conflict that needs the human"
 sw; on_main theirs; steward; run conflict-ask
 check "it asks, and the pull request is as it was" '[ "$RC" -eq 6 ] && [ "$(labels_of 1)" = factory:needs-info ] && [ "$(head_of factory/feat-1)" = "$H" ] && grep -q "could not finish its round" "$FAKE_GH_DIR/comments/1.md" && [ ! -d "$(rj .worktree)" ] && [ "$(git rev-parse factory/feat-1)" = "$H" ]'
+gh issue edit 1 --remove-label factory:needs-info --add-label "$AR"; mv "$ST/steward/100.json" "$W/memory"; steward
+check "another machine sees on the pull request that this commit had its round, and which one" 'grep -q "had its round" <<<"$OUT" && [ "$(labels_of 1)" = "$AR" ] && pr_says | grep -q "factory-steward:v1 round=1 from=$H" && steward --dry-run 100 && grep -q "round 2 of 3" <<<"$OUT"'
+gh issue edit 1 --remove-label "$AR" --add-label factory:needs-info; mv "$W/memory" "$ST/steward/100.json"
 next_second; add_review me comment "Keep both."; gh issue edit 1 --remove-label factory:needs-info --add-label factory:changes-requested; run good
 check "with the answer a review round resolves it" '[ "$RC" -eq 0 ] && git fetch -q origin && git merge-base --is-ancestor "$M" "$(head_of factory/feat-1)" && grep -q "Keep both" "$(last_run_dir)/review.md" && grep -q "The factory stopped at this conflict before" "$(last_run_dir)/review.md" && [ "$(labels_of 1)" = "$AR" ]'
 sw; echo 'PROTECTED_GLOBS="src/math.js"' >> "$ST/config.conf"; on_main x; steward; run good

@@ -279,7 +279,7 @@ export function stopForUsageLimit(r: Run, ...files: string[]): void {
   }
   outcome(r, 'requeued', 'usage_limit', `Claude usage limit; back in the queue, resets around ${when}`);
   r.stage = 'requeued';
-  if (r.steward) roundUndone(r);
+  if (r.steward) roundUndone(r, true);
   // With the base merged in, the branch is ahead of the pull request: the next round starts from that.
   if (r.steward || r.merge) dropRound(r);
   else if (review) removeWorktree(r);

@@ -17,6 +17,7 @@ import type { Build } from './build.ts';
 import { recordApprovedChanges } from './checks.ts';
 import { passesFile } from './findings.ts';
 import { handBack } from './handback.ts';
+import { responseMark } from '../steward/people.ts';
 import { openPrs } from './plan.ts';
 import { notPushed, stewardReply, stillWanted } from './steward.ts';
 import { summaryRegion } from './summary.ts';
@@ -202,7 +203,7 @@ function reviewReply(r: Run, human: HumanReview): string {
   const items = human.items.map((i) => `- **${i.id}** ${i.kind}${i.by && ` by @${i.by}`}${i.where ? ` at \`${i.where}\`` : ''}: _${firstLine(i.body)}_\n  → ${human.answers.get(i.id) ?? 'no answer'}`);
   const evidence = `${r.checks.gates}\n${r.checks.proof}\nFACTORY_VERIFY: verdict=accepted (fresh session, round ${r.round} of ${r.roundLimit})`;
   const reviewers = [testerSection(r), reviewersSection(r)].filter(Boolean).join('\n\n');
-  return `<!-- factory-review-response -->\n**Factory addressed your review.**\n\n${items.join('\n')}\n\n**Evidence** (runner, not agent):\n\n${fence(evidence, 'text')}\n\n`
+  return `${responseMark(human.gathered, headOf(r))}\n**Factory addressed your review.**\n\n${items.join('\n')}\n\n**Evidence** (runner, not agent):\n\n${fence(evidence, 'text')}\n\n`
     + `- Whole PR: ${r.checks.diff}\n- This round: \`${sha12(human.head)}..${sha12(headOf(r))}\`\n- Run \`${r.id}\`\n\n`
     + `If this settles your review, approve or merge as usual. If not, comment again and put \`${LABEL.changes}\` back.\n${reviewers && `\n${reviewers}\n`}`;
 }

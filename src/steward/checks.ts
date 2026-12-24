@@ -1,6 +1,6 @@
 // The checks of a commit on GitHub, and whether a red one is this change's fault.
 import { gh, pages } from '../lib/github.ts';
-import { cleanControls, linesOf, sanitizeAgentText } from '../lib/text.ts';
+import { cleanControls, linesOf, sanitizeAgentText, scrubSecrets } from '../lib/text.ts';
 import type { Rerun } from './memory.ts';
 
 export interface Check {
@@ -77,10 +77,12 @@ const LOG_CHARS = 12_000;
 /** The name of a check as our texts show it: a workflow file decides it. */
 export const checkName = (name: string): string => cleanControls(name).replace(/[\s`<>]+/g, ' ').trim().slice(0, 100) || 'unnamed';
 
-/** The end of a log: without colors, times, secrets and lines that look like the runner's, and cut. */
+/** The end of a log: without colors, times, secrets and lines that look like the runner's, and cut. Secrets go
+ *  first: a part of one, or a key without its first line, is not known as one. */
 export function cutLog(text: string): string {
-  const lines = linesOf(cleanControls(text.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\x1b\][^\x07\n]*\x07/g, '')))
-    .map((l) => l.replace(/^[^\t]*\t[^\t]*\t/, '').replace(/^\uFEFF?[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z ?/, '')).map((l) => (l.length > 500 ? `${l.slice(0, 500)}...` : l));
+  const plain = linesOf(cleanControls(text.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\x1b\][^\x07\n]*\x07/g, '')))
+    .map((l) => l.replace(/^[^\t]*\t[^\t]*\t/, '').replace(/^\uFEFF?[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z ?/, '')).join('\n');
+  const lines = linesOf(scrubSecrets(plain)).map((l) => (l.length > 500 ? `${l.slice(0, 500)}...` : l));
   const kept: string[] = [];
   let size = 0;
   for (const l of lines.slice(-LOG_LINES).reverse()) {

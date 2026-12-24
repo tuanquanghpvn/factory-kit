@@ -16,7 +16,7 @@ import { claimIssueLock, savedStateOf } from '../lib/parked.ts';
 import { git } from '../lib/proc.ts';
 import type { RunJson } from '../lib/run-json.ts';
 import { linesOf } from '../lib/text.ts';
-import { dropKilledRound } from '../run/steward.ts';
+import { dropKilledRound, sayStopped } from '../run/steward.ts';
 import { claimSubject } from '../run/worktree.ts';
 
 /** A run that was killed: its issue, its record and the file of that. */
@@ -84,7 +84,11 @@ function handBack(k: Killed, issue: Told, from: string | string[]): boolean {
   if (!still(k) || !setLabel(n, from, LABEL.needsInfo)) return false;
   const reason = 'The run was killed while it worked, for example because the machine or its container restarted. It could not save where it stopped.';
   const run = readJson<RunJson>(path.join(a.run_dir ?? '', 'run.json'));
-  if (run?.steward && run.branch) dropKilledRound(run.branch, a.run_dir);
+  if (run?.steward && run.branch) {
+    const head = git(['rev-parse', `refs/remotes/origin/${run.branch}`], kit.repo);
+    if (head && run.pr_url) sayStopped(run.pr_url, n, run.steward.round, head);
+    dropKilledRound(run.branch, a.run_dir);
+  }
   const saved = savedStateOf(n);
   // Who has seen the question before this run must hear of it.
   if (saved) writeAtomic(path.join(path.dirname(saved), 'refused'), `${a.run_id}\n${reason}\n`);

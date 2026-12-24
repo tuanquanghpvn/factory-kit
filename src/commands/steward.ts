@@ -11,7 +11,8 @@
 //     next factory run (the loop starts it) does the work and pushes, never with force;
 //   - a check fails that also fails on the base branch, or that passes when it runs once
 //     more: a comment says so, and it is kept in steward/evidence.jsonl. Nothing is fixed;
-//   - a person is reviewing it (a review or comment since the last push): it waits.
+//   - a person is reviewing it (a review or comment since the last push), has approved it, or it is
+//     set to merge by itself: it waits.
 // With a number it also tries a commit again that had its round.
 //
 //   factory steward --evidence SINCE      what it kept since that time, for the routine broken-tests
@@ -92,13 +93,13 @@ function tend(pr: Watched, job: Job): string {
   const need = needs(l);
   if (!need) return l.ci!.waiting ? 'its checks still run' : l.ci!.again.length ? rerun(pr, l, job) : l.ci!.onBase.length ? 'only checks fail that fail on the base branch too' : 'ready';
   const what = need === 'conflict' ? `it conflicts with ${pr.base}` : `failed because of it: ${l.ci!.ours.map((c) => checkName(c.name)).join(', ')}`;
-  if (l.reviewing) return `${what}, but @${l.reviewing} is reviewing it: waits (request changes on it to go on)`;
+  if (l.held) return `${what}, but ${l.held}: waits (request changes on it to go on)`;
   if (atLimit(l)) {
     tellOnce({ ...pr, head: l.head }, `limit:${config.STEWARD_ROUNDS}`, `**This pull request needs you.** ${what[0]!.toUpperCase()}${what.slice(1)}, and the factory's steward has had its ${l.rounds} round(s) on it (\`STEWARD_ROUNDS\`). `
       + `It does nothing more here. Request changes to say how to go on, or repair it by hand.`, l.said, { dry: job.dry, news: 'Factory: a pull request needs you' });
     return `${what}, but STEWARD_ROUNDS (${config.STEWARD_ROUNDS}) is reached: needs you`;
   }
-  if (memoryOf(pr.number, l.head).settled && !job.named) return `${what}, and this commit had its round (${fcmd('steward')} ${pr.number} tries again)`;
+  if (l.settled && !job.named) return `${what}, and this commit had its round (${fcmd('steward')} ${pr.number} tries again)`;
   if (job.dry) return `${what}: would start round ${l.rounds + 1} of ${config.STEWARD_ROUNDS}`;
   // A repository that was set up before there was a steward has no such label yet.
   if (!setLabel(pr.issue, [], LABEL.steward) && !(ensureLabel(LABEL.steward) && setLabel(pr.issue, [], LABEL.steward))) return `could not put ${LABEL.steward} on #${pr.issue}`;

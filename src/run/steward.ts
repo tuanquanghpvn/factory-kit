@@ -3,17 +3,17 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { config } from '../lib/config.ts';
-import { isDir } from '../lib/files.ts';
-import { ghJson, repoName, unlabel, viewPr, type PullRequest } from '../lib/github.ts';
+import { isDir, tempDir } from '../lib/files.ts';
+import { gh, ghJson, issueEvents, repoName, unlabel, viewPr, type PullRequest } from '../lib/github.ts';
 import { exit, log } from '../lib/io.ts';
 import { dropBaseWorktree, fcmd, kit, LABEL, worktreeFor } from '../lib/kit.ts';
 import { notify } from '../lib/news.ts';
 import { git, gitOk, run } from '../lib/proc.ts';
 import { fence, sanitizeAgentText, scrubSecrets } from '../lib/text.ts';
 import { checkName, logOf } from '../steward/checks.ts';
-import { atLimit, look, needs, reviewingSince, watched, WATCHED_FIELDS, type Watched } from '../steward/inspect.ts';
+import { atLimit, look, needs, pushedAt, watched, WATCHED_FIELDS, type Watched } from '../steward/inspect.ts';
 import { memoryOf, remember, stewardMark, tellOnce } from '../steward/memory.ts';
-import { changesRequested, talkOn } from '../steward/people.ts';
+import { changesRequested, heldBy, openSince, talkOn } from '../steward/people.ts';
 import { handBack } from './handback.ts';
 import { endWith, headOf, outcome, record, removeWorktree, sha12, stopPoint, type ReviewItem, type Run, type StewardRound } from './run.ts';
 
@@ -44,7 +44,7 @@ export function planSteward(r: Run, know: (pr: Watched) => ReviewItem[]): void {
   const need = needs(l);
   if (!need) return callOff(r, 'nothing keeps it from being ready now');
   if (l.asked) return callOff(r, `@${l.asked} requested changes: that goes first`);
-  if (l.reviewing) return callOff(r, `@${l.reviewing} is reviewing it`);
+  if (l.held) return callOff(r, l.held);
   if (atLimit(l)) return callOff(r, `it had its ${config.STEWARD_ROUNDS} round(s) (STEWARD_ROUNDS)`);
   Object.assign(s, { kind: need, round: l.rounds + 1, baseRed: (l.ci?.onBase.length ?? 0) > 0 });
   const human = r.human!;
@@ -69,9 +69,22 @@ export function roundStarted(r: Run): void {
   remember(prNumber(r.pr), r.human!.head, (m) => { m.rounds = round; m.settled = true; });
   record(r, { steward: { kind, round, checks, merged: r.merge?.tip ?? null } });
 }
-/** It was cut short by something that says nothing about the pull request. */
-export function roundUndone(r: Run): void {
-  remember(prNumber(r.pr), r.human!.head, (m) => { m.rounds = Math.max(0, r.steward!.round - 1); m.settled = false; });
+/** It was cut short by something that says nothing about the pull request, so it is tried again and does not
+ *  count. LIMIT: by a usage limit. A round that is too long for one would start for ever, so only the first for a
+ *  commit is free. */
+export function roundUndone(r: Run, limit = false): void {
+  remember(prNumber(r.pr), r.human!.head, (m) => {
+    m.settled = false;
+    if (limit) m.limits++;
+    if (!limit || m.limits === 1) m.rounds = Math.max(0, r.steward!.round - 1);
+  });
+}
+/** Says on the pull request that a round ended without a push: the issue has the reason, and other machines see that
+ *  this commit had its round. */
+export function sayStopped(pr: string, issue: number, round: number, head: string): void {
+  const file = path.join(tempDir('factory-steward'), 'stopped.md');
+  fs.writeFileSync(file, `${stewardMark(`round=${round} from=${head}`)}\n**The factory's steward stopped its round ${round} of ${config.STEWARD_ROUNDS} here, and needs you:** #${issue} says why. Nothing was pushed.\n`);
+  if (gh(['pr', 'comment', pr, '--body-file', file], { stderr: 'drop' }) === null) log(`could not comment on ${pr}`);
 }
 
 /** There is nothing to do any more: nothing is pushed, and the pull request waits for the human as before.
@@ -131,15 +144,19 @@ export function stewardRefused(r: Run): void {
     [], { news: `Factory: #${r.issue} needs you` });
 }
 
-/** Just before the push: the pull request is as it was, and nobody is reviewing it. */
+/** Just before the push: the pull request is as it was, and nobody is reviewing it or has approved it. */
 export async function stillWanted(r: Run): Promise<void> {
   await stopPoint(r);
-  const now = viewPr(r.pr, ['state', 'headRefOid']) ?? exit(1);
+  const now = viewPr(r.pr, ['state', 'headRefOid', 'createdAt', 'autoMergeRequest']) ?? exit(1);
   if (now.state !== 'OPEN') return callOff(r, `the pull request is ${now.state.toLowerCase()} now`);
   if (now.headRefOid !== r.human!.head) return callOff(r, 'someone pushed to it meanwhile');
-  const talk = talkOn(repoName(), prNumber(r.pr)) ?? exit(1);
-  const who = reviewingSince(talk, r.human!.head);
-  if (who && !changesRequested(talk, '')) return callOff(r, `@${who} is reviewing it now`, true);
+  const repo = repoName();
+  const talk = talkOn(repo, prNumber(r.pr)) ?? exit(1);
+  const events = issueEvents(r.issue) ?? exit(1);
+  const auto = !!now.autoMergeRequest;
+  const held = heldBy(talk, pushedAt(repo, r.branch, r.human!.head), r.human!.head, auto);
+  // Who requested changes expects a push; but one that merges by itself would then go in unseen.
+  if (held && (auto || !changesRequested(talk, openSince(talk, events, now.createdAt)))) return callOff(r, held, true);
 }
 /** The push of the round was refused. */
 export function notPushed(r: Run, said: string): never {
@@ -153,7 +170,7 @@ export function stewardReply(r: Run): string {
   const human = r.human!;
   const items = human.items.map((i) => `- **${i.id}** ${i.kind}\n  → ${human.answers.get(i.id) ?? 'no answer'}`);
   const evidence = `${r.checks.gates}\n${r.checks.proof}\nFACTORY_VERIFY: verdict=accepted (fresh session, round ${r.round} of ${r.roundLimit})`;
-  return scrubSecrets(`${stewardMark(`round=${r.steward!.round} head=${headOf(r)}`)}\n**The factory's steward ${what(r)}** (round ${r.steward!.round} of ${config.STEWARD_ROUNDS}).\n\n${items.join('\n')}\n\n`
+  return scrubSecrets(`${stewardMark(`round=${r.steward!.round} head=${headOf(r)} from=${human.head}`)}\n**The factory's steward ${what(r)}** (round ${r.steward!.round} of ${config.STEWARD_ROUNDS}).\n\n${items.join('\n')}\n\n`
     + `${r.merge ? `\`${r.base}\` (\`${sha12(r.merge.tip)}\`) is merged into the branch; nothing was rewritten.\n\n` : ''}**Evidence** (runner, not agent):\n\n${fence(evidence, 'text')}\n\n`
     + `- Whole PR: ${r.checks.diff}\n- This round: \`${sha12(human.head)}..${sha12(headOf(r))}\`\n- Run \`${r.id}\`\n`);
 }

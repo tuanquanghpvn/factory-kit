@@ -2,32 +2,33 @@
 // it, and the run looks again before it starts.
 import { config } from '../lib/config.ts';
 import { utc } from '../lib/files.ts';
-import { issueEvents, type PullRequest } from '../lib/github.ts';
+import { ghJson, issueEvents, type PullRequest } from '../lib/github.ts';
 import { mergeTree } from '../lib/merges.ts';
 import { git, gitMust, gitOk } from '../lib/proc.ts';
 import { prMarkerField } from '../lib/queue.ts';
 import { attemptsOf, checksOf, judgeCi, verdictOf, type Check, type Ci } from './checks.ts';
-import { memoryOf, roundsSaid } from './memory.ts';
-import { changesRequested, factorySaid, handedOverAt, reviewingNow, talkOn, type Talk } from './people.ts';
+import { memoryOf, roundSaidFor, roundsSaid } from './memory.ts';
+import { changesRequested, factorySaid, heldBy, openSince, talkOn } from './people.ts';
 
-export interface Watched { number: number; url: string; body: string; createdAt: string; branch: string; base: string; issue: number }
-export const WATCHED_FIELDS = ['number', 'url', 'body', 'createdAt', 'headRefName', 'baseRefName', 'isCrossRepository'] as const;
+export interface Watched { number: number; url: string; body: string; createdAt: string; branch: string; base: string; issue: number; autoMerge: boolean }
+export const WATCHED_FIELDS = ['number', 'url', 'body', 'createdAt', 'headRefName', 'baseRefName', 'isCrossRepository', 'autoMergeRequest'] as const;
 /** Null for one that the factory did not open. */
 export function watched(p: Pick<PullRequest, (typeof WATCHED_FIELDS)[number]>): Watched | null {
   const prefix = [config.FEATURE_BRANCH_PREFIX, config.BUG_BRANCH_PREFIX].find((x) => p.headRefName.startsWith(x) && /^[0-9]+$/.test(p.headRefName.slice(x.length)));
   const body = p.body ?? '';
   if (prefix === undefined || p.isCrossRepository || !body.includes('<!-- factory-pr:v1 ')) return null;
-  return { number: p.number, url: p.url, body, createdAt: p.createdAt, branch: p.headRefName, base: p.baseRefName, issue: Number(p.headRefName.slice(prefix.length)) };
+  return { number: p.number, url: p.url, body, createdAt: p.createdAt, branch: p.headRefName, base: p.baseRefName, issue: Number(p.headRefName.slice(prefix.length)), autoMerge: !!p.autoMergeRequest };
 }
 
 export interface Look {
   head: string; tip: string;    // the last commits of its branch and of its base
   said: string[];               // the factory's own comments on it
   asked: string;                // who requested changes, or ''
-  reviewing: string;            // who reviews it now, or ''
+  held: string;                 // why nothing may be pushed now (somebody reviews it, say), or ''
   conflicts: string[];          // with the base; of a stacked one factory restack takes care
   ci: Ci | null;                // null with a conflict: its checks say nothing then
   rounds: number;               // of the steward so far
+  settled: boolean;             // this commit had its round
 }
 /** The checks of commits that were read already. */
 export type Seen = Map<string, Check[] | null>;
@@ -41,7 +42,8 @@ export function look(repo: string, pr: Watched, seen: Seen = new Map()): Look | 
   const events = issueEvents(pr.issue);
   if (!talk || !events) return 'could not read what people did on it';
   const said = factorySaid(talk);
-  const found = { head, tip, said, asked: changesRequested(talk, handedOverAt(events, pr.createdAt)), reviewing: reviewingSince(talk, head),
+  const found = { head, tip, said, asked: changesRequested(talk, openSince(talk, events, pr.createdAt)), held: heldBy(talk, pushedAt(repo, pr.branch, head), head, pr.autoMerge),
+    settled: memoryOf(pr.number, head).settled || roundSaidFor(said, head),
     rounds: Math.max(memoryOf(pr.number, head).rounds, roundsSaid(said)) };
   if (!prMarkerField(pr.body, 'stacked_on')) {
     const merged = mergeTree(head, tip);
@@ -62,8 +64,14 @@ export function look(repo: string, pr: Watched, seen: Seen = new Map()): Look | 
   });
   return { ...found, conflicts: [], ci };
 }
-/** A review or comment since the commit HEAD. */
-export const reviewingSince = (talk: Talk, head: string): string => reviewingNow(talk, utc(Number(gitMust(['log', '-1', '--format=%ct', head]))));
+/** When the commit HEAD came to GitHub. Where GitHub does not tell, the time in the commit has to do; ''
+ *  for one that is still to come: the clock that made it was ahead, and must not hide what people said since. */
+export function pushedAt(repo: string, branch: string, head: string): string {
+  const last = ghJson<{ after?: string; timestamp?: string }[]>(['api', `repos/${repo}/activity?ref=${encodeURIComponent(`refs/heads/${branch}`)}&per_page=1`])?.[0];
+  if (last?.after === head && last.timestamp) return last.timestamp;
+  const made = Number(gitMust(['log', '-1', '--format=%ct', head]));
+  return made > Date.now() / 1000 ? '' : utc(made);
+}
 
 /** Where a check of the base branch may have a result: its last commits, then the one the branch has. */
 function baseCommits(head: string, tip: string): string[] {

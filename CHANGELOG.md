@@ -79,6 +79,8 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 
 ### Fixed
 
+- **What people write on a pull request while a review round works** is no longer lost: the next round gets it, and the
+  comments that the round before had read do not come again.
 - **A merge of the base into a PR's branch**, for example with GitHub's "Update branch", no longer counts as part of
   the change in the next review round: not for the size, the protected files, the tests or the proof.
 - A private key that was cut before its end is now removed from what the factory posts, and so is a token

@@ -287,6 +287,8 @@ the loop did.
 
 - **`STEWARD is off`**: set `STEWARD=true` in the hub's `config.conf`.
 - **"@x is reviewing it: waits"**: someone reviewed or commented since the last push. Request changes to let it go on.
+- **"@x approved it: waits"**, or **"it is set to merge by itself"**: a push would change what was approved, or go in unseen. Request
+  changes, dismiss the approval, or turn auto-merge off.
 - **"its checks still run"**: it waits for all of them; one that has been pending for 6 hours is ignored.
 - **"this commit had its round"**: it was tried once and nothing was pushed. `factory steward N` tries again.
 - **"STEWARD_ROUNDS (3) is reached"**: the PR needs you, or a higher limit.

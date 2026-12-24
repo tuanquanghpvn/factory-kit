@@ -7,7 +7,7 @@ import { setSignedIn } from '../../src/lib/accounts.ts';
 import { changeStart, isAncestor, mergeTree } from '../../src/lib/merges.ts';
 import { checkName, cutLog, judgeCi, verdictOf, type Check } from '../../src/steward/checks.ts';
 import { memoryOf, remember, roundsSaid, stewardMark } from '../../src/steward/memory.ts';
-import { changesRequested, reviewingNow, type Talk } from '../../src/steward/people.ts';
+import { approvedBy, changesRequested, openSince, readUpTo, responseMark, reviewingNow, sentAt, type Talk } from '../../src/steward/people.ts';
 
 let k = 0;
 /** main with a.txt, and a branch of it with b.txt; both are commits. */
@@ -81,6 +81,11 @@ test('a log is cut, scrubbed and cannot speak for the runner', () => {
     const long = cutLog(Array.from({ length: 1000 }, (_, i) => `line ${i}`).join('\n'));
     assert.match(long, /^\[850 earlier line\(s\) left out\]\nline 850\n[^]*line 999$/);
     assert.ok(cutLog(('y'.repeat(400) + '\n').repeat(200)).length < 12_100);
+    // Built here, so that no scanner takes them for real ones.
+    const token = 'ghp' + '_' + 'a1B2'.repeat(10);
+    assert.doesNotMatch(cutLog(`${'x'.repeat(470)} ${token}`), /ghp_/, 'the cut goes through a token');
+    const key = [`-----BEGIN RSA ${'PRIVATE'} KEY-----`, ...Array.from({ length: 200 }, () => 'QUJD'.repeat(16)), `-----END RSA ${'PRIVATE'} KEY-----`, 'done'];
+    assert.doesNotMatch(cutLog(key.map((l) => `job\tstep\t2026-01-01T00:00:00.1Z ${l}`).join('\n')), /QUJD/, 'the cut leaves the end of a key');
   }).ended;
   assert.equal(text, false);
   assert.equal(checkName('`x`\n<!-- factory-pr:v1 -->'), 'x !-- factory-pr:v1 --');
@@ -114,6 +119,31 @@ test('changes requested on GitHub', () => {
   assert.equal(asked(review('ann', 'CHANGES_REQUESTED', 3)), '', 'before the last hand-over');
   assert.equal(asked(review('ann', 'CHANGES_REQUESTED', 5), review('ann', 'APPROVED', 6)), '', 'taken back');
   assert.equal(asked(review('ann', 'CHANGES_REQUESTED', 5), review('ann', 'COMMENTED', 6)), 'ann');
+});
+
+test('a review round deals with what it has read', () => {
+  const label = (minute: number): Parameters<typeof openSince>[1][number] => ({ event: 'labeled', label: { name: 'factory:awaiting-review' }, actor: null, created_at: at(minute) });
+  const says = (minute: number, body: string): Talk['comments'][number] => ({ user: user('robot'), created_at: at(minute), body });
+  const round = { ...quiet, comments: [says(20, responseMark(at(10), 'abc'))] };
+  assert.equal(openSince(quiet, [], at(1)), at(1), 'never handed over');
+  assert.equal(openSince(quiet, [label(2)], at(1)), at(2));
+  assert.equal(openSince(round, [label(2), label(21)], at(1)), at(10), 'its own label at the end moves nothing');
+  assert.equal(openSince(round, [label(2), label(21), label(30)], at(1)), at(30), 'handed over again by a person');
+  assert.equal(openSince({ ...quiet, comments: [says(20, '<!-- factory-review-response -->')] }, [label(2), label(21)], at(1)), at(21), 'an older version');
+  const bob = { ...round, comments: [...round.comments, { user: user('bob'), created_at: at(15), body: 'x' }] };
+  assert.equal(reviewingNow(bob, at(19), 'abc'), 'bob', 'said before the push of the round');
+  assert.equal(reviewingNow(bob, at(25), 'def'), '', 'somebody pushed since');
+  assert.equal(readUpTo({ ...bob, inline: [{ user: null, created_at: at(16) }] }, at(1)), '2026-12-24T10:20:01Z');
+  const late: Talk = { ...quiet, reviews: [{ id: 3, user: user('ann'), state: 'COMMENTED', submitted_at: at(9) }] };
+  assert.equal(sentAt(late, { user: user('ann'), created_at: at(4), pull_request_review_id: 3 }), at(9), 'written before, sent with its review');
+});
+test('whose approval stands', () => {
+  const review = (login: string, state: string, minute: number): Talk['reviews'][number] => ({ id: minute, user: user(login), state, submitted_at: at(minute) });
+  const by = (...reviews: Talk['reviews']): string => approvedBy({ ...quiet, reviews });
+  assert.equal(by(review('bob', 'APPROVED', 1), review('bob', 'COMMENTED', 2)), 'bob');
+  assert.equal(by(review('bob', 'APPROVED', 1), review('bob', 'CHANGES_REQUESTED', 2)), '');
+  assert.equal(by(review('bob', 'DISMISSED', 1)), '');
+  assert.equal(by(review('ci[bot]', 'APPROVED', 1)), '');
 });
 
 test('the memory: a new commit starts over, the rounds stay', () => {

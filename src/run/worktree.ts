@@ -11,7 +11,7 @@ import { branchExists, dropBaseWorktree, fcmd, inData, installDeps, LABEL } from
 import { changeStart } from '../lib/merges.ts';
 import { newsStarted, notify } from '../lib/news.ts';
 import { claimIssueLock, savedStateOf, worktreePrint } from '../lib/parked.ts';
-import { gitMust, gitOk, run } from '../lib/proc.ts';
+import { git, gitMust, gitOk, run } from '../lib/proc.ts';
 import { fence, linesOf, sanitizeAgentText } from '../lib/text.ts';
 import { refuseResume, removeProbes, startOver } from './handback.ts';
 import { conflictItem, planMerge } from './merge.ts';
@@ -77,16 +77,16 @@ async function openReviewed(r: Run): Promise<void> {
   }
   // Where the change starts, from the PR marker; for a PR without one, its merge base.
   const tip = gitMust(['rev-parse', `refs/remotes/origin/${r.base}`]);
-  const based = gitMust(['merge-base', tip, reviewed]);
+  const based = git(['merge-base', tip, reviewed]);   // null: the base has another history now
   let start = human.markImplBase;
   if (!start || !onPr(start)) {
-    start = based;
+    start = based ?? endWith(r, 6, 'refused', 'no_merge_base', `${r.branch} and ${r.base} have no commit in common`);
     log(`no factory marker in the PR body: measuring the change from the merge base ${sha12(start)}`);
   }
   const base = human.markBaseSha && gitOk(['cat-file', '-e', `${human.markBaseSha}^{commit}`]) ? human.markBaseSha : start;
   r.merge = mergeFor(r, tip, start, base);
   // What the base brought by a merge is not part of the change, whoever merged it.
-  const from = r.merge ?? changeStart(start, base, based);
+  const from = r.merge ?? (based === null ? { implBase: start, baseSha: base } : changeStart(start, base, based));
   if (!from) log(`${r.base} was merged into the branch and changed what the work was built on: what it brought counts as part of the change`);
   ({ implBase: r.implBase, baseSha: r.baseSha } = from ?? { implBase: start, baseSha: base });
   log(`revising PR ${r.pr} from ${sha12(reviewed)} (change starts at ${sha12(r.implBase)})`);

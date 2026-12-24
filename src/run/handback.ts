@@ -13,7 +13,7 @@ import { notify } from '../lib/news.ts';
 import { dropParked, questionRegion, saveEnv, savedStateOf, worktreePrint } from '../lib/parked.ts';
 import { git } from '../lib/proc.ts';
 import { detailsBlock, linesOf, sanitizeAgentText, scrubSecrets, trimBlankLines } from '../lib/text.ts';
-import { dropRound, rememberAsked, stewardHandback } from './steward.ts';
+import { dropRound, rememberAsked, sayStopped, stewardHandback } from './steward.ts';
 import { bugDir, inContext, inRun, inWorktree, outcome, parkedDir, record, textOf, type Run } from './run.ts';
 
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
@@ -193,6 +193,7 @@ export function parkClaimed(r: Run, reason: string, category: string): void {
   backToHuman(r, r.steward ? [LABEL.progress, LABEL.review] : LABEL.progress);
   r.stage = 'parked';
   if (r.steward || r.merge) rememberAsked(r);
+  if (r.steward) sayStopped(r.pr, r.issue, r.steward.round, r.human!.head);
   if (r.steward) dropRound(r);   // the pull request stays as it is, and the next round starts from it
   r.agent.question ||= handbackQuestion(category);
   r.agent.reason = reason;

@@ -300,8 +300,8 @@ to you with what was tried and what is missing.
 1. **Review on GitHub:** a review, inline comments or plain comments on the PR.
 2. **Start it:** "address the comments on 57" to `/factory:run`, `factory batch review 57`, or the
    label `factory:changes-requested` on the issue. Only someone in `ALLOWED_AUTHORS` can.
-3. **The factory works on every comment** written since it last handed the PR over: it fixes it, or
-   declines it with a reason. The checks, your [reviewers](configuration.md#independent-reviewers)
+3. **The factory works on every comment** that the round before had not read yet, also when it came while that
+   round worked: it fixes it, or declines it with a reason. The checks, your [reviewers](configuration.md#independent-reviewers)
    if you turned some on, and a fresh verifier then look at the whole PR.
 4. **It pushes to the same branch**, never by force, answers each comment on the PR and brings the
    description up to date. Commits you pushed yourself stay.
@@ -335,8 +335,9 @@ the factory until it is merged or closed:
 - **A round is a full run:** checks, reviewers, tester and a fresh verifier look at the whole PR before anything is
   pushed, never by force. A comment says what was done. It costs what a review round costs, and
   `MAX_REVIEW` does not hold it back.
-- **Nothing is pushed while a person reviews:** after a review or comment since the last push, an approval too, it waits,
-  also when that comes while the agent works. Request changes to let it go on; that round then resolves a
+- **Nothing is pushed while a person reviews:** after a review or comment since the last push it waits,
+  also when that comes while the agent works. So it does while an approval stands, however old, and while the
+  PR is set to merge by itself. Request changes to let it go on; that round then resolves a
   conflict as well.
 - **At most `STEWARD_ROUNDS` (3) for a PR**, and one for each commit. Then it says once that the PR
   needs you. `factory steward 57` tries the same commit again, within that limit.

@@ -15,6 +15,7 @@ export interface PullRequest {
   number: number; url: string; title: string; body: string | null; state: 'OPEN' | 'CLOSED' | 'MERGED'; isDraft: boolean;
   headRefName: string; headRefOid: string; baseRefName: string; isCrossRepository: boolean;
   author: Login | null; labels: Named[]; createdAt: string; mergedAt: string | null; closedAt: string | null;
+  autoMergeRequest?: object | null;
 }
 
 /** The output of gh, or null when it failed (its message is shown unless told otherwise). */

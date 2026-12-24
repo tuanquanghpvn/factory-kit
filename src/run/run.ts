@@ -50,6 +50,7 @@ export interface ReviewItem {
 /** The human's review of an open pull request, which a review round answers. */
 export interface HumanReview {
   items: ReviewItem[]; from: string; prBody: string; head: string;
+  gathered: string;                          // up to when it has what people said (steward/people.ts)
   markImplBase: string; markBaseSha: string;
   /** Its latest answer to each item: "R1: fixed ...". */
   answers: Map<string, string>;
