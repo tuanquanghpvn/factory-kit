@@ -58,6 +58,7 @@ comment on the issue (where one is needed) and then `factory:ready-to-implement`
 | `not_approved` | [The factory's own account](running.md#a-github-account-for-the-factory) wrote or edited the issue, and no person approved this text yet: read it, then put `factory:ready-to-implement` on it |
 | `hash_mismatch` | The issue was edited after approval: create it again with `/factory:new` |
 | `stopped_by_user`, `runner_crashed`, `claude_call_failed` | Nothing to decide: put the label back and it continues (after a failed call, first look at [why](#claude-code-did-not-start)) |
+| `auto_mode_stopped` | With `IMPLEMENT_PERMISSION_MODE=auto`: Claude Code ended the turn after many refused actions, or because its safety check did not answer. The comment lists the last refusals. Say how to do without the action, or do that part yourself; allow an ordinary command in `settings/implementer.json` ([denied tool calls](#denied-tool-calls)); or set `dontAsk`. The next run starts a new session on the saved work |
 | `budget_exceeded` | The run cost more than `MAX_COST_PER_RUN`. Look at the log for a loop (the same failure round after round), then continue, with guidance if it was one: the next run has its own budget. Or raise the limit, or split the issue |
 | `usage_limit` | A bug's run hit Claude's usage limit: continue after the reset (a feature goes back to the queue by itself, and continues) |
 | `verifier_changed_branch`, `check:prove_restore_failed` | The worktree cannot be trusted, so nothing was saved: release and run again |

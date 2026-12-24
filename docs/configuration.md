@@ -53,6 +53,7 @@ for machine settings such as `WORKTREE_ROOT`, in `~/.factory-hub/config.conf`.
 | `FEATURE_BRANCH_PREFIX` / `BUG_BRANCH_PREFIX` | `factory/feat-` / `factory/fix-` | Branch names |
 | `IMPLEMENT_MODEL` / `VERIFY_MODEL` | empty | For example, the strongest model for the verifier |
 | `IMPLEMENT_EFFORT` / `VERIFY_EFFORT` | empty | How hard the agents think: `low`, `medium`, `high`, `xhigh` or `max`; empty: Claude Code's default. The reviewer `claude` and code reviews use `VERIFY_EFFORT` |
+| `IMPLEMENT_PERMISSION_MODE` | `dontAsk` | How the agents that write code (investigator, implementer, fixer) get permission. `dontAsk`: only what the allowlist names runs. `auto`: Claude Code's [auto mode](security.md#auto-mode) decides about the rest; **use it only inside a container**. The verifier and the reviewers always keep `dontAsk`. Only in the hub |
 | `REVIEWERS` | empty (none) | [Independent reviewers](#independent-reviewers) that read every change before the verifier: `codex` (your code goes to OpenAI), `claude`, or the name of your own script; several separated by spaces. Only in the hub: the repository's shared settings cannot turn one on |
 | `REVIEWER_ROUNDS` | 3 | Reviewer passes over the whole change per run, at most; then one more reads only the last fixes, when no pass has seen them. Each is one more call per reviewer, and one more turn of the agent when there is something to answer |
 | `REVIEWER_TIMEOUT` | 1800 | Seconds one reviewer may take in one pass; then it is stopped and the run goes on without it |
@@ -104,7 +105,7 @@ machine:
 
 Any other key is ignored with a note: who may queue work (`ALLOWED_AUTHORS`),
 which account is the factory's and whether an agent may answer (`FACTORY_ACCOUNT`, `AGENT_ANSWERS`), whose review
-comments count, tools, reviewers, budgets, models and the loop stay in each person's hub, so a
+comments count, tools, reviewers, budgets, models, the permission mode and the loop stay in each person's hub, so a
 commit to the repository cannot widen what the factory trusts. `PROTECTED_GLOBS` there
 **adds** paths to the kit's protected list; it cannot remove one. The agents never change
 `.factory/**` (a protected path): a person does, in a normal pull request. The file is read
