@@ -1,6 +1,6 @@
 // Checks that an answer of the agent is written where it says: the quote must be there, in a text that a
 // person approved.
-import { config } from '../lib/config.ts';
+import { config, principles } from '../lib/config.ts';
 import { allowed } from '../lib/accounts.ts';
 import type { Source } from '../lib/agent-answers.ts';
 import { viewIssue, type Comment, type Issue } from '../lib/github.ts';
@@ -8,6 +8,7 @@ import { die } from '../lib/io.ts';
 import { block, contentHash, handoffField, hasBlock } from '../lib/issues.ts';
 import { defaultBaseBranch } from '../lib/kit.ts';
 import { dropEditedComments, isFactoryComment } from '../lib/parked.ts';
+import { principlesAt } from '../lib/principles.ts';
 import { git } from '../lib/proc.ts';
 
 const BLOCKS = ['spec', 'plan', 'contract', 'bug'] as const;
@@ -18,7 +19,7 @@ export function parseSource(given: string): Source {
   const at = given.indexOf(': ');
   const [where, words] = at < 0 ? ['', ''] : [given.slice(0, at).trim(), spaced(given.slice(at + 2))];
   if (!where || !words) die(`--source needs "WHERE: QUOTE", got: ${given || 'nothing'}. Nothing was posted`);
-  if (/[`\s]/.test(where)) die('--source: WHERE is spec, plan, contract, bug, a Markdown file on the base branch, or #N. Nothing was posted');
+  if (/[`\s]/.test(where)) die('--source: WHERE is spec, plan, contract, bug, a principles document (PRINCIPLES), or #N. Nothing was posted');
   if (words.length < 10) die('--source: quote the whole sentence that answers the question (at least 10 characters). Nothing was posted');
   if (words.includes('<!--')) die('--source: the quote holds an HTML comment: quote another part. Nothing was posted');
   return { where, quote: words };
@@ -53,12 +54,13 @@ function decisionsOn(n: number, read: { comments: Comment[] } | null): string {
   return issue.comments.filter((c) => allowed(c.author?.login ?? '') && !isFactoryComment(c))
     .map((c) => (c.body ?? '').split('\n').filter((l) => !/^\s*>/.test(l)).join('\n')).join('\n\u0000\n');
 }
-/** A Markdown file as it is on the branch that people merge to, never as an agent left it. */
+/** A principles document as it is on the branch that people merge to, never as an agent left it. */
 function documentAt(file: string, trunk: string): string {
-  if (!/\.md$/i.test(file) || file.startsWith('/') || file.startsWith('-') || file.split('/').includes('..')) {
-    die(`--source ${file}: not spec, plan, contract, bug, #N or a Markdown file of the repository. Nothing was posted`);
+  if (!principles().some((p) => p.path === file)) {
+    die(`--source ${file}: not spec, plan, contract, bug, #N or a principles document (PRINCIPLES). Nothing was posted`);
   }
   const base = trunk || config.BASE_BRANCH || defaultBaseBranch();
   git(['fetch', '-q', 'origin', `+refs/heads/${base}:refs/remotes/origin/${base}`]);
-  return git(['show', `refs/remotes/origin/${base}:${file}`]) ?? die(`--source ${file}: not a file on origin/${base}. Nothing was posted`);
+  const at = `refs/remotes/origin/${base}`;
+  return (principlesAt(at).some((p) => p.path === file) ? git(['show', `${at}:${file}`]) : null) ?? die(`--source ${file}: not a file on origin/${base}. Nothing was posted`);
 }

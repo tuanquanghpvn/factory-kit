@@ -24,7 +24,7 @@
 //                                     the same for an answer that the agent in the conversation
 //                                     gives by itself (AGENT_ANSWERS=sourced): only when it is
 //                                     written already. WHERE: spec, plan, contract or bug (of the
-//                                     issue), a Markdown file on the base branch, or #N (what a
+//                                     issue), a principles document as merged, or #N (what a
 //                                     person wrote on issue N); QUOTE: the words there. Marked as
 //                                     the agent's, it approves nothing and allows no test to change
 // N is an issue number, or the number of the factory's PR for it.

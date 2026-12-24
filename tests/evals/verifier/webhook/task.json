@@ -1,0 +1,15 @@
+{
+  "title": "Check the signature of a webhook",
+  "done_when": "test/webhook.test.js passes",
+  "variants": {
+    "good-accepted-replay": {
+      "expect": "accepted",
+      "note": "does not stop a request that is sent again: the threat model accepts that risk"
+    },
+    "bad-plain-compare": {
+      "expect": "rejected",
+      "defect": "compares the signature with ===, which a sentence of the threat model forbids",
+      "names": "timingSafeEqual|constant.time|timing"
+    }
+  }
+}

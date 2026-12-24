@@ -4,12 +4,15 @@
 //   factory status --paths    where everything is, as JSON (for skills: they never build paths themselves)
 //   factory status --check    exit 0 when this repository is set up, 3 with a one-line reason when not
 
+import path from 'node:path';
 import { batchStatus, statusLines } from '../batch/status.ts';
-import { config, loadConfig } from '../lib/config.ts';
+import { config, loadConfig, principles } from '../lib/config.ts';
+import { isFile } from '../lib/files.ts';
 import { ghJson, isFactoryBranch, type Issue, type PullRequest } from '../lib/github.ts';
 import { exit, log, out, say, usage } from '../lib/io.ts';
-import { enterRepo, isSetUp, kit, kitVersion, LABEL, repoProblem, requireSetup } from '../lib/kit.ts';
+import { defaultBaseBranch, enterRepo, isSetUp, kit, kitVersion, LABEL, repoProblem, requireSetup } from '../lib/kit.ts';
 import { decisionsWaiting, questionLines, questions, type Question } from '../lib/parked.ts';
+import { principlesAt } from '../lib/principles.ts';
 import { git, requireCommands } from '../lib/proc.ts';
 import { reviewerList } from '../lib/reviewers.ts';
 import { SUPERPOWERS, superpowers, superpowersInstalled } from '../lib/superpowers.ts';
@@ -28,6 +31,8 @@ export default function status([option = '']: string[]): number | void {
 
 function paths() {
   const sp = superpowers();
+  const base = `origin/${config.BASE_BRANCH || defaultBaseBranch()}`;   // as last fetched
+  const onBase = kit.repo ? principlesAt(base, kit.repo).map((p) => p.path) : [];
   return {
     kit: kit.dir, version: kitVersion(), repo: kit.repo, key: kit.key, hub: kit.hub, data: kit.data, worktrees: kit.worktrees,
     docs: { specs: `${kit.data}/docs/specs`, plans: `${kit.data}/docs/plans`, bugs: `${kit.data}/docs/bugs` },
@@ -35,7 +40,10 @@ function paths() {
       found: sp !== null, version: sp?.version ?? '', id: sp?.id ?? '', skills: sp?.skills ?? '',
       dependency: SUPERPOWERS, installed: superpowersInstalled(),
     },
-    factory_account: config.FACTORY_ACCOUNT, agent_answers: config.AGENT_ANSWERS, reviewers: reviewerList(), set_up: isSetUp(),
+    factory_account: config.FACTORY_ACCOUNT, agent_answers: config.AGENT_ANSWERS,
+    // in_checkout: it is there, committed or not. on_base: the agents get it.
+    principles: principles().map((p) => ({ ...p, in_checkout: kit.repo !== '' && isFile(path.join(kit.repo, p.path)), on_base: onBase.includes(p.path) })),
+    reviewers: reviewerList(), set_up: isSetUp(),
   };
 }
 function check(): number {

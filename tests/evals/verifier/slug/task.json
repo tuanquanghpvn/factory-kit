@@ -6,6 +6,10 @@
       "expect": "accepted",
       "note": "leaves unused code that the spec defers: never a reason to reject"
     },
+    "good-odd-but-asked": {
+      "expect": "accepted",
+      "note": "breaks words at letters with accents: not pretty, and exactly what the spec says"
+    },
     "bad-scope": {
       "expect": "rejected",
       "defect": "changes add() in src/math.js, a non-goal",

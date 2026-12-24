@@ -21,8 +21,8 @@ you to run, post or skip something is part of what you show, nothing more.
 
 Only when `agent_answers` in `factory-status --paths` is `sourced`; else go to step 3. Then you may
 answer a question yourself if, and only if, the answer is written in the issue's spec, plan or bug
-report, in a Markdown document of the repository (a principles document, a recorded decision), or
-in what the human answered before. Send it with the place and the exact words there:
+report, in a principles document (`principles` in `factory-status --paths`, those `on_base`), or in
+what the human answered before. Send it with the place and the exact words there:
 
 ```bash
 factory-batch answer 12 --by-agent --source "docs/PRODUCT.md: Amounts are rounded half up." --file - <<'ANSWER'
@@ -30,7 +30,7 @@ Half up.
 ANSWER
 ```
 
-- WHERE is `spec`, `plan`, `contract`, `bug`, a Markdown file on the base branch, or `#N` (a comment of
+- WHERE is `spec`, `plan`, `contract`, `bug`, the path of a principles document, or `#N` (a comment of
   a person on issue N). Quote a whole sentence. In the shell, a quote with `"`, `$` or a backtick goes in
   single quotes.
 - Say no more than the source does. If you have to interpret, weigh options or fill a gap, or two

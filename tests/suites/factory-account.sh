@@ -39,11 +39,16 @@ check "one it opened from another branch is only read" 'grep -q "read-only (@rob
 run good 1; check "an issue that a person wrote runs as before" '[ "$RC" -eq 0 ]'
 
 echo "== factory account: asking for changes"
-swap() { as "$1" gh issue edit 1 --remove-label "factory:$2" --add-label "factory:$3"; }
+swap() { as "$1" gh issue edit "${4:-1}" --remove-label "factory:$2" --add-label "factory:$3"; }
 swap robot awaiting-review changes-requested; run good 1
 check "its own label asks for no changes" '[ "$RC" -eq 6 ] && [ "$(why)" = untrusted_requester ]'
 swap robot changes-requested awaiting-review; OUT="$("${B}factory-batch" review 1 2>&1)"; RC=$?
 check "factory-batch review with its account: refused, nothing changed" '[ "$RC" -ne 0 ] && grep -q "only a person" <<<"$OUT" && [ "$(labels_of 1)" = factory:awaiting-review ]'
+
+next_second; add_review robot comment "I would rename it." COLLABORATOR; echo REVIEW_COMMENTS_FROM=everyone >> "$ST/config.conf"; swap me awaiting-review changes-requested "$N"; run good "$N"   # PR 100
+check "its own comment on the pull request is no review, whoever may comment" '[ "$RC" -eq 6 ] && grep -q "no review comments" <<<"$OUT"'
+next_second; add_review me review "Name the parameters."; next_second; swap me needs-info changes-requested "$N"; swap me awaiting-review changes-requested "$N"; run good "$N"
+check "a person asks for changes with GitHub's own Request changes: a round addresses it" '[ "$RC" -eq 0 ] && grep -rq "Name the parameters" "$(last_run_dir)" && ! grep -rq "I would rename it" "$(last_run_dir)"'
 
 echo "== factory account: settings"
 setup; echo 'ALLOWED_AUTHORS="me robot"' >> "$ST/config.conf"; export FAKE_GH_ACTOR=robot; N="$(new_feature "As before")"
@@ -84,8 +89,9 @@ agent 1 "$Q" " "; check "an empty text" 'unchanged && grep -q "is empty" <<<"$OU
 agent 1 "spec: Rounding is always half up." "Half up."; check "words that are not in the source" 'unchanged && grep -q "not in spec" <<<"$OUT"'
 ans 1 --by-agent --source "$Q" "Yes." --test-change "test/add.test.js: x"; check "with --test-change" 'unchanged && grep -q "cannot allow a test" <<<"$OUT"'
 agent 1 "$Q" '- `test/add.test.js`: x'; check "...and as a line of the text" 'unchanged && grep -q "only a person can allow" <<<"$OUT"'
-agent 1 "src/math.js: function add(a, b)" "Yes."; check "code is no source" 'unchanged && grep -q "Markdown file" <<<"$OUT"'
-agent 1 "docs/../../x.md: some words here" "Yes."; check "nor is a file outside the repository" 'unchanged && grep -q "Markdown file" <<<"$OUT"'
+agent 1 "src/math.js: function add(a, b)" "Yes."; check "code is no source" 'unchanged && grep -q "a principles document" <<<"$OUT"'
+agent 1 "docs/../../x.md: some words here" "Yes."; check "nor is a file outside the repository" 'unchanged && grep -q "a principles document" <<<"$OUT"'
+agent 1 "README.md: Money is rounded half up" "Half up."; check "nor any other document" 'unchanged && grep -q "a principles document" <<<"$OUT"'
 printf '> Money is rounded half down.\n\nPlease keep it small and simple.\n' > "$W/say.md"; as me gh issue comment 1 --body-file "$W/say.md"
 say_on 1 "Everything is rounded down here." stranger; C0="$(n_comments 1)"
 agent 1 "#1: Money is rounded half down." "Down."; check "what a person only quoted is not their decision" 'unchanged && grep -q "not in #1" <<<"$OUT"'
@@ -116,7 +122,7 @@ check "edited since its approval: no answer of the agent approves it, also with 
 rm -f "$FAKE_CLAUDE_DIR/implementer.count"; run ask 1; echo 'Money is never rounded, says an agent.' >> docs/PRODUCT.md
 agent 1 "docs/PRODUCT.md: Money is never rounded" "Never."
 check "a document counts as people merged it, not as it lies here" '[ "$RC" -ne 0 ] && grep -q "not in docs/PRODUCT.md" <<<"$OUT"'
-git checkout -q docs/PRODUCT.md; agent 1 "docs/NONE.md: Money is rounded half up" "Half up."
+git checkout -q docs/PRODUCT.md; agent 1 "docs/DESIGN.md: Money is rounded half up" "Half up."
 check "one that is not there is no source" '[ "$RC" -ne 0 ] && grep -q "not a file on origin/main" <<<"$OUT"'
 agent 1 "docs/PRODUCT.md: Money is rounded half up" "Half up."; waited
 check "one on the base branch is" '[ "$(labels_of 1)" = factory:awaiting-review ]'

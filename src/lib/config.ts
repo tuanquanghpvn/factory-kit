@@ -10,6 +10,7 @@ const defaults = {
   ALLOWED_AUTHORS: '', FACTORY_ACCOUNT: '', AGENT_ANSWERS: 'off',
   PROTECTED_GLOBS: '.factory/** .claude/** .github/workflows/**',
   CHECK_GLOBS: '',   // defaults.conf has the list
+  PRINCIPLES: 'product:docs/PRODUCT.md design:docs/DESIGN.md threats:docs/THREAT_MODEL.md',
   TESTS_ARE_LOAD_BEARING: true,
   LANGUAGE: '', TEST_FILE_REGEX: '', TEST_FILES_CMD: '', CONTRACT_GLOBS: 'docs/plans/*.md', STACKING: true,
   REQUIRED_FAST: '', REQUIRED_FULL: '',
@@ -108,6 +109,8 @@ export function loadConfig(): Config {
     warn(`AGENT_ANSWERS must be off or sourced, not '${config.AGENT_ANSWERS}': using off`);
     config.AGENT_ANSWERS = 'off';
   }
+  const { bad } = readPrinciples(config.PRINCIPLES);
+  if (bad.length) warn(`PRINCIPLES: ignored ${bad.map((w) => `'${w}'`).join(', ')}: each word is role:path, with a role of ${PRINCIPLE_ROLES.join(', ')} and a path in the repository`);
   applyLanguagePreset();
   const env = process.env;
   if (env['FACTORY_CLAUDE_BIN']) config.CLAUDE_BIN = env['FACTORY_CLAUDE_BIN'];
@@ -144,7 +147,7 @@ export const SHARED_CONFIG_REL = '.factory/config.conf';
 export const SHARED_KEYS = ['LANGUAGE', 'BASE_BRANCH', 'MAX_REVIEW', 'MAX_CHANGED_LINES', 'MAX_TEST_LINES', 'MAX_DELETED_LINES',
   'GENERATED_GLOBS', 'MAX_ROUNDS', 'PROTECTED_GLOBS', 'CHECK_GLOBS', 'TEST_FILE_REGEX', 'TEST_FILES_CMD', 'REQUIRED_FAST',
   'REQUIRED_FULL', 'GATE_CMD_TYPES', 'GATE_CMD_LINT', 'GATE_CMD_TEST', 'GATE_CMD_BUILD', 'BASELINE_GATES', 'SETUP_CMD',
-  'CHECK_TIMEOUT', 'SPEC_IN_PR', 'CONTRACT_GLOBS', 'STACKING'] as const satisfies readonly Key[];
+  'CHECK_TIMEOUT', 'SPEC_IN_PR', 'CONTRACT_GLOBS', 'STACKING', 'PRINCIPLES'] as const satisfies readonly Key[];
 type Shared = Partial<Record<(typeof SHARED_KEYS)[number], string>>;
 
 export function sharedConfigFile(): string | null {
@@ -240,7 +243,31 @@ function shellPattern(glob: string): RegExp {
 }
 /** The first of these globs that a path matches. */
 export const globOf = (file: string, globs: string): string | null => words(globs).find((g) => globMatch(file, g)) ?? null;
-export const protectedMatch = (file: string): string | null => globOf(file, config.PROTECTED_GLOBS);
+/** What no unattended run may change: PROTECTED_GLOBS and the principles documents, one that is missing too. */
+export const protectedGlobs = (): string => [...words(config.PROTECTED_GLOBS), ...principles().map((p) => p.path)].join(' ');
+export const protectedMatch = (file: string): string | null => globOf(file, protectedGlobs());
+
+// ---- the principles documents --------------------------------------------------------
+export const PRINCIPLE_ROLES = ['product', 'design', 'threats'] as const;
+export type PrincipleRole = (typeof PRINCIPLE_ROLES)[number];
+export interface Principle { role: PrincipleRole; path: string }
+
+/** The documents that a value of PRINCIPLES names, and its words that name none. A path is also used as a
+ *  glob and in a command of a prompt, so it has letters, digits and . _ + @ - only. */
+export function readPrinciples(value: string): { found: Principle[]; bad: string[] } {
+  const found: Principle[] = [];
+  const bad: string[] = [];
+  for (const word of words(value)) {
+    const [, name = '', file = ''] = /^([a-z]+):(.+)$/.exec(word) ?? [];
+    const role = PRINCIPLE_ROLES.find((r) => r === name);
+    const inRepository = file.split('/').every((part) => /^[\p{L}\p{N}._+@][\p{L}\p{N}._+@-]*$/u.test(part) && !['.', '..', '.git'].includes(part));
+    if (!role || !inRepository) bad.push(word);
+    else if (!found.some((p) => p.role === role && p.path === file)) found.push({ role, path: file });
+  }
+  return { found, bad };
+}
+/** The documents that PRINCIPLES names, whether they exist or not. */
+export const principles = (): Principle[] => readPrinciples(config.PRINCIPLES).found;
 
 const classes: Record<string, string> = { alpha: 'A-Za-z', digit: '0-9', alnum: 'A-Za-z0-9', upper: 'A-Z', lower: 'a-z', space: '\\s', punct: '!-\\/:-@\\[-`{-~' };
 export function isTestFile(file: string): boolean {

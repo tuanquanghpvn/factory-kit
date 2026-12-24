@@ -226,7 +226,7 @@ factory batch answer 12 --by-agent --source "docs/PRODUCT.md: Amounts are rounde
 ```
 
 - **The source** is `WHERE: QUOTE`. WHERE is `spec`, `plan`, `contract` or `bug` (the approved text of this
-  issue), a Markdown file as it is on the base branch, or `#N` (what someone in `ALLOWED_AUTHORS` wrote
+  issue), a [principles document](configuration.md#principles-documents) as it is on the base branch, or `#N` (what someone in `ALLOWED_AUTHORS` wrote
   on issue N, without what they quoted). The command refuses when the quote is not there. Whether the
   answer follows from the quote is a judgment: the verifier looks at it, and so can you.
 - **It is marked as the agent's** in the comment on the issue, and the draft PR lists it apart, under

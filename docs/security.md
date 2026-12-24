@@ -32,15 +32,24 @@ where the limits are.
 ## Files in the repository
 
 The factory writes into the repository only what you ask `/factory:init` (`factory init
---shared`) to write, for you to commit: `.factory/config.conf`, `docs/plans/README.md` and
-a marked section of `AGENTS.md`. `/factory:init` and every run still write nothing there.
+--shared`) to write, for you to commit: `.factory/config.conf`, `docs/plans/README.md`, a marked
+section of `AGENTS.md`, and the [principles documents](configuration.md#principles-documents) whose
+text you approved. A run writes nothing there, and neither does `/factory:init` unasked.
 
 `.factory/config.conf` is read as data, never run: plain `KEY=VALUE` lines, no expansion,
 and only keys that describe the repository (gates, test layout, limits). Trust settings
 (`ALLOWED_AUTHORS`, `FACTORY_ACCOUNT`, `AGENT_ANSWERS`, whose review comments count, tools, budgets) are refused there, and
 its `PROTECTED_GLOBS` can only add paths. So a commit to the repository can change which
 commands the gates run, as `package.json` scripts always could, but not who may queue work
-or what is protected. Agents cannot edit `.factory/**`.
+or what is protected. Agents cannot edit `.factory/**`. One setting there does move protection:
+the files that `PRINCIPLES` names are protected, and one it no longer names is not. `PRINCIPLES` in your
+hub wins over it.
+
+The principles documents steer the agents, and the threat model can accept a risk, so they have the
+same guard: no run may change or add one, the runner checks that in the diff, and every agent is sent to
+the version on the base commit, not the one on the branch. Whoever may merge to your base branch
+decides what they say. In a public repository everybody reads your threat model: write
+rules and accepted risks in it, never an open weakness.
 
 Task contracts are input like the spec: pinned by the issue's hash, and their
 `verification` commands run in the worktree with the same permissions as the gates. A
@@ -114,7 +123,8 @@ affected: nothing is ever pushed to it.
 - **An answer of the agent is marked, and decides nothing.** With `AGENT_ANSWERS=sourced` (only in the
   hub, default `off`) the agent of your conversation may answer what is
   [written already](running.md#answers-by-the-agent). The command checks that the quote is in the source,
-  as people approved or merged it. The runner takes the answer only with its marker, source and quote,
+  as people approved or merged it: the issue's approved text, a principles document on the base branch,
+  or a comment of someone in `ALLOWED_AUTHORS`. The runner takes the answer only with its marker, source and quote,
   from someone in `ALLOWED_AUTHORS` or the factory's account. It never allows a test to change, and
   approves no root cause and no issue, whichever account posts it. The runner does not look the quote up
   again. A session with your `gh` account could still post unmarked words as yours: give it the factory's
