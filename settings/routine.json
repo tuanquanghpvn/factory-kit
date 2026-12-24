@@ -1,0 +1,21 @@
+{
+  "permissions": {
+    "allow": [
+      "TodoWrite"
+    ],
+    "deny": [
+      "Edit", "Write", "MultiEdit", "NotebookEdit",
+      "Bash(git push:*)", "Bash(gh:*)", "Bash(git commit:*)", "Bash(git reset:*)",
+      "Bash(git checkout:*)", "Bash(git stash:*)",
+      "Bash(curl:*)", "Bash(wget:*)", "WebFetch", "WebSearch", "Skill", "Task", "Agent"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Edit|Write|MultiEdit|NotebookEdit",
+        "hooks": [ { "type": "command", "command": "bash \"{{HOOK}}\"" } ]
+      }
+    ]
+  }
+}
