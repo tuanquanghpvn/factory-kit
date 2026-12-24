@@ -4,6 +4,16 @@ All notable changes, newest first. Versions follow [semver](https://semver.org/)
 version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 `factory--v<version>`.
 
+## Unreleased
+
+### Added
+
+- **Auto mode for the agents that write code**, off by default: `IMPLEMENT_PERMISSION_MODE=auto` in the
+  hub runs the investigator, the implementer and the fixer in Claude Code's auto mode. The deny list,
+  the guard and the granted MCP tools still hold; the verifier and the reviewers keep `dontAsk`. Use it
+  only inside a container ([security](docs/security.md#auto-mode)). A turn that auto mode ends early is
+  handed back as `auto_mode_stopped` with the refused actions, and `factory stats` compares the modes.
+
 ## 8.0.0 - 2026-12-24
 
 ### Breaking
