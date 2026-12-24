@@ -1,0 +1,323 @@
+import { commit, data, heard, repo, write } from './world.ts';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { beforeEach, test } from 'node:test';
+import { inKit, kit } from '../../src/lib/kit.ts';
+import { config } from '../../src/lib/config.ts';
+import { autoRefusal } from '../../src/routines/auto.ts';
+import { digest, dropFromDigest, keepInDigest, keptPrivate } from '../../src/routines/digest.ts';
+import { dueRoutine, suggestRoutines } from '../../src/routines/due.ts';
+import type { Earlier, Known } from '../../src/routines/earlier.ts';
+import { findRoutine, parseRoutine, templateNames, type Routine } from '../../src/routines/file.ts';
+import { proposalOf } from '../../src/routines/marker.ts';
+import { unmet } from '../../src/routines/needs.ts';
+import { judge, plainText, proposalBody, readReply, type Proposal } from '../../src/routines/proposals.ts';
+import { lastTime, nextTime, parseSchedule } from '../../src/routines/schedule.ts';
+import { stateOf, updateState } from '../../src/routines/state.ts';
+import { contentHash } from '../../src/lib/issues.ts';
+
+const at = (text: string): number => Math.floor(new Date(text).getTime() / 1000);   // local time
+const setClock = (text: string): void => { process.env['FACTORY_ROUTINES_NOW'] = String(at(text)); };
+const file = (more = '', goal = 'Look.'): string => `---\nschedule: daily 6:00\ncollect: echo x\nkind: bug\n${more}---\n${goal}\n`;
+const parsed = (text: string): Routine => { const r = parseRoutine('r', 'kit', 'f', text); assert.ok(typeof r === 'object', String(r)); return r; };
+const news = (): string => { try { return fs.readFileSync(path.join(data, 'news.jsonl'), 'utf8'); } catch { return ''; } };
+
+beforeEach(() => {
+  config.NOTIFY = false;
+  fs.rmSync(path.join(data, 'routines'), { recursive: true, force: true });
+  fs.rmSync(path.join(data, 'news.jsonl'), { force: true });
+  fs.rmSync(path.join(repo, '.factory'), { recursive: true, force: true });
+  fs.mkdirSync(data, { recursive: true });
+});
+
+test('a schedule: words, defaults, and what is none', () => {
+  assert.deepEqual(parseSchedule('hourly'), { every: 'hourly', weekday: null, hour: 0 });
+  assert.deepEqual(parseSchedule('daily'), { every: 'daily', weekday: null, hour: 6 });
+  assert.deepEqual(parseSchedule('Weekly Fri 22:00'), { every: 'weekly', weekday: 5, hour: 22 });
+  assert.deepEqual(parseSchedule('weekly 7'), { every: 'weekly', weekday: 1, hour: 7 });
+  assert.deepEqual(parseSchedule('monthly'), { every: 'monthly', weekday: null, hour: 6 });
+  for (const bad of ['', 'yearly', 'hourly 5', 'daily monday', 'daily 24', 'daily 6:30', 'weekly someday', 'weekly mo', 'weekly monday 6 7']) assert.equal(parseSchedule(bad), null, bad);
+});
+test('the last and the next time, around the time itself, a week, a month and a year', () => {
+  const both = (schedule: string, now: string): string[] =>
+    [lastTime, nextTime].map((f) => new Date(f(parseSchedule(schedule)!, at(now)) * 1000).toLocaleString('sv').slice(0, 16));
+  assert.deepEqual(both('hourly', '2026-12-24T10:20'), ['2026-12-24 10:00', '2026-12-24 11:00']);
+  assert.deepEqual(both('daily 6', '2026-12-24T05:59'), ['2026-12-23 06:00', '2026-12-24 06:00']);
+  assert.deepEqual(both('daily 6', '2026-12-24T06:00'), ['2026-12-24 06:00', '2026-12-25 06:00']);
+  assert.deepEqual(both('weekly monday 6', '2026-12-24T12:00'), ['2026-12-21 06:00', '2026-12-28 06:00']);   // a Thursday
+  assert.deepEqual(both('weekly sunday 6', '2026-12-26T12:00'), ['2026-12-20 06:00', '2026-12-27 06:00']);
+  assert.deepEqual(both('monthly', '2027-01-01T05:00'), ['2026-12-01 06:00', '2027-01-01 06:00']);
+  assert.deepEqual(both('monthly monday 6', '2026-12-24T12:00'), ['2026-12-07 06:00', '2027-01-04 06:00']);
+});
+
+test('a routine: values, a block, needs, and the goal', () => {
+  const r = parsed('---\n# a comment\nschedule: weekly\ncollect: |\n  if true; then\n    echo a\n\n  fi\nkind: goal\nmax_open_issues: 4\nmax_cost: 0.5\nneeds:\n  - ci: the workflows\n  - tests\nsecurity: true\n---\n\nFind it.\nAll of it.\n\nMore.\n');
+  assert.equal(r.collect, 'if true; then\n  echo a\n\nfi');
+  assert.deepEqual([r.kind, r.maxOpen, r.maxCost, r.security, r.tools, r.setup], ['goal', 4, 0.5, true, false, false]);
+  assert.deepEqual(r.needs, [{ word: 'ci', why: 'the workflows' }, { word: 'tests', why: '' }]);
+  assert.equal(r.goal, 'Find it.\nAll of it.\n\nMore.');
+  assert.equal(r.summary, 'Find it. All of it.');
+});
+test('a text that is no routine says why', () => {
+  const says = (text: string, what: RegExp): void => assert.match(String(parseRoutine('r', 'kit', 'f', text)), what);
+  says('Look.', /front matter/);
+  says(file('mode: auto\n'), /mode is no key/);
+  says(file('ready: true\n'), /unknown key: ready/);
+  says(file('kind: bug\n'), /kind is there twice/);
+  says(file('max_cost: none\n'), /max_cost/);
+  says(file('max_cost: 0\n'), /max_cost/);
+  says(file('max_open_issues: 0\n'), /max_open_issues/);
+  says(file('tools: yes\n'), /tools must be true or false/);
+  says(file('needs: ci\n'), /needs is a list/);
+  says(file('', ''), /goal is missing/);
+  says(file().replace('daily 6:00', 'sometimes'), /schedule 'sometimes'/);
+  says(file().replace('kind: bug', 'kind: chore'), /kind must be/);
+  says(file().replace('collect: echo x\n', ''), /collect is missing/);
+  says(file().replace('collect: echo x', 'collect: echo x\n  echo y'), /lines below/);
+});
+
+test('the kit has the 17 templates, and each can be read', () => {
+  assert.deepEqual(templateNames(), ['broken-tests', 'bundle-size', 'ci-speed', 'dead-code', 'duplicate-code', 'finished-flags', 'forgotten-work', 'fuzz',
+    'improve-factory', 'main-flows', 'missing-tests', 'old-dependencies', 'old-todos', 'production-errors', 'slower', 'stale-docs', 'vulnerable-dependencies']);
+  for (const n of templateNames()) assert.equal(findRoutine(n)?.problem, '', n);
+  // What only the repository can say is asked for, by exactly those whose command says so.
+  for (const n of templateNames()) {
+    const r = findRoutine(n)!.routine!;
+    assert.equal(r.needs.some((x) => x.word === 'collect'), r.collect.includes('write here:'), n);
+  }
+});
+test('mode auto is refused for security, for what comes from outside, and without a spec', () => {
+  const refused = templateNames().filter((n) => autoRefusal(findRoutine(n)!.routine!) !== null);
+  assert.deepEqual(templateNames().filter((n) => !refused.includes(n)), ['broken-tests', 'fuzz', 'main-flows']);
+  const plain = parsed(file());
+  assert.equal(autoRefusal(plain), null);
+  assert.ok(autoRefusal({ ...plain, name: 'vulnerable-dependencies' }) && autoRefusal({ ...plain, name: 'production-errors' }));
+  assert.ok(autoRefusal(parsed(file('security: true\n'))) && autoRefusal(parsed(file('tools: true\n'))));
+});
+
+const own = (name: string, text: string): void => { write(path.join(repo, '.factory/routines', `${name}.md`), text); };
+const on = (name: string, since: string): void => {
+  const r = findRoutine(name)!.routine!;
+  updateState(name, { on: true, source: r.source, sha: r.sha, enabledAt: at(since), slot: 0, told: '' });
+};
+test('a file of the repository wins over the kit\'s; a name cannot leave the folder', () => {
+  own('fuzz', file('', 'Ours.'));
+  assert.deepEqual([findRoutine('fuzz')?.source, findRoutine('fuzz')?.routine?.goal, findRoutine('slower')?.source], ['repository', 'Ours.', 'kit']);
+  for (const bad of ['../fuzz', 'a/b', '', 'A', 'a--b']) assert.equal(findRoutine(bad), null, bad);
+});
+test('due: not before its first time, once for many missed ones, the one that waits longest first', () => {
+  own('a', file());
+  own('b', file());
+  assert.equal(dueRoutine(), null);
+  setClock('2026-12-20T12:00');
+  on('a', '2026-12-20T12:00');
+  on('b', '2026-12-20T11:00');
+  assert.equal(dueRoutine(), null);
+  setClock('2026-12-24T12:00');
+  assert.equal(dueRoutine(), 'b');
+  updateState('b', { slot: at('2026-12-24T06:00') });
+  assert.equal(dueRoutine(), 'a');
+  updateState('a', { slot: at('2026-12-24T06:00') });
+  assert.equal(dueRoutine(), null);
+  setClock('2026-12-25T06:00');
+  assert.equal(dueRoutine(), 'a');
+  updateState('a', { on: false });
+  updateState('b', { on: false });
+  assert.equal(dueRoutine(), null);
+});
+test('due: a time that was taken while the clock was ahead does not hold it back', () => {
+  own('a', file());
+  setClock('2026-12-24T12:00');
+  on('a', '2027-06-01T12:00');
+  assert.equal(dueRoutine(), 'a');
+  on('a', '2026-12-20T12:00');
+  updateState('a', { slot: at('2027-06-01T06:00') });
+  assert.equal(dueRoutine(), 'a');
+  updateState('a', { slot: at('2026-12-24T06:00') });
+  assert.equal(dueRoutine(), null);
+});
+test('a changed text stops it, told once; the old text, or a new look, starts it again', () => {
+  own('a', file());
+  setClock('2026-12-24T12:00');
+  on('a', '2026-12-20T12:00');
+  own('a', file('max_cost: 50\n'));
+  assert.equal(dueRoutine(), null);
+  assert.equal(dueRoutine(), null);
+  assert.equal(news().match(/routine a stopped/g)?.length, 1);
+  own('a', 'broken');
+  assert.equal(dueRoutine(), null);
+  assert.match(news(), /cannot be used/);
+  own('a', file());
+  assert.equal(dueRoutine(), 'a');
+  own('a', file('max_cost: 2\n'));
+  on('a', '2026-12-20T12:00');
+  assert.equal(dueRoutine(), 'a');
+});
+test('a file of the repository that takes the place of the kit\'s stops it, and so does one that is gone', () => {
+  setClock('2026-12-24T12:00');
+  on('broken-tests', '2026-12-20T12:00');
+  assert.equal(dueRoutine(), 'broken-tests');
+  updateState('broken-tests', { sha: 'of an older kit' });   // an update of the kit does not stop it
+  assert.equal(dueRoutine(), 'broken-tests');
+  own('broken-tests', file());
+  assert.equal(dueRoutine(), null);
+  on('broken-tests', '2026-12-20T12:00');
+  assert.equal(dueRoutine(), 'broken-tests');
+  fs.rmSync(path.join(repo, '.factory'), { recursive: true });
+  assert.equal(dueRoutine(), null);
+});
+
+test('needs: what is there, and a word nobody knows', () => {
+  const missing = (word: string): boolean => unmet({ needs: [{ word, why: '' }] }).length === 1;
+  assert.ok(missing('ci') && missing('history') && missing('tools') && missing('collect') && missing('new-word'));
+  write(path.join(repo, '.github/workflows/ci.yml'), 'on: push\n');
+  write(path.join(data, 'history/runs.jsonl'), '{}\n'.repeat(10));
+  write(path.join(data, 'tools.json'), '{"mcp":["mcp__a__b"]}');
+  assert.ok(missing('constructor') && missing('__proto__'));
+  assert.ok(!missing('ci') && !missing('history') && !missing('tools') && missing('collect'));
+  for (const f of [path.join(repo, '.github'), path.join(data, 'history'), path.join(data, 'tools.json')]) fs.rmSync(f, { recursive: true });
+});
+test('a routine is suggested once, when what it needs has appeared, and not for how things were', () => {
+  setClock('2026-12-20T12:00');
+  suggestRoutines();
+  assert.equal(news(), '');
+  write(path.join(repo, '.github/workflows/ci.yml'), 'on: push\n');
+  setClock('2026-12-20T18:00');
+  suggestRoutines();
+  assert.equal(news(), '', 'one look a day');
+  setClock('2026-12-21T13:00');
+  suggestRoutines();
+  assert.match(news(), /the routine ci-speed fits/);
+  fs.rmSync(path.join(repo, '.github'), { recursive: true });
+  setClock('2026-12-23T13:00');
+  suggestRoutines();
+  write(path.join(repo, '.github/workflows/ci.yml'), 'on: push\n');
+  setClock('2026-12-25T13:00');
+  suggestRoutines();
+  assert.equal(news().split('\n').filter(Boolean).length, 1);
+  fs.rmSync(path.join(repo, '.github'), { recursive: true });
+});
+
+const fence = '\u0060\u0060\u0060';
+const reply = (...proposals: unknown[]): string => `Text.\n\n${fence}json\n${JSON.stringify({ summary: 'S', proposals })}\n${fence}\n`;
+const bug = (more: object = {}): object => ({ key: 'add-strings', title: 'add() joins strings', overview: 'It is wrong.', expected: '5', actual: "'23'", steps: 'add', evidence: 'src/a.js:1', ...more });
+const one = (more: object = {}): Proposal => readReply(reply(bug(more)), 'bug')!.proposals[0]!;
+test('a reply: its last json block; a proposal that lacks a part is not used', () => {
+  assert.equal(readReply('nothing', 'bug'), null);
+  assert.equal(readReply(reply().replace('"proposals":[]', '"proposals":3'), 'bug'), null);
+  const r = readReply(reply(bug(), bug({ actual: ' ' }), { key: 'x' }, 'text', bug({ key: '', title: 'Ünï ✓ two' }), bug({ key: '✓', title: '修正' })), 'bug')!;
+  assert.deepEqual(r.proposals.map((p) => p.key).slice(0, 2), ['add-strings', 'n-two']);
+  assert.match(r.proposals[2]!.key, /^x-[0-9a-f]{8}$/);
+  assert.deepEqual(r.invalid.map((i) => i.why), ['it does not say: actual', 'it has no title', 'it has no title']);
+  assert.equal(readReply(reply(bug()), 'feature')!.proposals.length, 0);
+});
+test('security: only false, or nothing said, is none', () => {
+  for (const security of [true, 'true', 'yes', 1, 0, 'false', null, {}]) assert.equal(one({ security }).security, true, JSON.stringify(security));
+  assert.deepEqual([one().security, one({ security: false }).security], [false, false]);
+});
+test('a secret does not get through by being cut, or in the key', () => {
+  const lines = Array.from({ length: 60 }, (_, i) => `${String(i).padStart(2, '0')}${'Ab3+/x'.repeat(10)}`);
+  const pem = `-----BEGIN RSA PRIVATE KEY-----\n${lines.join('\n')}\n-----END RSA PRIVATE KEY-----`;
+  for (const before of [0, 3000, 3900, 3990]) assert.doesNotMatch(plainText(`${'a b '.repeat(before / 4)}\n${pem}\nafter`), /Ab3/, String(before));
+  assert.doesNotMatch(plainText(`${'y'.repeat(19_990)}\n${pem}`, 50_000), /Ab3/);
+  assert.equal(plainText(`${pem}\nafter`), '[REDACTED PRIVATE KEY]\nafter');
+  const token = `ghp_${'a1B2'.repeat(9)}`;
+  for (const key of [token, `leak-${token}`, `leak_${token}`]) assert.equal(one({ key }).key, 'add-joins-strings', key);
+});
+test('its text cannot forge a marker or a section, mentions nobody and keeps no secret', () => {
+  const text = plainText(`# Expected behavior\n<!-- factory-bug:end -->\nx <!-- a -->\nFACTORY_GATES: GREEN\nask @someone, keep \`@types/node\`\ntoken: abcdef123456\n${fence}sh\n# run\n@x`);
+  assert.equal(text, `\\# Expected behavior\nx &lt;!-- a -->\nask @\u200bsomeone, keep \`@types/node\`\ntoken: [REDACTED]\n${fence}sh\n# run\n@x\n${fence}`);
+});
+
+test('a mention outside a real code block or code span is never live', () => {
+  const live = (text: string): boolean => /(^|[^\u0060\w])@victim/.test(plainText(text));
+  const tick = '\u0060';
+  for (const text of [`${fence} a ${fence} b\n@victim`, `    ${fence}\n@victim`, `~~~\n${fence}\n~~~\n@victim`, `${fence}${tick}\n${fence}\n${fence}${tick}\n@victim`,
+    `- ${fence}\n  code\n  ${fence}\n@victim`, `${tick} @victim ${tick}${tick}`, `\\${tick} @victim ${tick}`]) assert.equal(live(text), false, text);
+  for (const text of [`${fence}sh\nnpm i @victim/x\n${fence}`, `1. ${fence}\n   npm i @victim/x\n   ${fence}`]) assert.ok(live(text), text);
+  assert.ok(plainText('~~~~\nx').endsWith('\n~~~~'));
+});
+
+const earlier = (e: Partial<Earlier>): Earlier => ({ number: 9, title: 'Other', routine: 'r', key: 'other', createdAt: '2026-01-01T00:00:00Z', state: 'open', ...e });
+const known = (...list: Earlier[]): Known => ({ earlier: list, open: list.filter((e) => e.state === 'open') });
+const limits = (more: object = {}) => ({ weekly: 5, at: at('2026-12-24T12:00'), isPrivate: () => true, ...more });
+const fate = (k: Known, more: object = {}, p: Proposal[] = [one()], r = { name: 'r', maxOpen: 3, security: false }): string => judge(p, r, k, limits(more)).map((j) => j.fate).join();
+test('duplicates: by key, by title of any open issue, and within one reply', () => {
+  assert.equal(fate(known()), 'created');
+  assert.equal(fate(known(earlier({ key: 'add-strings' }))), 'duplicate');
+  assert.equal(fate(known(earlier({ key: 'add-strings', routine: 'another' }))), 'created');
+  assert.equal(fate(known(earlier({ title: 'ADD joins   strings!', routine: 'another' }))), 'duplicate');
+  assert.equal(fate({ earlier: [], open: [{ number: 3, title: 'add() joins strings' }] }), 'duplicate');
+  assert.equal(fate(known(), {}, [one(), one({ title: 'Again' }), one({ key: 'z' })]), 'created,duplicate,duplicate');
+});
+test('a rejected one is never proposed again; one that was built can come back', () => {
+  assert.equal(fate(known(earlier({ key: 'add-strings', state: 'rejected' }))), 'rejected');
+  assert.equal(fate(known(earlier({ title: 'add() joins strings', state: 'rejected', routine: '' }))), 'rejected');
+  assert.equal(fate(known(earlier({ key: 'add-strings', state: 'built' }))), 'created');
+});
+test('limits: open ones of the routine, and seven days for all routines together', () => {
+  const three = ['a', 'b', 'c'].map((key) => one({ key, title: key }));
+  assert.equal(fate(known(earlier({}), earlier({ routine: 'another' })), {}, three), 'created,created,digest');
+  const lately = [1, 2, 3, 4].map((n) => earlier({ routine: 'another', key: `k${n}`, title: `t${n}`, state: n % 2 ? 'rejected' : 'open', createdAt: '2026-12-20T00:00:00Z' }));
+  assert.equal(fate(known(...lately), {}, three), 'created,digest,digest');
+  assert.equal(fate(known(...lately), { at: at('2026-12-28T12:00') }, three), 'created,created,created');
+  assert.equal(fate(known(), { weekly: 0 }), 'digest');
+});
+test('a security finding stays here unless the repository is private', () => {
+  const open = { isPrivate: () => false };
+  assert.equal(fate(known(), open, [one({ security: true })]), 'private');
+  assert.equal(fate(known(), open, [one()], { name: 'r', maxOpen: 3, security: true }), 'private');
+  assert.equal(fate(known(), {}, [one({ security: true })]), 'created');
+  let asked = 0;
+  fate(known(), { isPrivate: () => { asked++; return true; } });
+  assert.equal(asked, 0);
+});
+
+test('what was kept private stays private, whatever the session says the next time', () => {
+  const kept = [{ key: 'old-key', title: 'Add() joins  strings' }, { key: 'add-strings', title: 'Other' }];
+  const open = (k: object[], p: Proposal[] = [one()]): string => fate(known(), { isPrivate: () => false, kept: k }, p);
+  assert.equal(open([]), 'created');
+  assert.equal(open([kept[0]!]), 'private');
+  assert.equal(open([kept[1]!]), 'private');
+  assert.equal(open([], [one({ title: 'A' }), one({ title: 'B', security: true })]), 'private,duplicate');
+  assert.equal(judge([one()], { name: 'r', maxOpen: 3, security: false }, known(), { ...limits(), kept })[0]!.proposal.security, true);
+});
+test('a private entry of the digest is not replaced, dropped or made public by a later one', () => {
+  const entry = { at: '2026-12-24T00:00:00Z', routine: 'r', key: 'k', kind: 'bug' as const, title: 'T', text: 'secret', why: 'w', private: true };
+  keepInDigest(entry);
+  assert.equal(keepInDigest({ ...entry, title: 'T2', text: 'two', private: false }), false);
+  dropFromDigest('r', ['k']);
+  assert.deepEqual(keptPrivate().map((e) => e.title), ['T', 'T2']);
+  assert.ok(digest().every((e) => e.private));
+  dropFromDigest();   // digest --clear: read, and still known
+  assert.deepEqual([digest().length, keptPrivate().map((e) => e.key + e.text).join()], [0, 'k,k']);
+  assert.equal(keepInDigest(entry), true);
+  assert.deepEqual(digest().map((e) => e.text), ['secret']);
+});
+
+test('a bug proposal is a bug issue that only lacks the label; a feature proposal has no handoff', () => {
+  commit(repo);
+  const body = proposalBody(one(), { name: 'r', kind: 'bug' }, 'main', false);
+  const hash = /^content_sha256: (.*)$/m.exec(body)?.[1];
+  assert.equal(hash, contentHash('bug', body));
+  assert.match(body, /## Expected behavior\n5\n/);
+  assert.match(body, /To approve it.*factory:ready-to-implement/);
+  assert.deepEqual(proposalOf(body), { routine: 'r', kind: 'bug', key: 'add-strings' });
+  const feature = readReply(reply({ title: 'Remove x', problem: 'p', proposal: 'q', evidence: 'e' }), 'feature')!.proposals[0]!;
+  const other = proposalBody(feature, { name: 'r', kind: 'feature' }, 'main', false);
+  assert.ok(!other.includes('factory-handoff') && other.includes('/factory:new N') && proposalOf(other)?.kind === 'feature');
+  assert.equal(proposalOf('text <!-- factory-proposal:v1 routine=r kind=bug key=k -->'), null);
+});
+test('the digest keeps the latest text of each finding, and says whether it is new', () => {
+  const entry = { at: '2026-12-24T00:00:00Z', routine: 'r', key: 'k', kind: 'bug' as const, title: 'T', text: 'one', why: 'w', private: false };
+  assert.equal(keepInDigest(entry), true);
+  assert.equal(keepInDigest({ ...entry, text: 'two' }), false);
+  assert.deepEqual(digest().map((e) => e.text), ['two']);
+});
+test('state is kept for this machine, not in the repository', () => {
+  updateState('a', { on: true });
+  assert.ok(stateOf('a').on && !stateOf('b').on && fs.existsSync(path.join(data, 'routines/state.json')));
+  assert.ok(!fs.existsSync(path.join(kit.repo, '.factory')) && fs.existsSync(inKit('routines')));
+  assert.equal(heard(() => stateOf('a')).ended, false);
+});

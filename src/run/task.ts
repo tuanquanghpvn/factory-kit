@@ -7,6 +7,7 @@ import { block, contentHash, handoffField, hasBlock, parseTestChanges, validTest
 import { log } from '../lib/io.ts';
 import { fcmd } from '../lib/kit.ts';
 import { linesOf } from '../lib/text.ts';
+import { proposalOf } from '../routines/marker.ts';
 import { refuseIssue } from './handback.ts';
 import { inRun, record, type Run } from './run.ts';
 
@@ -15,6 +16,11 @@ type Field = (key: string) => string;
 /** Fills r.task and r.testChanges, or refuses the issue. */
 export function readTask(r: Run): void {
   if (!hasBlock('handoff', r.body)) {
+    const proposal = proposalOf(r.body);
+    if (proposal) {
+      refuseIssue(r, `This is a proposal of the \`${proposal.routine}\` routine, a ${proposal.kind} without ${proposal.kind === 'goal' ? 'an approved target and measurement' : 'an approved spec'}, so the ready label does not start it. `
+        + `${proposal.kind === 'goal' ? 'Settle' : 'Plan'} it with \`/factory:new ${r.issue}\` in Claude Code: that makes the issue that is built.`, 'proposal_without_spec');
+    }
     refuseIssue(r, `No \`factory-handoff:v1\` block. Create issues with \`${fcmd('feature')}\` or \`${fcmd('bug')}\`.`, 'missing_handoff');
   }
   const handoff = block('handoff', r.body);

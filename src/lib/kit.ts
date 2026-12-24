@@ -26,6 +26,7 @@ export const LABEL = {
   feature: 'factory:feature',
   bug: 'factory:bug',
   goal: 'factory:goal',
+  proposed: 'factory:proposed',           // a routine made this issue; it waits for your approval
   codeReview: 'factory:review-requested', // on any PR: the factory reviews it (/factory:code-review)
 } as const;
 
