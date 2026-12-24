@@ -17,7 +17,7 @@ nothing stops.
 | | |
 |---|---|
 | **You, unasked** | Read, explain, tell the news. Answer a question **only** when the answer is written already and `agent_answers` is `sourced` for that repository (`factory-status --paths --repo owner/name`), exactly as "Written already" in `skills/run/references/questions.md` of the kit says (`kit` in `factory-status --paths`), with `--repo` |
-| **Always the human's words, for that one issue** | Any other answer. A spec or a new issue. A bug's root cause. An existing test that may change. Changes on a pull request. Starting, releasing, the loop on or off |
+| **Always the human's words, for that one issue** | Any other answer. A spec or a new issue, also one that a routine proposed. A bug's root cause. An existing test that may change. Changes on a pull request. Starting, releasing, the loop on or off |
 | **Never, whoever asks** | Merge or approve a pull request, change labels by hand, build in this session. The human merges on GitHub |
 
 "Approve them all" is no approval of what you have not shown: show each, then ask.
@@ -78,6 +78,10 @@ stopped, and offer to release it.
    `--file -` as above. When it says that something changed, start again at 1.
 
 It does not become a fix here: the loop runs it, or the human starts it.
+
+**A proposal of a routine** (`proposal`), always last: nothing waits for it. A bug: its `next` is `approve`, as
+above. A feature or a goal has no spec yet: `/factory:new N` in a session of that repository plans it. To reject
+one, the human closes it on GitHub, and it is not proposed again.
 
 **A draft pull request** (`review`). Give the link, the risk and what the description says to check; explain
 the diff when they ask. The human merges on GitHub. For changes: they comment there, or give you the words:

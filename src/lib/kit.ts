@@ -25,6 +25,7 @@ export const LABEL = {
   changes: 'factory:changes-requested',   // you reviewed the draft PR: the factory addresses your comments
   feature: 'factory:feature',
   bug: 'factory:bug',
+  proposed: 'factory:proposed',           // a routine made this issue; it waits for your approval
   codeReview: 'factory:review-requested', // on any PR: the factory reviews it (/factory:code-review)
 } as const;
 

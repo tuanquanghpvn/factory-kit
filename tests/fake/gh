@@ -9,6 +9,11 @@
 #   FAKE_GH_ROOT        several repositories: one folder like $FAKE_GH_DIR for each, named owner__repo. Which one
 #                       a call means is as in the real CLI: GH_REPO, else the origin of the current folder
 #                       ("repo view" never looks at GH_REPO); one that is not there cannot be reached
+#   FAKE_GH_CREATED     when the next issues are created (default: a fixed day)
+#   FAKE_GH_NO_ISSUES   issues can neither be listed (list) nor created (create); a file "down" in
+#                       $FAKE_GH_DIR does the same as list, from then on
+#   FAKE_GH_ALSO        another machine creates an issue with this title right after the next one
+# "run list" prints $FAKE_GH_DIR/failed-runs.
 # A comment someone edited has `editor` in issues.json: the login, or null for an account
 # that is gone. Like the real CLI, "issue view" only says that it was edited. An issue has `editor`
 # and `edited_at` for its body.
@@ -109,13 +114,14 @@ case "$1 ${2:-}" in
   "label list")
     jq -n '[ "factory:ready-to-implement","factory:in-progress","factory:awaiting-review","factory:needs-info",
              "factory:verified","factory:rejected","factory:fix-review","factory:changes-requested","factory:feature","factory:bug",
-             "factory:review-requested" ] | map({name: .})' ;;
+             "factory:review-requested" ] + $made | map({name: .})' --argjson made "$(sed -n 's/^label //p' "$S/labels.log" 2>/dev/null | jq -R . | jq -s 'map(select(. == "factory:proposed")) | unique')" ;;
   "label create") echo "label $3" >> "$S/labels.log" ;;
   "issue list")
-    label="$(opt label "$@")"; st="$(opt state "$@" || echo open)"
+    [ "${FAKE_GH_NO_ISSUES:-}" != list ] && [ ! -e "$S/down" ] || { echo "gh: HTTP 502" >&2; exit 1; }
+    label="$(opt label "$@" || true)"; st="$(opt state "$@" || echo open)"
     jq --arg l "$label" --arg st "$st" '[.[] | select(($st == "all") or (.state | ascii_downcase) == $st)
-       | select([.labels[].name] | index($l) != null)
-       | {number, title, url, createdAt, updatedAt, body, state, author, labels}]' "$I" ;;
+       | select($l == "" or ([.labels[].name] | index($l) != null))
+       | {number, title, url, createdAt, updatedAt, body, state, author, labels, stateReason: (.stateReason // "")}]' "$I" ;;
   "issue view")
     jq --argjson n "$3" 'map(select(.number == $n))[0]
        | {number, title, body, author, labels, state, url, comments: ((.comments // []) | to_entries
@@ -136,14 +142,20 @@ case "$1 ${2:-}" in
     cat "$f" >> "$S/comments/$3.md"; echo "---" >> "$S/comments/$3.md"
     save --argjson n "$3" --rawfile b "$f" --arg a "$ACTOR" --arg t "$NOW" \
       'map(if .number == $n then .comments = ((.comments // []) + [{author: {login: $a}, body: $b, createdAt: $t}]) else . end)' ;;
+  "issue close")
+    save --argjson n "$3" --arg r "$(opt reason "$@" || echo completed)" \
+      'map(if .number == $n then .state = "CLOSED" | .stateReason = ($r | ascii_upcase | gsub(" "; "_")) else . end)' ;;
+  "run list") cat "$S/failed-runs" 2>/dev/null || true ;;
   "issue create")
+    [ "${FAKE_GH_NO_ISSUES:-}" != create ] || { echo "gh: HTTP 502" >&2; exit 1; }
     title="$(opt title "$@")"; body="$(cat "$(opt body-file "$@")")"
     n="$(jq 'map(.number) | max // 0 | . + 1' "$I")"
-    save --argjson n "$n" --arg t "$title" --arg b "$body" --arg now "$NOW" --arg a "$ACTOR" \
+    save --argjson n "$n" --arg t "$title" --arg b "$body" --arg now "$NOW" --arg a "$ACTOR" --arg made "${FAKE_GH_CREATED:-}" \
       '. + [{number: $n, title: $t, body: $b, author: {login: $a}, editor: null, state: "OPEN",
              labels: [], events: [], comments: [], url: "https://github.com/\(env.REPO)/issues/\($n)",
-             createdAt: "2026-12-12T00:00:\($n | tostring | if length < 2 then "0" + . else . end)Z", updatedAt: $now}]'
+             createdAt: (if $made != "" then $made else "2026-12-12T00:00:\($n | tostring | if length < 2 then "0" + . else . end)Z" end), updatedAt: $now}]'
     while IFS= read -r l; do [ -n "$l" ] && add_label "$n" "$l"; done < <(opts label "$@")
+    [ -z "${FAKE_GH_ALSO:-}" ] || save --argjson n "$n" --arg t "$FAKE_GH_ALSO" 'if any(.[]; .title == $t) then . else . + [(map(select(.number == $n))[0] | .number += 1 | .title = $t | .body = "" | .labels = [])] end'
     echo "https://github.com/$REPO/issues/$n" ;;
   "pr create")
     mkdir -p "$S/prs"

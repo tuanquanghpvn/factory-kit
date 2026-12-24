@@ -1,6 +1,7 @@
 // What needs the human first: what holds up the most work, then what carries the most risk, then the oldest.
 
-export type DecisionKind = 'question' | 'root_cause' | 'approval' | 'review';
+/** approval: an issue of the factory's own account; proposal: one of a routine. */
+export type DecisionKind = 'question' | 'root_cause' | 'approval' | 'review' | 'proposal';
 export interface Decision {
   repo: string; kind: DecisionKind;
   issue: number; pr: number | null; title: string; url: string;
@@ -16,9 +17,10 @@ export interface Decision {
 }
 
 const RISK: Record<string, number> = { high: 0, medium: 1, low: 3 };   // unknown comes between
-const KIND: Record<DecisionKind, number> = { question: 0, root_cause: 1, approval: 2, review: 3 };
+const KIND: Record<DecisionKind, number> = { question: 0, root_cause: 1, approval: 2, review: 3, proposal: 4 };
+const isIdea = (d: Decision): number => Number(d.kind === 'proposal');   // last: nobody waits for it
 export const inOrder = (all: readonly Decision[]): Decision[] => [...all].sort((a, b) =>
-  b.holds - a.holds || (RISK[a.risk] ?? 2) - (RISK[b.risk] ?? 2) || KIND[a.kind] - KIND[b.kind]
+  b.holds - a.holds || isIdea(a) - isIdea(b) || (RISK[a.risk] ?? 2) - (RISK[b.risk] ?? 2) || KIND[a.kind] - KIND[b.kind]
   || (a.since < b.since ? -1 : a.since > b.since ? 1 : 0) || a.repo.localeCompare(b.repo) || a.issue - b.issue);
 
 /** An issue that waits for tasks: the issues it depends on that are still open. */

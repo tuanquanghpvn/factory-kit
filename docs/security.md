@@ -69,7 +69,9 @@ only the allowlist; the log says so. `run.json` records the mode of every call, 
 The factory writes into the repository only what you ask `/factory:init` (`factory init
 --shared`) to write, for you to commit: `.factory/config.conf`, `docs/plans/README.md`, a marked
 section of `AGENTS.md`, and the [principles documents](configuration.md#principles-documents) whose
-text you approved. A run writes nothing there, and neither does `/factory:init` unasked.
+text you approved. `factory routines new` writes one more when you type it: a
+[routine](running.md#a-routine-of-your-own) in `.factory/routines/`. A run writes nothing there, and
+neither do `/factory:init` and a routine unasked.
 
 `.factory/config.conf` is read as data, never run: plain `KEY=VALUE` lines, no expansion,
 and only keys that describe the repository (gates, test layout, limits). Trust settings
@@ -292,6 +294,36 @@ back-pressure, and limits of its own (`WATCH_MAX_ACTIVE`, `MAX_COST_PER_DAY`, a 
 Claude usage limit). It runs only in a session or terminal that you keep open, as your
 user; `factory loop stop` stops it, `factory loop stop --all` (or
 `factory stop`) stops and pauses it everywhere on the machine.
+
+## Routines
+
+A [routine](running.md#routines-looking-for-work) reads what others wrote (code, logs, titles of issues,
+alerts) and proposes work. Every one is off until you turn it on.
+
+- **It proposes, you approve.** Its issues have `factory:proposed` and never the ready label. Before one runs,
+  it needs the same approval as an issue of the [factory's own account](#who-can-make-the-factory-work): someone in
+  `ALLOWED_AUTHORS` put `factory:ready-to-implement` on after the last edit, and did not take it off again. That
+  holds without `FACTORY_ACCOUNT` too, where the author of the issue is you and would say nothing. A feature proposal has no approved
+  spec, and is never built as it is.
+- **`--auto` is your choice, per routine and on your machine.** No file in the repository can ask for it. It
+  stands for the ready label only for the text that the routine wrote, as this machine noted it, and until someone in
+  `ALLOWED_AUTHORS` takes the label off. It is
+  refused for features and goals, for `vulnerable-dependencies` and `production-errors`, and for every routine
+  with `security` or `tools`. A bug it makes ready still waits for you with its root cause, unless
+  you set `BUG_FIX_REVIEW=auto`, and the pull request always does.
+- **The session is read-only:** `dontAsk` with almost nothing allowed, so it reads files and runs commands that
+  only read, inside its own worktree. No edits, no `gh`, no network, and no MCP server unless the routine
+  says `tools: true` and you granted some; on a public repository also only with
+  `ALLOW_TOOLS_ON_PUBLIC_REPO=true`. The runner creates the issues, not the session.
+- **What it writes is text about untrusted input.** Secrets are scrubbed, and it cannot forge the factory's markers
+  or a section of a bug report, or mention anybody.
+- **`collect` runs with your rights**, like a gate command. A text in the repository can come from anyone who may
+  merge there. So nothing runs one until you preview it: that shows the command and runs it, so read the file
+  first when you do not know it. The loop then runs exactly that text, and stops when it changes. A script of the repository that it calls is not part of that text.
+- **Security findings stay with you.** Unless GitHub says that the repository is private, one is written only to
+  the digest on your machine, and the notification names nothing. What was kept there once stays a security
+  finding, by its key and by its title, whatever a later session says of it. Claude decides whether a finding is one,
+  except in a routine with `security: true`: read the previews of the others in a public repository.
 
 ## What leaves your machine
 

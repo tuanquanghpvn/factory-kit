@@ -1,6 +1,6 @@
 // guard.sh - PreToolUse guard for unattended factory runs: reads the tool call as JSON on standard
 // input. Exit 2 blocks it and shows the reason to the agent. Roles: implementer (feature),
-// investigator and fixer (bug), verifier, reviewer and tester (read-only), reader (code review of a PR whose
+// investigator and fixer (bug), verifier, reviewer, tester and routine (read-only), reader (code review of a PR whose
 // code must not run: reads files, runs nothing).
 //
 // This is defense in depth: the runner re-checks the finished diff deterministically, and GitHub
@@ -13,7 +13,7 @@ import { err, exit } from '../lib/io.ts';
 interface ToolCall { tool_name?: string; tool_input?: { command?: unknown; file_path?: unknown; notebook_path?: unknown } }
 
 const role = process.env['FACTORY_ROLE'] || 'implementer';
-const readOnly = role === 'verifier' || role === 'reviewer' || role === 'tester';
+const readOnly = ['verifier', 'reviewer', 'tester', 'routine'].includes(role);
 
 function block(why: string): never {
   err(`BLOCKED by factory guard (${role}): ${why}\n`);
@@ -30,6 +30,14 @@ const starts = (command: string, what: string): boolean => {
 
 const listed = (name: string): string[] => (process.env[name] ?? '').split('\n').filter(Boolean);
 
+/** Options that make a git command that reads write a file, read one outside the worktree or run a program. */
+const REACH_OUT = ['output', 'output-directory', 'no-index', 'contents', 'ext-diff', 'textconv', 'open-files-in-pager'];
+/** Git takes an option cut short, and the shell one in quotes. --text and --no are others. */
+const reachesOut = (command: string): boolean => command.replace(/["'\\]/g, '').split(/\s+/).some((word) => {
+  const name = /^--([a-z][a-z-]*)/.exec(word)?.[1];
+  return /^-[a-z]*O/.test(word) || (name !== undefined && name !== 'text' && REACH_OUT.some((o) => o.startsWith(name)));
+});
+
 function checkCommand(command: string): void {
   if (starts(command, 'git\\s+push')) block('git push is done by the runner, not the agent');
   if (starts(command, 'gh\\s')) block('GitHub access is done by the runner, not the agent');
@@ -42,6 +50,7 @@ function checkCommand(command: string): void {
   if (readOnly && starts(command, 'git\\s+(add|commit|reset|checkout|restore|stash|clean|rm|mv|apply|am|cherry-pick|revert|tag)')) {
     block(`the ${role === 'tester' ? 'tester' : 'verifier'} reads and runs; it never changes the branch`);
   }
+  if (role === 'routine' && /\bgit\b/.test(command) && reachesOut(command)) block('a routine only reads this repository');
 }
 
 /** The path in the worktree, which may be named by its real path too. */

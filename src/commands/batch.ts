@@ -26,7 +26,8 @@
 //                                     issue, and that machine continues
 //   factory-batch approve N [--seen CODE] [GUIDANCE | --file PATH | --file -]
 //                                     shows what waits for your approval on issue N (a root
-//                                     cause, or an issue that the factory's own account wrote)
+//                                     cause, or an issue that the factory's own account or a
+//                                     routine wrote)
 //                                     and a CODE; with that CODE it approves exactly this, by
 //                                     putting the ready label on. GUIDANCE steers the fix of a
 //                                     root cause. Starts nothing, and approves no PR

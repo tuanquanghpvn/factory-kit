@@ -127,6 +127,24 @@ next_second; b approve "$N"; CODE="$(sed -n 's/.*--seen \([0-9a-f]*\).*/\1/p' <<
 b approve "$N" --seen "$CODE"; run good --dry-run "$N"; check "approved as shown: the factory runs it" '[ "$(labels_of "$N")" = factory:ready-to-implement ] && [ "$RC" -eq 0 ]'
 b approve "$N"; check "approved once" 'no "approved already"'
 
+echo "== what a routine proposed"
+at alpha; mkdir -p .factory/routines; next_second
+propose() { # NAME KIND KEY PROPOSAL : a routine that finds it; N is the new issue
+  printf -- '---\nschedule: daily 6:00\ncollect: echo found\nkind: %s\nmax_open_issues: 2\nmax_cost: 0.75\n---\nLook.\n' "$2" > ".factory/routines/$1.md"
+  jq -s . <<<"$4" > "$FAKE_CLAUDE_DIR/routine-reply"
+  "${B}factory-routines" on "$1" </dev/null >/dev/null 2>&1; "${B}factory-routines" run "$1" </dev/null >/dev/null 2>&1; N="$(jq -r 'map(.number) | max' "$FAKE_GH_DIR/issues.json")"
+}
+propose sums bug strings '{"key": "strings", "title": "add() joins strings", "overview": "Sums are wrong.", "expected": "Returns 5.", "actual": "Returns 23.", "steps": "Call it.", "evidence": "src/math.js:1", "done_when": "a test shows it", "security": false}'; P_BUG="$N"
+propose less feature drop-x '{"key": "drop-x", "title": "Drop x", "overview": "Less code.", "problem": "p", "proposal": "q", "evidence": "e", "security": false}'; P_FEAT="$N"
+D="$(factory-status --json 2>/dev/null)"
+check "both wait, after everything else: a bug to approve, a feature to plan" '[ "$(jq -c "[.decisions[-2:][] | [.kind, .issue, (.next | split(\" \")[0:3] | join(\" \"))]] | sort_by(.[1])" <<<"$D")" = "[[\"proposal\",$P_BUG,\"factory batch approve\"],[\"proposal\",$P_FEAT,\"/factory:new $P_FEAT, in\"]]" ]'
+check "they fill no place of MAX_REVIEW" '[ "$(jq .waiting <<<"$D")" = "$(jq "[.decisions[] | select(.kind != \"proposal\")] | length" <<<"$D")" ]'
+b approve "$P_FEAT"; check "a feature has no spec to approve yet" 'no "plan it with /factory:new" && [ "$(labels_of "$P_FEAT")" = factory:proposed ]'
+b approve "$P_BUG"; CODE="$(sed -n 's/.*--seen \([0-9a-f]*\).*/\1/p' <<<"$OUT")"; b approve "$P_BUG" --seen "$CODE"
+check "the bug, approved as shown, waits no longer" '[ "$RC" -eq 0 ] && labels_of "$P_BUG" | grep -q factory:ready-to-implement && ! factory-status --json 2>/dev/null | jq -e --argjson n "$P_BUG" ".decisions[] | select(.issue == \$n)" >/dev/null'
+run bug-good --dry-run "$P_BUG"; check "and the factory runs it" '[ "$RC" -eq 0 ]'
+gh issue close "$P_BUG"; rm -r .factory/routines
+
 echo "== what a hand-back was missing"
 at alpha; rm -f "$FAKE_CLAUDE_DIR"/*.count; N="$(new_feature three)"
 FAKE_MISSING="permission: aws logs tail" FAKE_DENY="Bash(pnpm why)" run ask "$N"

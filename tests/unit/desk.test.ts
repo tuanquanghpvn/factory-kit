@@ -18,7 +18,8 @@ const order = (...all: Decision[]): number[] => inOrder(all).map((d) => d.issue)
 test('first what holds up the most, then the risk, then the kind, then the oldest', () => {
   assert.deepEqual(order(decision(1, { risk: 'high' }), decision(2, { holds: 1, risk: 'low' }), decision(3, { holds: 3 })), [3, 2, 1]);
   assert.deepEqual(order(decision(1, { risk: 'low' }), decision(2), decision(3, { risk: 'medium' }), decision(4, { risk: 'high' })), [4, 3, 2, 1], 'unknown is above low');
-  assert.deepEqual(order(decision(1), decision(2, { kind: 'approval' }), decision(3, { kind: 'root_cause' }), decision(4, { kind: 'question' })), [4, 3, 2, 1]);
+  assert.deepEqual(order(decision(1), decision(2, { kind: 'approval' }), decision(3, { kind: 'root_cause' }), decision(4, { kind: 'question' }), decision(5, { kind: 'proposal' })), [4, 3, 2, 1, 5]);
+  assert.deepEqual(order(decision(1, { kind: 'proposal' }), decision(2, { kind: 'review', risk: 'low' })), [2, 1]);
   assert.deepEqual(order(decision(1), decision(2, { since: '2026-01-01' })), [2, 1]);
 });
 test('what waits for an issue, also through another one', () => {

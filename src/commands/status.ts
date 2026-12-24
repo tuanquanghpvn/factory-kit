@@ -18,7 +18,7 @@ import { hubText } from '../desk/text.ts';
 import { takeRepo } from '../lib/at-repo.ts';
 import { config, loadConfig, principles } from '../lib/config.ts';
 import { isFile } from '../lib/files.ts';
-import { ghJson, isFactoryBranch, type Issue, type PullRequest } from '../lib/github.ts';
+import { ghJson, isFactoryBranch, issuesWithLabel, type Issue, type PullRequest } from '../lib/github.ts';
 import { die, exit, log, out, say, usage } from '../lib/io.ts';
 import { defaultBaseBranch, enterRepo, isSetUp, kit, kitVersion, LABEL, repoProblem, requireSetup } from '../lib/kit.ts';
 import { decisionsWaiting, questionLines, questions, type Question } from '../lib/parked.ts';
@@ -27,6 +27,7 @@ import { git, requireCommands } from '../lib/proc.ts';
 import { reviewerList } from '../lib/reviewers.ts';
 import { SUPERPOWERS, superpowers, superpowersInstalled } from '../lib/superpowers.ts';
 import { tools } from '../lib/tools.ts';
+import { proposalOf } from '../routines/marker.ts';
 
 export default function status(args: string[]): number | void | Promise<number> {
   if (args[0] === '-h' || args[0] === '--help') return out(usage(import.meta.filename));
@@ -86,6 +87,7 @@ function printStatus(): void {
   say(`Decisions waiting for you: ${waiting} / ${config.MAX_REVIEW}${full}`);
   section('On this machine', statusLines(batchStatus()).map((l) => `  ${l}`));
 
+  proposals();
   issues(LABEL.review, 'Draft PRs waiting for your review');
   issues(LABEL.fixReview, 'Bug root causes waiting for your approval (put ready-to-implement back to approve)');
   issues(LABEL.needsInfo, 'Handed back to you', openQuestions());
@@ -113,6 +115,13 @@ function issues(label: string, heading: string, asked: readonly Question[] = [])
     `  #${i.number}  ${i.title}  (updated ${i.updatedAt.slice(0, 10)})`,
     ...asked.filter((q) => q.issue === i.number).flatMap(questionLines),
   ]));
+}
+/** What routines proposed and nobody approved or rejected yet. Not shown without any. */
+function proposals(): void {
+  const list = (issuesWithLabel(LABEL.proposed, ['title', 'body', 'labels']) ?? []).filter((i) => i.labels.every((l) => l.name === LABEL.proposed || l.name === LABEL.bug || !l.name.startsWith('factory:')));
+  if (!list.length) return;
+  section(`Proposals of routines waiting for your approval (${list.length})`, list.map((i) =>
+    `  #${i.number}  ${i.title}  (${proposalOf(i.body ?? '')?.kind === 'bug' ? `approve: put ${LABEL.ready} on` : `plan it: /factory:new ${i.number}`}; reject: close it)`));
 }
 function openQuestions(): Question[] {
   const found = questions([]);

@@ -4,7 +4,7 @@ import { linesOf, plural } from '../lib/text.ts';
 import type { HubState } from './all.ts';
 import type { Decision, DecisionKind } from './order.ts';
 
-const KIND: Record<DecisionKind, string> = { question: 'question', root_cause: 'root cause', approval: 'issue to approve', review: 'draft PR' };
+const KIND: Record<DecisionKind, string> = { question: 'question', root_cause: 'root cause', approval: 'issue to approve', review: 'draft PR', proposal: 'proposal' };
 const QUESTION_LINES = 12;
 const numbers = (list: readonly number[]): string => list.map((n) => `#${n}`).join(' ');
 

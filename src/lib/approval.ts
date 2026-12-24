@@ -1,10 +1,11 @@
 // Whether the text of an issue may be acted on: who wrote it, who edited it last, and for an issue of the
-// factory's own account who approved it. And what the people still ask for with a label.
+// factory's own account, or one that a routine proposed, who approved it. And what the people still ask for with a label.
 import { allowed, isFactoryAccount, knowAccounts } from './accounts.ts';
 import { config } from './config.ts';
 import { isLabeled, issueEdit, issueEvents, viewIssue, type Issue, type IssueEvent } from './github.ts';
 import { exit, log } from './io.ts';
 import { LABEL } from './kit.ts';
+import { isAutoReady, proposalOf } from '../routines/marker.ts';
 
 /** SINCE: when what is not approved came to be, '' for from the start. */
 export interface Distrust { category: 'untrusted_author' | 'untrusted_editor' | 'not_approved'; by: string; why: string; since: string }
@@ -28,6 +29,10 @@ export function askedBy(events: readonly IssueEvent[], label: string, after = ''
   return { by, tookBack };
 }
 
+/** Someone in ALLOWED_AUTHORS took LABEL off, whoever had put it on. */
+const takenOff = (events: readonly IssueEvent[], label: string): boolean =>
+  events.some((e) => e.event === 'unlabeled' && e.label?.name === label && allowed(e.actor?.login ?? '') && !isClaim(events, e));
+
 /** A text: why it cannot be told. */
 function judge(n: number | string, issue: Text): Distrust | null | string {
   const author = issue.author?.login ?? '';
@@ -38,7 +43,9 @@ function judge(n: number | string, issue: Text): Distrust | null | string {
   if (edit.by && !allowed(edit.by) && !(own && isFactoryAccount(edit.by))) {
     return { category: 'untrusted_editor', by: edit.by, since: edit.at, why: `#${n} was last edited by '${edit.by}', who is not in ALLOWED_AUTHORS` };
   }
-  if (!own) return null;
+  // The text of a routine is nobody's own, also where the factory works in the name of a person.
+  const proposal = proposalOf(issue.body ?? '') !== null;
+  if (!own && !proposal) return null;
   // Changed since it was read: a label that came after that approves another text than this one.
   if (edit.body !== (issue.body ?? '') || edit.title !== issue.title) return `#${n} was edited while it was read`;
   const events = issueEvents(n);
@@ -46,9 +53,10 @@ function judge(n: number | string, issue: Text): Distrust | null | string {
   // GitHub's times are in whole seconds: a label of the same second may be from before the change.
   const changed = [edit.at, ...events.filter((e) => e.event === 'renamed').map((e) => e.created_at)].sort().at(-1) ?? '';
   const { by, tookBack } = askedBy(events, LABEL.ready, changed);
-  if (by) return null;
+  // Mode auto: the person here chose, once for this routine, that what it writes is built.
+  if (by || (proposal && isAutoReady(n, issue) && !takenOff(events, LABEL.ready))) return null;
   return { category: 'not_approved', by: author, since: tookBack || changed,
-    why: `The factory's own account (\`${author}\`) created this issue, and what it says now has not been approved: `
+    why: `${own ? `The factory's own account (\`${author}\`) created` : 'A routine of the factory proposed'} this issue, and what it says now has not been approved: `
       + (tookBack ? `someone in \`ALLOWED_AUTHORS\` took \`${LABEL.ready}\` off again (${tookBack})`
         : `nobody in \`ALLOWED_AUTHORS\` has put \`${LABEL.ready}\` on it since its title or text was last written${changed && ` (${changed})`}`)
       + '. Putting that label on it approves it.' };
@@ -69,6 +77,15 @@ export function notApproved(n: number | string): string | null {
   const issue = viewIssue(n, ['author', 'title', 'body']);
   if (!issue) return `Could not read #${n}, so whether it is approved is not known.`;
   if (!isFactoryAccount(issue.author?.login ?? '')) return null;
+  const found = judge(n, issue);
+  return typeof found === 'string' ? `Whether #${n} is approved is not known: ${found}.` : found?.why ?? null;
+}
+
+/** Why the text of an issue of the factory's own account, or of a routine, waits for a person; null when it
+ *  does not, and for any other issue. */
+export function waitsForApproval(n: number | string, issue: Text): string | null {
+  knowAccounts();
+  if (!isFactoryAccount(issue.author?.login ?? '') && !proposalOf(issue.body ?? '')) return null;
   const found = judge(n, issue);
   return typeof found === 'string' ? `Whether #${n} is approved is not known: ${found}.` : found?.why ?? null;
 }

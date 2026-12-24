@@ -41,7 +41,9 @@ between.
    - now, and every few minutes (default 5): code reviews the human requested with
      `factory:review-requested`, stacked PRs moved onto what they build on after a merge,
      then the review changes (`factory:changes-requested`) and the ready issues
-     (`factory:ready-to-implement`), in dependency order;
+     (`factory:ready-to-implement`), in dependency order; and when nothing waits, a routine that is
+     due (only those the human turned on with `/factory:routines`), which proposes issues and builds nothing
+     unless it was turned on with `--auto`;
    - it starts no new work while the decisions waiting for the human reach `MAX_REVIEW`
      (they review and answer first; review changes and answered issues still run), and
      nothing at all while `WATCH_MAX_ACTIVE` jobs already run on this machine

@@ -1,12 +1,13 @@
 // factory-batch approve: shows what waits for a person's approval, a root cause or an issue, and approves
 // exactly that with the ready label. It never approves a pull request.
-import { notApproved } from '../lib/approval.ts';
+import { waitsForApproval } from '../lib/approval.ts';
 import { commentOn, hasLabel, setLabel, viewIssue, type Issue } from '../lib/github.ts';
 import { die, out, say } from '../lib/io.ts';
 import { block, contentHash, handoffField, hasBlock } from '../lib/issues.ts';
 import { fcmd, kit, LABEL, repoOfKey } from '../lib/kit.ts';
 import { dropEditedComments, lastRootcause } from '../lib/parked.ts';
 import { cleanControls, sha256 } from '../lib/text.ts';
+import { proposalOf } from '../routines/marker.ts';
 import { bodyFile, refuseCredentials, requireCounted, requireCountedAuthor, textOption, unknownOption } from './words.ts';
 
 export interface Approval { seen: string; text: string }
@@ -71,11 +72,12 @@ function whatWaits(n: number, issue: Shown): Waits {
     return { kind: 'root cause', text: report, print: printOf('root cause', issue) };
   }
   if (hasLabel(issue, LABEL.review)) refuse(`has a draft pull request: review and merge it on GitHub, or ask for changes with ${fcmd('batch')} review ${n}`);
-  const unseen = notApproved(n);
+  const unseen = waitsForApproval(n, issue);
   if (hasLabel(issue, LABEL.needsInfo) && !unseen) refuse(`waits for an answer: ${fcmd('batch')} answer ${n}`);
   if (hasLabel(issue, LABEL.changes) && !unseen) refuse('has review changes that run without another approval');
   if (hasLabel(issue, LABEL.ready) && !unseen) refuse('is approved already');
   const body = issue.body ?? '';
+  if (!hasBlock('handoff', body) && proposalOf(body)) refuse(`is a proposal without a spec: plan it with /factory:new ${n}, and approve that`);
   if (!hasBlock('handoff', body)) refuse(`is no issue that the factory can build: ${fcmd('feature')} or ${fcmd('bug')} (/factory:new) makes one`);
   const handoff = block('handoff', body);
   const kind = handoffField('kind', handoff) === 'bug' ? 'bug' : 'feature';

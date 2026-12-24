@@ -2,19 +2,19 @@
 // is held and why. From GitHub and this machine's files; without a checkout here (kit.remote) from GitHub alone.
 import { batchStatus } from '../batch/status.ts';
 import { isActive } from '../batch/state.ts';
-import { notApproved } from '../lib/approval.ts';
-import { isFactoryAccount, knowAccounts } from '../lib/accounts.ts';
+import { waitsForApproval } from '../lib/approval.ts';
 import { config } from '../lib/config.ts';
 import { readJson } from '../lib/files.ts';
 import { ghJson, hasLabel, isFactoryBranch, issuesWithLabel, viewIssue, type Issue, type PullRequest } from '../lib/github.ts';
 import { die } from '../lib/io.ts';
-import { block, handoffField } from '../lib/issues.ts';
+import { block, handoffField, hasBlock } from '../lib/issues.ts';
 import { fcmd, inData, kit, LABEL, repoOfKey } from '../lib/kit.ts';
 import { loopsIn } from '../lib/loop.ts';
 import { handbackOn, notLocked, questionOn, questions, savedStateOf, type Question } from '../lib/parked.ts';
 import { dependencyState, runnableReadyIssues } from '../lib/queue.ts';
 import type { RunJson } from '../lib/run-json.ts';
 import { chomp, cleanControls } from '../lib/text.ts';
+import { proposalOf } from '../routines/marker.ts';
 import { pausedNow } from '../watch/control.ts';
 import { lastCheck, runnerOf } from '../watch/status.ts';
 import { blockedBy, inOrder, type Decision, type Waiting } from './order.ts';
@@ -64,17 +64,22 @@ export function repoState(): RepoState {
   // A run sets the label before it has said why: until it ends there is nothing to decide.
   const settled = (i: Listed): boolean => !isActive(i.number);
   const asked = (kit.remote ? [] : questions([])) ?? die(`could not read the open questions of ${repo} on GitHub`);
-  // What the factory's own account wrote waits for a person; asked only where there is such an account.
-  if (config.FACTORY_ACCOUNT) knowAccounts();
-  const byFactory = config.FACTORY_ACCOUNT ? [...listed(LABEL.feature), ...listed(LABEL.bug)].filter((i) => isFactoryAccount(i.author?.login ?? '')) : [];
-  const unapproved = byFactory.filter((i) => ![LABEL.review, LABEL.fixReview, LABEL.progress].some((l) => hasLabel(i, l)) && notApproved(i.number) !== null);
+  // What a routine or the factory's own account wrote waits for a person. An issue of that account can have no
+  // label but its kind.
+  const written = [...known.values(), ...listed(LABEL.proposed), ...(config.FACTORY_ACCOUNT ? [...listed(LABEL.feature), ...listed(LABEL.bug)] : [])];
+  const unapproved = [...new Map(written.map((i) => [i.number, i])).values()]
+    .filter((i) => ![LABEL.review, LABEL.fixReview, LABEL.progress].some((l) => hasLabel(i, l)) && waitsForApproval(i.number, i) !== null);
   const isUnapproved = (i: Listed): boolean => unapproved.some((u) => u.number === i.number);
 
   for (const i of needsInfo.filter(settled)) {
     if (!isUnapproved(i)) add('question', i, batch('answer', i), questionOf(i.number, asked));
   }
   for (const i of fixReview.filter(settled)) add('root_cause', i, batch('approve', i));
-  for (const i of unapproved.filter(settled)) add('approval', i, batch('approve', i));
+  for (const i of unapproved.filter(settled)) {
+    const kind = proposalOf(i.body ?? '') ? 'proposal' : 'approval';
+    if (hasBlock('handoff', i.body ?? '')) add(kind, i, batch('approve', i));
+    else if (kind === 'proposal') add(kind, i, '', { next: `/factory:new ${i.number}, in a session of ${repo}; to reject it, close it` });
+  }
   for (const i of review.filter(settled)) add('review', i, batch('review', i));
 
   const canStart = kit.remote ? ready.map((i) => i.number).filter((n) => !waiting.some((w) => w.issue === n)) : runnableReadyIssues();
