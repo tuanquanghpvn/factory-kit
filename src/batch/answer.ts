@@ -10,6 +10,8 @@ import { die, err, say } from '../lib/io.ts';
 import { fcmd, inData, LABEL } from '../lib/kit.ts';
 import { allowedAuthors, answersTestChanges, dropEditedComments, handbackAt, isFactoryComment, issueAnswers, savedStateOf, setFactoryAccount } from '../lib/parked.ts';
 import { sleep } from '../lib/proc.ts';
+import { bringSaved, settleSaved } from '../lib/saved.ts';
+import { sharing } from '../lib/saved-ref.ts';
 import { linesOf, oneLine, scrubSecrets } from '../lib/text.ts';
 import { startBatch } from './control.ts';
 import { queueAnswered } from './queue.ts';
@@ -45,6 +47,8 @@ export async function answer(n: number, { text, testChanges }: Answer): Promise<
     if (stillEnding(n)) die(`the run that handed #${n} back is still ending: nothing was posted. Try again in a moment`);
     issue = waitingIssue(n);
   }
+  settleSaved(true);
+  if (sharing() && savedStateOf(n) === null) bringForAnswer(n, issue);
   const file = savedStateOf(n);
   const saved = file === null ? null : readEnv(file, ['PARKED_RUN', 'PARKED_AT', 'SAVED_HANDED_BACK_AT', 'SAVED_IMPL_BASE']);
   if (file === null || !saved) {
@@ -95,6 +99,13 @@ function waitingIssue(n: number): Commented {
   if (issue.state !== 'OPEN') die(`#${n} is not open on GitHub: nothing was posted`);
   if (!hasLabel(issue, LABEL.needsInfo)) die(`#${n} is not waiting for an answer (it is not labeled ${LABEL.needsInfo}): nothing was posted`);
   return issue;
+}
+/** Work that another machine shared, so that the answer is checked against it and continues it here. */
+function bringForAnswer(n: number, issue: Commented): void {
+  requireCountedAuthor();
+  if (dropEditedComments(issue) === null) die(`could not read who edited a comment on #${n}: nothing was posted. Try again`);
+  const got = bringSaved(n, issue.comments);
+  if (typeof got !== 'string') die(`#${n}: ${got.why}. Nothing was posted`);
 }
 function stillEnding(n: number): boolean {
   const b = currentBatch();

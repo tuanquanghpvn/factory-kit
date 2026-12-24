@@ -9,9 +9,11 @@ import { branchExists, fcmd, inData, installDeps, LABEL } from '../lib/kit.ts';
 import { newsStarted, notify } from '../lib/news.ts';
 import { claimIssueLock, savedStateOf, worktreePrint } from '../lib/parked.ts';
 import { gitMust, gitOk, run } from '../lib/proc.ts';
+import { restoreFiles } from '../lib/saved.ts';
 import { linesOf, sanitizeAgentText } from '../lib/text.ts';
 import { refuseResume, removeProbes, startOver } from './handback.ts';
 import { isCleanPrint } from './plan.ts';
+import { claimWork } from './shared.ts';
 import { endWith, head, headOf, inRun, inWorktree, removeWorktree, show, runGates, sha12, step, stopPoint, tail, textOf, uncommitted, type Parked, type Run } from './run.ts';
 
 /** One run at a time works on an issue. Only a run that continues saved work takes over the lock of a run
@@ -194,7 +196,10 @@ async function openParkedWorktree(r: Run, p: Parked): Promise<void> {
     }
     await setUp(r);
     r.treeNote = 'The worktree was deleted and has been made again from the branch; nothing was uncommitted.';
-    if (!clean) {
+    if (!clean && restoreFiles(r.issue, r.worktree)) {
+      r.treeNote = 'The worktree has been made again, with the uncommitted changes it stopped with (`git status`, `git diff`). Commit what belongs to the change and discard the rest.';
+      log(`${r.worktree} made from ${r.branch}, with the uncommitted changes from the saved work on origin`);
+    } else if (!clean) {
       r.treeNote = 'The worktree was deleted and has been made again from the branch: its uncommitted changes are lost.';
       log(`${r.worktree} was deleted: made again from ${r.branch}, its uncommitted changes are lost`);
     }
@@ -234,6 +239,7 @@ export async function claim(r: Run): Promise<void> {
       }
     } else log('REMOTE_CLAIM=false: claimed locally only');
   }
+  claimWork(r);
   // No stop between the push and the label: from the push on GitHub shows the claim.
   r.stage = 'claimed';
   if (!setLabel(r.issue, r.phase === 'review' ? LABEL.changes : LABEL.ready, LABEL.progress)) exit(1);

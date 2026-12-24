@@ -10,6 +10,7 @@ import { fcmd, LABEL, ROOTCAUSE_MARK } from '../lib/kit.ts';
 import { notify } from '../lib/news.ts';
 import { saveEnv } from '../lib/parked.ts';
 import { gitMust } from '../lib/proc.ts';
+import { keptHere } from '../lib/saved-ref.ts';
 import { chomp, detailsBlock, linesOf, sanitizeAgentText, scrubSecrets } from '../lib/text.ts';
 import { agentTurn, investigationStopped, prompt, recordRound, statusOf, stopInvestigation } from './agent.ts';
 import { changes, checkCommitted, checkGates, checking, fatal, fix, passes, pathsOf, protectedOnes, stopWhenFatal } from './checks.ts';
@@ -17,6 +18,7 @@ import { handBack, removeProbes } from './handback.ts';
 import { allowAnsweredTests, contextFile, giveInvestigationGuidance } from './inputs.ts';
 import { addInvestigationAnswers, dropInvestigation } from './plan.ts';
 import { FINAL_INVESTIGATE } from './rules.ts';
+import { sharedMark, sharedNote, shareWork } from './shared.ts';
 import { bugDir, checkCommand, endWith, fence, head, headOf, inContext, inRun, inWorktree, lastLine, noChecks, record, step, stopPoint, tail, textOf, type Checks, type INVESTIGATED_KEYS, type Run } from './run.ts';
 
 /** Ends the run when the human has to approve the root cause; with BUG_FIX_REVIEW=auto the fix follows in
@@ -176,6 +178,9 @@ function saveInvestigated(r: Run): void {
   } satisfies Record<(typeof INVESTIGATED_KEYS)[number], string>);
   dropInvestigation(r);
   if (config.REMOTE_CLAIM) gitMust(['push', '-q', 'origin', `HEAD:refs/heads/${r.branch}`], r.worktree);
+  // It waits for the approval, and any machine may do the fix; with auto it goes on here at once.
+  if (config.BUG_FIX_REVIEW === 'auto') keptHere(r.issue);
+  else shareWork(r);
 }
 
 async function postRootcause(r: Run): Promise<void> {
@@ -191,18 +196,19 @@ function rootcauseComment(r: Run, report: string): string {
   const approve = `put \`${LABEL.ready}\` back and run \`${fcmd('run')} ${r.issue}\``;
   const stop = `run \`${fcmd('release')} ${r.issue} --to info\``;
   const evidence = `${fence(r.bug.repro, 'text')}\n\nRegression tests (committed on \`${r.branch}\`, locked during the fix): ${r.bug.locked.map((t) => `\`${t}\``).join(' ')}`;
+  const where = r.shared ? `\n\nThe fix: ${sharedNote(r)}` : '';
   const summary = chomp(rootcauseSummary(report));
   if (!summary) {
     // No root cause section to show: everything inline, so nothing is hidden.
     const next = auto ? 'BUG_FIX_REVIEW=auto: the fix starts now, without waiting for a human.'
       : `**Your decision.** Read the root cause below. To steer the fix, comment on this issue first (your comments are passed to the fixer). To approve, put the \`${LABEL.ready}\` label back and run \`${fcmd('run')} ${r.issue}\`. To stop, close the issue or ${stop}.`;
-    return `${ROOTCAUSE_MARK}\n**Factory investigated this bug.**\n\n${evidence}\n\n${next}\n\n---\n\n${report}\n`;
+    return `${ROOTCAUSE_MARK}\n**Factory investigated this bug.**\n\n${evidence}\n\n${next}${where}\n\n---\n\n${report}\n${sharedMark(r)}`;
   }
   // The part a person decides on first; the full investigation collapsed below it.
   const full = detailsBlock('Full investigation: reproduction, regression tests, evidence, ruled-out hypotheses, blast radius', `${evidence}\n\n${report}`);
   if (auto) return `${ROOTCAUSE_MARK}\n**Factory investigated this bug. The fix starts now (BUG_FIX_REVIEW=auto).**\n\n${summary}\n\n${full}\n`;
   return `${ROOTCAUSE_MARK}\n**Factory investigated this bug. Your decision is needed.**\n\n${summary}\n\n**Your decision**\n`
-    + `- Approve: ${approve}.\n- Steer: comment on this issue first; your comments go to the fixer.\n- Stop: close the issue, or ${stop}.\n\n${full}\n`;
+    + `- Approve: ${approve}.\n- Steer: comment on this issue first; your comments go to the fixer.\n- Stop: close the issue, or ${stop}.${where}\n\n${full}\n${sharedMark(r)}`;
 }
 
 async function waitForApproval(r: Run): Promise<never> {

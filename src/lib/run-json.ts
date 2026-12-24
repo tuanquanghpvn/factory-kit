@@ -40,6 +40,7 @@ export interface RunJson {
   review?: { items: number; fixed?: number; declined?: number; answered?: number };
   back_to_human?: boolean;   // GitHub took the label that asks for the human
   question?: string;         // what a hand-back with saved work asks
+  saved_work?: { at: 'origin' | 'here'; why: string };   // SAVED_WORK=remote: here: why it was not shared
   resumed?: { run: string; reason: string; answers: number };
   reviewers?: Pass[]; findings?: RunFinding[];
   tests_changed?: { change: string; path: string; reason: string }[];

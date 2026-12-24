@@ -80,6 +80,7 @@ export interface Run {
   base: string; trunk: string; stackedOn: string; stackedPr: string;   // a stacked PR builds on another one's branch
   baseSha: string; implBase: string;   // the change is measured from implBase
   treeNote: string;
+  shared: { tree: string; why: string } | null;   // the saved work on origin (SAVED_WORK=remote), or why it is only here
 
   parked: Parked | null;   // the saved work that this run continues: an investigation, or a build (the others)
   finishOnly: boolean;     // its pull request is open already: only what comes after that is left
@@ -183,7 +184,7 @@ export function newRun(dry: boolean): Run {
     issue: 0, title: '', url: '', body: '', source: { comments: [] }, leftOut: '',
     task: { kind: 'feature', doneWhen: '', gateLevel: '', base: '', hash: '', spec: '', plan: '', execution: '-', skill: '', requiresTest: true, dependsOn: '', origin: '', contract: null },
     phase: 'feature', testChanges: [], testChangesFrom: 'the approved issue',
-    branch: '', worktree: '', base: '', trunk: '', stackedOn: '', stackedPr: '', baseSha: '', implBase: '', treeNote: '',
+    branch: '', worktree: '', base: '', trunk: '', stackedOn: '', stackedPr: '', baseSha: '', implBase: '', treeNote: '', shared: null,
     parked: null, finishOnly: false, answers: [], answersFrom: '', handedBackAt: '',
     bug: { investigateBase: '', baseSha: '', sha: '', at: '', locked: [], repro: '', status: '', askedRun: '', askedAt: '' },
     human: null, pr: '',

@@ -1,0 +1,185 @@
+#!/usr/bin/env bash
+# weight: 200
+# shellcheck disable=SC2034,SC2154
+# shellcheck source=../lib.sh
+. "$(dirname "$0")/../lib.sh"
+
+# Two machines: A is the world of setup, B has a hub, a checkout, worktrees and Claude sessions of its
+# own. They share origin and GitHub.
+REF=refs/factory/saved/factory
+at() { # A | B : from now on every command runs on that machine
+  if [ "$1" = A ]; then M="$W"; else M="$W/b"; fi
+  export FACTORY_HUB_DIR="$M/hub" FACTORY_WORKTREE_ROOT="$M/wt" FAKE_CLAUDE_DIR="$M/claude"
+  ST="$M/hub/repos/me__demo"; WTD="$M/wt/me__demo"; cd "$M/repo" || exit 1
+}
+two() { # [SETTING...] : both machines share saved work
+  setup; mkdir -p "$W/b/claude"
+  git clone -q "$ORIGIN" "$W/b/repo"; at B
+  git config user.email t@t; git config user.name t; git config push.negotiate false
+  "${B}factory-init" > "$W/install-b.log" 2>&1
+  for m in A B; do
+    at $m; git config core.excludesFile /dev/null   # the machine's own may ignore .env
+    [ $m = A ] || printf 'TEST_FILES_CMD="node --test"\nUSE_CAFFEINATE=false\nNOTIFY=false\nBASELINE_GATES=none\n' >> "$ST/config.conf"
+    printf '%s\n' SAVED_WORK=remote "$@" >> "$ST/config.conf"
+  done
+  at A
+}
+tip() { git ls-remote origin "$REF/$1" | cut -f1; }          # feat-1 -> the commit on origin
+subject() { git -C "$ORIGIN" log -1 --format=%s "$REF/$1"; }
+why() { jq -r '"\(.outcome) \(.reason_category)"' "$(last_run_dir)/run.json"; }
+where() { jq -r '"\(.saved_work.at) \(.saved_work.why)"' "$(last_run_dir)/run.json"; }
+runnable() { "$HERE/unit/ask" runnable | tr '\n' ' '; }
+comments_of() { cat "$FAKE_GH_DIR/comments/$1.md"; }
+
+echo "== by default nothing is shared"
+setup; run ask-dirty
+check "no ref on origin, no record, the comment as before" '[ "$RC" -eq 6 ] && [ -z "$(git ls-remote origin "refs/factory/*")" ] && [ ! -e "$ST/saved" ] && jq -e "has(\"saved_work\") | not" "$(last_run_dir)/run.json" >/dev/null && ! comments_of 1 | grep -q "factory-saved\|SAVED_WORK"'
+setup; mkdir -p .factory; printf 'SAVED_WORK=remote\nALLOW_SAVED_WORK_ON_PUBLIC_REPO=true\n' > .factory/config.conf; git add -A; git commit -qm shared; git push -q origin main; run ask
+check "the repository cannot turn it on" '[ "$RC" -eq 6 ] && [ -z "$(git ls-remote origin "refs/factory/*")" ] && grep -q "SAVED_WORK is not a shared setting" <<<"$OUT"'
+setup; echo 'SAVED_WORK=everywhere' >> "$ST/config.conf"; run ask
+check "another value is told and is local" '[ -z "$(git ls-remote origin "refs/factory/*")" ] && grep -q "SAVED_WORK must be local or remote" <<<"$OUT"'
+
+echo "== handed back on A, answered, continued on B"
+two; run ask-dirty
+S1="$(tip feat-1)"; H1="$(git rev-parse factory/feat-1)"
+check "handed back, with its work on origin" '[ "$RC" -eq 6 ] && [ -n "$S1" ] && [ "$(where)" = "origin " ] && comments_of 1 | grep -q "Any machine set up for this repository" && [ -f "$ST/parked/1/state.env" ]'
+check "the uncommitted files are only there, not on a branch" 'git -C "$ORIGIN" cat-file -e "$S1:work/src/draft.js" && [ -z "$(git -C "$ORIGIN" log --branches --format=%h -- src/draft.js)" ] && [ "$(git -C "$ORIGIN" rev-parse "$S1^1")" = "$H1" ] && [ "$(git -C "$WTD/feat-1" status --porcelain)" = "?? src/draft.js" ]'
+check "the Claude session does not travel" '! git -C "$ORIGIN" show "$S1:state.json" | grep -q "PARKED_SESSION\|sess-fake"'
+say_on 1 "Round half up."; ready_again 1
+at B
+check "B can run it; a dry run changes nothing" '[ "$(runnable)" = "1 " ] && run good --dry-run && grep -q "saved work on origin would continue here" <<<"$OUT" && [ ! -e "$ST/parked/1" ] && [ "$(tip feat-1)" = "$S1" ]'
+export FAKE_SCENARIO=good; FAKE_SLEEP=60 "${B}factory-run" > "$W/b-run.log" 2>&1 & BG=$!
+for _ in $(seq 1 120); do [ -e "$FAKE_CLAUDE_DIR/implementer-1.pid" ] && break; sleep 0.25; done
+check "claimed by B while it works, by an ordinary push" 'subject feat-1 | grep -q "^factory: claimed by run " && git -C "$ORIGIN" merge-base --is-ancestor "$S1" "$(tip feat-1)" && [ "$(labels_of 1)" = "factory:in-progress" ]'
+check "with the uncommitted file, still uncommitted" '[ "$(git -C "$WTD/feat-1" status --porcelain)" = "?? src/draft.js" ] && cmp -s "$WTD/feat-1/src/draft.js" "$W/wt/me__demo/feat-1/src/draft.js"'
+at A; gh issue edit 1 --add-label factory:ready-to-implement; run good 1; RCA=$RC; OUTA="$OUT"
+check "A, which comes meanwhile, leaves it alone and forgets its copy" '[ "$RCA" -eq 4 ] && [ "$(why)" = "claimed_elsewhere saved_work" ] && grep -q "went on on another machine" <<<"$OUTA" && [ ! -e "$ST/parked/1" ] && [ ! -e "$WTD/feat-1" ] && ! git show-ref -q --verify refs/heads/factory/feat-1 && [ ! -e "$FAKE_CLAUDE_DIR/implementer-2.pid" ]'
+gh issue edit 1 --remove-label factory:ready-to-implement
+at B; agents_go; wait "$BG"; RC=$?
+P="$FAKE_CLAUDE_DIR/implementer-1.prompt"; G="$(last_run_dir)/guidance.md"
+check "B opens the pull request with the work of both" '[ "$RC" -eq 0 ] && [ "$(labels_of 1)" = "factory:awaiting-review" ] && git merge-base --is-ancestor "$H1" "$(git ls-remote origin refs/heads/factory/feat-1 | cut -f1)"'
+check "a fresh session, with the answer, the reason and the summary" '! grep -q -- "--resume" "$FAKE_CLAUDE_DIR/implementer-1.args" && grep -q "Round half up\." "$G" && grep -q "with the uncommitted changes it stopped with" "$P" && [ -s "$(last_run_dir)/handback.md" ]'
+check "nothing is left on origin or on B" '[ -z "$(tip feat-1)" ] && [ ! -e "$ST/parked/1" ] && [ ! -e "$ST/saved/1.json" ]'
+
+echo "== A comes back after B has finished"
+two; run ask-dirty; say_on 1 "Up."; ready_again 1
+at B; run good
+at A; next_second; add_review me comment "Rename it."; next_second; request_changes; run good 1
+check "its old worktree does not stand in the way of the review round" '[ "$RC" -eq 0 ] && grep -q "is finished or was released elsewhere" <<<"$OUT" && [ "$(labels_of 1)" = "factory:awaiting-review" ]'
+two; run ask-dirty; say_on 1 "Up."; ready_again 1; echo mine >> "$WTD/feat-1/src/draft.js"
+at B; run good
+at A; gh issue edit 1 --add-label factory:ready-to-implement; run good 1
+check "what a person changed in it since is never deleted" '[ "$RC" -eq 4 ] && grep -q mine "$WTD/feat-1/src/draft.js" && [ -e "$ST/parked/1/state.env" ] && [ "$(runnable)" = "" ] && [ "$(labels_of 1)" = "factory:awaiting-review,factory:ready-to-implement" ]'
+
+echo "== handed back again on B, continued on A"
+two; run ask-dirty; say_on 1 "Up."; ready_again 1
+at B; run ask; S2="$(tip feat-1)"
+check "B hands back with a question of its own" '[ "$RC" -eq 6 ] && [ "$(subject feat-1)" = "factory: saved work of #1 (run $(basename "$(last_run_dir)"))" ]'
+RB="$(basename "$(last_run_dir)")"; next_second; say_on 1 "Really up."; ready_again 1
+at A; run good
+check "A goes on from the state of B, not from its own old one" '[ "$RC" -eq 0 ] && jq -e --arg r "$RB" ".resumed.run == \$r and .resumed.answers == 2" "$(last_run_dir)/run.json" >/dev/null && [ -z "$(tip feat-1)" ]'
+
+echo "== both try at once"
+two; run ask-dirty; say_on 1 "Up."; ready_again 1
+# A gets as far as its claim, and B claims just before it.
+mkdir "$W/bin"; cat > "$W/bin/git" <<SH
+#!/usr/bin/env bash
+case "\$*" in *"push -q --no-verify origin "*:$REF/feat-1)
+  if mkdir "$W/raced" 2>/dev/null; then
+    ( export PATH="$PATH" FACTORY_HUB_DIR="$W/b/hub" FACTORY_WORKTREE_ROOT="$W/b/wt" FAKE_CLAUDE_DIR="$W/b/claude" FAKE_SCENARIO=ask; cd "$W/b/repo" && "$KIT_SRC/bin/factory-run" 1 > "$W/b-run.log" 2>&1 )
+  fi ;;
+esac
+exec "$(command -v git)" "\$@"
+SH
+chmod +x "$W/bin/git"; P0="$PATH"; PATH="$W/bin:$PATH"; run good 1; PATH="$P0"
+check "one goes on, the other stops before it writes anything" '[ "$RC" -eq 4 ] && [ "$(why)" = "claimed_elsewhere saved_claim" ] && [ ! -e "$FAKE_CLAUDE_DIR/implementer-2.pid" ] && [ -e "$W/b/claude/implementer-1.pid" ] && [ "$(labels_of 1)" = "factory:needs-info" ]'
+check "and nothing was forced: origin has the work of the first" 'subject feat-1 | grep -q "$(basename "$(ls -td "$W/b/hub/repos/me__demo/runs"/* | head -n 1)")"'
+
+echo "== a machine that is gone, and starting over"
+two; run ask-dirty; say_on 1 "Up."; ready_again 1; git push -q origin "$(git commit-tree "$(tip feat-1)^{tree}" -p "$(tip feat-1)" -m "factory: claimed by run 20260101T000000Z-1"):$REF/feat-1"
+at B; run good 1
+check "claimed work is refused, and says how to free it" '[ "$RC" -eq 4 ] && grep -q "release 1 --claim" <<<"$OUT" && [ "$(runnable)" = "" ] && [ ! -e "$ST/parked/1" ]'
+factory-release 1 --claim --yes > "$W/free.log" 2>&1; RC1=$?; run good 1
+check "freed, it goes on here" '[ "$RC1" -eq 0 ] && [ "$RC" -eq 0 ] && [ -z "$(tip feat-1)" ]'
+two; run ask-dirty; at B
+check "work that is not claimed cannot be freed" '! factory-release 1 --claim --yes > "$W/free.log" 2>&1 && grep -q "not claimed" "$W/free.log"'
+factory-release 1 --yes > "$W/rel.log" 2>&1; run good 1
+check "release on B removes it from origin, and B starts over" 'grep -q "$REF/feat-1 on origin" "$W/rel.log" && [ "$RC" -eq 0 ] && jq -e "has(\"resumed\") | not" "$(last_run_dir)/run.json" >/dev/null'
+
+echo "== the answer is given on B"
+two; run ask-dirty; at B; export FAKE_SCENARIO=good; ans 1 "Up."
+for _ in $(seq 1 120); do [ "$(labels_of 1)" = "factory:awaiting-review" ] && break; sleep 0.5; done
+check "posted, and continued there" '[ "$RC" -eq 0 ] && [ "$(labels_of 1)" = "factory:awaiting-review" ] && comments_of 1 | grep -q "^Up\." && jq -e ".resumed.answers == 1" "$(last_run_dir)/run.json" >/dev/null'
+
+echo "== bugs"
+two; make_bug; run bug-blocked 2; at B; say_on 2 "Empty is 0."; ready_again 2; run bug-good 2
+check "an investigation goes on" '[ "$RC" -eq 0 ] && [ "$(labels_of 2)" = "factory:fix-review" ] && grep -q "resumes the investigation" <<<"$OUT" && [ "$(kind_of 2)" = "factory:bug" ]'
+check "its root cause waits on origin for the approval" '[ -n "$(tip fix-2)" ] && comments_of 2 | grep -q "The fix: Any machine set up"'
+at A; run bug-good 2
+check "never without it" '[ "$RC" -ne 0 ] && [ "$(labels_of 2)" = "factory:fix-review" ]'
+approve 2 stranger; run bug-good 2
+check "nor with that of a stranger" '[ "$RC" -eq 6 ] && [ "$(why)" = "refused approval_missing" ]'
+gh issue edit 2 --remove-label factory:ready-to-implement; approve 2; run bug-good 2
+check "approved, A does the fix with the test locked" '[ "$RC" -eq 0 ] && [ "$(labels_of 2)" = "factory:awaiting-review" ] && [ -z "$(tip fix-2)" ] && grep -q "^FACTORY_LOCKED_FILES=test/" "$FAKE_CLAUDE_DIR/fixer-1.env"'
+
+echo "== a pause"
+two; run usage-limit 1
+check "a usage limit: back in the queue, and any machine may go on" '[ "$RC" -eq 7 ] && [ "$(labels_of 1)" = "factory:ready-to-implement" ] && [ "$(where)" = "origin " ] && comments_of 1 | grep -q "Any machine set up"'
+at B; run good
+check "B does" '[ "$RC" -eq 0 ] && [ -z "$(tip feat-1)" ]'
+
+echo "== what does not leave the machine"
+kept() { [ "$RC" -eq 6 ] && [ -z "$(tip feat-1)" ] && [ "$(where)" = "here $1" ] && [ -f "$ST/parked/1/state.env" ] && comments_of 1 | grep -q "It can only continue on this machine: $2" && ! comments_of 1 | grep -q factory-saved; }
+drop_in() { # FILE TEXT : the agent leaves this file
+  printf '%s\n' "$2" > "$W/dropped"; export FAKE_DROP="$1" FAKE_DROP_FROM="$W/dropped"
+}
+two; drop_in conf/server.pem "A=1"; run ask-dirty; unset FAKE_DROP
+check "a file that is a secret by its name" 'kept secret ".*conf/server\.pem"'
+ready_again 1; say_on 1 Up.; run good 1
+check "...and it still continues here" '[ "$RC" -eq 0 ]'
+two; drop_in src/key.js "const k = 'ghp_abcdefghijklmnopqrstuvwxyz0123456789';"; run ask-dirty; unset FAKE_DROP
+check "what looks like a key" 'kept secret ".*src/key\.js" && ! comments_of 1 | grep -q ghp_'
+two; drop_in .claude/settings.json '{}'; run ask-dirty; unset FAKE_DROP
+check "a protected path" 'kept files ".*\.claude/settings\.json"'
+two; export FAKE_GH_VISIBILITY=PUBLIC; run ask-dirty
+check "a public repository" 'kept public "the repository is public"'
+two ALLOW_SAVED_WORK_ON_PUBLIC_REPO=true; run ask-dirty; unset FAKE_GH_VISIBILITY
+check "unless it is allowed" '[ -n "$(tip feat-1)" ]'
+two; printf '#!/bin/sh\nwhile read -r _ _ ref; do case "$ref" in refs/factory/*) exit 1 ;; esac; done\n' > "$ORIGIN/hooks/pre-receive"; chmod +x "$ORIGIN/hooks/pre-receive"; run ask-dirty
+check "an origin that refuses it: handed back all the same" 'kept push_failed "it could not be pushed" && [ ! -e "$ST/saved/1.json" ]'
+
+echo "== what comes from origin is not trusted"
+# forge EDIT : work on origin that somebody who can push made from the real one.
+forge() {
+  local t="$W/forge" c; rm -rf "$t"; git clone -q "$ORIGIN" "$t" 2>/dev/null
+  ( cd "$t" && git config user.email x@x && git config user.name x && git fetch -q origin "$REF/feat-1:s" && git checkout -q s && eval "$1" && git add -Af && git commit -qm "factory: saved work of #1 (run x)" && git push -q origin "HEAD:$REF/feat-1" ) || bad "forge: $1"
+  FORGED="$(git -C "$t" rev-parse "HEAD^{tree}")"
+}
+j() { jq "$1" state.json > s.tmp && mv s.tmp state.json; }
+name_it() { say_on 1 "<!-- factory-saved:v1 $FORGED -->"; }   # as if the factory had said so: its form is checked too
+refused() { [ "$RC" -eq 6 ] && [ "$(why)" = "refused saved_work_invalid" ] && [ "$(labels_of 1)" = "factory:needs-info" ] && grep -q "$1" <<<"$OUT" && [ ! -e "$ST/parked/1" ] && [ ! -e "$WTD/feat-1" ] && [ ! -e "$W/pwned" ] && [ ! -e "$FAKE_CLAUDE_DIR/implementer-1.pid" ]; }
+two; run ask-dirty; say_on 1 "Up."; ready_again 1; at B
+forge 'echo "evil()" >> work/src/math.js'; run good 1
+check "work that no comment of the factory names" 'refused "no comment of the factory"'
+say_on 1 "<!-- factory-saved:v1 $FORGED -->" stranger; ready_again 1; run good 1
+check "a stranger cannot name it" 'refused "no comment of the factory"'
+export W
+while IFS='|' read -r what words how <&3; do
+  two; run ask-dirty; say_on 1 "Up."; ready_again 1; at B
+  forge "$how"; name_it; run good 1
+  check "$what" 'refused "$words"'
+done 3<<'LIST'
+a value that a shell would run|no valid PARKED_REASON|j '.state.PARKED_REASON = "$(touch " + env.W + "/pwned)"'
+a branch name that is an option|no valid SAVED_BASE|j '.state.SAVED_BASE = "--upload-pack=x"'
+a value nobody asked for|a key that does not belong|j '.state.PATH = "/tmp"'
+another issue|of another issue|j '.issue = 7'
+another commit|do not belong together|j '.state.SAVED_IMPL_BASE = ("0" * 40)'
+a file with another name|does not belong there|echo x > extra.sh
+a link in place of a text|does not belong there|rm question.md; ln -s /etc/hosts question.md
+settings that Claude Code would load|protected path|mkdir -p work/.claude; echo "{}" > work/.claude/settings.json
+the same in other letters|protected path|mkdir -p work/.Claude; echo "{}" > work/.Claude/settings.json
+the folder of the runner|the folder of the runner|ln -s "$W" work/.factory-context
+a link that leaves the repository|leaves the repository|ln -s ../../../hub work/src/out
+LIST
+
+finish
