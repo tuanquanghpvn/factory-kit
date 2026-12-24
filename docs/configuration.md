@@ -27,13 +27,13 @@ for machine settings such as `WORKTREE_ROOT`, in `~/.factory-hub/config.conf`.
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `MAX_REVIEW` | 8 | Decisions waiting for you (draft PRs, root causes, and open questions of issues handed back on this machine) before nothing new starts. Review changes and answered issues still run |
-| `MAX_CHANGED_LINES` | 400 | Changed lines of code in files that are added or changed (added + removed; tests and files deleted whole not counted); more is handed back with a suggestion to split |
+| `MAX_REVIEW` | 8 | Decisions waiting for you (draft PRs, root causes, measurements of goals, and open questions of issues handed back on this machine) before nothing new starts. Review changes and answered issues still run |
+| `MAX_CHANGED_LINES` | 400 | Changed lines of code in files that are added or changed (added + removed; tests and files deleted whole not counted); more is handed back with a suggestion to split. A [goal](running.md#goals) has its own limit |
 | `MAX_TEST_LINES` | 800 | Changed lines of tests in files that are added or changed; looser, since tests are easier to review and every feature must add them |
 | `MAX_DELETED_LINES` | 2000 | Lines in files deleted whole, code and tests together. Reviewing a deleted file is checking that nothing still uses it, which the gates do, so removals get their own, larger limit |
 | `GENERATED_GLOBS` | `**/__snapshots__/** **/*.snap` | Generated files not counted in either limit (lockfiles and binary files never are) |
 | `MAX_ROUNDS` | 3 | Rounds per phase |
-| `BUG_FIX_REVIEW` | `human` | `human`: stop for root cause approval. `auto`: fix right away |
+| `BUG_FIX_REVIEW` | `human` | `human`: stop for root cause approval. `auto`: fix right away. The measurement of a [goal](running.md#goals) always waits for you |
 | `ALLOWED_AUTHORS` | your `gh` account | Who may write and edit issues, approve root causes, steer fixes and [answer](running.md#when-an-issue-needs-you-answering). `FACTORY_ACCOUNT` is never one of them |
 | `FACTORY_ACCOUNT` | empty | The login of the GitHub account that only the factory uses ([an account of its own](running.md#a-github-account-for-the-factory)). It decides nothing; `ALLOWED_AUTHORS` must then name the people. A user account, not a GitHub App. Empty: the factory runs as you |
 | `AGENT_ANSWERS` | `off` | `sourced`: the agent of your conversation may answer a question of the factory by itself, only when the answer is written already, with its source ([what it may answer](running.md#answers-by-the-agent)). `off`: only people answer |
@@ -51,7 +51,7 @@ for machine settings such as `WORKTREE_ROOT`, in `~/.factory-hub/config.conf`.
 | `STACKING` | `true` | A task whose dependency has an open PR builds on top of it ([stacked PRs](running.md#dependent-tasks-and-stacked-pull-requests)); `false`: it waits for the merge |
 | `SPEC_IN_PR` / `REMOTE_CLAIM` | `true` / `true` | See [what reaches GitHub](#what-reaches-github) |
 | `ALLOW_TOOLS_ON_PUBLIC_REPO` | `false` | Allow read-only production tools on a public repository |
-| `FEATURE_BRANCH_PREFIX` / `BUG_BRANCH_PREFIX` | `factory/feat-` / `factory/fix-` | Branch names |
+| `FEATURE_BRANCH_PREFIX` / `BUG_BRANCH_PREFIX` / `GOAL_BRANCH_PREFIX` | `factory/feat-` / `factory/fix-` / `factory/goal-` | Branch names |
 | `IMPLEMENT_MODEL` / `VERIFY_MODEL` | empty | For example, the strongest model for the verifier |
 | `IMPLEMENT_EFFORT` / `VERIFY_EFFORT` | empty | How hard the agents think: `low`, `medium`, `high`, `xhigh` or `max`; empty: Claude Code's default. The reviewer `claude` and code reviews use `VERIFY_EFFORT` |
 | `IMPLEMENT_PERMISSION_MODE` | `dontAsk` | How the agents that write code (investigator, implementer, fixer) get permission. `dontAsk`: only what the allowlist names runs. `auto`: Claude Code's [auto mode](security.md#auto-mode) decides about the rest; **use it only inside a container**. The verifier, the tester and the reviewers always keep `dontAsk`. Only in the hub |
@@ -82,18 +82,18 @@ for machine settings such as `WORKTREE_ROOT`, in `~/.factory-hub/config.conf`.
 | `WATCH_STALE_AFTER` | 1800 | Seconds after which a check that was due and has not ended counts as stopped ([is it still working?](linux-docker.md#is-it-still-working)); a machine setting |
 | `ROUTINES_MAX_WEEKLY` | 5 | Issues that all [routines](running.md#routines-looking-for-work) of a repository together may create in seven days; the rest is kept in a digest. 0: every proposal goes there |
 | `ROUTINE_TIMEOUT` | 1800 | Seconds that a routine's command, and its Claude session, may each take. What one look may cost is in the routine (`max_cost`), and `MAX_COST_PER_RUN` holds as well |
-| `MAX_COST_PER_RUN` | empty (no limit) | US dollars of Claude cost after which a run is handed back (`budget_exceeded`). What a `codex` reviewer uses is not counted, nor a `claude` reviewer that was stopped at `REVIEWER_TIMEOUT` |
+| `MAX_COST_PER_RUN` | empty (no limit) | US dollars of Claude cost after which a run is handed back (`budget_exceeded`). The cost limit of a [goal](running.md#goals) is in its issue, over all its runs; this one holds for each of them. What a `codex` reviewer uses is not counted, nor a `claude` reviewer that was stopped at `REVIEWER_TIMEOUT` |
 | `MAX_COST_PER_DAY` | empty (no limit) | The loop starts nothing new while the last 24 hours cost more, every repository on this machine; a machine setting ([budgets](running.md#budgets-and-claude-usage-limits)) |
 | `NOTIFY_WEBHOOK` | empty | Also post notifications to an ntfy topic URL or a Slack incoming webhook, for a phone; a machine setting. Telegram has [its own setup](running.md#telegram) |
 | `CODE_REVIEW_RUN_CODE` | `allowed` | `allowed`: a code review installs and runs the gates of a PR by someone in `ALLOWED_AUTHORS` from a branch of this repository, and only reads every other PR. `never`: every review only reads |
 | `CODE_REVIEW_CODEX` | `false` | `true`: `/factory:code-review` has Codex read the pull request too, beside Claude (the Codex CLI and your OpenAI account; `REVIEWER_CODEX_MODEL`, `REVIEWER_CODEX_EFFORT` and `REVIEWER_TIMEOUT` apply). Code of the repository goes to OpenAI: the whole repository at the PR's commit when it is private, for a fork or a public one it is handed only the diff. Only in your own config; a repository's shared config cannot turn it on ([code review](running.md#code-review-factorycode-review)) |
 | `CODE_REVIEW_MAX_LINES` | 3000 | A larger PR is still reviewed, riskiest parts first, and the review says what it did not cover |
 
-| Branch and worktree | Feature | Bug |
-|---|---|---|
-| Branch | `factory/feat-N` | `factory/fix-N` |
-| Worktree | `~/factory-worktrees/<owner__repo>/feat-N` | `~/factory-worktrees/<owner__repo>/fix-N` |
-| PR title | `feat: ...` | `fix: ...` |
+| Branch and worktree | Feature | Bug | Goal |
+|---|---|---|---|
+| Branch | `factory/feat-N` | `factory/fix-N` | `factory/goal-N` |
+| Worktree | `~/factory-worktrees/<owner__repo>/feat-N` | `~/factory-worktrees/<owner__repo>/fix-N` | `…/goal-N` |
+| PR title | `feat: ...` | `fix: ...` | `perf: ...` |
 
 ## Shared settings
 
@@ -384,11 +384,11 @@ it hides itself without any other ignore rule.
 | Each run's logs, full transcripts and `run.json` | `runs/<run-id>/` |
 | History of every run, GitHub outcomes | `history/` |
 | Approved improvement decisions | `decisions.md` |
-| Bug investigation state between the two phases, or handed back to resume | `bugs/N/` |
-| A feature or a fix that was handed back, or paused by a usage limit: where it stopped, its question, why, and the agent's summary. Gone when its PR opens or with `factory release` | `parked/N/` |
+| State of a bug between its two phases, or handed back to resume; of a goal, its approved measurement and every attempt (`journal.json`) | `bugs/N/` |
+| A feature, a fix or a goal that was handed back, or paused by a usage limit: where it stopped, its question, why, and the agent's summary. Gone when its PR opens or with `factory release` | `parked/N/` |
 | Background batches | `batch/` |
 | What runs now; when the loop's last good check ended; since when its checks have stopped | `active/`, `loop-beat`, `loop-stopped` |
-| Specs, plans and bug reports, out of git | `docs/specs`, `docs/plans`, `docs/bugs` |
+| Specs, plans, bug reports and briefs of goals, out of git | `docs/specs`, `docs/plans`, `docs/bugs`, `docs/goals` |
 | Prompt, permission and template overrides | `prompts/`, `settings/`, `templates/` |
 | [Routines](running.md#routines-looking-for-work): which are on, the digest, and each look with its evidence and transcript | `routines/` |
 | Your own [reviewers](#a-reviewer-of-your-own) | `reviewers/<name>.sh` |
@@ -410,7 +410,8 @@ and in the PR body.
 while you plan:
 
 - the superpowers spec and plan of a feature in `docs/specs/` and `docs/plans/`;
-- the bug report in `docs/bugs/`.
+- the bug report in `docs/bugs/`;
+- the brief of a goal in `docs/goals/`.
 
 The issue carries their content, so the machine that builds needs no copy. With
 `SPEC_IN_PR=true`, the runner commits the spec and plan in the PR under
@@ -424,10 +425,12 @@ A file with the same name in the repository's data folder replaces the plugin's:
 ```
 templates/issue-feature.md      # the layout of feature issues
 templates/issue-bug.md          # the layout of bug issues
+templates/issue-goal.md         # the layout of goal issues
 templates/bug-report.md         # the bug report's sections (add required ones)
 prompts/feature-implement.md    # conventions for the implementer
 prompts/bug-investigate.md      # this repository's debugging hints
 prompts/verify-bug.md           # extra review criteria for bugs
+prompts/goal-attempt.md         # what each attempt at a goal is told
 prompts/review-change.md        # what independent reviewers are told
 prompts/routine.md              # what every routine is told, around its own goal
 prompts/try-app.md              # what the tester is told
@@ -439,7 +442,7 @@ settings/implementer.json       # a wider allowlist, e.g. Bash(make:*)
 A changed or new routine is no override in the data folder: it is a file in the repository,
 `.factory/routines/NAME.md` ([your own](running.md#a-routine-of-your-own)).
 
-In the two issue templates, `{{OVERVIEW}}` and `{{AT_A_GLANCE}}` are optional: the scripts fill them in, outside the hash.
+In the three issue templates, `{{OVERVIEW}}` and `{{AT_A_GLANCE}}` are optional: the scripts fill them in, outside the hash.
 
 Overrides survive plugin updates. After an update, compare them with the new kit files
 (`diff -u <kit>/prompts/feature-implement.md <data>/prompts/feature-implement.md`): an

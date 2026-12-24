@@ -1,6 +1,6 @@
 // guard.sh - PreToolUse guard for unattended factory runs: reads the tool call as JSON on standard
 // input. Exit 2 blocks it and shows the reason to the agent. Roles: implementer (feature),
-// investigator and fixer (bug), verifier, reviewer, tester and routine (read-only), reader (code review of a PR whose
+// investigator and fixer (bug), measurer and implementer (goal), verifier, reviewer, tester and routine (read-only), reader (code review of a PR whose
 // code must not run: reads files, runs nothing).
 //
 // This is defense in depth: the runner re-checks the finished diff deterministically, and GitHub
@@ -82,8 +82,14 @@ async function checkEdit(target: string): Promise<void> {
     if (file === `${context}/rootcause.md` || file.startsWith(`${context}/scratch/`) || file.startsWith('.superpowers/sdd/')) return;
     if (!isTestFile(file)) block(`investigation stage: only new test files, ${context}/rootcause.md and ${context}/scratch/ may be written; the fix comes later`);
   }
-  if (file.startsWith(`${context}/`)) block(`${file} is approved input (spec, plan, bug report, root cause); it is read-only`);
-  if (isListed('FACTORY_LOCKED_FILES')) block(`${file} is a locked regression test: it must pass unchanged after the fix`);
+  if (role === 'measurer') {
+    // Only what measures: product code waits for the attempts, after a person has approved the measurement.
+    if (file === `${context}/measurement.md` || file.startsWith(`${context}/scratch/`) || file.startsWith('.superpowers/sdd/')) return;
+    if (!file.startsWith(`${context}/`) && existing()) block(`measurement stage: only new files, ${context}/measurement.md and ${context}/scratch/ may be written; the attempts come later`);
+  }
+  if (file.startsWith(`${context}/`)) block(`${file} is approved input (spec, plan, bug report, root cause, goal); it is read-only`);
+  if (isListed('FACTORY_LOCKED_FILES')) block(`${file} is locked: a regression test must pass unchanged after the fix, and what measures a goal stays as it was approved`);
+  if (listed('FACTORY_LOCKED_FILES').some((l) => file.startsWith(`${l}/`))) block(`${file} is in a locked folder: what measures a goal stays as it was approved`);
   const glob = protectedMatch(file);
   if (glob) block(`${file} is protected (${glob}); this needs a human`);
   if (isCheckFile(file) && !isListed('FACTORY_TEST_CHANGES') && existing()) {

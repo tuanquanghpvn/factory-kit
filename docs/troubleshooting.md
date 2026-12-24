@@ -56,14 +56,20 @@ comment on the issue (where one is needed) and then `factory:ready-to-implement`
 | `rounds_exhausted` with `check_config_changed` | The agent kept changing what decides the checks, such as a `package.json` script or `tsconfig.json`. If the work needs it, allow that file: `factory batch answer N --test-change "PATH: REASON"` |
 | `rounds_exhausted` with `prove_timeout` or `repro_timeout` | A test hangs without the change instead of failing, usually in a loop without a limit. Continue with guidance on which wait to bound; raise `CHECK_TIMEOUT` only if the tests are healthy and slow |
 | `not_approved` | [The factory's own account](running.md#a-github-account-for-the-factory), or a [routine](running.md#routines-looking-for-work), wrote the issue, and no person approved its title and text as they are now, or one took the approval back: read it on GitHub, then put `factory:ready-to-implement` on it |
+| `goal_no_gain` | No attempt at the [goal](running.md#goals) made the number better; the comment lists them. Put the label back for as many attempts again, best with an idea in a comment, or close the issue |
+| `goal_met_already`, `goal_too_noisy`, `goal_target_unclear` | Found with the first measurement, before any attempt: the target is reached already, lies within the noise, or is a factor of 0. Create the goal again with another target, more samples or a quieter measurement |
+| `goal_not_measurable` | The command of the goal failed, gave no number, or its checkout could not be set up; the comment has the output. When the cause is on this machine, correct it and put the label back. When it needs a change on the base branch, `factory release N --to ready` after it: the saved work stays on the state it began with |
+| `goal_check_fails` | A command that must pass for every attempt fails already. Make it pass on the base branch, then `factory release N --to ready`: the label alone would check the old state again |
+| `rounds_exhausted` with `goal_lost` or `goal_broken` | What a reviewer, the verifier or you asked for costs the whole gain, or breaks what must pass. Continue with guidance on which of them matters more |
+| `goal_not_restored` | An attempt could not be taken back. Look at the worktree, or release and start over |
 | `hash_mismatch` | The issue was edited after approval: create it again with `/factory:new` |
 | `stopped_by_user`, `runner_crashed`, `claude_call_failed` | Nothing to decide: put the label back and it continues (after a failed call, first look at [why](#claude-code-did-not-start)) |
 | `run_killed` | The machine or its container was killed or restarted in the middle of the run, so nothing was saved from it. Start over with `factory release N --to ready`, as the comment says. If an earlier hand-back is still saved, put the label back to continue from there. A review round: `factory release N` (the PR is kept), then `factory:changes-requested` again. Only told that a run was killed, with the issue still in progress? Look whether another machine works on it; if none does, `factory release N` |
 | `auto_mode_stopped` | With `IMPLEMENT_PERMISSION_MODE=auto`: Claude Code ended the turn after many refused actions, or because its safety check did not answer. The comment lists the last refusals. Say how to do without the action, or do that part yourself; allow an ordinary command in `settings/implementer.json` ([denied tool calls](#denied-tool-calls)); or set `dontAsk`. The next run starts a new session on the saved work |
-| `proposal_without_spec` | The proposal of a feature or a goal has no approved spec: `/factory:new N` plans it with you |
+| `proposal_without_spec` | The proposal of a feature or a goal has no approved spec, or no target and measurement: `/factory:new N` settles that with you |
 | `budget_exceeded` | The run cost more than `MAX_COST_PER_RUN`. Look at the log for a loop (the same failure round after round), then continue, with guidance if it was one: the next run has its own budget. Or raise the limit, or split the issue |
-| `usage_limit` | A bug's run hit Claude's usage limit: continue after the reset (a feature goes back to the queue by itself, and continues) |
-| `verifier_changed_branch`, `check:prove_restore_failed` | The worktree cannot be trusted, so nothing was saved: release and run again |
+| `usage_limit` | A bug's run hit Claude's usage limit: continue after the reset (a feature or a goal goes back to the queue by itself, and continues) |
+| `verifier_changed_branch`, `check:prove_restore_failed` | The worktree cannot be trusted, or a goal's branch is not at the commit that was measured. Nothing was saved or pushed: release and run again |
 | `branch_moved` | Someone pushed to the PR while the factory revised it. Release (the PR is kept) and put `factory:changes-requested` back |
 
 ## Run it again
@@ -78,7 +84,7 @@ comments why, keeps what was saved, and leaves the issue in `factory:needs-info`
 | `no_answer` | The agent had asked something, the label is back, and nobody in `ALLOWED_AUTHORS` has answered since its last question. Answer. The comment says so when an answer was left out because someone else edited it, or because it was the agent's and `AGENT_ANSWERS` is off here |
 | `worktree_changed` | The worktree is not as the hand-back left it: files changed, or other commits. Undo that (the comment says what), then put the label back. Also when a deleted worktree cannot be made again from its branch |
 | `setup_failed` | The worktree was deleted, and installing its dependencies again failed. Fix the cause, then put the label back |
-| `approval_missing` | A bug's fix: the label was put back by someone who is not in `ALLOWED_AUTHORS`. One of them puts it back |
+| `approval_missing` | A bug's fix, or a goal whose measurement was just written: the label was put back by someone who is not in `ALLOWED_AUTHORS`. One of them puts it back |
 | `branch_gone` | The local branch with the work was deleted. Only starting over is left (an investigation does that by itself) |
 | `content_changed` | The issue has another approved content than the one this work was built from. Start over to build it |
 
@@ -179,12 +185,13 @@ next to it. A run that ends at once with `tester_config` has a wrong `TESTER` or
 
 ## Creating the issue was refused
 
-`factory-feature` or `factory-bug` stops before creating anything:
+`factory-feature`, `factory-bug` or `factory-goal` stops before creating anything:
 
 | Message | Fix |
 |---|---|
 | `the report needs a filled-in '<section>' section` | Fill in that section of the bug report. Sections whose guidance comment starts with `required:` in `bug-report.md` must have content |
-| `... must contain the line {{SPEC}} exactly once` (or `HANDOFF`, `PLAN`, `BUG_REPORT`) | A template override in `templates/` of the repository's data folder lost a placeholder. Copy the kit's file again and redo your change |
+| `... must contain the line {{SPEC}} exactly once` (or `HANDOFF`, `PLAN`, `BUG_REPORT`, `GOAL`) | A template override in `templates/` of the repository's data folder lost a placeholder. Copy the kit's file again and redo your change |
+| `--measure-file ...: not on ...` | What measures a goal must be committed on the base branch. When it is not written yet, add `--to-write`: the factory writes it first, and you approve it |
 | `... contains a factory marker comment` | Remove `<!-- factory-... -->` lines from the spec, plan, report or template; the scripts add the markers |
 | `issue body is N bytes` | GitHub allows about 65 KB. Split the work into smaller issues |
 

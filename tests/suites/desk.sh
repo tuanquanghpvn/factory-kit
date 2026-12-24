@@ -114,7 +114,7 @@ check "it waits for the human" 'jq -e --argjson n "$N" ".decisions[] | select(.k
 as robot b approve "$N"; check "the factory's account approves nothing" 'no "decides nothing"'
 b approve "$N"; CODE="$(sed -n 's/.*--seen \([0-9a-f]*\).*/\1/p' <<<"$OUT")"
 renamed "$N" robot "Something else"; b approve "$N" --seen "$CODE"; check "changed since it was shown: refused" 'no "changed since" && [ -z "$(labels_of "$N")" ]'
-next_second; b approve "$N"; CODE="$(sed -n 's/.*--seen \([0-9a-f]*\).*/\1/p' <<<"$OUT")"; b approve "$N" "also this" --seen "$CODE"; check "an issue takes no guidance" 'no "only the fix of a root cause"'
+next_second; b approve "$N"; CODE="$(sed -n 's/.*--seen \([0-9a-f]*\).*/\1/p' <<<"$OUT")"; b approve "$N" "also this" --seen "$CODE"; check "an issue takes no guidance" 'no "only the fix of a root cause and the attempts"'
 b approve "$N" --seen "$CODE"; run good --dry-run "$N"; check "approved as shown: the factory runs it" '[ "$(labels_of "$N")" = factory:ready-to-implement ] && [ "$RC" -eq 0 ]'
 b approve "$N"; check "approved once" 'no "approved already"'
 
