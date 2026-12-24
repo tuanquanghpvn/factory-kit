@@ -61,6 +61,8 @@ export function historyStats(history: History, since: string) {
     tester: { tries: trials.length, pass: criteria('pass'), fail: criteria('fail'), could_not_check: criteria('could_not_check') },
     investigation: counts(rounds.filter((r) => r.phase === 'investigate').map((r) => r.agent)),
     denied_tools: counts(deniedIn(runs)),
+    // What runs that were handed back did not have: each once per run.
+    missing: counts(withOutcome(runs, 'parked').flatMap((r) => (r.missing ?? []).map((m) => `${m.kind}: ${m.what ?? '?'}`))),
     cost_usd: { total: rounded(cost(runs), 2), per_pr_opened: costPer(runs, opened.length), per_merged: costPer(runs, done.length), ...budgets(runs) },
     prs: {
       tracked: prs.length, merged: done.length, closed_unmerged: prs.filter((p) => p.state === 'CLOSED').length,
@@ -128,6 +130,7 @@ export function statsText(s: ReturnType<typeof historyStats>, hub: ReturnType<ty
     ...(s.tester.tries ? ['', `Tester: ${s.tester.tries} time(s), criteria: ${s.tester.pass} passed, ${s.tester.fail} failed, ${s.tester.could_not_check} not checked`] : []),
     '', 'Investigations:', ...rows(s.investigation),
     '', 'Denied tool calls:', ...rows(s.denied_tools),
+    ...(s.missing.length ? ['', 'Missing when it was handed back:', ...rows(s.missing)] : []),
     '', `Cost: $${usd.total} total, $${or(usd.per_pr_opened)} per PR opened, $${or(usd.per_merged)} per PR merged`,
     '', `PRs (after sync): ${prs.tracked} tracked, ${prs.merged} merged, ${prs.closed_unmerged} closed unmerged, ${prs.open} open; merge rate ${or(prs.merge_pct)}%`,
     `  avg hours to merge ${or(prs.avg_hours_to_merge)}, changes requested on ${prs.changes_requested}, you added commits to ${prs.reworked_after_factory}, reverted ${prs.reverted}`,

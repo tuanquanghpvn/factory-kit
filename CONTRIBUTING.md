@@ -26,6 +26,7 @@ The repository is the plugin, and its own marketplace.
 | `src/commands/` | One file per command. The comment at its top is its `--help` |
 | `src/commands/run.ts`, `src/run/` | **The core:** takes one issue from claim to draft pull request. Start at `work()` in `run.ts`: it calls the steps in order |
 | `src/batch/`, `src/loop/`, `src/watch/` | The queue and its worker; the loop in a session or terminal, and in the background |
+| `src/desk/` | What needs the human in every repository, in which order: `factory status --all`, for `/factory:desk` |
 | `src/code-review/`, `src/restack/`, `src/history/` | The parts of those commands |
 | `src/routines/`, `routines/` | How a routine is read, run and turned into issues; the templates, one Markdown file each. A template's `collect` works in any repository, or says with `needs` what is missing |
 | `src/lib/` | Shared by all, one file per subject; line 1 of each says which |

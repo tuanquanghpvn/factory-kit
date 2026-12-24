@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# weight: 200
+# weight: 300
 # shellcheck disable=SC2034,SC2154
 # shellcheck source=../lib.sh
 . "$(dirname "$0")/../lib.sh"
@@ -98,6 +98,7 @@ check "and nothing was forced: origin has the work of the first" 'subject feat-1
 echo "== a machine that is gone, and starting over"
 two; run ask-dirty; say_on 1 "Up."; ready_again 1; git push -q origin "$(git commit-tree "$(tip feat-1)^{tree}" -p "$(tip feat-1)" -m "factory: claimed by run 20260101T000000Z-1"):$REF/feat-1"
 at B; run good 1
+check "the state for the desk says so too" 'factory-status --json 2>/dev/null | jq -e "[.held[] | select(.issue == 1) | .why] | any(contains(\"release 1 --claim\"))" >/dev/null'
 check "claimed work is refused, and says how to free it" '[ "$RC" -eq 4 ] && grep -q "release 1 --claim" <<<"$OUT" && [ "$(runnable)" = "" ] && [ ! -e "$ST/parked/1" ]'
 factory-release 1 --claim --yes > "$W/free.log" 2>&1; RC1=$?; run good 1
 check "freed, it goes on here" '[ "$RC1" -eq 0 ] && [ "$RC" -eq 0 ] && [ -z "$(tip feat-1)" ]'
@@ -114,7 +115,9 @@ factory-release 1 --yes > "$W/rel.log" 2>&1; run good 1
 check "release on B removes it from origin, and B starts over" 'grep -q "$REF/feat-1 on origin" "$W/rel.log" && [ "$RC" -eq 0 ] && jq -e "has(\"resumed\") | not" "$(last_run_dir)/run.json" >/dev/null'
 
 echo "== the answer is given on B"
-two; run ask-dirty; at B; export FAKE_SCENARIO=good; ans 1 "Up."
+two; run ask-dirty; at B
+check "status --all shows the question on B" 'factory-status --all --json 2>/dev/null | jq -e "[.decisions[] | select(.issue == 1)] | length == 1 and .[0].kind == \"question\" and (.[0].question | contains(\"half up\"))" >/dev/null'
+export FAKE_SCENARIO=good; ans 1 "Up."
 for _ in $(seq 1 120); do [ "$(labels_of 1)" = "factory:awaiting-review" ] && break; sleep 0.5; done
 check "posted, and continued there" '[ "$RC" -eq 0 ] && [ "$(labels_of 1)" = "factory:awaiting-review" ] && comments_of 1 | grep -q "^Up\." && jq -e ".resumed.answers == 1" "$(last_run_dir)/run.json" >/dev/null'
 

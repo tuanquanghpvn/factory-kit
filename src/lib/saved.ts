@@ -251,6 +251,13 @@ function startedFrom(work: SavedWork, base: string): boolean {
   const ref = `refs/remotes/origin/${base}`;
   return gitOk(['fetch', '-q', '--no-tags', 'origin', `+refs/heads/${base}:${ref}`], kit.repo) && isAncestor(work.state?.SAVED_BASE_SHA ?? work.bug!.SAVED_BASE_SHA, ref);
 }
+/** Why the shared work of an issue does not go on here, and what to do when nobody else goes on with it; '' when that is
+ *  not the reason. For the state that a person reads. */
+export function sharedElsewhere(n: number): string {
+  if (!sharing() && !recordOf(n)) return '';
+  const got = bringSaved(n, true);
+  return typeof got === 'string' ? '' : got.why;
+}
 /** BRANCH at COMMIT; false when it exists somewhere else. */
 const makeBranch = (branch: string, commit: string): boolean => (branchExists(branch) ? git(['rev-parse', `refs/heads/${branch}`], kit.repo) === commit
   : gitOk(['update-ref', `refs/heads/${branch}`, commit, ''], kit.repo));

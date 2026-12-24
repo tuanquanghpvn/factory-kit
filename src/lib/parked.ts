@@ -10,11 +10,11 @@ import { allowed, writesForFactory } from './accounts.ts';
 import { parseAgentAnswer, type Source } from './agent-answers.ts';
 import { allGone, groupOf, stillRuns, whoIn, writePid } from './alive.ts';
 import { config, envText, readEnv } from './config.ts';
-import { isFile, names, now, readJson, readText, remove, writeAtomic } from './files.ts';
+import { isDir, isFile, names, now, readJson, readText, remove, writeAtomic } from './files.ts';
 import { commentEditor, issueNumbers, issuesWithLabel, type Comment, type Issue } from './github.ts';
 import { parseTestChanges, validTestChangePath, type TestChange } from './issues.ts';
 import { log } from './io.ts';
-import { fcmd, inData, kit, LABEL, PARK_MARK, worktreeFor } from './kit.ts';
+import { fcmd, inData, kit, LABEL, PARK_MARK, REFUSED_MARK, ROOTCAUSE_MARK, worktreeFor } from './kit.ts';
 import { git, run } from './proc.ts';
 import { chomp, cleanControls, linesOf, sha256 } from './text.ts';
 
@@ -208,6 +208,10 @@ const fromFactory = (c: Comment): boolean => isHandback(c) && fromOurs(c);
 export const lastHandback = (issue: Commented): Comment | undefined =>
   (issue.comments ?? []).filter(fromFactory).sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0)).at(-1);
 
+/** The factory's last root cause on an issue. */
+export const lastRootcause = (issue: Commented): Comment | undefined =>
+  (issue.comments ?? []).filter((c) => (c.body ?? '').includes(ROOTCAUSE_MARK) && fromOurs(c)).sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0)).at(-1);
+
 /** Takes the comments out of ISSUE that count by their author (someone in ALLOWED_AUTHORS, or the
  *  factory's own account) but were last edited by someone else: those are not the author's words. The
  *  account may edit its own comments. Says which, as markdown. GitHub is asked only about comments
@@ -230,6 +234,24 @@ export function dropEditedComments(issue: Commented, editorOf: (id: string) => s
   if (issue.comments) issue.comments = issue.comments.filter((c) => !drop.has(c));
   return leftOut;
 }
+
+/** The factory's last hand-back, whether its work was saved or not. */
+export const handbackOn = lastHandback;
+/** The question that waits on an issue as its last hand-back asks it, and the run that asked: only a
+ *  hand-back with saved work has one. Null without. */
+export function questionOn(issue: Commented): { run: string; question: string; at: string } | null {
+  const c = lastHandback(issue);
+  const question = regionOf(c?.body ?? '');
+  const run = [...(c?.body ?? '').matchAll(/^- Logs: `[^`\n]*\/runs\/([0-9]{8}T[0-9]{6}Z-[0-9]+)`/gm)].at(-1)?.[1];
+  return c && question !== null && run ? { run, question, at: c.createdAt } : null;
+}
+/** A run puts the label factory:needs-info on before it writes its hand-back: until that is there, the last
+ *  one on the issue is an earlier one. LABELED: when the label came on. */
+export const saidSince = (issue: Commented, labeled: string): boolean =>
+  (issue.comments ?? []).some((c) => fromOurs(c) && (isHandback(c) || (c.body ?? '').includes(REFUSED_MARK)) && c.createdAt >= labeled);
+/** Whether this machine made that run. */
+export const ranHere = (run: string): boolean =>
+  isDir(inData('runs', run)) || (readText(inData('history', 'runs.jsonl')) ?? '').includes(`"run_id":"${run}"`);
 
 /** GitHub's time of the comment with which RUN handed back; '' without one. */
 export const handbackAt = (issue: Commented, runId: string): string =>
