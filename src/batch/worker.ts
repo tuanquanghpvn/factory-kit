@@ -69,7 +69,7 @@ function finish(b: Batch): void {
   fs.writeFileSync(fileOf(b, 'state'), 'done\n');
   remove(workerFolder());
   const results = readJsonLines<Finished>(fileOf(b, 'results.jsonl'));
-  const good = results.filter((r) => ['pr_opened', 'pr_updated', 'root_cause_posted'].includes(r.outcome)).length;
+  const good = results.filter((r) => ['pr_opened', 'pr_updated', 'root_cause_posted', 'measurement_posted'].includes(r.outcome)).length;
   wlog(`batch done: ${results.length} issue(s), ${good} PR(s) or root cause(s)`);
   notify('Factory batch done', `${results.length} issue(s): ${good} PR(s) or root cause(s) ready for you`, { quiet: true });
 }
@@ -173,5 +173,5 @@ function resultOf(b: Batch, n: number, code: number): { result: Finished; again:
     reason_category: r.reason_category || `exit_${code}`, pr_url: r.pr_url ?? null, duration_s: r.duration_s ?? null,
     cost_usd: r.claude?.cost_usd ?? null, exit_code: code,
   };
-  return { result, again: r.back_to_human === true || ['root_cause_posted', 'pr_opened', 'pr_updated', 'waiting'].includes(result.outcome) };
+  return { result, again: r.back_to_human === true || ['root_cause_posted', 'measurement_posted', 'pr_opened', 'pr_updated', 'waiting'].includes(result.outcome) };
 }

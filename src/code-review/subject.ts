@@ -9,6 +9,7 @@ import { isFactoryBranch, repoName, viewIssue, viewPr } from '../lib/github.ts';
 import { die, exit, log } from '../lib/io.ts';
 import { block, contentHash, handoffField, hasBlock } from '../lib/issues.ts';
 import { inKit, installDeps, kit, makeSelfIgnoring } from '../lib/kit.ts';
+import { isKind } from '../lib/kinds.ts';
 import { git, gitMust, gitOk, must } from '../lib/proc.ts';
 import { runLong } from '../lib/stop.ts';
 import { linesOf } from '../lib/text.ts';
@@ -86,9 +87,9 @@ function approvedSpec(id: string, issue: string): string[] {
   const author = i?.author?.login ?? '';
   if (!i || !hasBlock('handoff', body) || (isFactoryAccount(author) ? distrusted(issue, i) !== null : !allowed(author))) return [];
   const handoff = block('handoff', body);
-  const kind = handoffField('kind', handoff) === 'bug' ? 'bug' : 'feature';
-  if (handoffField('content_sha256', handoff) !== contentHash(kind, body)) return [];
-  const blocks = kind === 'bug' ? ['bug'] as const : ['spec', 'plan'] as const;
+  const kind = handoffField('kind', handoff) || 'feature';
+  if (!isKind(kind) || handoffField('content_sha256', handoff) !== contentHash(kind, body)) return [];
+  const blocks = kind === 'feature' ? ['spec', 'plan'] as const : [kind];
   return blocks.map((name) => {
     fs.writeFileSync(inReview(id, `${name}.md`), block(name, body) + '\n');
     return `${name}.md`;
@@ -103,6 +104,7 @@ export async function makeWorkplace(s: Subject): Promise<Review> {
   const note = (what: string): string => `Approved ${what} (pinned by the issue's hash).`;
   const specNote = !s.specIssue ? 'No approved spec: the PR does not close a factory issue. Judge it against its description.'
     : s.specFiles.includes('bug.md') ? note(`bug report of issue #${s.specIssue}, binding: \`${at.rel}bug.md\``)
+    : s.specFiles.includes('goal.md') ? note(`goal of issue #${s.specIssue}, binding: \`${at.rel}goal.md\``)
       : note(`spec of issue #${s.specIssue}, binding: \`${at.rel}spec.md\`, and its plan \`${at.rel}plan.md\``);
   return { ...s, ...at, specNote, codexScope: 'diff' };
 }

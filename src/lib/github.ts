@@ -2,7 +2,7 @@
 import { die, exit } from './io.ts';
 import { run, type RunOptions } from './proc.ts';
 import { parseJson } from './files.ts';
-import { config } from './config.ts';
+import { branchOf, kindOfBranch } from './kinds.ts';
 
 export interface Named { name: string }
 export interface Login { login: string }
@@ -108,15 +108,14 @@ export function lastLabeled(issue: number | string, label: string): { by: string
   return e ? { by: e.actor?.login ?? '', at: e.created_at } : null;
 }
 
-export const isFactoryBranch = (branch: string): boolean =>
-  branch.startsWith(config.FEATURE_BRANCH_PREFIX) || branch.startsWith(config.BUG_BRANCH_PREFIX);
+export const isFactoryBranch = (branch: string): boolean => kindOfBranch(branch) !== undefined;
 
 /** N may be an issue or the factory's pull request for it (they share GitHub's numbering): the
  *  issue's number; null for a pull request that the factory did not open. */
 export function resolveIssueNumber(n: string): string | null {
   const head = viewPr(n, ['headRefName'])?.headRefName;
   if (!head) return n;
-  const prefix = [config.FEATURE_BRANCH_PREFIX, config.BUG_BRANCH_PREFIX].find((p) => head.startsWith(p));
-  const issue = prefix === undefined ? '' : head.slice(prefix.length);
+  const kind = kindOfBranch(head);
+  const issue = kind ? head.slice(branchOf(kind, '').length) : '';
   return /^[0-9]+$/.test(issue) ? issue : null;
 }

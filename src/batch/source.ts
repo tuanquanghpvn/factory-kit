@@ -6,12 +6,13 @@ import type { Source } from '../lib/agent-answers.ts';
 import { viewIssue, type Comment, type Issue } from '../lib/github.ts';
 import { die } from '../lib/io.ts';
 import { block, contentHash, handoffField, hasBlock } from '../lib/issues.ts';
+import { isKind } from '../lib/kinds.ts';
 import { defaultBaseBranch } from '../lib/kit.ts';
 import { dropEditedComments, isFactoryComment } from '../lib/parked.ts';
 import { principlesAt } from '../lib/principles.ts';
 import { git } from '../lib/proc.ts';
 
-const BLOCKS = ['spec', 'plan', 'contract', 'bug'] as const;
+const BLOCKS = ['spec', 'plan', 'contract', 'bug', 'goal'] as const;
 const spaced = (text: string): string => text.replace(/\s+/g, ' ').trim();
 /** Stands where something was left out, so that no quote runs over it. */
 const GAP = '\u0000';
@@ -23,7 +24,7 @@ export function parseSource(given: string): Source {
   const at = given.indexOf(': ');
   const [where, words] = at < 0 ? ['', ''] : [given.slice(0, at).trim(), spaced(given.slice(at + 2))];
   if (!where || !words) die(`--source needs "WHERE: QUOTE", got: ${given || 'nothing'}. Nothing was posted`);
-  if (/[`\s]/.test(where)) die('--source: WHERE is spec, plan, contract, bug, a principles document (PRINCIPLES), or #N. Nothing was posted');
+  if (/[`\s]/.test(where)) die('--source: WHERE is spec, plan, contract, bug, goal, a principles document (PRINCIPLES), or #N. Nothing was posted');
   if (words.length < 10) die('--source: quote the whole sentence that answers the question (at least 10 characters). Nothing was posted');
   if (words.includes('<!--')) die('--source: the quote holds an HTML comment: quote another part. Nothing was posted');
   return { where, quote: words };
@@ -44,9 +45,9 @@ function textAt(where: string, n: number, issue: Pick<Issue, 'body' | 'comments'
 }
 function approvedBlock(name: (typeof BLOCKS)[number], body: string): string {
   const handoff = block('handoff', body);
-  const kind = handoffField('kind', handoff) === 'bug' ? 'bug' : 'feature';
+  const kind = handoffField('kind', handoff) || 'feature';
   if (!hasBlock(name, body)) die(`--source: this issue has no ${name}. Nothing was posted`);
-  if (handoffField('content_sha256', handoff) !== contentHash(kind, body)) die('--source: the approved content of the issue changed after it was created. Nothing was posted');
+  if (!isKind(kind) || handoffField('content_sha256', handoff) !== contentHash(kind, body)) die('--source: the approved content of the issue changed after it was created. Nothing was posted');
   return block(name, body);
 }
 const QUOTED = /^[\s\0]*(?:(?:[-*+]|\d+[.)])\s+)*>/;   // also in a list
@@ -61,7 +62,7 @@ function decisionsOn(n: number, read: { comments: Comment[] } | null): string {
 /** A principles document as it is on the branch that people merge to, never as an agent left it. */
 function documentAt(file: string, trunk: string): string {
   if (!principles().some((p) => p.path === file)) {
-    die(`--source ${file}: not spec, plan, contract, bug, #N or a principles document (PRINCIPLES). Nothing was posted`);
+    die(`--source ${file}: not spec, plan, contract, bug, goal, #N or a principles document (PRINCIPLES). Nothing was posted`);
   }
   const base = trunk || config.BASE_BRANCH || defaultBaseBranch();
   git(['fetch', '-q', 'origin', `+refs/heads/${base}:refs/remotes/origin/${base}`]);

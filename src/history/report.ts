@@ -94,7 +94,7 @@ export function hubStats(history: History, since: string) {
       const ownPrs = outcomesOf(own, prs).prs;
       return {
         kit, first_run: own.map((r) => r.started_at ?? '').sort()[0] ?? '', runs: own.length, repos: unique(own.map((r) => r.repo ?? '')).length,
-        parked_pct: percent(withOutcome(own, 'parked').length, withOutcome(own, 'pr_opened', 'parked', 'root_cause_posted').length),
+        parked_pct: percent(withOutcome(own, 'parked').length, withOutcome(own, 'pr_opened', 'parked', 'root_cause_posted', 'measurement_posted').length),
         first_round_accept_pct: firstRound(withOutcome(own, 'pr_opened')), merge_pct: mergeRate(ownPrs), reworked: reworked(ownPrs),
       };
     }).sort((a, b) => (a.first_run < b.first_run ? -1 : a.first_run > b.first_run ? 1 : 0)),

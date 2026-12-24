@@ -7,11 +7,11 @@ import { config, isTestFile } from './config.ts';
 import { isFile } from './files.ts';
 import { ghJson, ghMust, me, type Named } from './github.ts';
 import { die, log } from './io.ts';
+import type { Kind } from './kinds.ts';
 import { BLOCK, fcmd, kitFile, LABEL } from './kit.ts';
 import { gitOk, requireCommands, succeeds } from './proc.ts';
 import { linesOf, sha256, trimBlankLines } from './text.ts';
 
-export type Kind = 'feature' | 'bug';
 type BlockName = keyof typeof BLOCK;
 const plainLines = (text: string): string[] => linesOf(text).map((l) => l.replace(/\r$/, ''));
 
@@ -28,13 +28,13 @@ function blockLines(name: BlockName, body: string, whole: boolean): string[] | n
 export const block = (name: BlockName, body: string): string => (blockLines(name, body, false) ?? []).join('\n');
 export const hasBlock = (name: BlockName, body: string): boolean => blockLines(name, body, true) !== null;
 
-/** Pins what the human approved: spec + plan for a feature, the bug report for a bug, the task
- *  contract, and the list of existing tests that may change. Any later edit to those blocks in the
+/** Pins what the human approved: spec + plan for a feature, the bug report for a bug, the goal with its
+ *  measurement and limits, the task contract, and the list of existing tests that may change. Any later edit to those blocks in the
  *  issue body changes it, and the runner refuses the issue. (An issue without a contract or a tests
  *  block hashes exactly as before those existed.) */
 export function contentHash(kind: Kind, body: string): string {
   const text = (name: BlockName): string => (blockLines(name, body, false) ?? []).map((l) => l + '\n').join('');
-  let all = kind === 'bug' ? text('bug') : `${text('spec')}\n--factory-plan--\n${text('plan')}`;
+  let all = kind !== 'feature' ? text(kind) : `${text('spec')}\n--factory-plan--\n${text('plan')}`;
   for (const name of ['contract', 'tests'] as const) if (hasBlock(name, body)) all += `\n--factory-${name}--\n${text(name)}`;
   return sha256(all);
 }

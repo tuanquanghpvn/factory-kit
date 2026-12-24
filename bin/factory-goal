@@ -1,0 +1,3 @@
+#!/usr/bin/env node
+// factory-goal - package a goal you approved (a number to reach) as a factory-ready issue.
+require('../src/boot.cjs')('goal');

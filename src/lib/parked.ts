@@ -1,6 +1,6 @@
 // What a hand-back leaves behind so the same work can continue: the agent's question and the saved
 // state.
-//   <data>/parked/N/state.env            a feature, or a bug's fix
+//   <data>/parked/N/state.env            a feature, a bug's fix, or a goal
 //   <data>/bugs/N/investigation.env      a bug's investigation
 // with question.md, reason.md and summary.md next to either.
 import fs from 'node:fs';
@@ -13,6 +13,7 @@ import { isFile, names, now, readJson, readText, remove, writeAtomic } from './f
 import { commentEditor, issueNumbers, issuesWithLabel, type Comment, type Issue } from './github.ts';
 import { parseTestChanges, validTestChangePath, type TestChange } from './issues.ts';
 import { log } from './io.ts';
+import { branchOf, folderOf, kindOfPhase, type Kind } from './kinds.ts';
 import { fcmd, inData, kit, LABEL, PARK_MARK, worktreeFor } from './kit.ts';
 import { capture, exists, git, pidRunning, run } from './proc.ts';
 import { chomp, cleanControls, linesOf, sha256 } from './text.ts';
@@ -78,8 +79,8 @@ export function notLocked(n: number | string): boolean {
 export const resumableReady = (): number[] => savedWithLabel(LABEL.ready).filter(notLocked);
 /** The issues with saved work that wait for the human first. */
 export const openQuestions = (): number[] => savedWithLabel(LABEL.needsInfo);
-/** How many decisions wait for the human, the number MAX_REVIEW limits: draft PRs, root causes and
- *  open questions. */
+/** How many decisions wait for the human, the number MAX_REVIEW limits: draft PRs, root causes,
+ *  measurements and open questions. */
 export const decisionsWaiting = (): number =>
   issueNumbers(LABEL.review).length + issueNumbers(LABEL.fixReview).length + openQuestions().length;
 
@@ -99,7 +100,7 @@ export const unseenQuestions = (seen: readonly string[]): { issue: number; run: 
   savedIssues().flatMap((issue) => { const r = questionRun(issue); return r === null || seen.includes(r) ? [] : [{ issue, run: r }]; });
 
 export interface Question {
-  issue: number; title: string; url: string; kind: 'feature' | 'bug'; phase: string; run_id: string; reason_category: string;
+  issue: number; title: string; url: string; kind: Kind; phase: string; run_id: string; reason_category: string;
   question: string; refused: string | null; summary: string; commits: string[]; branch: string; worktree: string;
 }
 /** What waits for the human's answer, oldest issue first, without the runs in SEEN. Null when GitHub
@@ -122,14 +123,14 @@ function question(issue: Pick<Issue, 'number' | 'title' | 'url'>, runId: string)
   const saved = (name: string): string => cleanControls(chomp(readText(path.join(path.dirname(file), name)) ?? ''));
   const env = readEnv(file, ['PARKED_PHASE', 'PARKED_REASON', 'PARKED_SHA', 'SAVED_IMPL_BASE', 'INVESTIGATE_BASE']);
   const phase = env?.PARKED_PHASE || 'investigate';   // an older version saved only investigations, without it
-  const feature = phase === 'feature';
-  const branch = `${feature ? config.FEATURE_BRANCH_PREFIX : config.BUG_BRANCH_PREFIX}${n}`;
+  const kind = kindOfPhase(phase);
+  const branch = branchOf(kind, n);
   const commits = git(['log', '--oneline', '--no-decorate', `${env?.SAVED_IMPL_BASE || env?.INVESTIGATE_BASE || ''}..${env?.PARKED_SHA}`], kit.repo) ?? '';
   return {
-    issue: n, title: cleanControls(issue.title), url: cleanControls(issue.url), kind: feature ? 'feature' : 'bug', phase, run_id: runId,
+    issue: n, title: cleanControls(issue.title), url: cleanControls(issue.url), kind, phase, run_id: runId,
     reason_category: env?.PARKED_REASON ?? '', question: saved('question.md'), refused: linesOf(saved('refused')).slice(1).join('\n') || null,
     summary: saved('summary.md'), commits: commits.split('\n').filter(Boolean).map(cleanControls), branch,
-    worktree: worktreeFor(branch, path.join(kit.worktrees, `${feature ? 'feat' : 'fix'}-${n}`)),
+    worktree: worktreeFor(branch, path.join(kit.worktrees, folderOf(kind, n))),
   };
 }
 /** The lines under an issue that waits for an answer. Text of agents is quoted, so that no line of it

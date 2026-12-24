@@ -21,10 +21,11 @@ export const LABEL = {
   needsInfo: 'factory:needs-info',
   verified: 'factory:verified',
   rejected: 'factory:rejected',
-  fixReview: 'factory:fix-review',        // bug: root cause posted, waiting for your approval
+  fixReview: 'factory:fix-review',        // a bug's root cause or a goal's measurement is posted: waiting for your approval
   changes: 'factory:changes-requested',   // you reviewed the draft PR: the factory addresses your comments
   feature: 'factory:feature',
   bug: 'factory:bug',
+  goal: 'factory:goal',
   codeReview: 'factory:review-requested', // on any PR: the factory reviews it (/factory:code-review)
 } as const;
 
@@ -34,11 +35,13 @@ export const BLOCK = {
   spec: ['<!-- factory-spec:begin -->', '<!-- factory-spec:end -->'],
   plan: ['<!-- factory-plan:begin -->', '<!-- factory-plan:end -->'],
   bug: ['<!-- factory-bug:begin -->', '<!-- factory-bug:end -->'],
+  goal: ['<!-- factory-goal:begin -->', '<!-- factory-goal:end -->'],
   contract: ['<!-- factory-contract:begin -->', '<!-- factory-contract:end -->'], // the task contract, as approved
   tests: ['<!-- factory-tests:begin -->', '<!-- factory-tests:end -->'],          // existing tests the human allows to change
 } as const;
 export type Block = readonly [begin: string, end: string];
 export const ROOTCAUSE_MARK = '<!-- factory-rootcause:v1 -->';
+export const MEASUREMENT_MARK = '<!-- factory-measurement:v1 -->';
 export const PARK_MARK = '<!-- factory-park:v1 -->';   // the runner handed the issue back
 
 export interface Kit {

@@ -61,7 +61,7 @@ function printStatus(): void {
   section('On this machine', statusLines(batchStatus()).map((l) => `  ${l}`));
 
   issues(LABEL.review, 'Draft PRs waiting for your review');
-  issues(LABEL.fixReview, 'Bug root causes waiting for your approval (put ready-to-implement back to approve)');
+  issues(LABEL.fixReview, 'Bug root causes and goal measurements waiting for your approval (put ready-to-implement back to approve)');
   issues(LABEL.needsInfo, 'Handed back to you', openQuestions());
   issues(LABEL.changes, 'Review changes requested (the factory will address them, before new work)');
   issues(LABEL.progress, 'In progress');

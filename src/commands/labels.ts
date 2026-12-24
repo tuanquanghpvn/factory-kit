@@ -13,10 +13,11 @@ const LABELS: readonly [name: string, color: string, description: string][] = [
   [LABEL.needsInfo, 'D93F0B', 'Handed back to a human with a reason'],
   [LABEL.verified, '0E8A16', "PR passed the runner's checks and a fresh verifier"],
   [LABEL.rejected, 'B60205', 'PR rejected on review'],
-  [LABEL.fixReview, 'FBCA04', 'Bug: root cause posted; approve by putting ready-to-implement back'],
+  [LABEL.fixReview, 'FBCA04', 'Root cause or measurement posted; approve by putting ready-to-implement back'],
   [LABEL.changes, 'C5DEF5', 'You reviewed the draft PR; the factory addresses your comments'],
   [LABEL.feature, 'A2EEEF', 'Factory feature (spec + plan)'],
   [LABEL.bug, 'D73A4A', 'Factory bug (investigate, then fix)'],
+  [LABEL.goal, 'C2E0C6', 'Factory goal (a number to reach, attempt by attempt)'],
   [LABEL.codeReview, 'BFD4F2', 'On a PR: the factory reviews it and posts comments (never approves)'],
 ];
 
