@@ -21,7 +21,7 @@ const defaults = {
   SPEC_IN_PR: true, REMOTE_CLAIM: true, CONTEXT_DIR: '.factory-context',
   SUPERPOWERS_SCRIPT_DIRS: '',
   CLAUDE_BIN: 'claude', IMPLEMENT_MODEL: '', VERIFY_MODEL: '', CLAUDE_EXTRA_ARGS: '',
-  IMPLEMENT_EFFORT: '', VERIFY_EFFORT: '',
+  IMPLEMENT_EFFORT: '', VERIFY_EFFORT: '', IMPLEMENT_PERMISSION_MODE: 'dontAsk',
   // Checked by checkReviewers, so they stay as written.
   REVIEWERS: '', REVIEWER_ROUNDS: '3', REVIEWER_TIMEOUT: '1800',
   REVIEWER_CODEX_MODEL: '', REVIEWER_CODEX_EFFORT: 'high', REVIEWER_CLAUDE_MODEL: '',
@@ -99,6 +99,10 @@ export function loadConfig(): Config {
       warn(`${k} must be low, medium, high, xhigh or max, not '${config[k]}': using Claude Code's default`);
       config[k] = '';
     }
+  }
+  if (!['dontAsk', 'auto'].includes(config.IMPLEMENT_PERMISSION_MODE)) {
+    warn(`IMPLEMENT_PERMISSION_MODE must be dontAsk or auto, not '${config.IMPLEMENT_PERMISSION_MODE}': using dontAsk`);
+    config.IMPLEMENT_PERMISSION_MODE = 'dontAsk';
   }
   applyLanguagePreset();
   const env = process.env;

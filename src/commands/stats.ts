@@ -20,7 +20,7 @@ import { die, out, say, usage } from '../lib/io.ts';
 import { enterRepo, inData, inKit, kit, LABEL } from '../lib/kit.ts';
 import { openQuestions } from '../lib/parked.ts';
 import { git, run, succeeds, which } from '../lib/proc.ts';
-import { checksFailedIn, costOf, counts, deniedIn, mean, percent, present, rounded, sum, withOutcome } from '../history/numbers.ts';
+import { byPermissionMode, checksFailedIn, costOf, counts, deniedIn, mean, percent, present, rounded, sum, withOutcome } from '../history/numbers.ts';
 import { outcomesOf, readHistory, type History, type Run } from '../history/records.ts';
 import { overviewText } from '../history/overview.ts';
 
@@ -58,6 +58,7 @@ function summary({ runs: all, outcomes }: History, { since, until }: Period) {
     rc_pending: rootCauses.filter((c) => c.state === 'pending' || c.state === 'approved_not_run').length,
     cost: rounded(cost, 2), cost_per_merged: merged.length ? rounded(cost / merged.length, 2) : null,
     sessions: sum(runs.map((r) => r.claude?.calls?.length ?? 0)), turns: sum(runs.map((r) => r.claude?.turns ?? 0)),
+    by_permission_mode: byPermissionMode(worked),
     top_back: top(back.map((r) => r.reason_category ?? '-')), top_checks: top(checksFailedIn(runs)), top_denied: top(deniedIn(runs)),
   };
 }
