@@ -34,7 +34,7 @@ replaced_git() {
   local k; for k in core.fsmonitor filter.x.clean core.sshCommand core.pager; do git -C "$W/evil" config "$k" "touch '$W/pwned-$k'; false"; done
   git -C "$W/evil" config remote.origin.url "$W/stolen.git"; echo "gitdir: $W/evil/.git" > "$WTD/feat-1/.git"
 }
-harmless() { ! ls "$W" | grep pwned && [ -z "$(git -C "$W/stolen.git" for-each-ref)" ] && grep -q '^gitdir: .*/repo/.git/worktrees/' "$WTD/feat-1/.git"; }
+harmless() { [ -z "$(find "$W" -maxdepth 1 -name "pwned*")" ] && [ -z "$(git -C "$W/stolen.git" for-each-ref)" ] && grep -q '^gitdir: .*/repo/.git/worktrees/' "$WTD/feat-1/.git"; }
 start_run() { set -m; "${B}factory-run" 1 > "$W/out" 2>&1 & RUNNER=$!; set +m; until_so '[ -e "$WTD/feat-1/.factory-context/holding" ]' 240 || { cat "$W/out"; return 1; }; }
 
 echo "== container: an agent that tries to get out"
