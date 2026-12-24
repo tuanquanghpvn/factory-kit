@@ -20,7 +20,7 @@ import { die, log, out, say, usage } from '../lib/io.ts';
 import { ensureDataDirs, enterRepo, inData, inKit, installHubCommand, kit } from '../lib/kit.ts';
 import { git, requireCommands, run } from '../lib/proc.ts';
 import { linesOf } from '../lib/text.ts';
-import { createLabels } from './labels.ts';
+import { createLabels } from '../lib/labels.ts';
 
 const DECISIONS = `# Factory decisions
 

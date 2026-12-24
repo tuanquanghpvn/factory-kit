@@ -10,7 +10,7 @@
 // At most one dependency may still be open; with more, the issue waits.
 import { config } from './config.ts';
 import { isFile } from './files.ts';
-import { ghJson, isFactoryBranch, issueNumbers, prOfBranch, viewIssue } from './github.ts';
+import { ghJson, isFactoryBranch, issueNumbers, prOfBranch, viewIssue, type Issue } from './github.ts';
 import { block, handoffField } from './issues.ts';
 import { branchOf, KINDS } from './kinds.ts';
 import { inData, LABEL } from './kit.ts';
@@ -22,22 +22,33 @@ export type Dependency =
   | { state: 'stack'; branch: string; pr: string; issue: number }
   | { state: 'wait'; reason: string };
 
+export type TaskIssue = Pick<Issue, 'number' | 'body' | 'state' | 'url' | 'author' | 'labels'>;
+/** Every feature issue, open or not; null when GitHub could not be asked. */
+export const featureIssues = (limit = 500): TaskIssue[] | null =>
+  ghJson(['issue', 'list', '--state', 'all', '--label', LABEL.feature, '--limit', String(limit), '--json', 'number,body,state,url,author,labels']);
+/** The last pull request of a task's issue. stacked: merged, but into another task's branch, not the trunk. */
+export interface TaskPr { state: 'none' | 'open' | 'closed' | 'stacked' | 'merged'; branch: string; url: string; base: string; mergedAt: string }
+export const taskPr = (issue: number): TaskPr => lastPr(branchOf('feature', issue));
+export function lastPr(branch: string): TaskPr {
+  const pr = prOfBranch(branch, ['url', 'state', 'baseRefName', 'mergedAt']);
+  const state = !pr ? 'none' : pr.state === 'OPEN' ? 'open' : pr.state !== 'MERGED' ? 'closed' : isFactoryBranch(pr.baseRefName ?? '') ? 'stacked' : 'merged';
+  return { state, branch, url: pr?.url ?? '', base: pr?.baseRefName ?? '', mergedAt: pr?.mergedAt ?? '' };
+}
+
 export function dependencyState(dependsOn: string): Dependency {
   const tasks = dependsOn.split(/[\s,]+/).filter(Boolean);
   if (!tasks.length) return { state: 'none' };
-  const issues = ghJson<{ number: number; body: string | null }[]>(
-    ['issue', 'list', '--state', 'all', '--label', LABEL.feature, '--limit', '500', '--json', 'number,body']) ?? [];
+  const issues = featureIssues() ?? [];
   const waits: string[] = [];
   const open: { branch: string; pr: string; issue: number }[] = [];
   for (const t of tasks) {
     const issue = issues.filter((i) => (i.body ?? '').split(/\r?\n/).includes(`task_id: ${t}`)).sort((a, b) => a.number - b.number).at(-1)?.number;
     if (issue === undefined) { waits.push(`\`${t}\` has no factory issue yet`); continue; }
-    const branch = `${config.FEATURE_BRANCH_PREFIX}${issue}`;
-    const pr = prOfBranch(branch, ['url', 'state', 'baseRefName', 'mergedAt']);
-    if (!pr) waits.push(`#${issue} (\`${t}\`) has no pull request yet`);
-    else if (pr.state === 'OPEN') open.push({ branch, pr: pr.url, issue });
-    else if (pr.state !== 'MERGED') waits.push(`#${issue} (\`${t}\`): its pull request was closed without merging`);
-    else if (isFactoryBranch(pr.baseRefName ?? '')) waits.push(`#${issue} (\`${t}\`) was merged into \`${pr.baseRefName}\`, not the trunk`);
+    const pr = taskPr(issue);
+    if (pr.state === 'none') waits.push(`#${issue} (\`${t}\`) has no pull request yet`);
+    else if (pr.state === 'open') open.push({ branch: pr.branch, pr: pr.url, issue });
+    else if (pr.state === 'closed') waits.push(`#${issue} (\`${t}\`): its pull request was closed without merging`);
+    else if (pr.state === 'stacked') waits.push(`#${issue} (\`${t}\`) was merged into \`${pr.base}\`, not the trunk`);
   }
   if (waits.length) return { state: 'wait', reason: waits.join('; ') };
   const [only] = open;
