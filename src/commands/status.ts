@@ -40,6 +40,7 @@ function paths() {
       found: sp !== null, version: sp?.version ?? '', id: sp?.id ?? '', skills: sp?.skills ?? '',
       dependency: SUPERPOWERS, installed: superpowersInstalled(),
     },
+    factory_account: config.FACTORY_ACCOUNT, agent_answers: config.AGENT_ANSWERS,
     // in_checkout: it is there, committed or not. on_base: the agents get it.
     principles: principles().map((p) => ({ ...p, in_checkout: kit.repo !== '' && isFile(path.join(kit.repo, p.path)), on_base: onBase.includes(p.path) })),
     reviewers: reviewerList(), set_up: isSetUp(),

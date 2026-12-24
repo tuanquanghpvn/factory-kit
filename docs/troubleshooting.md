@@ -55,6 +55,7 @@ comment on the issue (where one is needed) and then `factory:ready-to-implement`
 | `check:prove_error`, `check:repro_error` | The new tests could not be run: correct `TEST_FILES_CMD` ([settings](configuration.md)), then continue. The run folder's `prove-N.log` or `repro-N.log` has the output |
 | `rounds_exhausted` with `check_config_changed` | The agent kept changing what decides the checks, such as a `package.json` script or `tsconfig.json`. If the work needs it, allow that file: `factory batch answer N --test-change "PATH: REASON"` |
 | `rounds_exhausted` with `prove_timeout` or `repro_timeout` | A test hangs without the change instead of failing, usually in a loop without a limit. Continue with guidance on which wait to bound; raise `CHECK_TIMEOUT` only if the tests are healthy and slow |
+| `not_approved` | [The factory's own account](running.md#a-github-account-for-the-factory) wrote the issue, and no person approved its title and text as they are now, or one took the approval back: read it on GitHub, then put `factory:ready-to-implement` on it |
 | `hash_mismatch` | The issue was edited after approval: create it again with `/factory:new` |
 | `stopped_by_user`, `runner_crashed`, `claude_call_failed` | Nothing to decide: put the label back and it continues (after a failed call, first look at [why](#claude-code-did-not-start)) |
 | `auto_mode_stopped` | With `IMPLEMENT_PERMISSION_MODE=auto`: Claude Code ended the turn after many refused actions, or because its safety check did not answer. The comment lists the last refusals. Say how to do without the action, or do that part yourself; allow an ordinary command in `settings/implementer.json` ([denied tool calls](#denied-tool-calls)); or set `dontAsk`. The next run starts a new session on the saved work |
@@ -72,7 +73,7 @@ comments why, keeps what was saved, and leaves the issue in `factory:needs-info`
 
 | Reason | What it means, and what to do |
 |---|---|
-| `no_answer` | The agent had asked something, the label is back, and nobody in `ALLOWED_AUTHORS` has answered since its last question. Answer. The comment says so when an answer was left out because someone else edited it |
+| `no_answer` | The agent had asked something, the label is back, and nobody in `ALLOWED_AUTHORS` has answered since its last question. Answer. The comment says so when an answer was left out because someone else edited it, or because it was the agent's and `AGENT_ANSWERS` is off here |
 | `worktree_changed` | The worktree is not as the hand-back left it: files changed, or other commits. Undo that (the comment says what), then put the label back. Also when a deleted worktree cannot be made again from its branch |
 | `setup_failed` | The worktree was deleted, and installing its dependencies again failed. Fix the cause, then put the label back |
 | `approval_missing` | A bug's fix: the label was put back by someone who is not in `ALLOWED_AUTHORS`. One of them puts it back |
@@ -130,6 +131,7 @@ To skip this check, set `CLAUDE_PREFLIGHT=false`.
 | Message | Meaning |
 |---|---|
 | Decisions waiting reached the limit (exit 3) | Review PRs, approve root causes or answer questions first, or raise `MAX_REVIEW`. Review changes and answered issues still run |
+| `ALLOWED_AUTHORS` names nobody else | `FACTORY_ACCOUNT` is set, and that account decides nothing: name the people in `ALLOWED_AUTHORS` |
 | Not in `ALLOWED_AUTHORS` | The issue was written or edited by someone else. Add them to `ALLOWED_AUTHORS` if you trust them |
 | Gates not green on the base branch (exit 5) | Fix the main branch first; `factory gates full` shows what fails |
 | `cannot continue` (exit 6) | Saved work that cannot go on: [the reasons](#run-it-again) |

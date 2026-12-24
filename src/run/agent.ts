@@ -1,6 +1,7 @@
 // The agents: their prompts, the calls of Claude Code, budgets and limits, and what an agent asks.
 import fs from 'node:fs';
 import path from 'node:path';
+import { notApproved } from '../lib/approval.ts';
 import { config, protectedGlobs } from '../lib/config.ts';
 import { names, parseJson, readText } from '../lib/files.ts';
 import { commentOn, setLabel } from '../lib/github.ts';
@@ -255,6 +256,9 @@ export function stopForUsageLimit(r: Run, ...files: string[]): void {
     handBack(r, `Claude Code reached its usage limit (resets around ${when}), so nothing was judged. The work so far is kept. `
       + `Put \`${LABEL.ready}\` back after the reset, or release with \`${fcmd('release')} ${r.issue}\` to start over.`, 'usage_limit', 7);
   }
+  // The ready label would approve an edit from during the run when gh is signed in as a person.
+  const unseen = review ? null : notApproved(r.issue);
+  if (unseen) handBack(r, `Claude Code reached its usage limit (resets around ${when}), and the issue is not back in the queue. ${unseen}`, 'not_approved', 7);
   let kept = '';
   if (!review) {
     r.agent.question = handbackQuestion('usage_limit');

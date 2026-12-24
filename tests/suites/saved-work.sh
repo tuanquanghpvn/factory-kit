@@ -128,6 +128,13 @@ check "a usage limit: back in the queue, and any machine may go on" '[ "$RC" -eq
 at B; run good
 check "B does" '[ "$RC" -eq 0 ] && [ -z "$(tip feat-1)" ]'
 
+echo "== the factory's own account"
+two FACTORY_ACCOUNT=robot ALLOWED_AUTHORS=me; export FAKE_GH_ACTOR=robot; run ask-dirty; at B
+export FAKE_GH_ACTOR=me; say_on 1 "Up."; ready_again 1; export FAKE_GH_ACTOR=robot; run good 1
+check "its comment names the work, which B continues" '[ "$RC" -eq 0 ] && [ "$(labels_of 1)" = "factory:awaiting-review" ] && [ -z "$(tip feat-1)" ]'
+N="$(new_feature "By the factory")"; OUT="$("${B}factory-release" "$N" --claim --yes 2>&1)"; RC=$?; export FAKE_GH_ACTOR=me
+check "freeing a claim approves none of its issues" '[ "$RC" -ne 0 ] && grep -q "has not been approved" <<<"$OUT" && [ "$(labels_of "$N")" = "" ]'
+
 echo "== what does not leave the machine"
 kept() { [ "$RC" -eq 6 ] && [ -z "$(tip feat-1)" ] && [ "$(where)" = "here $1" ] && [ -f "$ST/parked/1/state.env" ] && comments_of 1 | grep -q "It can only continue on this machine: $2" && ! comments_of 1 | grep -q factory-saved; }
 drop_in() { # FILE TEXT : the agent leaves this file

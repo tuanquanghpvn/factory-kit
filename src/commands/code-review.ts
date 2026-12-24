@@ -21,8 +21,8 @@
 // work: against the approved spec when the PR closes a factory issue, else against the PR
 // description, with superpowers' code-reviewer checklist when superpowers is installed.
 
-// Whose code runs: only a PR written by someone in ALLOWED_AUTHORS, from a branch of this
-// repository (not a fork), is checked out in a worktree where its dependencies are
+// Whose code runs: only a PR written by someone in ALLOWED_AUTHORS, or opened by the factory's
+// own account (FACTORY_ACCOUNT), from a branch of this repository (not a fork), is checked out in a worktree where its dependencies are
 // installed and the gates run (CODE_REVIEW_RUN_CODE=allowed, the default). Any other PR
 // is reviewed read-only: its files are copied into a folder that is not a repository, and
 // the reviewer has no shell at all. CODE_REVIEW_RUN_CODE=never makes every review read-only.
@@ -41,12 +41,12 @@ import { finishReview, postChosen } from '../code-review/post.ts';
 import { prepare } from '../code-review/prepare.ts';
 import { createRecord, discardReview, dropHold, inReview, loadPrepared, readRecord, reviewDir, takeHold, updateRecord } from '../code-review/record.ts';
 import { makeWorkplace, readSubject } from '../code-review/subject.ts';
-import { config, loadConfig } from '../lib/config.ts';
+import { allowed, knowAccounts } from '../lib/accounts.ts';
+import { loadConfig } from '../lib/config.ts';
 import { onEnd, parseJson, utc } from '../lib/files.ts';
-import { ghMust, lastLabeled, me } from '../lib/github.ts';
+import { ghMust, lastLabeled } from '../lib/github.ts';
 import { die, err, log, out, say, teeTo, usage } from '../lib/io.ts';
 import { ensureDataDirs, enterRepo, LABEL, requireSetup } from '../lib/kit.ts';
-import { allowedAuthors } from '../lib/parked.ts';
 import { leaveClaudeSession, requireCommands } from '../lib/proc.ts';
 import { cleanUpWhenStopped } from '../lib/stop.ts';
 
@@ -62,7 +62,7 @@ export default async function codeReview(args: string[]): Promise<number> {
   enterRepo();
   requireSetup();
   ensureDataDirs();
-  config.ALLOWED_AUTHORS ||= me();
+  knowAccounts();
   cleanUpWhenStopped();
   if (o.pending) return listPending();
   if (o.step) return continueReview(o.step.name, o.step.id, o.changes);
@@ -105,7 +105,7 @@ function listPending(): number {
   const list = ghMust(['pr', 'list', '--state', 'open', '--label', LABEL.codeReview, '--limit', '100', '--json', 'number']);
   for (const { number } of parseJson<{ number: number }[]>(list) ?? []) {
     const by = lastLabeled(number, LABEL.codeReview)?.by;
-    if (by && allowedAuthors().includes(by)) say(String(number));
+    if (by && allowed(by)) say(String(number));
   }
   return 0;
 }

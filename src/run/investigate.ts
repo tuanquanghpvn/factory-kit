@@ -1,6 +1,7 @@
 // Phase 1 of a bug: a failing regression test and a root cause report, checked and posted on the issue.
 import fs from 'node:fs';
 import path from 'node:path';
+import { NOT_REVIEWED } from '../lib/approval.ts';
 import { config, isTestFile, words } from '../lib/config.ts';
 import { remove, utc } from '../lib/files.ts';
 import { commentOn, setLabel } from '../lib/github.ts';
@@ -36,7 +37,7 @@ export async function investigate(r: Run): Promise<void> {
   r.parked = null;
   r.checks = noChecks();
   r.phase = 'fix';
-  r.bug.status = 'not reviewed by a human (BUG_FIX_REVIEW=auto)';
+  r.bug.status = NOT_REVIEWED;
   record(r, { phases: [...r.json.phases, 'fix'] });
   if (r.bug.askedAt) { addInvestigationAnswers(r); allowAnsweredTests(r); }
 }

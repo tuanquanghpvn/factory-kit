@@ -19,6 +19,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { notApproved } from '../lib/approval.ts';
 import { config, loadConfig, readEnv } from '../lib/config.ts';
 import { isDir, isFile, remove } from '../lib/files.ts';
 import { gh, ghJson, ghMust } from '../lib/github.ts';
@@ -71,6 +72,7 @@ function freeClaim({ issue, to, yes }: Options): void {
   const label = to === 'info' ? LABEL.needsInfo : LABEL.ready;
   say(`This frees the saved work of #${issue} on origin for any machine, as it was when it was saved, and sets #${issue} to ${label}.`);
   say('What the run that claimed it did since is not in it. Do this only when that machine is gone.');
+  requireApproved(issue, label);
   if (!yes) confirm();
   const problem = releaseClaim(Number(issue));
   if (problem) die(problem);
@@ -93,6 +95,7 @@ function keepPullRequest({ issue, to, yes }: Options, places: readonly Place[], 
   say('Its branch and the PR are kept. This removes only the local worktree(s) and the lock,');
   say(`and sets #${issue} to ${label}.`);
   sayParked(issue, 'It also removes:');
+  requireApproved(issue, label);
   if (!yes) confirm();
   for (const { worktree } of places) git(['worktree', 'remove', '--force', worktree]);
   remove(inData('bugs', `${issue}.lock`));
@@ -117,6 +120,7 @@ function removeAll({ issue, to, yes }: Options, places: readonly Place[]): void 
     say(`            To continue it with your answers instead: put ${LABEL.ready} back, then ${fcmd('run')} ${issue}`);
   } else if (isDir(bug)) say(`  bug state ${bug} (regression test commit and root cause report)`);
   sayParked(issue);
+  requireApproved(issue, label);
   say(`and set #${issue} to ${label}.`);
   if (!yes) confirm();
   for (const { branch, worktree } of places) {
@@ -145,6 +149,12 @@ function sayParked(issue: string, heading = ''): void {
   if (heading) say(heading);
   say(`  saved work, handed back at ${saved.PARKED_AT} (${saved.PARKED_REASON}).`);
   say(`            To continue it instead: answer on the issue, put ${LABEL.ready} back, then ${fcmd('run')} ${issue}`);
+}
+
+/** The ready label approves an issue of the factory's own account: not what this person has not seen. */
+function requireApproved(issue: string, label: string): void {
+  const why = label === LABEL.ready ? notApproved(issue) : null;
+  if (why) die(`${why} Nothing was released: read the issue and put the label on it on GitHub, or release it with --to info`);
 }
 
 function confirm(): void {

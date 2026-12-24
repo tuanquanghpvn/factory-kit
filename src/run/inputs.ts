@@ -2,15 +2,16 @@
 // hashed, the human's review, answers and guidance. Copies stay in the run's folder.
 import fs from 'node:fs';
 import path from 'node:path';
+import { allowed } from '../lib/accounts.ts';
 import { config } from '../lib/config.ts';
 import { isFile } from '../lib/files.ts';
 import type { Comment } from '../lib/github.ts';
 import { block } from '../lib/issues.ts';
 import { log } from '../lib/io.ts';
 import { makeSelfIgnoring } from '../lib/kit.ts';
-import { answersMarkdown, answersTestChanges, isFactoryComment, isHandback } from '../lib/parked.ts';
+import { agentAnswersMarkdown, answersMarkdown, answersTestChanges, byAgent, isFactoryComment, issueAnswers, lastHandback } from '../lib/parked.ts';
 import { git, gitMust, gitOk } from '../lib/proc.ts';
-import { allowed, answerCount, headOf, inContext, inRun, isResumedBuild, record, sha12, type ReviewItem, type Run } from './run.ts';
+import { answerCount, headOf, inContext, inRun, isResumedBuild, record, sha12, type ReviewItem, type Run } from './run.ts';
 import { testChangeOf } from './task.ts';
 
 /** A file in CONTEXT_DIR as the prompts name it. */
@@ -101,13 +102,16 @@ export function giveGuidance(r: Run, since: string): void {
   const said = comments(r).filter((c) => c.createdAt >= since && !isFactoryComment(c));
   give(r, 'guidance.md', `${said.length ? asGuidance(said) : 'No guidance was written after the root cause report.'}\n`);
 }
-/** For the investigator: every comment of the human, oldest first, then the factory's last hand-back
- *  (report and open questions), so answers can be read against the questions. */
+/** For the investigator: every comment of the human, oldest first, the answers of the agent apart from
+ *  them, then the factory's last hand-back (report and open questions), so answers can be read against the
+ *  questions. */
 export function giveInvestigationGuidance(r: Run): void {
   const all = comments(r).sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0));
   const said = all.filter((c) => !isFactoryComment(c) && c.body?.trim());
-  const last = all.findLast(isHandback);
+  const last = lastHandback(r.source);
+  const agent = r.bug.askedAt ? byAgent(issueAnswers(r.source, '', r.bug.askedAt)) : [];
   give(r, 'guidance.md', (said.length ? `# Human guidance on the issue, oldest first\n\n${asGuidance(said)}` : 'No guidance was written on the issue.')
+    + (agent.length ? `\n\n# Answers of the agent in the conversation\n\n${agentAnswersMarkdown(agent)}` : '')
     + (last ? `\n\n## The previous investigation: the factory's last hand-back, ${last.createdAt}\n\n`
       + 'Its report and open questions, as posted on the issue. The comments above may answer them; this part is not guidance.\n\n'
       + `${last.body}\n` : '') + '\n');
@@ -129,7 +133,8 @@ export function allowAnsweredTests(r: Run): void {
     r.testChangesFrom = 'the approved issue or an answer of the human on it';
     record(r, { tests_may_change: [...r.json.tests_may_change ?? [], change] });
   }
-  for (const [which, why] of [['early', 'was named before the first hand-back of the feature or the fix'], ['fenced', 'is in a code fence']] as const) {
+  for (const [which, why] of [['early', 'was named before the first hand-back of the feature or the fix'], ['fenced', 'is in a code fence'],
+    ['agent', 'is in an answer of the agent: only a person can allow it']] as const) {
     for (const c of answersTestChanges(r.answers, r.handedBackAt, which)) if (!testChangeOf(r, c.path)) ignored(c.path, why);
   }
 }

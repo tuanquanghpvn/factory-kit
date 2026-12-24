@@ -1,12 +1,13 @@
 // Saved work that any machine can continue (SAVED_WORK=remote): what this machine shares, what it can go
 // on with, and what another one has taken over. saved-ref.ts has the ref, saved-pack.ts what is in it.
 import path from 'node:path';
+import { allowed, writesForFactory } from './accounts.ts';
 import { config, readEnv } from './config.ts';
 import { isDir, isFile, now, remove, withLock } from './files.ts';
 import { ghJson, issueNumbers, type Comment } from './github.ts';
 import { log } from './io.ts';
 import { branchExists, fcmd, inData, kit, LABEL, worktreeFor } from './kit.ts';
-import { allowedAuthors, dropParked, factoryAccount, isFactoryComment, notLocked, resumableReady, savedStateOf, worktreePrint } from './parked.ts';
+import { dropParked, isFactoryComment, notLocked, resumableReady, savedStateOf, worktreePrint } from './parked.ts';
 import { git, gitOk } from './proc.ts';
 import { kindOf, pack, putFiles, putHere, unpack, type Refused } from './saved-pack.ts';
 import { claimedBy, clearRecord, commitTree, deleteOurs, deleteRef, dropSaved, fetchTip, freeClaim, isAncestor, isOurs, keptHere, moveRef, recorded, recordOf, savedRef, savedTips, saveRecord, sharing, treeOf, type SavedRecord } from './saved-ref.ts';
@@ -165,7 +166,7 @@ export function bringSaved(n: number, comments: readonly Comment[], look = false
  *  hash covers all that is in it, so whoever can only push cannot put other work there. */
 function namesTree(c: Comment, tree: string): boolean {
   const by = c.author?.login ?? '';
-  return tree !== '' && isFactoryComment(c) && by !== '' && (allowedAuthors().includes(by) || by === factoryAccount()) && (c.body ?? '').split(/\r?\n/).includes(savedMarker(tree));
+  return tree !== '' && isFactoryComment(c) && (allowed(by) || writesForFactory(by)) && (c.body ?? '').split(/\r?\n/).includes(savedMarker(tree));
 }
 /** BRANCH at COMMIT; false when it exists somewhere else. */
 const makeBranch = (branch: string, commit: string): boolean => (branchExists(branch) ? git(['rev-parse', `refs/heads/${branch}`], kit.repo) === commit

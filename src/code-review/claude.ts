@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
+import { isFactoryAccount } from '../lib/accounts.ts';
 import { config } from '../lib/config.ts';
 import { parseJson, readJsonLines, readText, remove, writeJson } from '../lib/files.ts';
 import { die, exit, log } from '../lib/io.ts';
@@ -45,7 +46,7 @@ function prompt(s: Subject, { rel, specNote, gatesLine }: Review): string {
     DIFF_PATH: `${rel}pr.diff`, DIFF_STATS: s.diffStats, PR_BODY_PATH: `${rel}pr-body.md`, SPEC_NOTE: specNote,
     MODE_NOTE: s.readOnly
       ? `Read only: ${s.readOnly}, so nothing from this PR may run on this machine. You have no shell; read the files. The repository at the PR's commit is in \`code/\`.`
-      : `You may run code: @${s.author} is in ALLOWED_AUTHORS and the PR is from this repository. The current folder is the repository at the PR's commit; run the narrowest tests that show a suspected problem, or \`bash "${inKit('scripts', 'gates.sh')}" full\`. Do not edit, commit or install anything.`,
+      : `You may run code: @${s.author} is ${isFactoryAccount(s.author) ? 'the account of the factory' : 'in ALLOWED_AUTHORS'} and the PR is from this repository. The current folder is the repository at the PR's commit; run the narrowest tests that show a suspected problem, or \`bash "${inKit('scripts', 'gates.sh')}" full\`. Do not edit, commit or install anything.`,
     SIZE_NOTE: s.sizeNote,
     EVIDENCE_NOTE: s.readOnly
       ? 'Nothing was run. Where running the tests would settle a doubt, say so as a finding.'

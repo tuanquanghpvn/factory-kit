@@ -120,7 +120,6 @@ export const inRun = (r: Run, ...parts: string[]): string => path.join(r.dir, ..
 export const inContext = (r: Run, ...parts: string[]): string => path.join(r.worktree, config.CONTEXT_DIR, ...parts);
 export const bugDir = (r: Run): string => inData('bugs', String(r.issue));
 export const parkedDir = (r: Run): string => inData('parked', String(r.issue));
-export const allowed = (login: string): boolean => config.ALLOWED_AUTHORS.split(/\s+/).includes(login);
 
 // ---- run.json ------------------------------------------------------------------------
 // Every run, whatever its end, leaves a run.json in its folder and one line in history/runs.jsonl, so
