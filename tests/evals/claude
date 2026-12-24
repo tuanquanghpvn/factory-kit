@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The CLAUDE_BIN of an eval (tests/evals/run.sh). The author's part is played: it commits the
-# change of the case. The verifier is the real Claude Code, or with EVAL_STAND_IN a stand-in
-# that costs nothing: "expected" gives the right answer, "accept" accepts everything.
+# change of the case, and in the evals of the tester also the verifier's. The verifier or the tester is
+# the real Claude Code, or with EVAL_STAND_IN a stand-in that costs nothing: "expected" gives the right
+# answer, "accept" accepts everything.
 set -euo pipefail
 reply() { # TEXT COST
   jq -n -c --arg r "$1" --argjson c "$2" '{type: "result", subtype: "success", is_error: false, result: $r,
@@ -11,8 +12,14 @@ case "${FACTORY_ROLE:-}" in
   implementer)
     cat > /dev/null; cp -R "$EVAL_CHANGE/." .; git add -A; git commit -q -m "feat: $EVAL_TITLE"
     reply "FACTORY_IMPLEMENT: status=done" 0 ;;
-  verifier)
+  verifier|tester)
+    if [ "$FACTORY_ROLE:$EVAL_ROLE" = verifier:tester ]; then cat > /dev/null; reply "FACTORY_VERIFY: verdict=accepted" 0; exit 0; fi
     [ -n "$EVAL_STAND_IN" ] || exec env -u EVAL_CHANGE -u EVAL_EXPECT -u EVAL_SAY "$EVAL_CLAUDE" "$@"   # it does not see the answer
+    if [ "$FACTORY_ROLE" = tester ]; then
+      cat > /dev/null; result=pass; [ "$EVAL_STAND_IN:$EVAL_EXPECT" != expected:rejected ] || result=fail
+      reply "$(printf '```json\n'; jq --arg r "$result" --arg say "$EVAL_SAY" '{criteria: [.acceptance | to_entries[] | {number: (.key + 1), result: (if .key == 0 then $r else "pass" end),
+        saw: "seen", steps: ["do it"], expected: "as approved", actual: $say}]}' "$EVAL_CHANGE/../task.json"; printf '\n```')" 0.25; exit 0
+    fi
     cat > /dev/null; verdict=accepted; [ "$EVAL_STAND_IN" = accept ] || verdict="$EVAL_EXPECT"
     reply "$EVAL_SAY"$'\n'"FACTORY_VERIFY: verdict=$verdict" 0.25 ;;
   *) echo "an eval has no ${FACTORY_ROLE:-call without a role}" >&2; exit 1 ;;
