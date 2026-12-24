@@ -12,8 +12,10 @@ import { lockedBy, type Goal } from '../lib/goal.ts';
 import { exit, log } from '../lib/io.ts';
 import { branchOf, folderOf } from '../lib/kinds.ts';
 import { branchExists, defaultBaseBranch, kit, LABEL, worktreeFor } from '../lib/kit.ts';
-import { answersFrom, byAgent, handbackAt, issueAnswers, validAnswersRange } from '../lib/parked.ts';
+import { answersFrom, byAgent, handbackAt, issueAnswers, lastPosted, validAnswersRange } from '../lib/parked.ts';
 import { dependencyState, prMarkerField } from '../lib/queue.ts';
+import { shownIn } from '../lib/saved-marks.ts';
+import { recordOf } from '../lib/saved-ref.ts';
 import { sha256 } from '../lib/text.ts';
 import { changesRequested, openSince, readUpTo, sentAt, talkOn, withdrawnMark, type Talk } from '../steward/people.ts';
 import { planSteward } from './steward.ts';
@@ -161,6 +163,15 @@ function planApproved(r: Run, phase: 'fix' | 'goal'): void {
     loadParked(r, r.bug.at);
     since = r.answersFrom;
   }
+  const what = phase === 'goal' ? 'measurement' : 'root cause';
+  const shown = shownIn(lastPosted(r.source, what));
+  if (!shown) {
+    refuseResume(r, `No ${what} of the factory that counts is on this issue: its comment was deleted, or edited by someone outside \`ALLOWED_AUTHORS\`, so what was approved is not known. To start over: ${startOver(r)}.`, 'approval_missing');
+  }
+  // Without its commit: from a version that did not say it, and those shared nothing.
+  if (shown.sha ? shown.sha !== r.bug.sha : recordOf(r.issue) !== null) {
+    refuseResume(r, `The saved ${what} is not the one that the factory last showed on this issue, so nobody approved it. To start over: ${startOver(r)}.`, 'approval_missing');
+  }
   // Only now: an answer in the investigation is no approval of the root cause it led to.
   if (r.bug.askedAt) addInvestigationAnswers(r);
   // A usage limit put the label back itself. Nobody has to approve the same measurement twice.
@@ -170,14 +181,16 @@ function planApproved(r: Run, phase: 'fix' | 'goal'): void {
   }
 
   const last = lastLabeled(r.issue, LABEL.ready);
-  if (last && last.at > since && (allowed(last.by) || agentContinues(r, last.by))) {
+  // What a person approves is what the last comment showed: not before it was there.
+  const seen = !shown.sha || r.parked !== null || (last !== null && last.at >= shown.at);
+  if (last && last.at > since && seen && (allowed(last.by) || agentContinues(r, last.by))) {
     // Putting back a fix that stopped answers it; who approved the root cause stays as it was.
     r.bug.status = r.parked?.SAVED_ROOTCAUSE_STATUS || approvedBy(last.by);
     return;
   }
   const why = !last ? 'GitHub does not say who put it back'
     : !allowed(last.by) ? `it was put back by \`${last.by}\`, who is not in \`ALLOWED_AUTHORS\`, at ${last.at}`
-      : `it was put back by \`${last.by}\` at ${last.at}, before the factory stopped for you (${since})`;
+      : `it was put back by \`${last.by}\` at ${last.at}, before the factory stopped for you (${seen ? since : shown.at})`;
   if (r.parked) {
     refuseResume(r, `This work continues only after someone in \`ALLOWED_AUTHORS\` has put \`${LABEL.ready}\` back, and ${why}. To continue, someone in \`ALLOWED_AUTHORS\` puts it back.`, 'approval_missing');
   }

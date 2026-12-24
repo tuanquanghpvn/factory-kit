@@ -256,6 +256,25 @@ check "it goes on with the answer" '[ "$RC" -eq 0 ] && [ "$(rjq .outcome)" = mea
 check "what both runs cost counts for the limit of the goal" '[ "$(jq "[.costs[] | select(. > 0)] | length" "$ST/bugs/$GOAL_N/journal.json")" = 2 ]'
 check "release removes everything of it" 'factory-release "$GOAL_N" --yes >"$W/rel" 2>&1 && grep -q "goal state" "$W/rel" && [ ! -e "$ST/bugs/$GOAL_N" ] && ! git show-ref -q "factory/goal-$GOAL_N" && ! remote_has "factory/goal-$GOAL_N"'
 
+echo "== goal: an approval counts for the measurement that was shown, and a goal stays on its machine"
+goal_setup to_write; echo SAVED_WORK=remote >> "$ST/config.conf"
+{ echo "cp -R '$W/bench' bench"; report; echo 'commit "measure"'; } > "$C/measure-do-1"; attempt 1 60; printf 'usage_limit s\n' > "$C/goal-do-2"; attempt 3 10
+run good "$GOAL_N"
+check "it is not shared, and the comment says why" '[ "$RC" -eq 0 ] && [ "$(rjq ".saved_work.why")" = goal ] && [ -z "$(git ls-remote origin "refs/factory/*")" ] && said_on "$GOAL_N" | grep -q "only continue on this machine: an attempt at a goal is judged by numbers measured here"'
+issues() { jq --argjson n "$GOAL_N" "map(if .number == \$n then $1 else . end)" "$FAKE_GH_DIR/issues.json" > "$W/i.json" && mv "$W/i.json" "$FAKE_GH_DIR/issues.json"; }
+next_second; approve "$GOAL_N"; AT="$(jq -r --argjson n "$GOAL_N" 'map(select(.number == $n))[0].comments[-1].createdAt' "$FAKE_GH_DIR/issues.json")"
+issues '.comments[-1].createdAt = "2099-01-01T00:00:00Z"'; run good "$GOAL_N"
+check "an approval from before it was shown: refused" '[ "$RC" -eq 6 ] && [ "$(why)" = approval_missing ] && [ "$(calls implementer)" = 0 ]'
+issues ".comments[-1].createdAt = \"$AT\""
+say_on "$GOAL_N" "<!-- factory-measurement:v1 -->
+<!-- factory-investigated:v1 $(git rev-parse origin/main) -->
+Another one."; next_second; gh issue edit "$GOAL_N" --remove-label factory:ready-to-implement; approve "$GOAL_N"; run good "$GOAL_N"
+check "an approval of another measurement: refused" '[ "$RC" -eq 6 ] && [ "$(why)" = approval_missing ] && grep -q "measurement is not the one that the factory last showed" <<<"$OUT" && [ "$(calls implementer)" = 0 ]'
+issues '.comments |= map(select(.body | contains("Another one.") | not))'; gh issue edit "$GOAL_N" --remove-label factory:needs-info; next_second; approve "$GOAL_N"; run good "$GOAL_N"
+check "approved as shown, a pause says that it stays here" '[ "$RC" -eq 7 ] && [ "$(effects)" = "kept 100>60" ] && [ -z "$(git ls-remote origin "refs/factory/*")" ] && said_on "$GOAL_N" | tail -n 12 | grep -q "only continue on this machine"'
+run good "$GOAL_N"
+check "...and goes on" '[ "$RC" -eq 0 ] && [ "$(effects)" = "kept 100>60, kept 60>10" ]'
+
 echo "== goal: a run that was killed"
 goal_setup; echo WATCH=true >> "$ST/config.conf"
 FAKE_SCENARIO=good FAKE_SLEEP=60 factory-batch start "$GOAL_N" >/dev/null 2>&1; until_running 1 7

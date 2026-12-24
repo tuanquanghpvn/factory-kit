@@ -105,6 +105,69 @@ read, so a push by anyone else in between makes it fail and change nothing. It r
 gates on the result and says on the PR what moved. Branch protection on the trunk is not
 affected: nothing is ever pushed to it.
 
+That is about branches. With `SAVED_WORK=remote` the runner also writes to refs of the factory's own,
+`refs/factory/saved/<branch>`, which are neither branches nor tags. Each push there is an ordinary
+one: the new commit is a child of the one before, so origin refuses it when another machine was
+faster, and nothing is overwritten. Only deleting such a ref, when the pull request opens or the
+issue is released, uses a lease on the commit that was read.
+
+A machine deletes its own copy of work it shared (worktree, branch, saved state) only when GitHub shows
+that it is not needed: origin has work that follows from it and that the factory's last comment names, a
+comment released it, or a pull request of the factory holds its commits. A ref that is only gone proves nothing.
+
+## Saved work on origin
+
+`SAVED_WORK=remote` lets any machine continue what was handed back or paused, and fix a bug whose
+root cause you approved ([running](running.md#continuing-on-another-machine)). It is off by default,
+and only the hub can turn it on, not the repository's shared config.
+
+**What is pushed:** the commits so far, every file of the worktree that git does not ignore, also
+uncommitted and untracked ones, and the saved state (question, reason, summary, reviewers' findings,
+root cause report; scrubbed). The uncommitted files are in the factory's ref only, never on a
+branch. No pull request shows the ref and an ordinary clone does not bring it, but **whoever can read
+the repository can fetch it**, and GitHub can keep commits for a while after a ref is deleted.
+
+**What stays on the machine instead**, with the reason in the hand-back comment, and nothing is
+pushed at all:
+
+- a file such as `.env`, `prod.env`, `.npmrc`, `*.pem` or `credentials.json` (not `.env.example` or `env.ts`),
+  or something in the files, the commits or their messages that looks like a private key, a token, a
+  password with a value, or a URL with a password in it, when origin does not have it yet. It works by patterns: a safety net, not a guarantee;
+- [goals](running.md#goals), also between their two phases: attempts are judged by numbers measured on that
+  machine, and those of another one do not compare;
+- a change of a protected path, a link that leaves the repository, a git repository inside it;
+- anything on a public repository, or when GitHub does not say that it is private, unless
+  `ALLOW_SAVED_WORK_ON_PUBLIC_REPO=true`;
+- anything when `origin` pushes anywhere but to the repository that GitHub reports, on that host. An SSH host alias
+  (`git@github-work:me/demo.git`) counts as another host, since it can lead anywhere: use the real address, or, when everyone may
+  read the work anyway, `ALLOW_SAVED_WORK_ON_PUBLIC_REPO=true`, which lets any SSH host with the same owner and name pass. Such
+  a machine does not claim shared work either.
+
+**What another machine checks** before it uses any of it, as input it does not trust:
+
+- **Who put it there.** The hand-back comment names the commit with all that was saved. Only the last such
+  comment counts, by the factory's account or someone in `ALLOWED_AUTHORS`: older work does not come
+  back, and what was released or is in its pull request is void, which the factory says in a comment too.
+  When anyone else edited or deleted a comment of theirs after it, the work is refused, also on the machine that
+  saved it: the comment could have said that it was released. All this is checked before
+  the work is fetched, so whoever can only push can neither put work there nor make machines download it. So machines that use
+  different GitHub accounts need each other's in `ALLOWED_AUTHORS`.
+- **Its form.** Only files with known names are read, at most 1 MB each. The state is JSON, each value must
+  have its form, and it is never run or sourced. The commits must belong together and start from a commit that the base branch has on
+  origin, and the approved content must be the one of the issue, as for any saved work.
+- **Its files.** Again no protected path (Claude Code would load `.claude/settings.json`), no link that
+  leaves the repository or has `..` after a folder, nothing in the folder of the runner's own files. In the hub only
+  `parked/N/`, `bugs/N/` and `saved/N.json` are written, under names that do not come from origin.
+
+Nothing of it runs while it is checked. After that the run is like any other: it installs the
+dependencies and runs the gates on that code. The approvals stay as they are: a fix still needs the
+label from someone in `ALLOWED_AUTHORS`, put on after the root cause. It counts only for the investigation that the
+factory's last root cause comment names, and not when that comment was deleted, or edited by someone else. The same holds for the measurement of a goal, whatever `SAVED_WORK` says.
+
+Whoever can push can still delete the ref, or put a claim on it. That stops other machines, but the one
+that saved the work keeps it. With `SAVED_WORK=local` origin is not asked for any of this, except about work
+that this machine shared before the setting changed, and by `factory release --claim`.
+
 ## The plugin and the agents
 
 - **The factory plugin is off in the agents' sessions.** Each role's settings, passed with
@@ -190,8 +253,8 @@ affected: nothing is ever pushed to it.
   refuses when one differs. For a feature and a fix it also compares the approved content
   with the one the work was built from; an investigation has only the check of the hash in
   the issue, as every run. A worktree that was deleted is no reason to refuse: it is made
-  again from the branch, at the saved commit, without its uncommitted changes, and the agent
-  is told.
+  again from the branch, at the saved commit, without its uncommitted changes (with them when
+  they were [shared](#saved-work-on-origin)), and the agent is told.
 - **The steward starts rounds by itself, once you turn it on** (`STEWARD`, only in the hub). Its label
   `factory:steward` carries no trust: the run looks again whether the PR conflicts with its base or a check
   fails, and otherwise does nothing, so who puts it on can start no other work. GitHub's "Request changes" counts from
@@ -435,6 +498,8 @@ The document of a [project](running.md#projects-from-an-idea-to-milestones) deci
 
 - Issues, labels, comments, the branch and the draft PR, plus optionally the claim commit
   and the feature's spec and plan ([what reaches GitHub](configuration.md#what-reaches-github)).
+- With `SAVED_WORK=remote`, unfinished work with its uncommitted files
+  ([saved work on origin](#saved-work-on-origin)).
 - The tester's pictures, only with `PR_PICTURES=true` and only to a private repository ([its pictures](#its-pictures)).
 - Everything the runner posts is scrubbed of AWS keys, GitHub, Slack and API tokens, JWTs,
   bearer tokens, private keys, `password=...` values and emails. The filter works by

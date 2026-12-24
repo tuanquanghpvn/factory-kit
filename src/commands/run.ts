@@ -59,6 +59,7 @@ import { finishOpenPr, openPr, updatePr } from '../run/pr.ts';
 import { preflight } from '../run/preflight.ts';
 import { writeNotes, writeSettings } from '../run/rules.ts';
 import { inRun, listenForStops, newRun, type Run } from '../run/run.ts';
+import { bringWork } from '../run/shared.ts';
 import { readTask } from '../run/task.ts';
 import { prepareTester } from '../run/tester.ts';
 import { claim, openWorktree } from '../run/worktree.ts';
@@ -112,6 +113,7 @@ async function work(r: Run, issue: string): Promise<void> {
 
   await pick(r, issue);
   readTask(r);
+  bringWork(r);
   plan(r);
   await preflight(r);
   await openWorktree(r);

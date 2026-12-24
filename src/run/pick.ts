@@ -7,8 +7,9 @@ import { hasLabel, issueNumbers, resolveIssueNumber, viewIssue } from '../lib/gi
 import { die, exit, log } from '../lib/io.ts';
 import { LABEL } from '../lib/kit.ts';
 import { notify } from '../lib/news.ts';
-import { decisionsWaiting, dropEditedComments, resumableReady, savedStateOf } from '../lib/parked.ts';
+import { decisionsWaiting, dropEditedComments } from '../lib/parked.ts';
 import { reviewRounds, runnableReadyIssues, wantsRound } from '../lib/queue.ts';
+import { continuable, hasSavedWork, settleSaved } from '../lib/saved.ts';
 import { askApproval, refuseIssue } from './handback.ts';
 import { newSteward } from './steward.ts';
 import { endWith, inRun, outcome, record, step, type Run } from './run.ts';
@@ -18,11 +19,12 @@ export async function pick(r: Run, asked: string): Promise<void> {
   const named = asked ? namedIssue(r, asked) : 0;
 
   await step(r, '1. back-pressure');
+  if (!r.dry) settleSaved();
   const waiting = decisionsWaiting();
   log(`decisions waiting for you (PRs, root causes, measurements, open questions): ${waiting} (limit ${config.MAX_REVIEW})`);
   // Review changes you asked for, then saved work that is ready again, finish work already in flight:
   // they go first, and the limit does not hold them back.
-  const inFlight = named || reviewRounds()[0] || resumableReady()[0] || 0;
+  const inFlight = named || reviewRounds()[0] || continuable()[0] || 0;
   if (!(inFlight && finishesWork(inFlight)) && waiting >= config.MAX_REVIEW) {
     log('too many decisions are waiting for you. Review PRs, approve root causes or answer questions first; producing more is not progress.');
     notify('Factory stopped', `Decisions waiting: ${waiting}/${config.MAX_REVIEW}`);
@@ -51,7 +53,7 @@ function finishesWork(issue: number): boolean {
   if (!labels) return false;
   if (hasLabel(labels, LABEL.changes)) log(`#${issue}: you requested changes on its PR; that goes first and is not held back by the limit`);
   else if (wantsRound(labels)) log(`#${issue}: its pull request conflicts with its base or a check fails; that goes first and is not held back by the limit`);
-  else if (hasLabel(labels, LABEL.ready) && savedStateOf(issue)) log(`#${issue}: its saved work continues; that goes before new work and is not held back by the limit`);
+  else if (hasLabel(labels, LABEL.ready) && hasSavedWork(issue)) log(`#${issue}: its saved work continues; that goes before new work and is not held back by the limit`);
   else return false;
   return true;
 }

@@ -7,9 +7,10 @@ import { exit, say } from '../lib/io.ts';
 import { inData, inKit, LABEL } from '../lib/kit.ts';
 import { claimFolder } from '../lib/loop.ts';
 import { notify } from '../lib/news.ts';
-import { decisionsWaiting, resumableReady, savedStateOf } from '../lib/parked.ts';
+import { decisionsWaiting } from '../lib/parked.ts';
 import { sleep, start, which } from '../lib/proc.ts';
 import { reviewRounds, runnableReadyIssues, wantsRound } from '../lib/queue.ts';
+import { continuable, hasSavedWork } from '../lib/saved.ts';
 import { cleanUpWhenStopped } from '../lib/stop.ts';
 import { close, closeWhenEmpty, halt, haltUnlessAnswered, haltUnlessAnswerQueued, putBack, queued, queueFirst, queueLast, take, takeNext } from './queue.ts';
 import { batchNamed, fileOf, has, isActive, workerFolder, type Batch, type Finished, type Meta } from './state.ts';
@@ -87,7 +88,7 @@ async function launchRuns(w: Worker): Promise<void> {
 }
 /** The next issue to run, out of the queue; null when none can run now. */
 function nextIssue(w: Worker): number | null {
-  if (w.all) queueUntried(w, queueFirst, resumableReady());   // work in flight goes before the rest
+  if (w.all) queueUntried(w, queueFirst, continuable());   // work in flight goes before the rest
   let next = popQueue(w);
   if (next === null && w.all) {
     queueWhatCanRun(w);
@@ -122,13 +123,13 @@ const queueWhatCanRun = (w: Worker): void => queueUntried(w, queueLast, runnable
 /** It goes on with work in flight, so MAX_REVIEW does not hold it. */
 function finishesWork(n: number): boolean {
   const issue = viewIssue(n, ['labels']);
-  return !!issue && (wantsRound(issue) || (savedStateOf(n) !== null && hasLabel(issue, LABEL.ready)));
+  return !!issue && (wantsRound(issue) || (hasLabel(issue, LABEL.ready) && hasSavedWork(n)));
 }
 /** The first queued issue that finishes work in flight, out of the queue. */
 function takeFinishing(w: Worker): number | null {
   const waiting = queued(w.batch);
   if (waiting.length < 2) return null;   // only the one that is held
-  const finishing = [...reviewRounds(), ...resumableReady()];
+  const finishing = [...reviewRounds(), ...continuable()];
   const n = waiting.find((q) => finishing.includes(q) && !isRunning(w, q));
   return n === undefined ? null : take(w.batch, n);
 }

@@ -107,7 +107,7 @@ const printOf = (kind: Waits['kind'], issue: Shown): string => {
 const MARKERS: ReadonlySet<string> = new Set([...Object.values(BLOCK).flat(), ROOTCAUSE_MARK, MEASUREMENT_MARK]);
 /** Every line of TEXT but the exact markers of its blocks, quoted, so that none can pass for a line of this
  *  command. Characters that cannot be seen are written out. */
-export const shownText = (text: string): string => quote(cleanControls(text).split('\n').filter((l) => !MARKERS.has(l)).join('\n')
+export const shownText = (text: string): string => quote(cleanControls(text).split('\n').filter((l) => !MARKERS.has(l) && !/^<!-- factory-(?:investigated|saved):v1 [0-9a-z]+ -->$/.test(l)).join('\n')
   .replace(/\p{Cf}/gu, (c) => `\\u{${c.codePointAt(0)!.toString(16)}}`));
 
 /** Without --seen nothing changes. */

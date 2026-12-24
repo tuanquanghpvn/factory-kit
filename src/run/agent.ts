@@ -22,6 +22,7 @@ import { saveJournal } from './journal.ts';
 import { handBack, handbackQuestion, saveParked, signature, startOver } from './handback.ts';
 import { missingIn, refusedAsMissing } from './missing.ts';
 import { contractNote, GATES, questionNote } from './rules.ts';
+import { sharedMark, sharedNote } from './shared.ts';
 import { dropRound, roundUndone } from './steward.ts';
 import { codeLimit, inRun, lastLine, outcome, record, removeWorktree, stopPoint, tail, textOf, type Run } from './run.ts';
 
@@ -297,7 +298,8 @@ export function stopForUsageLimit(r: Run, ...files: string[]): void {
       }
       log('could not save where the work stopped: the earlier state stays');
     }
-    kept = ` The work so far is kept on this machine, and continues from where it stopped. To start over, or to free the issue for another machine: ${startOver(r)}.`;
+    kept = r.shared?.commit ? ` The work so far is kept, and continues from where it stopped. ${sharedNote(r)} To start over: ${startOver(r)}.`
+      : ` The work so far is kept on this machine, and continues from where it stopped.${r.shared ? ` ${sharedNote(r)}` : ''} To start over, or to free the issue for another machine: ${startOver(r)}.`;
   }
   outcome(r, 'requeued', 'usage_limit', `Claude usage limit; back in the queue, resets around ${when}`);
   r.stage = 'requeued';
@@ -307,7 +309,7 @@ export function stopForUsageLimit(r: Run, ...files: string[]): void {
   else if (review) removeWorktree(r);
   const back = r.steward ? LABEL.steward : review ? LABEL.changes : LABEL.ready;
   fs.writeFileSync(inRun(r, 'requeue.md'), `<!-- factory-requeue:v1 -->\n**Factory paused this issue: Claude Code reached its usage limit** (resets around ${when}). `
-    + `Nothing is wrong with the issue: it is back in the queue as \`${back}\`, and the watch starts it again after the reset.${kept}\n\n${signature(r)}`);
+    + `Nothing is wrong with the issue: it is back in the queue as \`${back}\`, and the watch starts it again after the reset.${kept}\n\n${sharedMark(r)}${signature(r)}`);
   commentOn(r.issue, inRun(r, 'requeue.md'));
   setLabel(r.issue, LABEL.progress, back);
   notify('Factory paused: Claude usage limit', `resets around ${when}`, { everywhere: true });

@@ -7,13 +7,6 @@
 tried() { rjq '[.tester[]? | .result] | join(",")'; }
 # png TEXT : the smallest whole picture, with TEXT (10 characters) as its data.
 png() { printf '\211PNG\r\n\032\n\000\000\000\015IHDR1234567890123crc.\000\000\000\012IDAT%scrc.\000\000\000\000IENDcrc.' "$1"; }
-# on_github : origin is git@github.com:me/demo.git, through an ssh that takes github.com to the remote of this world,
-# and any other host to $W/elsewhere.
-on_github() {
-  git init -q --bare "$W/elsewhere/me/demo.git"
-  printf '#!/bin/sh\ncase "$1" in *@github.com) cd "%s/remote" ;; *) cd "%s/elsewhere" ;; esac && eval "git ${2#git-}"\n' "$W" "$W" > "$W/ssh"; chmod +x "$W/ssh"
-  git config core.sshCommand "$W/ssh"; git config ssh.variant simple; git remote set-url origin git@github.com:me/demo.git
-}
 # shoot FILE... : what the tester does: it takes these pictures and names them in its reply.
 shoot() {
   local f list=""

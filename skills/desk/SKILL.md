@@ -67,7 +67,7 @@ ANSWER
 
 Use another end word when a line of the text is `ANSWER`. `--test-change "PATH: REASON"` only when they
 agreed to that very file. `work` is `elsewhere`: the same command posts the answer, and the machine that
-has the work continues. `work` is `none`: nothing was saved, so an answer continues nothing; show why it
+has the work continues; with `SAVED_WORK=remote` it continues here when that machine shared it. `work` is `none`: nothing was saved, so an answer continues nothing; show why it
 stopped, and offer to release it, with the command in `next`.
 
 **A root cause** (`root_cause`), **the measurement of a goal** (`measurement`) **or an issue to approve** (`approval`).

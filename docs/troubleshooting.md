@@ -91,13 +91,18 @@ comments why, keeps what was saved, and leaves the issue in `factory:needs-info`
 | `no_answer` | The agent had asked something, the label is back, and nobody in `ALLOWED_AUTHORS` has answered since its last question. Answer. The comment says so when an answer was left out because someone else edited it, or because it was the agent's and `AGENT_ANSWERS` is off here |
 | `worktree_changed` | The worktree is not as the hand-back left it: files changed, or other commits. Undo that (the comment says what), then put the label back. Also when a deleted worktree cannot be made again from its branch |
 | `setup_failed` | The worktree was deleted, and installing its dependencies again failed. Fix the cause, then put the label back |
-| `approval_missing` | A bug's fix, or a goal whose measurement was just written: the label was put back by someone who is not in `ALLOWED_AUTHORS`. One of them puts it back |
+| `approval_missing` | A bug's fix, or a goal whose measurement was just written: the label was put back by someone who is not in `ALLOWED_AUTHORS`. One of them puts it back. Or the saved root cause or measurement is not the one last shown on the issue, or its comment was deleted or edited by someone else: start over |
 | `branch_gone` | The local branch with the work was deleted. Only starting over is left (an investigation does that by itself) |
+| `saved_work_invalid` | `SAVED_WORK=remote`: the work on origin does not pass the [checks](security.md#saved-work-on-origin), for example because the factory's last comment on it does not name it, someone else edited or deleted a comment since, or the base branch was rewritten. The machine that saved it can still continue it, after a comment by one of `ALLOWED_AUTHORS` when it says so. When that machine uses another GitHub account, add it to `ALLOWED_AUTHORS` here |
+| `other_origin` | `SAVED_WORK=remote`: `origin` does not push to the repository that GitHub reports, or its address is an SSH host alias, so this machine claims nothing there ([why](security.md#saved-work-on-origin)). Set the real address with `git remote set-url origin`, then put the label back |
+| `saved_files` | `SAVED_WORK=remote`: this machine could not put the uncommitted files back as they were, for example because of a git filter or line endings. Nothing was claimed. Fix that, or put the label back and let another machine continue it |
 | `content_changed` | The issue has another approved content than the one this work was built from. Start over to build it |
 
 A worktree that was deleted is made again from the branch; what was not committed is lost
 then, and the agent is told. The work is saved on the machine that ran the issue, so
-another machine cannot continue it.
+another machine cannot continue it, unless both have
+[`SAVED_WORK=remote`](running.md#continuing-on-another-machine). Then the uncommitted changes come
+back too.
 
 **Start over.** This deletes the work and the saved state, and the next run starts without
 your earlier answers; the confirmation says how many commits are lost:
@@ -151,7 +156,7 @@ To skip this check, set `CLAUDE_PREFLIGHT=false`.
 | Setup left files behind (exit 5) | Commit the lockfile, ignore build output |
 | Preflight failed (exit 5) | A read-only tool's login expired, for example `aws sso login` |
 | `reviewer settings: ...` (exit 5) | A name in `REVIEWERS` has no script, is given twice or is not a valid name, or a number is wrong. Correct it in the hub's `config.conf`; `factory status --paths` shows where each reviewer comes from |
-| Already claimed (exit 4) | Another run or machine holds the issue. A lock left by a run that was killed is taken over by the next run that continues saved work, once that process and everything it started are gone. For an issue without saved work, or a lock that does not say whose it is (from an older version), `factory release N` removes it, with the work |
+| Already claimed (exit 4) | Another run or machine holds the issue. A lock left by a run that was killed is taken over by the next run that continues saved work, once that process and everything it started are gone. For an issue without saved work, or a lock that does not say whose it is (from an older version), `factory release N` removes it, with the work. With `SAVED_WORK=remote`, a claim of a machine that is gone: `factory release N --claim` |
 | Waits for the tasks it depends on (exit 8) | Its task contract depends on a task without a pull request yet, closed, or merged into another factory branch. Nothing was claimed; it runs once that PR opens ([stacked PRs](running.md#dependent-tasks-and-stacked-pull-requests)) |
 | The task contract is not valid | `factory plan validate` on the plan names the problem; fix it, then create the issue again |
 | Not set up for the factory | Run `/factory:init` in the repository ([below](#not-set-up-or-registered-at-another-checkout)) |

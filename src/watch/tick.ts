@@ -7,9 +7,10 @@ import { exit, say } from '../lib/io.ts';
 import { enterRepo, inData, inKit, kit, requireSetup } from '../lib/kit.ts';
 import { activeIn, claimFolder, hubRepos, overBudget, pauseWatch, reviewLockHeld, spentLastDay, usageLimitReset, type HubRepo } from '../lib/loop.ts';
 import { notify, notifyFor } from '../lib/news.ts';
-import { decisionsWaiting, resumableReady } from '../lib/parked.ts';
+import { decisionsWaiting } from '../lib/parked.ts';
 import { run, sleep, start } from '../lib/proc.ts';
 import { reviewRounds, runnableReadyIssues } from '../lib/queue.ts';
+import { continuable } from '../lib/saved.ts';
 import { cleanUpWhenStopped } from '../lib/stop.ts';
 import { chomp, linesOf, oneLine } from '../lib/text.ts';
 import { workerPid } from '../batch/state.ts';
@@ -177,7 +178,7 @@ async function startWork(c: Slots): Promise<string> {
   // Ready issues that wait for a task they depend on, or that another machine has claimed, do not
   // count: no batch for them.
   const changes = reviewRounds().length;
-  const saved = resumableReady().length;
+  const saved = continuable().length;
   const ready = runnableReadyIssues().length;
   if (!changes && !ready) return c.started.length ? 'reviewing' : 'idle';
   // Review changes and saved work finish what is in flight: the limit does not hold them.

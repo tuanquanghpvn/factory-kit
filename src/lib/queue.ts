@@ -16,6 +16,7 @@ import { branchOf, KINDS } from './kinds.ts';
 import { inData, LABEL } from './kit.ts';
 import { notLocked, savedStateOf } from './parked.ts';
 import { git } from './proc.ts';
+import { goneElsewhere, sharedWork } from './saved.ts';
 import { mergedInto, taskPr } from './task-pr.ts';
 
 export type Dependency =
@@ -56,16 +57,20 @@ export function dependencyState(dependsOn: string): Dependency {
 /** The issues labeled ready that can run here now. First those whose saved work continues, then the
  *  others whose dependencies allow it, each oldest first. Left out, since a run would only exit 4, at
  *  every check: saved work that is locked, and an issue with its branch on origin and nothing saved
- *  here, which another machine has claimed. */
+ *  here, which another machine has claimed. With SAVED_WORK=remote, free saved work on origin counts as
+ *  this machine's, and work that went on elsewhere does not. */
 export function runnableReadyIssues(): number[] {
   const ready = issueNumbers(LABEL.ready);
   if (!ready.length) return [];
   const heads = new Set((git(['ls-remote', '--heads', 'origin']) ?? '').split('\n').map((l) => l.split('\t')[1]));   // not readable: nothing is left out
   const claimed = (n: number): boolean => !isFile(inData('bugs', String(n), 'state.env'))   // else the branch is this machine's
     && KINDS.some((k) => heads.has(`refs/heads/${branchOf(k, n)}`));
-  const saved = ready.filter((n) => savedStateOf(n));
-  return [...saved.filter(notLocked), ...ready.filter((n) => {
-    if (saved.includes(n) || claimed(n)) return false;
+  const shared = sharedWork(ready);
+  const saved = ready.filter((n) => savedStateOf(n) || (shared.get(n) ?? 'root-cause') !== 'root-cause');
+  return [...saved.filter((n) => notLocked(n) && !goneElsewhere(n)), ...ready.filter((n) => {
+    if (saved.includes(n) || goneElsewhere(n)) return false;
+    if (shared.has(n)) return true;
+    if (claimed(n)) return false;
     const deps = handoffField('depends_on', block('handoff', viewIssue(n, ['body'])?.body ?? ''));
     return !deps || dependencyState(deps).state !== 'wait';
   })];

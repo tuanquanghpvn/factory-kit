@@ -92,6 +92,9 @@ export function placeOfUrl(url: string): string {
   return host && name ? `${host}/${name}`.toLowerCase() : '';
 }
 
+/** Where a push to origin goes: every URL, as git would use it. */
+export const pushUrls = (): string[] => (git(['remote', 'get-url', '--push', '--all', 'origin'], kit.repo) ?? '').split('\n');
+
 /** Finds the repository of a folder, and points the kit at it. */
 export function useRepo(dir: string): void {
   kit.repo = kit.key = kit.data = '';

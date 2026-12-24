@@ -381,7 +381,9 @@ FACTORY_IMPLEMENT: status=blocked reason=rounding mode undecided" ;;
       ask-test:1) half_impl; reply="${ASK/- half up (recommended)/- \`test/add.test.js\`: add now rounds}" ;;
       ask-test:*) good_impl; echo "// tweaked" >> test/add.test.js; commit "tweak existing test" ;;
       ask-many:1) half_impl; for i in $(seq 1 31); do git commit -q --allow-empty -m "step $i"; done ;;
-      ask-dirty:1) half_impl; echo "// draft" > src/draft.js ;;
+      # FAKE_DROP: it leaves this file too, with the text of FAKE_DROP_FROM.
+      ask-dirty:1) half_impl; echo "// draft" > src/draft.js
+        [ -z "${FAKE_DROP:-}" ] || { mkdir -p "$(dirname "$FAKE_DROP")"; cp "$FAKE_DROP_FROM" "$FAKE_DROP"; } ;;
       ask-dirty:*) if [ -f src/draft.js ]; then touch "$D/draft-seen"; rm -f src/draft.js; fi; good_impl ;;
       # Stops after pow is committed; nothing is left to do then (a marker: task 1 used call 1).
       pow-ask:*) if [ ! -e "$D/pow-asked" ]; then pow_impl; touch "$D/pow-asked"; reply="$ASK"; fi ;;
