@@ -3,7 +3,7 @@
 # works, with the fake gh and claude. Needs Docker. What it makes is gone afterwards.
 #   bash tests/docker/run.sh [SUITE...]     the suites to run inside (default: unit and loop-watched)
 #   KEEP_IMAGE=1                            leave the image, to look into it
-# shellcheck disable=SC2016
+# shellcheck disable=SC2016,SC2034
 set -uo pipefail
 cd "$(dirname "$0")/../.." || exit 1
 [ $# -gt 0 ] || set -- unit loop-watched
@@ -22,9 +22,9 @@ working() { box "jq -e '.pid' /data/hub/repos/me__demo/active/$1.json" >/dev/nul
 echo "== docker: the image"
 docker build -q -f docker/Dockerfile -t "$P" . >/dev/null || exit 1
 inside() { docker run --rm "$P" "$@"; }
-check "not root, and no token in it" '[ "$(inside id -u)" != 0 ] && ! docker image inspect -f "{{.Config.Env}}" "$P" | grep -Eiq "token|api_key"'
+check "not root, and no token in it" '[ "$(inside id -u)" != 0 ] && ! docker image inspect -f "{{.Config.Env}}" "$P" | grep -Ei "token|api_key" >/dev/null'
 check "the plugin, superpowers and the tools are there" 'inside bash -c "command -v git gh claude ps flock tini && cd /tmp && git init -q r && cd r && git remote add origin https://github.com/me/demo.git && factory status --paths | jq -e .superpowers.found" >/dev/null'
-check "Claude Code loads the plugin in the volume config" 'inside claude plugin list | grep -q "factory@factory-kit"'
+check "Claude Code loads the plugin in the volume config" 'inside claude plugin list | grep "factory@factory-kit" >/dev/null'
 docker run --rm -w /opt/factory-kit "$P" bash tests/run.sh --jobs 2 "$@" > "/tmp/$P.log" 2>&1; RC=$?
 check "in the container: the suites $*" '[ "$RC" -eq 0 ]'; [ "$RC" -eq 0 ] || grep -v "^  ok" "/tmp/$P.log" | tail -n 60; rm -f "/tmp/$P.log"
 

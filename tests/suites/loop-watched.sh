@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # weight: 60
-# shellcheck disable=SC2034,SC2154
+# shellcheck disable=SC2034,SC2120,SC2154
 # shellcheck source=../lib.sh
 . "$(dirname "$0")/../lib.sh"
 export FACTORY_BATCH_POLL=0.3
@@ -45,8 +45,8 @@ check "killed while it made its worktree: the next check starts it again" '[ "$(
 
 setup; echo WATCH=true >> "$ST/config.conf"; make_bug; export FAKE_SCENARIO=bug-good; FAKE_SLEEP_ROLE=investigator start_slow 2 5
 L="$ST/bugs/2.lock"; die_all 2
-[ -d "$L" ]; LEFT=$?; "${B}factory-watch" tick; "${B}factory-batch" wait --timeout 60 >/dev/null 2>&1
-check "an investigation too, and its lock goes" '[ "$LEFT" -eq 0 ] && [ "$(labels_of 2)" = factory:needs-info ] && [ ! -e "$L" ]'
+LEFT=no; [ -d "$L" ] && LEFT=yes; "${B}factory-watch" tick; "${B}factory-batch" wait --timeout 60 >/dev/null 2>&1
+check "an investigation too, and its lock goes" '[ "$LEFT" = yes ] && [ "$(labels_of 2)" = factory:needs-info ] && [ ! -e "$L" ]'
 export FAKE_SCENARIO=good
 
 echo "== watched: loop health"
