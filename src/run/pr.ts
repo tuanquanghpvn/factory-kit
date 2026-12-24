@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import { config } from '../lib/config.ts';
 import { readJson, remove } from '../lib/files.ts';
+import { replaceResult } from '../lib/goal.ts';
 import { gh, ghMust, setLabel, viewPr } from '../lib/github.ts';
 import { exit, log, say } from '../lib/io.ts';
 import { fcmd, inData, LABEL } from '../lib/kit.ts';
@@ -18,6 +19,7 @@ import type { Build } from './build.ts';
 import { recordApprovedChanges } from './checks.ts';
 import { passesFile } from './findings.ts';
 import { handBack } from './handback.ts';
+import { goalSection, measureLine, measuredHead, reviewedResult, roundLine } from './journal.ts';
 import { openPrs } from './plan.ts';
 import { summaryRegion } from './summary.ts';
 import { answerCount, bugDir, headOf, inContext, inRun, outcome, record, removeWorktree, sha12, step, stopPoint, textOf, type HumanReview, type Run } from './run.ts';
@@ -34,9 +36,18 @@ async function toReview(r: Run): Promise<void> {
   r.stage = 'done';
 }
 
+/** What goes to GitHub is the commit that was measured. */
+function asMeasured(r: Run): void {
+  const sha = r.task.goal ? measuredHead(r) : '';
+  if (sha && headOf(r) !== sha) {
+    handBack(r, `The branch is at \`${sha12(headOf(r))}\`, and the runner measured and verified \`${sha12(sha)}\`: something changed it since. Nothing was pushed. Look at \`${r.worktree}\`.`, 'verifier_changed_branch');
+  }
+}
+
 // ---- the draft pull request ----------------------------------------------------------------------
 export async function openPr(r: Run, b: Build): Promise<void> {
   await step(r, '10. draft pull request');
+  asMeasured(r);
   // A run before this one may have opened it: GitHub takes one open pull request for a branch, so that
   // one is updated. Its description goes first and the push last: with this commit on it, the next run
   // would take it for finished (r.finishOnly).
@@ -52,7 +63,7 @@ export async function openPr(r: Run, b: Build): Promise<void> {
   const target = prBase(r);
   const file = inRun(r, 'pr-body.scrubbed.md');
   fs.writeFileSync(file, prBody(r, b, region, target.note));
-  const fields = ['--base', target.base, '--title', conventionalTitle(r.task.kind === 'bug' ? 'fix' : 'feat', title || r.title), '--body-file', file];
+  const fields = ['--base', target.base, '--title', conventionalTitle(({ feature: 'feat', bug: 'fix', goal: 'perf' } as const)[r.task.kind], title || r.title), '--body-file', file];
   if (r.pr) {
     log(`${r.pr} is open already: updating it`);
     ghMust(['pr', 'edit', r.pr, ...fields]);
@@ -82,6 +93,7 @@ const ANSWERS = '<!-- factory-answers -->';
 const AGENT_ANSWERS = '<!-- factory-agent-answers -->';
 const REVIEWERS = '<!-- factory-reviewers -->';
 const TESTER = '<!-- factory-tester -->';
+const GOAL = '<!-- factory-goal-result -->';
 
 function prBody(r: Run, b: Build, region: string, stackNote: string): string {
   const { task, checks: c } = r;
@@ -99,8 +111,9 @@ function prBody(r: Run, b: Build, region: string, stackNote: string): string {
     ...(tester ? [TESTER] : []),
     ...(reviewers ? [REVIEWERS] : []),
   ];
-  const file = prompt(r, bug ? 'pr-body-bug.md' : 'pr-body-feature.md', 'pr-body.md', {
+  const file = prompt(r, `pr-body-${task.kind}.md`, 'pr-body.md', {
     ...b.values, ROUND: r.round, GATES_LINE: c.gates, PROOF_LINE: c.proof, DIFF_STATS: c.diff, REPRO_LINE: r.bug.repro,
+    ...(task.goal ? { MEASURE_LINE: measureLine(r), GOAL_RESULT: GOAL } : {}),
     ORIGIN_LINE: task.origin && `\nFixes #${task.origin}`, SPEC_NOTE: r.notes.spec,
     ROOTCAUSE: bug ? sanitizeAgentText(textOf(inContext(r, 'rootcause.md'))).replace(/^#/gm, '##') : '',
     RUN_ID: r.id, RUN_DIR: r.dir, VERIFY_FINDINGS: b.verdict, IMPL_SUMMARY: b.notes || '_(none)_', SUMMARY_REGION: region,
@@ -111,8 +124,8 @@ function prBody(r: Run, b: Build, region: string, stackNote: string): string {
   });
   // The answers, the reviewers' findings and the tester's report go in at the end: nothing is filled in or squeezed in them.
   const body = scrubSecrets(textOf(file).replace(/\n{3,}/g, '\n\n')
-    .replace(/^<!-- factory-(answers|agent-answers|reviewers|tester) -->$/gm, (mark, name) =>
-      (name === 'answers' ? answers ?? mark : name === 'agent-answers' ? agentAnswers ?? mark : name === 'tester' ? tester : reviewers)));
+    .replace(/^<!-- factory-(answers|agent-answers|reviewers|tester|goal-result) -->$/gm, (mark, name) =>
+      (name === 'answers' ? answers ?? mark : name === 'agent-answers' ? agentAnswers ?? mark : name === 'tester' ? tester : name === 'goal-result' ? (task.goal ? goalSection(r) : mark) : reviewers)));
   if (!answerCount(r)) return body;
   // For review rounds: the saved state is gone by then. Set here, so that a repository's own template
   // gets it too.
@@ -142,7 +155,7 @@ async function finish(r: Run, head: string, rounds: number | null, diff: string)
   record(r, { pr_url: r.pr, head_sha: head, rounds_to_accept: rounds, diff });
   outcome(r, 'pr_opened', 'none', r.pr);
   if (config.REMOVE_WORKTREE_ON_SUCCESS) removeWorktree(r);
-  if (r.task.kind === 'bug') remove(bugDir(r));
+  if (r.task.kind !== 'feature') remove(bugDir(r));
   log(`draft PR: ${r.pr}`);
   log(`issue #${r.issue} -> ${LABEL.review}. Your move: review, then merge, request changes, or close.`);
   notify('Factory: draft PR ready', `#${r.issue} ${r.title}`, { link: r.pr });
@@ -166,6 +179,7 @@ export async function finishOpenPr(r: Run): Promise<void> {
 // ---- after a review round --------------------------------------------------------------------------
 export async function updatePr(r: Run, b: Build): Promise<void> {
   await step(r, '10. update the pull request');
+  asMeasured(r);
   const human = r.human!;
   if (run('git', ['push', '-q', 'origin', `HEAD:refs/heads/${r.branch}`], { cwd: r.worktree }).code !== 0) {
     await stopPoint(r);
@@ -199,14 +213,16 @@ function reviewReply(r: Run, human: HumanReview): string {
   const evidence = `${r.checks.gates}\n${r.checks.proof}\nFACTORY_VERIFY: verdict=accepted (fresh session, round ${r.round} of ${r.roundLimit})`;
   const reviewers = [testerSection(r), reviewersSection(r)].filter(Boolean).join('\n\n');
   return `<!-- factory-review-response -->\n**Factory addressed your review.**\n\n${items.join('\n')}\n\n**Evidence** (runner, not agent):\n\n${fence(evidence, 'text')}\n\n`
-    + `- Whole PR: ${r.checks.diff}\n- This round: \`${sha12(human.head)}..${sha12(headOf(r))}\`\n- Run \`${r.id}\`\n\n`
+    + `${roundLine(r)}- Whole PR: ${r.checks.diff}\n- This round: \`${sha12(human.head)}..${sha12(headOf(r))}\`\n- Run \`${r.id}\`\n\n`
     + `If this settles your review, approve or merge as usual. If not, comment again and put \`${LABEL.changes}\` back.\n${reviewers && `\n${reviewers}\n`}`;
 }
 
 /** The description describes the PR as it is now, not as it was first opened. */
 function updateDescription(r: Run, b: Build): void {
   const { region } = summaryRegion(r, b, `Updated after review (run \`${r.id}\`): this part describes the whole PR as it is now.`);
-  const body = replaceRegion(viewPr(r.pr, ['body'])?.body ?? '', scrubSecrets(region));
+  const summed = replaceRegion(viewPr(r.pr, ['body'])?.body ?? '', scrubSecrets(region));
+  const result = reviewedResult(r);
+  const body = summed !== null && result ? replaceResult(summed, scrubSecrets(result)) : summed;
   if (body === null) { log('  the PR description has no summary region (opened by an older factory): left as it is'); return; }
   const file = inRun(r, 'pr-body.md');
   fs.writeFileSync(file, body);

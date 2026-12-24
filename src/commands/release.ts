@@ -7,8 +7,8 @@
 //   factory-release 42 --repo me/x  # of another repository that is set up on this machine
 //
 // Removes the local worktree, the local branch and the remote branch
-// (factory/feat-42 or factory/fix-42), and what a hand-back or an investigation saved, here and
-// on origin (SAVED_WORK=remote).
+// (factory/feat-42, factory/fix-42 or factory/goal-42), and what a hand-back, an
+// investigation or the attempts at a goal saved, here and on origin (SAVED_WORK=remote).
 // Commits on that branch are lost unless a PR or another ref holds them.
 //
 // If the branch has an open pull request (for example after a review run was
@@ -23,11 +23,12 @@ import path from 'node:path';
 import { isActive } from '../batch/state.ts';
 import { notApproved } from '../lib/approval.ts';
 import { takeRepo } from '../lib/at-repo.ts';
-import { config, loadConfig, readEnv } from '../lib/config.ts';
+import { loadConfig, readEnv } from '../lib/config.ts';
 import { isDir, isFile, remove } from '../lib/files.ts';
 import { gh, ghJson, ghMust } from '../lib/github.ts';
 import { die, exit, log, out, readLine, say, usage } from '../lib/io.ts';
 import { baseWorktree, branchExists, defaultBaseBranch, dropBaseWorktree, enterRepo, fcmd, inData, kit, LABEL, requireSetup, worktreeFor } from '../lib/kit.ts';
+import { branchOf, folderOf, KINDS } from '../lib/kinds.ts';
 import { dropParked } from '../lib/parked.ts';
 import { git, gitOk, requireCommands } from '../lib/proc.ts';
 import { releaseClaim, releaseSaved, savedOnOrigin, voidSaved } from '../lib/saved.ts';
@@ -45,9 +46,9 @@ export default function release(args: string[]): number {
   enterRepo();
   requireSetup();
   if (o.claim) { freeClaim(o); return 0; }
-  const places = ([[config.FEATURE_BRANCH_PREFIX, 'feat'], [config.BUG_BRANCH_PREFIX, 'fix']] as const).map(([prefix, name]): Place => {
-    const branch = `${prefix}${o.issue}`;
-    return { branch, worktree: worktreeFor(branch, path.join(kit.worktrees, `${name}-${o.issue}`)) };
+  const places = KINDS.map((kind): Place => {
+    const branch = branchOf(kind, o.issue);
+    return { branch, worktree: worktreeFor(branch, path.join(kit.worktrees, folderOf(kind, o.issue))) };
   });
   const pr = openPullRequest(places);
   if (pr) keepPullRequest(o, places, pr);
@@ -124,7 +125,8 @@ function removeAll({ issue, to, yes }: Options, places: readonly Place[]): void 
   if (isFile(path.join(bug, 'investigation.env'))) {
     say(`  bug state ${bug}, with a handed-back investigation (investigation.env).`);
     say(`            To continue it with your answers instead: put ${LABEL.ready} back, then ${fcmd('run')} ${issue}`);
-  } else if (isDir(bug)) say(`  bug state ${bug} (regression test commit and root cause report)`);
+  } else if (isFile(path.join(bug, 'journal.json'))) say(`  goal state ${bug} (the measurement, and the journal of every attempt)`);
+  else if (isDir(bug)) say(`  bug state ${bug} (regression test commit and root cause report)`);
   sayParked(issue);
   requireApproved(issue, label);
   say(`and set #${issue} to ${label}.`);

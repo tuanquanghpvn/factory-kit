@@ -3,7 +3,6 @@
 // saved work, or that there is none any more.
 import { allowed, writesForFactory } from './accounts.ts';
 import { commentEditor, ghJson, repoName, viewIssue, type Comment, type Login } from './github.ts';
-import { ROOTCAUSE_MARK } from './kit.ts';
 
 /** COMMIT: this is the saved work. kept: it went on, and is only on the machine that has it. released:
  *  finished or released, so nothing that was saved before counts. */
@@ -61,12 +60,8 @@ export const releasedSince = (marks: readonly Mark[], commit: string): boolean =
   return named >= 0 && marks.slice(named + 1).some((m) => m.what === 'released');
 };
 
-/** Goes into the comment with a root cause: which investigation a person sees and approves there. */
+/** Goes into the comment with a root cause, or a measurement of a goal: which one a person sees and approves there. */
 export const investigatedMarker = (sha: string): string => `<!-- factory-investigated:v1 ${sha} -->`;
-/** The last root cause that the factory showed on the issue; sha: '' from a version that did not say it. COMMENTS: only
- *  those that count (dropEditedComments). */
-export function shownRootCause(comments: readonly Comment[]): { sha: string; at: string } | null {
-  const shown = comments.filter((c) => ours(c.author?.login ?? '') && (c.body ?? '').startsWith(ROOTCAUSE_MARK))
-    .sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0)).at(-1);
-  return shown ? { sha: /^<!-- factory-investigated:v1 ([0-9a-f]+) -->$/m.exec((shown.body ?? '').replaceAll('\r', ''))?.[1] ?? '', at: shown.createdAt } : null;
-}
+/** Which one the comment showed, and when; sha: '' from a version that did not say it. */
+export const shownIn = (c: Comment | undefined): { sha: string; at: string } | null =>
+  (c ? { sha: /^<!-- factory-investigated:v1 ([0-9a-f]+) -->\r?$/m.exec(c.body ?? '')?.[1] ?? '', at: c.createdAt } : null);

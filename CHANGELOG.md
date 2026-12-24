@@ -14,8 +14,14 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
   continues them in a fresh session, one at a time ([running](docs/running.md#continuing-on-another-machine)).
   Work with a `.env` or what looks like a key stays on its machine, and so does everything on a public
   repository unless `ALLOW_SAVED_WORK_ON_PUBLIC_REPO=true`. What comes from origin is used only when the
-  last comment of the factory names it ([security](docs/security.md#saved-work-on-origin)).
+  last comment of the factory names it. Goals stay on their machine, whose numbers they compare ([security](docs/security.md#saved-work-on-origin)).
 - `factory release N --claim` frees saved work that a machine which is gone has claimed.
+- **Goals**, a third kind of work next to features and bugs: you set a number and its target ("make loading 10 times
+  faster without users noticing"), and the factory finds the way. `/factory:new` settles the measurement, what must not
+  get worse, and the limits for cost, attempts and size (`factory:goal`, `factory-goal`). The runner measures every
+  attempt itself, with the files that measure and those its commands name locked: what is better beyond the noise stays as one commit, the rest is taken back and noted. One pull request
+  with every attempt and its effect. When the repository cannot measure it yet, the factory writes the measurement first
+  and you approve it ([running](docs/running.md#goals)).
 - **Routines:** the factory looks for work on a schedule and proposes it as issues that wait for you
   (`factory:proposed`, never ready). 17 come with the kit, such as `broken-tests`, `dead-code` and
   `stale-docs`; a repository changes them or adds its own in `.factory/routines/`. All are off until you turn one on,

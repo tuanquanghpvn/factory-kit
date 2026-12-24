@@ -8,6 +8,7 @@ import { isDir, isFile, now, remove, tempDir, withLock } from './files.ts';
 import { commentOn, ghJson, issueNumbers, viewIssue, type PullRequest } from './github.ts';
 import { block, handoffField } from './issues.ts';
 import { log } from './io.ts';
+import { kindOfBranch } from './kinds.ts';
 import { branchExists, defaultBaseBranch, fcmd, inData, kit, LABEL, worktreeFor } from './kit.ts';
 import { dropParked, notLocked, resumableReady, saveEnv, savedStateOf, worktreePrint } from './parked.ts';
 import { git, gitOk } from './proc.ts';
@@ -37,6 +38,7 @@ export function share(n: number, branch: string, worktree: string, runId: string
   return done;
 }
 function tryShare(n: number, branch: string, worktree: string, runId: string): { commit: string } | Refused {
+  if (kindOfBranch(branch) === 'goal') return { category: 'goal', why: 'an attempt at a goal is judged by numbers measured here, and those of another machine do not compare with them' };
   const visibility = ghJson<{ visibility?: string }>(['repo', 'view', '--json', 'visibility'])?.visibility ?? 'UNKNOWN';
   if (!['PRIVATE', 'INTERNAL'].includes(visibility) && !config.ALLOW_SAVED_WORK_ON_PUBLIC_REPO) {
     return { category: 'public', why: visibility === 'PUBLIC' ? 'the repository is public, and `ALLOW_SAVED_WORK_ON_PUBLIC_REPO` is not set' : 'GitHub did not say whether the repository is private' };

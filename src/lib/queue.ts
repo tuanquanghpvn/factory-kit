@@ -12,6 +12,7 @@ import { config } from './config.ts';
 import { isFile } from './files.ts';
 import { ghJson, isFactoryBranch, issueNumbers, prOfBranch, viewIssue } from './github.ts';
 import { block, handoffField } from './issues.ts';
+import { branchOf, KINDS } from './kinds.ts';
 import { inData, LABEL } from './kit.ts';
 import { notLocked, savedStateOf } from './parked.ts';
 import { git } from './proc.ts';
@@ -56,7 +57,7 @@ export function runnableReadyIssues(): number[] {
   if (!ready.length) return [];
   const heads = new Set((git(['ls-remote', '--heads', 'origin']) ?? '').split('\n').map((l) => l.split('\t')[1]));   // not readable: nothing is left out
   const claimed = (n: number): boolean => !isFile(inData('bugs', String(n), 'state.env'))   // else the branch is this machine's
-    && [config.FEATURE_BRANCH_PREFIX, config.BUG_BRANCH_PREFIX].some((p) => heads.has(`refs/heads/${p}${n}`));
+    && KINDS.some((k) => heads.has(`refs/heads/${branchOf(k, n)}`));
   const shared = sharedWork(ready);
   const saved = ready.filter((n) => savedStateOf(n) || (shared.get(n) ?? 'root-cause') !== 'root-cause');
   return [...saved.filter((n) => notLocked(n) && !goneElsewhere(n)), ...ready.filter((n) => {
