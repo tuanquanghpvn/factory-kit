@@ -19,25 +19,35 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
   a test to change and approves nothing.
 - **Auto mode for the agents that write code**, off by default: `IMPLEMENT_PERMISSION_MODE=auto` in the
   hub runs the investigator, the implementer and the fixer in Claude Code's auto mode. The deny list,
-  the guard and the granted MCP tools still hold; the verifier and the reviewers keep `dontAsk`. Use it
+  the guard and the granted MCP tools still hold; the verifier, the tester and the reviewers keep `dontAsk`. Use it
   only inside a container ([security](docs/security.md#auto-mode)). A turn that auto mode ends early is
   handed back as `auto_mode_stopped` with the refused actions, and `factory stats` compares the modes.
 - **Principles documents.** Write down in about a page each what the product is
   (`docs/PRODUCT.md`), how it is built (`docs/DESIGN.md`) and what it defends against
-  (`docs/THREAT_MODEL.md`), and the agents, the independent reviewers and the verifier are pointed to the
-  ones they need, as they are on the base commit. The approved spec wins over them, the verifier
+  (`docs/THREAT_MODEL.md`), and the agents, the independent reviewers, the tester and the verifier are
+  pointed to the ones they need, as they are on the base commit. The approved spec wins over them, the verifier
   rejects only with the sentence that is broken, and a risk you accepted is no finding.
   `/factory:init principles` drafts the missing ones with you, `/factory:new` points out a conflict
   while planning, and `/factory:improve` proposes a sentence when you keep giving the same review
   remark. `PRINCIPLES` names other files; the repository's shared config may set it.
 - `factory status --paths` lists them under `principles`.
 - Six more cases for the evals of the verifier, four of them right but easy to reject wrongly.
+- **The tester** uses the running app before the verifier: a fresh Claude session tries each acceptance
+  criterion as a person would, and what fails goes back to the agent with the steps to see it again.
+  It is on once your base branch has `.claude/skills/verify/SKILL.md`; `APP_START_CMD` and
+  `APP_READY_CMD` say how the app starts, and `TESTER_TOOLS` in the hub what the tester may use.
+  `/factory:init` drafts all three. Without the skill nothing changes. The app and the tester do not get the
+  GitHub tokens of the runner's environment. ([The tester](docs/configuration.md#the-tester))
+- `factory app` starts your app the way the tester does, and stops it again.
+- `bash tests/evals/run.sh --role tester` measures the tester with planted defects.
 
 ### Changed
 
 - **`docs/PRODUCT.md`, `docs/DESIGN.md` and `docs/THREAT_MODEL.md` are now protected files:** work that
   changes or adds one is handed back. If agents should keep changing them, set `PRINCIPLES=""` or
   name other files. An override of a prompt needs the line `{{PRINCIPLES_NOTE}}` to point to them.
+- Program output in a hand-back or in the feedback to an agent is cut after 10,000 characters, and
+  cannot leave its code block any more.
 
 ## 8.0.0 - 2026-12-24
 

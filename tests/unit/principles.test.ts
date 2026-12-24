@@ -41,5 +41,8 @@ test('only files of the commit count, not folders and links; each reader has its
   assert.deepEqual([roles('implementer'), roles('fixer'), roles('reviewer'), roles('tester'), roles('verifier')],
     ['product,design,threats', 'product,design,threats', 'design,threats', 'design', 'threats']);
   assert.ok(principlesNote('verifier', base, repo).includes('git show ' + base + ':docs/THREAT_MODEL.md'));
+  const seen = principlesNote('tester', base, repo);
+  assert.ok(seen.includes('git show ' + base + ':docs/PRODUCT.md') && seen.includes('never decide a criterion alone') && !seen.includes('THREAT_MODEL'));
+  assert.equal(principlesNote('tester', 'no-such-commit', repo), '');
   assert.equal(principlesNote('verifier', 'no-such-commit', repo), '');
 });

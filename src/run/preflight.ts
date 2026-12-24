@@ -1,9 +1,10 @@
-// What must hold before anything is claimed: working tools, valid reviewer settings, Claude Code starts.
+// What must hold before anything is claimed: working tools, valid settings of the reviewers and the tester, Claude Code starts.
 import { config } from '../lib/config.ts';
 import { repoVisibility } from '../lib/github.ts';
 import { log } from '../lib/io.ts';
 import { claudeProblem } from '../lib/loop.ts';
 import { reviewersProblem } from '../lib/reviewers.ts';
+import { testerProblem } from '../lib/tester.ts';
 import { runPreflight, toolsConfigured } from '../lib/tools.ts';
 import { endWith, inRun, stopPoint, show, tail, type Run } from './run.ts';
 
@@ -19,6 +20,12 @@ export async function preflight(r: Run): Promise<void> {
       log(`reviewer settings: ${problem}`);
       log('nothing was claimed. Correct the setting in the hub\'s config.conf, then rerun.');
       endWith(r, 5, 'preflight_failed', 'reviewer_config', problem);
+    }
+    const tester = testerProblem();
+    if (tester) {
+      log(`tester settings: ${tester}`);
+      log('nothing was claimed. Correct the setting in the hub\'s config.conf, then rerun.');
+      endWith(r, 5, 'preflight_failed', 'tester_config', tester);
     }
   }
   if (r.dry) {

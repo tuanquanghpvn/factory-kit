@@ -17,7 +17,7 @@ export async function end(r: Run, result: number): Promise<number> {
   // First of all: what reviewers leave behind must not be saved as the agent's work.
   const reading = r.reviewers.reading;
   if (reading) await step(async () => { await stopReviewers(r); resetWorktree(r, reading); });
-  await step(() => remove(inRun(r, 'mcp.json')));   // may hold tokens
+  for (const f of ['mcp.json', 'tester-mcp.json']) await step(() => remove(inRun(r, f)));   // may hold tokens
   if (code !== 0) await step(() => tidyUp(r, code, stopped));
   // Stopped before the claim: nothing was written to GitHub, the issue is still ready.
   if (stopped) await step(() => outcome(r, 'stopped', 'stopped_by_user', 'stopped before the issue was claimed; it is still ready'));

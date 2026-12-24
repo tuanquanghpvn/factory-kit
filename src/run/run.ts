@@ -14,6 +14,7 @@ import type { Said } from '../lib/parked.ts';
 import { git, gitMust, run, sleep, start, type StartOptions, type Started } from '../lib/proc.ts';
 import type { RunJson } from '../lib/run-json.ts';
 import { superpowers } from '../lib/superpowers.ts';
+import type { Trial } from '../lib/tester.ts';
 import { linesOf, sha256 } from '../lib/text.ts';
 import { tools, type Tools } from '../lib/tools.ts';
 
@@ -96,7 +97,7 @@ export interface Run {
   /** What the working agent said last; a hand-back needs it at any moment. */
   agent: { role: string; session: string; lastSession: string; question: string; feedback: string; summary: string; reason: string };
   round: number; roundLimit: number; reviewTurns: number;
-  /** What the agent's turn is for: revise (checks or verifier), findings (reviewers). A findings turn
+  /** What the agent's turn is for: revise (checks, tester or verifier), findings (reviewers). A findings turn
    *  uses up no round: it raises roundLimit by one. */
   turn: 'first' | 'revise' | 'findings';
   checks: Checks;
@@ -105,6 +106,12 @@ export interface Run {
     sha: string;                   // the commit of their last pass, also one of the run that this one continues
     reading: string;               // while a pass goes on: its commit
     working: Set<Started>;
+  };
+  tester: {
+    on: boolean; mcpArgs: string[];
+    count: number;                // tries of this run
+    trial: Trial | null;          // the last one
+    baseStarts: boolean | null;   // whether the app starts without the change; null: nobody had to know
   };
   /** Texts for the prompts (rules.ts); review: also for the reviewers, spec: for the PR. */
   notes: { testRule: string; lockedTestRule: string; testChanges: string; tools: string; review: string; spec: string };
@@ -144,7 +151,7 @@ function newRunJson(id: string): RunJson {
       TESTS_ARE_LOAD_BEARING: String(c.TESTS_ARE_LOAD_BEARING), IMPLEMENT_MODEL: c.IMPLEMENT_MODEL, VERIFY_MODEL: c.VERIFY_MODEL,
       IMPLEMENT_PERMISSION_MODE: c.IMPLEMENT_PERMISSION_MODE, IMPLEMENT_EFFORT: c.IMPLEMENT_EFFORT, VERIFY_EFFORT: c.VERIFY_EFFORT, REVIEWERS: c.REVIEWERS,
       REVIEWER_ROUNDS: /^[0-9]+$/.test(c.REVIEWER_ROUNDS) ? Number(c.REVIEWER_ROUNDS) : c.REVIEWER_ROUNDS,
-      REVIEWER_CODEX_EFFORT: c.REVIEWER_CODEX_EFFORT,
+      REVIEWER_CODEX_EFFORT: c.REVIEWER_CODEX_EFFORT, TESTER: c.TESTER, TESTER_MODEL: c.TESTER_MODEL, TESTER_EFFORT: c.TESTER_EFFORT,
     },
     superpowers: superpowers(),
     issue: null, title: null, kind: null, phases: [], outcome: null, reason_category: null, reason: null,
@@ -190,6 +197,7 @@ export function newRun(dry: boolean): Run {
     round: 1, roundLimit: config.MAX_ROUNDS, reviewTurns: 0, turn: 'first',
     checks: noChecks(),
     reviewers: { store: path.join(dir, 'findings.json'), pass: 0, sha: '', reading: '', working: new Set() },
+    tester: { on: false, mcpArgs: [], count: 0, trial: null, baseStarts: null },
     notes: { testRule: '', lockedTestRule: '', testChanges: '', tools: '', review: '', spec: '' },
     mcpArgs: [],
   };
@@ -277,7 +285,6 @@ export const lastLine = (text: string, prefix: string): string => linesOf(text).
 export const tail = (text: string, count: number): string => linesOf(text).slice(-count).join('\n');
 export const head = (text: string, count: number): string => linesOf(text).slice(0, count).join('\n');
 export const textOf = (file: string): string => readText(file) ?? '';
-export const fence = (text: string, language = ''): string => `\`\`\`${language}\n${text}\n\`\`\``;
 
 /** gates.sh at LEVEL in the worktree: its verdict line. */
 export async function runGates(r: Run, level: string, logFile: string): Promise<string> {
