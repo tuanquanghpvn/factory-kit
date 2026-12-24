@@ -29,7 +29,20 @@ prev=""; for a in "$@"; do
   if [ "$prev" = --mcp-config ]; then cp "$a" "$D/$role-$n.mcp"; ls -l "$a" | cut -c1-10 > "$D/$role-$n.mcp-mode"; fi
   prev="$a"
 done
-env | grep -E '^(AWS_PROFILE|FACTORY_ROLE|FACTORY_LOCKED_FILES|FACTORY_APP_PORT|FACTORY_SCREENSHOTS|PORT|CLAUDECODE|CLAUDE_CODE_ENTRYPOINT)=' > "$D/$role-$n.env" || true
+env | grep -E '^(AWS_PROFILE|FACTORY_ROLE|FACTORY_LOCKED_FILES|FACTORY_DENIED_COMMANDS|FACTORY_GRANTED_MCP|FACTORY_APP_PORT|FACTORY_SCREENSHOTS|PORT|CLAUDE_CODE_DISABLE_UNCHECKED_ACTIONS_ERROR|CLAUDECODE|CLAUDE_CODE_ENTRYPOINT)=' > "$D/$role-$n.env" || true
+# guard-calls: tool calls, one JSON a line. Each goes through the hooks of the session's settings whose
+# matcher fits, with its environment, as the real CLI does it: "TOOL CODE" for each, 0 without a hook.
+MODE=default; SETTINGS=""; prev=""
+for a in "$@"; do case "$prev" in --permission-mode) MODE="$a" ;; --settings) SETTINGS="$a" ;; esac; prev="$a"; done
+if [ -e "$D/guard-calls" ]; then
+  while IFS= read -r call; do
+    tool="$(jq -r .tool_name <<<"$call")"; code=0
+    while IFS= read -r hook; do
+      [ -z "$hook" ] || printf '%s' "$call" | bash -c "$hook" 2>/dev/null || code=$?
+    done <<<"$(jq -r --arg t "$tool" '.hooks.PreToolUse[] | select(.matcher as $m | $t | test("^(" + $m + ")$")) | .hooks[].command' "$SETTINGS")"
+    echo "$tool $code"
+  done < "$D/guard-calls" > "$D/$role-$n.guard"
+fi
 # FAKE_NO_RESUME: a saved session that does not open any more.
 case " $* " in *" --resume "*)
   if [ -n "${FAKE_NO_RESUME:-}" ]; then echo "No conversation found with session ID" >&2; exit 1; fi ;; esac
@@ -48,7 +61,7 @@ case " $* " in *" stream-json "*) case " $* " in *" --verbose "*) ;; *)
   echo "Error: When using --print, --output-format=stream-json requires --verbose" >&2; exit 1 ;; esac ;; esac
 emit() { # emit RESULT_EVENT_JSON
   if [ "$STREAM" -eq 1 ]; then
-    jq -n -c --arg role "$role" '{type: "system", subtype: "init", session_id: "sess-fake", tools: ["Bash", "Edit"], model: "fake"}'
+    jq -n -c --arg role "$role" --arg m "${FAKE_MODE:-$MODE}" '{type: "system", subtype: "init", session_id: "sess-fake", permissionMode: $m, tools: ["Bash", "Edit"], model: "fake"}'
     jq -n -c --arg role "$role" '{type: "assistant", session_id: "sess-fake",
       message: {role: "assistant", content: [{type: "text", text: ("working as " + $role)},
                                              {type: "tool_use", id: "t1", name: "Bash", input: {command: "npm test"}}]}}'
@@ -112,6 +125,26 @@ if [ "$role" = tester ]; then
     | jq -s -c '{criteria: map({number: ., result: "pass", saw: "I did it and saw it."})}')"; fi
   reply_json "I tried it."$'\n\n```json\n'"$result"$'\n```' sess-tester
   exit 0
+fi
+
+# auto-end: auto mode ends the first turn half way, after its refusals. auto-verdict: no check answered.
+# auto-late: the same in the second turn, after the verifier rejected the first.
+# auto-off: the check does not run in this session, and the agent gives up without a status line.
+refused() { # SUBTYPE IS_ERROR RESULT ERRORS
+  jq -n --arg t "$1" --argjson i "$2" --arg r "$3" --argjson e "$4" '{type: "result", subtype: $t, is_error: $i, result: $r, errors: $e, session_id: "sess-fake", num_turns: 9, total_cost_usd: 0.5,
+    permission_denials: [{tool_name: "Bash", tool_use_id: "t1", tool_input: {command: "terraform apply"}, auto_mode_unchecked: "no_check_in_session"},
+      {tool_name: "Bash", tool_use_id: "t2", tool_input: {command: "deploy --key AKIAABCDEFGHIJKLMNOP"}}, {tool_name: "Bash", tool_use_id: "t3", tool_input: {command: "terraform apply"}}]}'
+}
+if [ "$role" != verifier ]; then
+  case "$SC:$n" in
+    auto-end:1|auto-late:2|auto-verdict:1)
+      printf 'function add(a, b) { return a + b; }\nfunction mul(a, b) { return a * b; }\nmodule.exports = { add, mul };\n' > src/math.js
+      git commit -q --allow-empty -am "feat: add mul, half way"
+      why="20 actions were refused and no work went ahead in between, so Claude stopped."
+      [ "$SC" != auto-verdict ] || why="Auto mode is unavailable — the server returned no safety verdict for the last 10 responses, so Claude stopped."
+      emit "$(refused error_during_execution true "" "$(jq -n -c --arg w "$why" '[$w]')")"; exit 1 ;;
+    auto-off:1) emit "$(refused success false "I could not run anything." null)"; exit 0 ;;
+  esac
 fi
 
 base() { git merge-base HEAD origin/main; }
@@ -363,6 +396,8 @@ FACTORY_IMPLEMENT: status=blocked reason=empty strings undecided" ;;
     esac ;;
   verifier)
     [ ! -f "$CTX/findings.md" ] || cp "$CTX/findings.md" "$D/verifier-$n.findings"
+    # The app of the tester (its processes are in APP_PIDS) must be gone by now.
+    [ ! -s "${APP_PIDS:-/dev/null}" ] || ! kill -0 "$(tail -n 1 "$APP_PIDS" | cut -d' ' -f1)" 2>/dev/null || : > "$D/app-still-runs"
     [ ! -f "$CTX/tester.md" ] || cp "$CTX/tester.md" "$D/verifier-$n.tester"
     [ ! -f "$CTX/code-reviewer.md" ] || cp "$CTX/code-reviewer.md" "$D/verifier-$n.checklist"
     # An accepting verifier writes the PR summary (a draft first, then the final one),
@@ -398,7 +433,7 @@ FACTORY_SUMMARY: end
 FACTORY_VERIFY: verdict=accepted"
     [ "$SC" != no-summary ] || reply="1. [minor] src/math.js:2 fine.
 FACTORY_VERIFY: verdict=accepted"
-    if { [ "$SC" = reject-once ] || [ "$SC" = reject-fail ] || [ "$SC" = reject-limit ]; } && [ "$n" -eq 1 ]; then
+    if { [ "$SC" = reject-once ] || [ "$SC" = reject-fail ] || [ "$SC" = reject-limit ] || [ "$SC" = auto-late ]; } && [ "$n" -eq 1 ]; then
       reply="1. [blocker] src/math.js:2 mul ignores the overflow case named in the spec.
 FACTORY_VERIFY: verdict=rejected"
     fi

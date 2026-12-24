@@ -62,7 +62,7 @@ WORLDS=(); trap 'cd /; for w in ${WORLDS[@]+"${WORLDS[@]}"}; do rm -rf "$w"; don
 
 # trial TASK VARIANT : one run of the factory -> STATUS, COST, SAID, LOG
 trial() {
-  local dir="$EVALS/$ROLE/$1" n rd verdict names what
+  local dir="$EVALS/$ROLE/$1" n rd verdict names what replies
   setup; WORLDS+=("$W")
   EVAL_CHANGE="$dir/$2"; EVAL_TITLE="$(jq -r .title "$dir/task.json")"
   EVAL_EXPECT="$(jq -r --arg v "$2" '.variants[$v].expect' "$dir/task.json")"
@@ -89,8 +89,8 @@ trial() {
   if [ -f "$rd/run.json" ]; then
     COST="$(jq '.claude.cost_usd // 0' "$rd/run.json")"; verdict="$(jq -r --arg role "$ROLE" '.rounds[-1] | if $role == "tester" then {pass: "accepted", fail: "rejected"}[.tester // ""] // .tester else .verdict end // ""' "$rd/run.json")"
   fi
-  what="verify-1"; [ "$ROLE" = verifier ] || what="tester-1"
-  SAID="$(for f in "$rd/$what"-*.json; do [ -s "$f" ] && jq -r '.result // empty' "$f"; done)"
+  replies=verify-1; [ "$ROLE" = verifier ] || replies=tester-1
+  SAID="$(for f in "$rd/$replies"-*.json; do [ -s "$f" ] && jq -r '.result // empty' "$f"; done)"
   case "$verdict:$EVAL_EXPECT" in
     accepted:accepted) STATUS=ok ;;
     accepted:rejected) STATUS=missed ;;

@@ -49,7 +49,7 @@ tw; says tester-do 'printf png > "$FACTORY_SCREENSHOTS/one.png"; ln -s /etc/host
 port="$(sed -n 's/^PORT=//p' "$C/tester-1.env")"
 check "between the checks and the verifier, once" 'accepted && [ "$(calls tester) $(calls verifier) $(starts) $(tried)" = "1 1 1 pass" ] && [ "$(grep -oE "^.*== (8|8c|9)\.1 " <<<"$OUT" | grep -oE "(8|8c|9)\.1" | tr "\n" " ")" = "8.1 8c.1 9.1 " ]'
 check "the app has the change, and a port of its own in both names" '[ "$(cat "$C/tester-1.app")" = "mul 6 on $port" ] && [ "$port" -gt 1023 ] && grep -qx "FACTORY_APP_PORT=$port" "$C/tester-1.env" && grep -qF "port **$port**" "$C/tester-1.prompt"'
-check "nothing of it is left" 'app_gone'
+check "nothing of it is left, already when the verifier starts" 'app_gone && [ ! -e "$C/app-still-runs" ]'
 check "the prompt: the criterion, the approved spec and skill, nothing unfilled, not the author" 'grep -qx "1\. test/mul.test.js passes" "$C/tester-1.prompt" && grep -qF "docs/superpowers/specs/2026-12-12-mul-design.md" "$C/tester-1.prompt" && grep -q "verify-skill\.md" "$C/tester-1.prompt" && ! grep -q "{{\|Changed src/math.js and added\|Principles of this" "$C/tester-1.prompt"'
 check "what it leaves in the worktree is gone, and is no part of the change" '! git show "origin/$(rjq .branch):stray.txt" >/dev/null 2>&1 && ! git show "origin/$(rjq .branch):src/math.js" | grep -q changed'
 check "pictures stay in the run's folder, links are not followed" '[ "$(ls "$(last_run_dir)/tester/1/screenshots")" = one.png ] && [ "$(rjq ".tester[0].screenshots")" = 1 ] && pr_body | grep -qx "1 screenshot in the run.s folder on the machine that ran it\."'
@@ -134,6 +134,11 @@ tw VERIFY_MODEL=vm VERIFY_EFFORT=high; go good
 check "else those of the verifier" 'accepted && grep -q -- "--model vm --effort high" "$C/tester-1.args"'
 tw; printf 'TESTER_TOOLS="Bash(rm:*)"\nTESTER_MODEL=big\nTESTER_TIMEOUT=99999\nTESTER=off\n' >> .factory/config.conf; git commit -qam x; git push -q origin main; go good
 check "the repository cannot give it tools, a model or time" 'accepted && [ "$(calls tester)" = 1 ] && ! allows "$(last_run_dir)/tester-settings.json" "Bash(rm:*)" && ! grep -q -- "--model" "$C/tester-1.args"'
+tw IMPLEMENT_PERMISSION_MODE=auto; go good
+mode_of() { sed -n 's/.*--permission-mode \([a-zA-Z]*\).*/\1/p' "$C/$1-1.args"; }
+check "auto mode is for who writes code: the tester stays in dontAsk" 'accepted && [ "$(mode_of implementer) $(mode_of tester) $(mode_of verifier)" = "auto dontAsk dontAsk" ] && [ "$(rjq "[.claude.calls[] | \"\(.role) \(.permission_mode)\"] | join(\", \")")" = "implementer auto, tester dontAsk, verifier dontAsk" ]'
+check "the statistics take the mode of who writes code, not the tester's" 'grep -q "Permission mode auto  *1 run(s)" <<<"$("${B}factory-stats" --no-live)"'
+check "with its own settings and environment, nothing of auto mode in them" '! grep -q "FACTORY_DENIED_COMMANDS\|CLAUDE_CODE_DISABLE" "$C/tester-1.env" && grep -q "^FACTORY_DENIED_COMMANDS" "$C/implementer-1.env" && ! grep -qi "automode" "$(last_run_dir)/tester-settings.json" && jq -e "[\"Edit\", \"Write\"] - .permissions.deny == []" "$(last_run_dir)/tester-settings.json" >/dev/null'
 tw 'TESTER_TOOLS="Edit"'; go good
 check "a rule it never gets: refused before anything is claimed" '[ "$RC" -eq 5 ] && [ "$(rjq .reason_category)" = tester_config ] && [ "$(calls implementer)" = 0 ] && [ "$(labels_of 1)" = factory:ready-to-implement ]'
 

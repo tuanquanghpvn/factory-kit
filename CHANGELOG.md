@@ -8,6 +8,11 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 
 ### Added
 
+- **Auto mode for the agents that write code**, off by default: `IMPLEMENT_PERMISSION_MODE=auto` in the
+  hub runs the investigator, the implementer and the fixer in Claude Code's auto mode. The deny list,
+  the guard and the granted MCP tools still hold; the verifier, the tester and the reviewers keep `dontAsk`. Use it
+  only inside a container ([security](docs/security.md#auto-mode)). A turn that auto mode ends early is
+  handed back as `auto_mode_stopped` with the refused actions, and `factory stats` compares the modes.
 - **Principles documents.** Write down in about a page each what the product is
   (`docs/PRODUCT.md`), how it is built (`docs/DESIGN.md`) and what it defends against
   (`docs/THREAT_MODEL.md`), and the agents, the independent reviewers, the tester and the verifier are

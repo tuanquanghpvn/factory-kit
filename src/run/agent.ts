@@ -13,6 +13,7 @@ import { limitedCommand, start, type Started } from '../lib/proc.ts';
 import type { RunJson } from '../lib/run-json.ts';
 import { chomp, linesOf, render, replyBlock, sanitizeAgentText, withoutBlock } from '../lib/text.ts';
 import { extraArgs } from '../lib/tools.ts';
+import { autoEnv, endedByAuto, handBackEarly, isAuto, refusedCalls, type Denial } from './auto.ts';
 import { findingsNote, takeAnswers } from './findings.ts';
 import { handBack, handbackQuestion, saveParked, signature, startOver } from './handback.ts';
 import { contractNote, GATES, questionNote } from './rules.ts';
@@ -42,6 +43,7 @@ const modelOf = (role: Role): string => (role === 'verifier' ? config.VERIFY_MOD
   : role === 'tester' ? config.TESTER_MODEL || config.VERIFY_MODEL : config.IMPLEMENT_MODEL);
 const effortOf = (role: Role): string => (role === 'tester' ? config.TESTER_EFFORT || config.VERIFY_EFFORT : judges(role) ? config.VERIFY_EFFORT : config.IMPLEMENT_EFFORT);
 const settingsOf = (role: Role): string => (role === 'tester' ? 'tester' : judges(role) ? 'verifier' : 'implementer');
+const modeOf = (role: Role): string => (judges(role) ? 'dontAsk' : config.IMPLEMENT_PERMISSION_MODE);
 const streamOf = (out: string): string => out.replace(/\.json$/, '.stream.jsonl');
 
 /** What the guard and the gates in an agent's session know of the run. */
@@ -52,6 +54,7 @@ function agentEnv(r: Run, role: Role): Record<string, string> {
   };
   // Only the stages that change product code get the list.
   if (role === 'implementer' || role === 'fixer') env['FACTORY_TEST_CHANGES'] = r.testChanges.map((c) => c.path).join('\n');
+  if (!judges(role) && isAuto()) Object.assign(env, autoEnv(r));
   // The tester uses the app, not production: it gets neither the read-only tools nor their environment.
   if (role === 'tester') return env;
   // The tools' environment is for the tools: the gates undo it, so that the agent's gates see what the
@@ -70,7 +73,7 @@ function agentEnv(r: Run, role: Role): Record<string, string> {
 export function launch(r: Run, role: Role, promptFile: string, out: string, { resume = '', status = '', seconds = config.REVIEWER_TIMEOUT as number | string, env = {} } = {}): Started {
   // stream-json keeps every event (each tool call and its result), not only the final answer: the full
   // transcript stays with the run for later review.
-  const args = ['-p', '--output-format', 'stream-json', '--verbose', '--permission-mode', 'dontAsk', '--settings', inRun(r, `${settingsOf(role)}-settings.json`), ...(role === 'tester' ? r.tester.mcpArgs : r.mcpArgs)];
+  const args = ['-p', '--output-format', 'stream-json', '--verbose', '--permission-mode', modeOf(role), '--settings', inRun(r, `${settingsOf(role)}-settings.json`), ...(role === 'tester' ? r.tester.mcpArgs : r.mcpArgs)];
   if (modelOf(role)) args.push('--model', modelOf(role));
   if (effortOf(role)) args.push('--effort', effortOf(role));
   if (resume) args.push('--resume', resume);
@@ -82,9 +85,11 @@ export function launch(r: Run, role: Role, promptFile: string, out: string, { re
 
 interface ResultEvent {
   type: 'result'; subtype?: string; is_error?: boolean; result?: string | null; session_id?: string; num_turns?: number; total_cost_usd?: number;
-  permission_denials?: { tool_name?: string }[];
+  errors?: string[]; permission_denials?: Denial[];
 }
-export interface Call { ok: boolean; result: string; session: string }
+interface InitEvent { type: 'system'; subtype: 'init'; permissionMode?: string }
+/** early: why auto mode ended the turn before the agent was done, else ''; refused: the calls it refused last. */
+export interface Call { ok: boolean; result: string; session: string; early: string; refused: string[] }
 
 /** Reads what a call gave: into OUT and run.json. A working agent's reply also gives its session, its
  *  answers to the reviewers and its summary, and the feedback it has dealt with is cleared: before the
@@ -92,9 +97,12 @@ export interface Call { ok: boolean; result: string; session: string }
 export function readCall(r: Run, role: Role, out: string, resumed = ''): Call {
   const stream = streamOf(out);
   // The final "result" event has the same shape as --output-format json.
-  const e = linesOf(textOf(stream)).map((l) => parseJson<ResultEvent | null>(l)).findLast((x) => x?.type === 'result');
+  const events = linesOf(textOf(stream)).map((l) => parseJson<ResultEvent | InitEvent | null>(l));
+  const e = events.findLast((x) => x?.type === 'result');
   fs.writeFileSync(out, e ? JSON.stringify(e) + '\n' : '');
-  const call: Call = { ok: !!e && !e.is_error && !!e.result, result: chomp(e?.result ?? ''), session: e?.session_id ?? '' };
+  const early = e && modeOf(role) === 'auto' ? endedByAuto(e) : '';
+  const call: Call = { ok: !!e && !e.is_error && !!e.result && !early, result: chomp(e?.result ?? ''), session: e?.session_id ?? '',
+    early, refused: early ? refusedCalls(e?.permission_denials ?? []) : [] };
   // total_cost_usd of a resumed session is all it has cost, earlier runs included: this call cost the
   // rest. A total below the earlier one is a count that started again.
   const total = e?.total_cost_usd ?? 0;
@@ -107,8 +115,12 @@ export function readCall(r: Run, role: Role, out: string, resumed = ''): Call {
     if (denied.length) {
       log(`  denied tool calls (if legitimate: ${role === 'tester' ? 'allow them in TESTER_TOOLS' : `copy ${kit.dir}/settings/${settingsOf(role)}.json to ${kit.data}/settings/ and widen it, or grant a read-only tool with factory-tools`}): ${JSON.stringify([...new Set(denied)].sort())}`);
     }
-    if (e.is_error) log(`  error: ${(e.result ?? '?').slice(0, 300)}`);
+    if (e.is_error) log(`  error: ${(e.result || e.errors?.join('; ') || '?').slice(0, 300)}`);
   }
+  // Where auto mode is not available, Claude Code starts in another mode.
+  const init = events.find((x) => x?.type === 'system' && x.subtype === 'init');
+  const mode = init?.permissionMode || modeOf(role);
+  if (mode !== modeOf(role) && modeOf(role) === 'auto') log(`  warning: this session ran in permission mode ${mode}: auto mode is not available for this account, model or version of Claude Code`);
   r.agent.lastSession = call.session;
   if (!judges(role) && call.ok) {
     // The author's own account, for a hand-back and the PR. Its question is kept apart, except in a
@@ -119,7 +131,7 @@ export function readCall(r: Run, role: Role, out: string, resumed = ''): Call {
     takeAnswers(r, call.result);
   }
   const { claude } = r.json;
-  claude.calls.push({ role, session: call.session, ok: call.ok, model: modelOf(role) || 'default', cost_usd: cost, session_cost_usd: total,
+  claude.calls.push({ role, session: call.session, ok: call.ok, permission_mode: mode, model: modelOf(role) || 'default', cost_usd: cost, session_cost_usd: total,
     turns: e?.num_turns ?? 0, denied, transcript: `${path.basename(stream)}.gz` });
   claude.cost_usd += cost;
   claude.turns += e?.num_turns ?? 0;
@@ -152,11 +164,12 @@ export async function callClaude(r: Run, role: Role, promptFile: string, out: st
 export async function agentTurn(r: Run, role: Role, promptFile: string, out: string): Promise<Call> {
   const { session } = r.agent;
   let call = await callClaude(r, role, promptFile, out, session);
-  if (!call.ok && session) {
+  if (!call.ok && !call.early && session) {
     log('  resume failed; retrying with a fresh session');
     call = await callClaude(r, role, promptFile, out);
   }
   if (call.ok) return call;
+  if (call.early) return handBackEarly(r, call.early, call.refused);
   stopForUsageLimit(r, out, `${out}.err`);
   const said = [call.result.slice(0, 500), tail(textOf(`${out}.err`), 5)].filter(Boolean).join('\n');
   return handBack(r, `The Claude Code call failed, so nothing was judged:\n\n\`\`\`\n${said}\n\`\`\`\n\n`

@@ -30,4 +30,13 @@ export const costOf = (run: Run): number => run.claude?.cost_usd ?? 0;
 export const roundsOf = (runs: readonly Run[]): NonNullable<Run['rounds']> => runs.flatMap((r) => r.rounds ?? []);
 export const deniedIn = (runs: readonly Run[]): string[] => runs.flatMap((r) => (r.claude?.calls ?? []).flatMap((c) => c.denied ?? []));
 export const checksFailedIn = (runs: readonly Run[]): string[] => roundsOf(runs).flatMap((r) => r.categories ?? []);
+const JUDGES = ['verifier', 'reviewer', 'tester'];
+/** The permission mode the agents that write code ran in: what Claude Code said, else the setting. Older
+ *  versions recorded none and knew only dontAsk. */
+const modeOf = (run: Run): string => (run.claude?.calls ?? []).findLast((c) => !JUDGES.includes(c.role))?.permission_mode
+  ?? String(run.config?.['IMPLEMENT_PERMISSION_MODE'] ?? 'dontAsk');
+/** The hand-back rate and the cost of each mode, over runs that did work. */
+export const byPermissionMode = (worked: readonly Run[]): { mode: string; runs: number; handed_back_pct: number | null; cost_per_run: number }[] =>
+  grouped(worked, modeOf).map(([mode, own]) => ({ mode: String(mode), runs: own.length,
+    handed_back_pct: percent(withOutcome(own, 'parked').length, own.length), cost_per_run: rounded(sum(own.map(costOf)) / own.length, 2) }));
 export const withOutcome = (runs: readonly Run[], ...outcomes: string[]): Run[] => runs.filter((r) => outcomes.includes(r.outcome ?? ''));
