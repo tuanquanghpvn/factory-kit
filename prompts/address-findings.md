@@ -17,6 +17,8 @@ it with the reason.
 
 {{TOOLS_NOTE}}
 
+{{PRINCIPLES_NOTE}}
+
 ## How
 
 {{> review-steps}}

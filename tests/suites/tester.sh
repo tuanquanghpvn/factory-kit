@@ -50,7 +50,7 @@ port="$(sed -n 's/^PORT=//p' "$C/tester-1.env")"
 check "between the checks and the verifier, once" 'accepted && [ "$(calls tester) $(calls verifier) $(starts) $(tried)" = "1 1 1 pass" ] && [ "$(grep -oE "^.*== (8|8c|9)\.1 " <<<"$OUT" | grep -oE "(8|8c|9)\.1" | tr "\n" " ")" = "8.1 8c.1 9.1 " ]'
 check "the app has the change, and a port of its own in both names" '[ "$(cat "$C/tester-1.app")" = "mul 6 on $port" ] && [ "$port" -gt 1023 ] && grep -qx "FACTORY_APP_PORT=$port" "$C/tester-1.env" && grep -qF "port **$port**" "$C/tester-1.prompt"'
 check "nothing of it is left" 'app_gone'
-check "the prompt: the criterion, the approved spec and skill, nothing unfilled, not the author" 'grep -qx "1\. test/mul.test.js passes" "$C/tester-1.prompt" && grep -qF "docs/superpowers/specs/2026-12-12-mul-design.md" "$C/tester-1.prompt" && grep -q "verify-skill\.md" "$C/tester-1.prompt" && ! grep -q "{{\|Changed src/math.js and added" "$C/tester-1.prompt"'
+check "the prompt: the criterion, the approved spec and skill, nothing unfilled, not the author" 'grep -qx "1\. test/mul.test.js passes" "$C/tester-1.prompt" && grep -qF "docs/superpowers/specs/2026-12-12-mul-design.md" "$C/tester-1.prompt" && grep -q "verify-skill\.md" "$C/tester-1.prompt" && ! grep -q "{{\|Changed src/math.js and added\|Principles of this" "$C/tester-1.prompt"'
 check "what it leaves in the worktree is gone, and is no part of the change" '! git show "origin/$(rjq .branch):stray.txt" >/dev/null 2>&1 && ! git show "origin/$(rjq .branch):src/math.js" | grep -q changed'
 check "pictures stay in the run's folder, links are not followed" '[ "$(ls "$(last_run_dir)/tester/1/screenshots")" = one.png ] && [ "$(rjq ".tester[0].screenshots")" = 1 ] && pr_body | grep -qx "1 screenshot in the run.s folder on the machine that ran it\."'
 check "so does what the app printed" 'grep -qx "the app listens" "$(last_run_dir)/tester/1/app.log"'
@@ -61,6 +61,9 @@ S="$(last_run_dir)/tester-settings.json"
 check "it may read, and neither edit, commit nor push" 'allows "$S" Read Grep "Bash(cat:*)" && ! allows "$S" "Bash(curl:*)" && jq -e "[\"Edit\", \"Write\", \"Bash(git commit:*)\", \"Bash(git push:*)\", \"WebFetch\"] - .permissions.deny == [] and (.permissions.allow | map(select(test(\"npm|gates|git (add|commit)\"))) == [])" "$S" >/dev/null'
 g() { FACTORY_RUN=1 FACTORY_ROLE=tester FACTORY_WORKTREE="$PWD" bash "$KIT_SRC/hooks/guard.sh" <<<"$1" 2>&1; }
 check "the guard holds that too" 'G="$(g "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"git commit -m x\"}}")"; [ $? -eq 2 ] && grep -q "the tester" <<<"$G" && G="$(g "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"$PWD/a\"}}")"; [ $? -eq 2 ] && grep -q "the tester does not edit" <<<"$G"'
+
+tw; mkdir -p docs; for d in PRODUCT DESIGN THREAT_MODEL; do echo "Buttons say what they do." > "docs/$d.md"; done; git add -A; git commit -qm principles; git push -q origin main; go good
+check "it is pointed to the design document at the base commit, and to no other, and may read it" 'accepted && grep -q "^- .git show $(git rev-parse HEAD):docs/DESIGN.md.: " "$C/tester-1.prompt" && ! grep -q "docs/PRODUCT.md\|docs/THREAT_MODEL.md\|{{" "$C/tester-1.prompt" && allows "$(last_run_dir)/tester-settings.json" "Bash(git show:*)"'
 
 echo "== what fails goes back"
 tw; says tester-result-1 "$FAIL1"; touch "$C/extra-commit-2"; go good

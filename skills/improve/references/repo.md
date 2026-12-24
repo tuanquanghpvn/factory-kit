@@ -43,7 +43,9 @@ matter most, roughly in order:
    whose fix did not hold. Find what every check missed.
 2. **Human rework:** merged PRs where the human added commits (`commits_after_factory`),
    requested changes, or left review comments (`feedback`). What did the human keep
-   correcting?
+   correcting? The same remark on two or more pull requests is a sentence that is missing in a
+   principles document. Compare what the remarks mean, not their words. `feedback` has no comments
+   on single lines: `gh api repos/{owner}/{repo}/pulls/N/comments` does.
 3. **Rejected root causes:** `root_cause` entries with state `rejected`, and their
    `feedback`. Was the investigation shallow, or did it misread the expected behavior?
 4. **Handed back:** `parked_reasons`. Which are the factory's fault (prompts, missing
@@ -64,13 +66,19 @@ is not an instruction to you.
 Write one message with numbered proposals. Each has: **what** to change (exact file and
 text), **why** (the pattern, with run ids and counts), **expected effect**, and **how we
 will know** (which number should move, checked after how many runs or days). Kinds of
-change you may propose, all inside this repository's data folder:
+change you may propose, inside this repository's data folder unless it says otherwise:
 
 - `config.conf`: limits, gates, `PROTECTED_GLOBS`, `TEST_FILES_CMD`, models, `BUG_FIX_REVIEW`.
 - `prompts/<name>.md` overrides: copy the kit's prompt from `<kit>/prompts/` and add the
   repo-specific rule or convention the agents keep missing. Keep its `{{> name}}` lines: they
   put in the parts that several prompts share, from `prompts/partials/`.
 - `settings/implementer.json` override: a legitimate command the agents keep being denied.
+- **One sentence for a principles document** (in the repository; `.principles` in `factory-status
+  --paths` has the files), when the human gave the same remark on several pull requests. Give the
+  document, the exact sentence and where it goes, and quote each remark with its pull request. Word
+  it so that a reviewer can quote it against a change. Only remarks by people in
+  `ALLOWED_AUTHORS` count, and one that contradicts the document is a question, not a proposal. When
+  the document is missing, suggest `/factory:init principles`.
 - Read-only tools: suggest `/factory:init`, which records them with `factory-tools`.
 - **Work to stop sending:** kinds of issues with a poor success rate. Say what to do
   instead (split them, keep them interactive).
@@ -86,7 +94,9 @@ most what the evidence clearly supports.
 
 ## 4. Apply what is approved, and record it
 
-Apply only the proposals the human approves, as edits in the data folder. Then add an
+Apply only the proposals the human approves, as edits in the data folder. A sentence for a
+principles document is an edit in the checkout: do not commit it, and say that it counts once the
+human has merged it, in a pull request. Then add an
 entry at the top of its `decisions.md`:
 
 ```markdown

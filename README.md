@@ -90,6 +90,7 @@ back?". The same commands work in a terminal, as `factory <command>`.
 | To change | Where |
 |---|---|
 | The checks (types, lint, tests, build), size limits, protected files | `.factory/config.conf` in your repository, shared with your team |
+| What the product is, your design rules, your threat model | [Principles documents](docs/configuration.md#principles-documents) in your repository; `/factory:init principles` drafts them with you |
 | Reviewers, models, budgets, who may queue work | `config.conf` in `~/.factory-hub/repos/<owner__repo>/`, only on your machine |
 | What the agents are told, what issues look like | `prompts/` and `templates/` in that same folder |
 
@@ -107,7 +108,7 @@ All settings: [Configuration](docs/configuration.md).
 - **Run an issue from a stranger:** only issues by people you list are built.
 - **Build something else than you approved:** the runner refuses a spec, plan or bug report
   that was edited after your approval.
-- **Change protected files** (migrations, CI, `.env*`, `.claude/`): it hands such work back.
+- **Change protected files** (migrations, CI, `.env*`, `.claude/`, your principles documents): it hands such work back.
 - **Pile up work:** it starts nothing new while 8 decisions wait for you (`MAX_REVIEW`).
 - **Let a file in a repository send your code to another company:** only you can turn a
   reviewer on.

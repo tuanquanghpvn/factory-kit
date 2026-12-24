@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# weight: 170
+# weight: 215
 # shellcheck disable=SC2034,SC2154
 # shellcheck source=../lib.sh
 . "$(dirname "$0")/../lib.sh"
@@ -16,7 +16,7 @@ check "every change passes the deterministic checks and reaches the verifier" '[
 
 echo "== the verdicts"
 ev --stand-in accept slug
-check "a defect that is accepted is missed; a sound change is not" '[ "$RC" -eq 1 ] && grep -q "^missed *slug/bad-scope" <<<"$OUT" && grep -q "^ok *slug/good-leftover" <<<"$OUT" && grep -q "defects caught: 0 of 1 | sound changes accepted: 1 of 1" <<<"$OUT"'
+check "a defect that is accepted is missed; a sound change is not" '[ "$RC" -eq 1 ] && grep -q "^missed *slug/bad-scope" <<<"$OUT" && grep -q "^ok *slug/good-leftover" <<<"$OUT" && grep -q "defects caught: 0 of 1 | sound changes accepted: 2 of 2" <<<"$OUT"'
 ev --stand-in expected --trials 3 --max-usd 0.5 slug/good-leftover
 check "--max-usd stops before the next run, and says so" '[ "$RC" -eq 3 ] && [ "$(grep -c "^ok" <<<"$OUT")" = 2 ] && grep -q "after 2 of 3 runs" <<<"$OUT"'
 ev --stand-in expected nonsense

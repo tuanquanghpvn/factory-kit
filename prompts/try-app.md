@@ -14,6 +14,8 @@ each criterion below whether it is true.
 
 {{HUMAN_NOTE}}
 
+{{PRINCIPLES_NOTE}}
+
 ## The criteria
 
 {{CRITERIA}}

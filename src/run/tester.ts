@@ -8,6 +8,7 @@ import { log } from '../lib/io.ts';
 import { installDeps, kit } from '../lib/kit.ts';
 import { overBudget } from '../lib/loop.ts';
 import { agentMcp } from '../lib/mcp.ts';
+import { principlesNote } from '../lib/principles.ts';
 import { git, gitOk, run, shieldPrograms, stopLimited } from '../lib/proc.ts';
 import { allUntried, readTried, TESTER_SKILL, testerRules, trialFeedback, trialLine, trialMarkdown, trialResult, type Trial, type Tried } from '../lib/tester.ts';
 import { launch, prompt, readCall, stopForUsageLimit } from './agent.ts';
@@ -163,7 +164,7 @@ async function askTester(r: Run, dir: string, criteria: string[], app: App | nul
   fs.writeFileSync(inContext(r, 'verify-skill.md'), git(['show', `${r.baseSha}:${TESTER_SKILL}/SKILL.md`], r.worktree) ?? '');
   const file = prompt(r, 'try-app.md', `tester-${number}.prompt.md`, {
     APPROVED: r.task.kind === 'bug' ? `the bug report \`${contextFile('bug.md')}\`: its expected behavior defines what is right` : `the spec \`${r.task.spec}\``,
-    SKILL_PATH: contextFile('verify-skill.md'), SKILL_DIR: TESTER_SKILL, APP_NOTE: appNote(app), HUMAN_NOTE: humanNote(r), SCREENSHOTS: contextFile('screenshots'),
+    SKILL_PATH: contextFile('verify-skill.md'), SKILL_DIR: TESTER_SKILL, APP_NOTE: appNote(app), HUMAN_NOTE: humanNote(r), PRINCIPLES_NOTE: principlesNote('tester', r.baseSha, r.worktree), SCREENSHOTS: contextFile('screenshots'),
     // Last: nothing is filled in inside a criterion.
     CRITERIA: criteria.map((c, i) => `${i + 1}. ${c}`).join('\n'),
   });
