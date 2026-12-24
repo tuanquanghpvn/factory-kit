@@ -193,6 +193,10 @@ folder. Programs find the proxy in `HTTPS_PROXY`; one that ignores it reaches no
   and its host in `NETWORK_ALLOW`. Without them it does not review, and the run goes on.
 - **Continuing** a handed-back issue starts a new session: the old one ended with its container. The commits, the
   uncommitted files, the summary and your answers are all there.
+- **[Continuing on another machine](running.md#continuing-on-another-machine)** works from and to a container. When the work went on
+  elsewhere, this machine puts its copy aside instead of deleting it (`feat-12-left-…` beside the worktrees; the log names it),
+  since git here does not look into it. Delete it when nothing of yours is in there. Files that your own `core.excludesFile` ignores
+  are not ignored in a container.
 - **A [round of the steward](running.md#the-steward-a-pull-request-stays-ready) that was killed** leaves its folder in that of
   the run (`worktree`), since git on this machine does not look into files that an agent wrote.
 - **Not supported:** Git LFS (files stay pointers), signed commits, submodules, and gates that start containers. The

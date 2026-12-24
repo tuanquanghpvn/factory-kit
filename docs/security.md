@@ -422,14 +422,17 @@ It runs without root and cannot gain rights, and the kit with its guard and chec
 - **Two folders, and no more:** the worktree, and its `.git` file to read. Not the hub, your home folder, another
   worktree, the checkout or an engine's socket. The settings and the kit inside are copies that belong to root.
 - **A repository of its own.** Git takes orders from hooks and settings in a repository, so one that an agent
-  can write must never be used by the part with the token. The container has a separate repository. Only commits come back,
-  as a bundle that git checks, and only onto the branch of the run. Outside, git runs no hook of any repository, and
+  can write must never be used by the part with the token. The container has a separate repository. Only commits come back (and,
+  to [share saved work](#saved-work-on-origin), a tree of the uncommitted files),
+  as a bundle that git checks, and only onto the branch of the run. Outside, the git of such a run runs no hook, and
   looks at commits only; what needs the files (`status`, `add`, `reset`) runs inside. The runner opens no file of the
   worktree itself: a link that an agent made leads nowhere outside.
 - **The worktree never says where its repository is.** Its `.git` file is closed in the container, under each spelling
   that macOS takes for the same (`.GIT`). Git outside does not read it: it is told the folder that your repository lists for the
-  worktree. When the file is another one, the run stops, and the original comes back before you or a later run gets the
-  worktree. A worktree that a container had is never worked in with `RUN_IN=host`.
+  worktree, and it runs in your own checkout, so a program that your git settings name by a relative path is your file and not one of
+  that name in the worktree. When the file is another one, the run stops, and the original comes back before you or a later run gets the
+  worktree. A worktree that a container had is never worked in with `RUN_IN=host`. Another machine that continues
+  [shared work](#saved-work-on-origin) may use either: its worktree is new, made from what git checked.
 - **What was checked is what is pushed:** once the verifier has accepted, no later commit comes out.
 - **Few rights:** your user id and not root, no capabilities, no new privileges, limits for processors,
   memory and processes.

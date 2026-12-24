@@ -81,11 +81,46 @@ check "removed by somebody: handed back with the draft, and why" '[ "$RC" -ne 0 
 check "nothing of it is left" 'none_left'
 world hold hold; start_run; kill -KILL -- "-$RUNNER"; wait "$RUNNER" 2> /dev/null
 check "the runner is killed: both containers end by themselves" 'none_left'
-echo WATCH=true >> "$ST/config.conf"; replaced_git; "${B}factory-watch" tick > "$W/tick" 2>&1
-check "its .git was replaced: the hand-back puts the original there" '[ "$(labels_of 1)" = factory:needs-info ] && harmless'
+echo WATCH=true >> "$ST/config.conf"; replaced_git; chmod 000 "$WTD/feat-1"; "${B}factory-watch" tick > "$W/tick" 2>&1
+check "its .git was replaced and its folder closed: the hand-back is posted, and the original is there" '[ "$(labels_of 1)" = factory:needs-info ] && grep -q "The run was killed" "$FAKE_GH_DIR/comments/1.md" && harmless'
+chmod 000 "$WTD/feat-1"; factory-release 1 --yes > "$W/rel.log" 2>&1; RC=$?
+check "release removes it, closed or not" '[ "$RC" -eq 0 ] && [ ! -e "$WTD/feat-1" ]'
 world hold hold; start_run; replaced_git; docker exec "$(in_box)" pkill -x sleep; wait "$RUNNER"; RC=$?
 check "replaced while the run works: it stops, says so, and nothing was pushed" '[ "$RC" -ne 0 ] && [ "$(why)" = worktree_tampered ] && [ "$(labels_of 1)" = factory:needs-info ] && ! git -C "$ORIGIN" show factory/feat-1:held.txt > /dev/null 2>&1 && [ "$(git show factory/feat-1:held.txt)" = held ] && harmless && none_left'
 [ "$(why)" = worktree_tampered ] || tail -n 20 "$W/out"
+
+echo "== container: handed back, shared, and continued on another machine"
+# at A | B : from now on every command runs on that machine; B has a hub, a checkout and worktrees of its own.
+at() {
+  if [ "$1" = A ]; then M="$W"; else M="$W/b"; fi
+  export FACTORY_HUB_DIR="$M/hub" FACTORY_WORKTREE_ROOT="$M/wt" FAKE_CLAUDE_DIR="$M/claude"
+  ST="$M/hub/repos/me__demo"; WTD="$M/wt/me__demo"; cd "$M/repo" || exit 1
+}
+# shared RUN_IN : handed back and answered on A, where it ran in a container. B, which has this RUN_IN, goes on.
+shared() {
+  world share ask-dirty SAVED_WORK=remote; on_github; run ask-dirty 1
+  S1="$(git ls-remote origin refs/factory/saved/factory/feat-1 | cut -f1)"; A_OUT="$OUT"; A_RC=$RC; A_AT="$(rjq .saved_work.at)"
+  say_on 1 "Round half up."; ready_again 1
+  mkdir -p "$W/b/claude"; git clone -q -b main "$ORIGIN" "$W/b/repo"; at B; git config user.email t@t; git config user.name t; on_github
+  "${B}factory-init" > "$W/install-b.log" 2>&1
+  printf '%s\n' 'TEST_FILES_CMD="node --test"' USE_CAFFEINATE=false NOTIFY=false BASELINE_GATES=none SAVED_WORK=remote REMOVE_WORKTREE_ON_SUCCESS=false "RUN_IN=$1" RUN_MEMORY=1g >> "$ST/config.conf"
+  image good good; run good 1
+}
+went_on() { [ "$RC" -eq 0 ] && [ "$(labels_of 1)" = factory:awaiting-review ] && grep -q "with the uncommitted changes from the saved work on origin" <<<"$OUT" && [ "$(git -C "$ORIGIN" show factory/feat-1:src/draft.js)" = "// draft" ] && [ -z "$(git ls-remote origin "refs/factory/*")" ]; }
+shared container
+check "handed back: origin has its commit and its uncommitted file, as git checked them" '[ "$A_RC" -eq 6 ] && [ "$A_AT" = origin ] && [ "$(git -C "$ORIGIN" show "$S1:work/src/draft.js")" = "// draft" ] && [ "$(git -C "$ORIGIN" rev-parse "$S1^1")" = "$(git -C "$W/repo" rev-parse factory/feat-1)" ]'
+[ "$A_AT" = origin ] || echo "$A_OUT" | tail -n 25
+check "a file that only the agent's git ignores stays there, and is named" 'grep -q "ignores it: .only-there[.]cfg." "$FAKE_GH_DIR/comments/1.md" && ! git -C "$ORIGIN" cat-file -e "$S1:work/only-there.cfg" 2> /dev/null'
+check "no setting of its repository ran on this side" '[ -z "$(find "$W" -maxdepth 1 -name "pwned*")" ]'
+check "another machine goes on with both, in a container of its own" 'went_on && grep -q "container fkrun-" <<<"$OUT"'
+went_on || echo "$OUT" | tail -n 25
+at A; H="$(head_of factory/feat-1)"; "${B}factory-run" 1 > "$W/again" 2>&1
+check "the first one forgets its copy without git looking into it; the files are put aside" '[ ! -e "$WTD/feat-1" ] && [ ! -e "$ST/parked/1" ] && ! git show-ref -q --verify refs/heads/factory/feat-1 && [ "$(cat "$WTD"/feat-1-left-*/only-there.cfg)" = 77 ] && [ -z "$(find "$WTD" -maxdepth 2 -name .git)" ] && [ "$(head_of factory/feat-1)" = "$H" ] && [ -z "$(find "$W" -maxdepth 1 -name "pwned*")" ]'
+[ ! -e "$WTD/feat-1" ] || cat "$W/again"
+shared host
+check "and so does one without containers: its worktree is new, from what git checked" 'went_on && ! grep -q "container fkrun-" <<<"$OUT" && [ -e "$FAKE_CLAUDE_DIR/implementer-1.pid" ] && [ ! -e "$WTD/feat-1/only-there.cfg" ]'
+went_on || echo "$OUT" | tail -n 25
+check "nothing of it is left" none_left
 
 echo "== container: a bug, with a reviewer and the tester in the running app"
 world bug good REVIEWERS=claude BUG_FIX_REVIEW=auto BEFORE_PICTURES=true

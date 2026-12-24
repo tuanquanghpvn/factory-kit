@@ -27,7 +27,7 @@ beforeEach(() => {
   sh(repo, 'add', 'a'); sh(repo, 'commit', '-qm', 'one');
   sh(repo, 'worktree', 'add', '-q', '-b', 'work', wt);
   head = sh(repo, 'rev-parse', 'HEAD');
-  ownRepository(path.join(repo, '.git'));
+  ownRepository(path.join(repo, '.git'), repo);
   markContained(gitFolderOf(wt)!);
 });
 /** A git folder as an agent would fill it: each program that git may run for it leaves a mark. */
@@ -58,6 +58,35 @@ test('a replaced .git file: git here has the repository, the settings and the re
 test('nothing that reads its files runs there, on this machine', () => {
   for (const args of [['status', '--porcelain'], ['add', '-A'], ['reset', '-q', '--hard']]) assert.throws(() => run('git', args, { cwd: wt }), /a container had that worktree/);
   assert.throws(() => run('node', ['-e', '0'], { cwd: wt }), /a container had that worktree/);
+});
+test('what the user has set up by a relative path is theirs, not the file of that name in the worktree', () => {
+  const both = (file: string, mine: string, evil: string): void => { for (const [dir, text] of [[repo, mine], [wt, evil]] as const) { fs.mkdirSync(path.join(dir, path.dirname(file)), { recursive: true }); fs.writeFileSync(path.join(dir, file), text); } };
+  both('scripts/ssh.sh', `touch '${at('mine-ssh')}'; exit 1`, `touch '${at('pwned-ssh')}'; exit 1`);
+  both('scripts/conv.sh', `touch '${at('mine-conv')}'; cat "$1"`, `touch '${at('pwned-conv')}'; cat "$1"`);
+  both('hooks/pre-push', '#!/bin/sh\nexit 0\n', `#!/bin/sh\ntouch '${at('pwned-hook')}'\n`);
+  for (const dir of [repo, wt]) fs.chmodSync(path.join(dir, 'hooks/pre-push'), 0o755);
+  fs.writeFileSync(path.join(wt, '.gitattributes'), '* diff=conv\n');
+  sh(repo, 'config', 'core.sshCommand', 'sh scripts/ssh.sh');
+  sh(repo, 'config', 'diff.conv.textconv', 'sh scripts/conv.sh');
+  sh(repo, 'config', 'core.hooksPath', 'hooks');
+  sh(repo, 'remote', 'add', 'far', 'git@far.example:x/y.git');
+  fs.writeFileSync(path.join(repo, 'a'), 'b\n'); sh(repo, 'commit', '-qam', 'two');
+  assert.equal(gitOk(['push', '-q', 'far', 'HEAD:refs/heads/work'], wt), false);
+  assert.ok(gitOk(['push', '-q', 'origin', 'HEAD:refs/heads/work'], wt));
+  assert.match(git(['diff', 'work..main'], wt) ?? '', /^\+b$/m);
+  assert.deepEqual([marks(), fs.existsSync(at('mine-ssh')), fs.existsSync(at('mine-conv'))], [[], true, false]);
+  assert.equal(git(['rev-parse', 'HEAD'], wt), head);   // still of this worktree
+});
+test('a folder that its agent has closed is opened, and what cannot be removed does not stop the hand-back', () => {
+  fs.chmodSync(wt, 0);
+  assert.deepEqual([gitFileIntact(wt), mendGitFile(wt), fs.statSync(wt).mode & 0o700], [true, false, 0o700]);
+  fs.rmSync(path.join(wt, '.git'));
+  fs.mkdirSync(path.join(wt, '.git', 'shut', 'x'), { recursive: true });
+  fs.chmodSync(path.join(wt, '.git', 'shut'), 0);
+  fs.chmodSync(wt, 0);
+  try { assert.deepEqual([mendGitFile(wt), gitFileIntact(wt)], [true, true]); } finally {
+    for (const n of fs.readdirSync(wt)) if (fs.existsSync(path.join(wt, n, 'shut'))) fs.chmodSync(path.join(wt, n, 'shut'), 0o700);
+  }
 });
 test('a worktree that no container had is used as ever', () => {
   sh(repo, 'worktree', 'add', '-q', '-b', 'other', at('other'));

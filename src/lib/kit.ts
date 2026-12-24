@@ -98,14 +98,14 @@ export const pushUrls = (): string[] => (git(['remote', 'get-url', '--push', '--
 /** Finds the repository of a folder, and points the kit at it. */
 export function useRepo(dir: string): void {
   kit.repo = kit.key = kit.data = '';
-  ownRepository('');
+  ownRepository('', '');
   const common = git(['rev-parse', '--path-format=absolute', '--git-common-dir'], dir);
   if (!common) return;
   // A submodule or an unusual layout: the checkout's own top level.
   const top = path.basename(common) === '.git' ? path.dirname(common) : git(['rev-parse', '--show-toplevel'], dir);
   if (!top) return;
   kit.repo = realDir(top) ?? '';
-  ownRepository(common);
+  ownRepository(common, kit.repo);
   const url = git(['remote', 'get-url', 'origin'], kit.repo);
   kit.key = (url && repoKeyOfUrl(url)) || '';
   if (kit.key) kit.data = path.join(kit.hub, 'repos', kit.key);

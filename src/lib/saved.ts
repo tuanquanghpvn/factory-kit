@@ -2,6 +2,7 @@
 // on with, and what another one has taken over. saved-ref.ts has the ref, saved-pack.ts what is in it.
 import fs from 'node:fs';
 import path from 'node:path';
+import { moveFiles, wasContained } from '../container/own-git.ts';
 import { allowed, writesForFactory } from './accounts.ts';
 import { config, readEnv } from './config.ts';
 import { isDir, isFile, now, remove, tempDir, withLock } from './files.ts';
@@ -146,21 +147,24 @@ function letGo(n: number, rec: SavedRecord, tip: string, fate: Fate): void {
     if (!notLocked(n) || JSON.stringify(recordOf(n)) !== JSON.stringify(rec)) return;
     const what = fate === 'over' ? 'is finished or was released elsewhere' : 'went on on another machine';
     if (!rec.pushed || ((isDir(worktree) || branchExists(rec.branch)) && !asShared(n, rec.branch, worktree))) { kept(`its saved work ${what}, but here is something that was not shared`); return; }
-    const left = isDir(worktree) ? ignoredHere(worktree) : [];
+    // Git here does not look into files that an agent wrote in a container: a person can.
+    const apart = isDir(worktree) && wasContained(worktree) ? `${worktree}-left-${now()}` : '';
+    const left = isDir(worktree) && !apart ? ignoredHere(worktree) : [];
     if (!left || left.length) { kept(`its saved work ${what}, but ${left ? `only this machine's git ignores ${nameFiles(left)}, so nobody else has that` : 'git could not read the worktree'}`); return; }
     if (isOurs(rec, tip) && !deleteRef(rec.branch, tip)) return;
+    if (apart && !moveFiles(worktree, apart)) { kept(`its saved work ${what}, but its files could not be moved to ${apart}`); return; }
     git(['worktree', 'remove', '--force', worktree], kit.repo);
     git(['branch', '-D', rec.branch], kit.repo);
     dropParked(n);
     remove(inData('bugs', String(n)));
     clearRecord(n);
-    log(`#${n}: its saved work ${what}; the copy here is gone`);
+    log(`#${n}: its saved work ${what}; the copy here is gone${apart ? `. Its files are in ${apart}: delete them when nothing of yours is in there` : ''}`);
   });
 }
 function asShared(n: number, branch: string, worktree: string): boolean {
   const stopped = stoppedAt(n);
   if (!stopped || (branchExists(branch) && git(['rev-parse', `refs/heads/${branch}`], kit.repo) !== stopped.sha)) return false;
-  return !isDir(worktree) || (git(['symbolic-ref', '-q', 'HEAD'], worktree) === `refs/heads/${branch}` && worktreePrint(worktree) === stopped.print);
+  return !isDir(worktree) || wasContained(worktree) || (git(['symbolic-ref', '-q', 'HEAD'], worktree) === `refs/heads/${branch}` && worktreePrint(worktree) === stopped.print);
 }
 /** This machine shared it, and a run here must not go on with it: it is elsewhere, over, or that is not known. */
 export function goneElsewhere(n: number): boolean {

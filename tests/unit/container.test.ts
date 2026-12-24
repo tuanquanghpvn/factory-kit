@@ -1,19 +1,19 @@
 // Runs in a container: what the proxy allows, which settings are refused, and which git stays on this side.
 // The containers themselves: tests/docker/container.sh.
-import { world } from './world.ts';
+import { commit, git, inWorld, repo, world, write } from './world.ts';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { beforeEach, test } from 'node:test';
-import { distrustWorktrees } from '../../src/container/git.ts';
+import { bringTree, sendTree } from '../../src/container/git.ts';
 import { readsCommits } from '../../src/container/own-git.ts';
 import { allowedHosts, settingsProblem, signInNames, validHost } from '../../src/container/settings.ts';
 import { config, SHARED_KEYS } from '../../src/lib/config.ts';
 import { copyOut, readIn, writeIn } from '../../src/lib/worktree-files.ts';
-import { workElsewhere } from '../../src/lib/proc.ts';
+import { distrustRepositories, git as gitHere, run, workElsewhere } from '../../src/lib/proc.ts';
 
 const PROXY = path.join(import.meta.dirname, '../../src/container/proxy.cjs');
 type Entry = { own: boolean };
@@ -82,21 +82,52 @@ const there = ['status --porcelain', 'diff', 'diff HEAD', 'diff --cached --binar
 test('git that only reads commits stays here', () => { for (const c of here) assert.equal(readsCommits(c.split(' ')), true, c); });
 test('git that touches files goes in, and so does one that is not known', () => { for (const c of there) assert.equal(readsCommits(c.split(' ')), false, c); });
 
-test('git here takes no hook or monitor from a repository, whatever else the environment sets', () => {
+test('with containers git here takes no hook or monitor from a repository; what else is started does not hear of it', () => {
   Object.assign(process.env, { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'user.name', GIT_CONFIG_VALUE_0: 'kept' });
-  distrustWorktrees();
-  const count = process.env['GIT_CONFIG_COUNT'];
-  distrustWorktrees();
-  assert.equal(process.env['GIT_CONFIG_COUNT'], count);   // once
-  const set = Object.fromEntries(Array.from({ length: Number(count) }, (_, i) => [process.env[`GIT_CONFIG_KEY_${i}`], process.env[`GIT_CONFIG_VALUE_${i}`]]));
-  assert.deepEqual([set['user.name'], set['core.hooksPath'], set['core.fsmonitor']], ['kept', '/dev/null', 'false']);
-  assert.equal('diff.ignoreSubmodules' in set, false);   // it would hide a submodule from the checks
+  const before = { ...process.env };
+  const seen = (): (string | null)[] => ['user.name', 'core.hooksPath', 'core.fsmonitor', 'diff.ignoreSubmodules'].map((k) => gitHere(['config', k], repo));
+  distrustRepositories(true);
+  try {
+    // The last would hide a submodule from the checks.
+    assert.deepEqual(seen(), ['kept', '/dev/null', 'false', null]);
+    // The check of another repository, whose hooks count.
+    assert.equal(run(process.execPath, ['-p', 'process.env.GIT_CONFIG_COUNT'], { cwd: repo }).stdout.trim(), '1');
+    assert.deepEqual({ ...process.env }, before);
+  } finally { distrustRepositories(false); }
+  assert.deepEqual(seen(), ['kept', null, null, null]);
+});
+
+test('a tree of uncommitted files comes out as git checks a fetch, and goes in with all that it holds', () => {
+  const there = inWorld('there');
+  write(path.join(repo, 'a'), 'a');
+  const known = commit(repo);
+  git(repo, 'clone', '-q', repo, there);
+  const exec = (command: readonly string[], { input, from, to }: { input?: string | Uint8Array; from?: number; to?: number } = {}) => {
+    const r = spawnSync(command[0]!, command.slice(1), { cwd: there, stdio: [from ?? (input === undefined ? 'ignore' : 'pipe'), to ?? 'pipe', 'ignore'], ...(input === undefined ? {} : { input }) });
+    return { code: r.status ?? 1, stdout: r.stdout ?? Buffer.alloc(0) };
+  };
+  const has = (dir: string, what: string): boolean => spawnSync('git', ['cat-file', '-e', what], { cwd: dir, stdio: 'ignore' }).status === 0;
+  const treeIn = (dir: string, entry: string): string => spawnSync('git', ['mktree'], { cwd: dir, input: entry, encoding: 'utf8' }).stdout.trim();
+  const blob = (dir: string, text: string): string => { write(path.join(dir, 'x'), text); return git(dir, 'hash-object', '-w', 'x'); };
+
+  const good = treeIn(there, `100644 blob ${blob(there, 'draft')}\tdraft\n`);
+  assert.equal(bringTree(exec, good, known), true);
+  assert.equal(git(repo, 'show', `${good}:draft`), 'draft');
+  const evil = treeIn(there, `040000 tree ${good}\t.GIT\n`);
+  assert.equal(bringTree(exec, evil, known), false);
+  assert.equal(has(repo, evil), false);
+  for (const no of ['', '--all', 'f'.repeat(40)]) assert.equal(bringTree(exec, no, known), false, no);
+
+  const mine = treeIn(repo, `100644 blob ${blob(repo, 'mine')}\tmine\n`);
+  assert.equal(sendTree(exec, mine, known), true);
+  assert.equal(git(there, 'show', `${mine}:mine`), 'mine');
+  assert.equal(sendTree(exec, 'f'.repeat(40), known), false);
 });
 
 test('files of a worktree that is elsewhere are not opened here', () => {
   const file = path.join(world, 'wt', 'a');
   const asked: string[] = [];
-  workElsewhere({ holds: (f) => f.startsWith(path.join(world, 'wt')), turn: () => null, exec: (command, input) => { asked.push(`${command.at(-1)} ${String(input ?? '')}`); return { code: 0, stdout: Buffer.from('there') }; } });
+  workElsewhere({ holds: (f) => f.startsWith(path.join(world, 'wt')), turn: () => null, takeTree: () => false, giveTree: () => false, exec: (command, input) => { asked.push(`${command.at(-1)} ${String(input ?? '')}`); return { code: 0, stdout: Buffer.from('there') }; } });
   try {
     writeIn(file, 'text');
     assert.equal(readIn(file), 'there');

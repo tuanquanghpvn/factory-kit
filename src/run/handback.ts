@@ -182,7 +182,7 @@ export function saveParked(r: Run, category: string): boolean {
   if (saved && store !== null) {
     try { writeAtomic(path.join(dir, 'findings.json'), store); } catch { log(`could not save the reviewers' findings in ${dir}`); }
   }
-  if (saved) shareWork(r);
+  if (saved) shareWork(r, category === 'worktree_tampered' ? 'its `.git` file was replaced, so look at it here first' : '');
   return saved;
 }
 

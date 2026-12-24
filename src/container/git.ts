@@ -9,24 +9,6 @@ import { kit } from '../lib/kit.ts';
 import { capture, git, run } from '../lib/proc.ts';
 import { gitFileIntact, gitFolderOf, ownGit } from './own-git.ts';
 
-/** For every git that this process starts: nothing in a worktree can make it run a program. A repository's
- *  own hooks may live in the worktree (core.hooksPath), and so may a repository in the repository. */
-export function distrustWorktrees(): void {
-  const settings = {
-    'core.hooksPath': '/dev/null', 'core.fsmonitor': 'false', 'submodule.recurse': 'false', 'push.recurseSubmodules': 'no',
-    'fetch.recurseSubmodules': 'no', 'diff.submodule': 'short', 'gc.auto': '0', 'maintenance.auto': 'false',
-  };
-  const env = process.env;
-  if (env['FACTORY_GIT_DISTRUSTS'] === '1') return;   // a command that this one was started from has done it
-  env['FACTORY_GIT_DISTRUSTS'] = '1';
-  let count = Number(env['GIT_CONFIG_COUNT'] || 0);
-  for (const [key, value] of Object.entries(settings)) {
-    env[`GIT_CONFIG_KEY_${count}`] = key;
-    env[`GIT_CONFIG_VALUE_${count++}`] = value;
-  }
-  env['GIT_CONFIG_COUNT'] = String(count);
-}
-
 /** The folder that the .git file of a worktree names. */
 const folderNamedBy = (worktree: string): string | null => {
   const named = /^gitdir: (.+)$/m.exec(readText(path.join(worktree, '.git')) ?? '')?.[1];
@@ -38,9 +20,10 @@ export const folderThere = (worktree: string): string | null => (gitFileIntact(w
  *  its folder is the one that the repository here lists. */
 const here = (worktree: string, args: readonly string[]): string | null => {
   const folder = gitFolderOf(worktree);
-  return folder && capture('git', args, { cwd: kit.repo, env: ownGit(worktree, folder), stderr: 'drop' });
+  return folder && capture('git', args, { ...ownGit(folder), stderr: 'drop' });
 };
 export const headHere = (worktree: string): string | null => here(worktree, ['rev-parse', 'HEAD']);
+const SHA = /^[0-9a-f]{40,64}$/;
 const isCommit = (sha: string): boolean => git(['cat-file', '-t', sha], kit.repo) === 'commit';
 
 type Exec = (command: readonly string[], options?: { input?: string | Uint8Array; to?: number; from?: number }) => { code: number; stdout: Buffer };
@@ -91,7 +74,7 @@ export function sendRepository(exec: Exec, worktree: string, branch: string, bas
 }
 /** Commits that the run names and that are not on its branch, such as the base of the pull request. */
 export function sendCommits(exec: Exec, commits: readonly string[], known: string): void {
-  const missing = [...new Set(commits)].filter((c) => /^[0-9a-f]{40,64}$/.test(c) && exec(['git', 'cat-file', '-e', `${c}^{commit}`]).code !== 0);
+  const missing = [...new Set(commits)].filter((c) => SHA.test(c) && exec(['git', 'cat-file', '-e', `${c}^{commit}`]).code !== 0);
   if (missing.length) sendObjects(exec, missing, [known]);
 }
 
@@ -100,27 +83,41 @@ export interface Head { sha: string; ref: string }
 export function headThere(exec: Exec): Head | null {
   const got = exec(['sh', '-c', 'git rev-parse -q --verify "HEAD^{commit}" || echo none; git symbolic-ref -q HEAD || echo none']);
   const [sha = '', ref = ''] = got.stdout.toString('utf8').split('\n');
-  return got.code !== 0 ? null : { sha: /^[0-9a-f]{40,64}$/.test(sha) ? sha : '', ref: ref === 'none' ? '' : ref };
+  return got.code !== 0 ? null : { sha: SHA.test(sha) ? sha : '', ref: ref === 'none' ? '' : ref };
+}
+/** Brings a commit of there here, with what it builds on since KNOWN, which both have. False when git refuses it. */
+function bringCommit(exec: Exec, sha: string, known: string): boolean {
+  const dir = tempDir('factory-commits');
+  const file = path.join(dir, 'commits.bundle');
+  const to = fs.openSync(file, 'w');
+  try {
+    const made = exec(['sh', '-c', 'git update-ref refs/factory/out "$1" && git bundle create -q - refs/factory/out "^$2"', 'sh', sha, known], { to });
+    if (made.code !== 0) return false;
+    const got = run('git', ['-c', 'fetch.fsckObjects=true', 'fetch', '-q', '--no-tags', '--no-recurse-submodules', '--no-write-fetch-head', file, 'refs/factory/out'], { cwd: kit.repo, stderr: 'keep' });
+    return got.code === 0 && isCommit(sha);
+  } finally { fs.closeSync(to); remove(dir); }
 }
 /** Brings HEAD of there here: its commits, and this worktree's HEAD, on BRANCH only when it is on it there.
  *  Files are not touched, nor any other branch. KNOWN: the commit that both have. False when it cannot. */
 export function bringHead(exec: Exec, worktree: string, branch: string, known: string, head: Head): boolean {
-  // One that this repository has for another reason is not taken by its name alone.
-  if (head.sha !== known && !(isCommit(head.sha) && git(['merge-base', '--is-ancestor', head.sha, known], kit.repo) !== null)) {
-    const dir = tempDir('factory-commits');
-    const file = path.join(dir, 'commits.bundle');
-    const to = fs.openSync(file, 'w');
-    try {
-      // Fetched by its id: HEAD can have moved since.
-      const made = exec(['sh', '-c', 'git update-ref refs/factory/out "$1" && git bundle create -q - refs/factory/out "^$2"', 'sh', head.sha, known], { to });
-      if (made.code !== 0) return false;
-      const got = run('git', ['-c', 'fetch.fsckObjects=true', 'fetch', '-q', '--no-tags', '--no-recurse-submodules', '--no-write-fetch-head', file, 'refs/factory/out'], { cwd: kit.repo, stderr: 'keep' });
-      if (got.code !== 0 || !isCommit(head.sha)) return false;
-    } finally { fs.closeSync(to); remove(dir); }
-  }
+  // One that this repository has for another reason is not taken by its name alone. Fetched by its id: HEAD can have moved since.
+  const has = head.sha === known || (isCommit(head.sha) && git(['merge-base', '--is-ancestor', head.sha, known], kit.repo) !== null);
+  if (!has && !bringCommit(exec, head.sha, known)) return false;
   const own = `refs/heads/${branch}`;
   if (branch && head.ref === own) return here(worktree, ['symbolic-ref', 'HEAD', own]) !== null && here(worktree, ['update-ref', own, head.sha]) !== null;
   return here(worktree, ['update-ref', '--no-deref', 'HEAD', head.sha]) !== null;
+}
+/** Brings a tree of there here the same way, so that git checks it too: as a commit on KNOWN, on no branch. */
+export function bringTree(exec: Exec, tree: string, known: string): boolean {
+  if (!SHA.test(tree)) return false;
+  const made = exec(['git', '-c', 'user.name=factory', '-c', 'user.email=factory@localhost', 'commit-tree', tree, '-p', known, '-m', 'files']);
+  const sha = made.stdout.toString('utf8').trim();
+  return made.code === 0 && SHA.test(sha) && bringCommit(exec, sha, known) && git(['rev-parse', `${sha}^{tree}`], kit.repo) === tree;
+}
+/** Sends a tree, without what KNOWN has of it. */
+export function sendTree(exec: Exec, tree: string, known: string): boolean {
+  const has = (): boolean => exec(['git', 'cat-file', '-e', `${tree}^{tree}`]).code === 0;
+  return SHA.test(tree) && (has() || (sendObjects(exec, [tree], [known]) && has()));
 }
 /** Afterwards git here knows the files as they are: its index is at HEAD. It reads none of them for that. */
 export const settleIndex = (worktree: string): void => { here(worktree, ['read-tree', 'HEAD']); };

@@ -247,7 +247,7 @@ the reason and the summary of the one before.
 - **The machine that had it before** notices with its next check that the work went on elsewhere, and
   removes its own copy (worktree, branch, saved state) when that is exactly what it had shared.
   When you changed something there since, it is kept and the issue is left to the others; the log says
-  what to do. When the work is only gone from origin, and no comment or pull request says why, the copy stays and
+  what to do. With `RUN_IN=container` its files are [put aside](linux-docker.md#what-is-different) instead. When the work is only gone from origin, and no comment or pull request says why, the copy stays and
   continues here.
 - **Files that only one machine's git ignores**, by its `core.excludesFile` or `.git/info/exclude` and not by a
   `.gitignore`, are not shared. The comment names them, and as long as one is there that machine keeps its copy.

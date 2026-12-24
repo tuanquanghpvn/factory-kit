@@ -20,7 +20,7 @@ import { inKit, kit } from '../lib/kit.ts';
 import { exitCode, run, sleep, splitLimited, workElsewhere, type Elsewhere, type StartOptions, type Turned } from '../lib/proc.ts';
 import { superpowers } from '../lib/superpowers.ts';
 import { sha256 } from '../lib/text.ts';
-import { bringHead, folderThere, headHere, headThere, sendCommits, sendRepository, settleIndex } from './git.ts';
+import { bringHead, bringTree, folderThere, headHere, headThere, sendCommits, sendRepository, sendTree, settleIndex } from './git.ts';
 import { gitFileIntact, gitFolderOf, markContained, mendGitFile, readsCommits, spellingsOfGit } from './own-git.ts';
 import { allowedHosts, signInNames } from './settings.ts';
 
@@ -223,6 +223,8 @@ const there = (b: Box): Elsewhere => ({
   // The base worktree beside it exists only in there.
   holds: (file) => [b.worktree, `${b.worktree}-base`].some((d) => file === d || file.startsWith(d + '/')),
   exec: (command, input) => { mustRun(b); return exec(b, command, input === undefined ? {} : { input }); },
+  takeTree: (tree) => { mustRun(b); return bring(b) && bringTree(asExec(b), tree, b.head); },
+  giveTree: (tree) => { mustRun(b); return bring(b) && sendTree(asExec(b), tree, b.head); },
   turn: (command, args, options) => {
     mustRun(b);
     if (command === 'git') lookAtGit(b);
@@ -329,7 +331,7 @@ export function closeContainer(): void {
   if (b.timer) clearInterval(b.timer);
   box = null;
   // The files stay what an agent wrote: from now on nothing here works with them.
-  workElsewhere({ holds: there(b).holds, exec: () => ({ code: 1, stdout: Buffer.alloc(0) }),
+  workElsewhere({ holds: there(b).holds, exec: () => ({ code: 1, stdout: Buffer.alloc(0) }), takeTree: () => false, giveTree: () => false,
     turn: (command, args) => (command === 'git' && readsCommits(args) ? null : { command: 'false', args: [], env: {} }) });
   discard(b);
   if (mendGitFile(b.worktree)) log(`  the .git file of ${b.worktree} had been replaced; it is the original again`);

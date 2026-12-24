@@ -1,9 +1,8 @@
 // Settings: the config layers, the repository's shared file and the language presets.
 import path from 'node:path';
-import { distrustWorktrees } from '../container/git.ts';
 import { die, log } from './io.ts';
 import { sameName } from './same-name.ts';
-import { run } from './proc.ts';
+import { distrustRepositories, run } from './proc.ts';
 import { isDir, isFile, readText, realDir } from './files.ts';
 import { inData, kit } from './kit.ts';
 
@@ -114,7 +113,7 @@ export function loadConfig(): Config {
     die(`FACTORY_ACCOUNT must be one GitHub login of a user account (not a GitHub App), not '${config.FACTORY_ACCOUNT}'`);
   }
   if (config.RUN_IN !== 'host' && config.RUN_IN !== 'container') die(`RUN_IN must be host or container, not '${config.RUN_IN}'`);
-  if (config.RUN_IN === 'container') distrustWorktrees();
+  distrustRepositories(config.RUN_IN === 'container');
   if (config.AGENT_ANSWERS !== 'off' && config.AGENT_ANSWERS !== 'sourced') {
     warn(`AGENT_ANSWERS must be off or sourced, not '${config.AGENT_ANSWERS}': using off`);
     config.AGENT_ANSWERS = 'off';

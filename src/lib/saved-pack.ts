@@ -9,11 +9,13 @@
 // git, into the worktree.
 import fs from 'node:fs';
 import path from 'node:path';
+import { ignoredThere, putTreeThere, snapshotThere } from '../container/there.ts';
 import { config, protectedMatch, readEnv } from './config.ts';
 import { isFile, parseJson, readText, remove, tempDir, writeAtomic } from './files.ts';
 import { inData, kit } from './kit.ts';
 import { saveEnv, savedStateOf } from './parked.ts';
-import { git, run } from './proc.ts';
+import { git, placeOf, run } from './proc.ts';
+import { sameName } from './same-name.ts';
 import { isAncestor, treeOf } from './saved-ref.ts';
 import { looksSecret, scrubSecrets, sha256, SOURCE_FILE } from './text.ts';
 
@@ -55,7 +57,7 @@ function formProblem(form: Record<string, RegExp>, values: unknown): string {
   const bad = Object.keys(form).find((k) => typeof given[k] !== 'string' || !form[k]!.test(given[k]));
   return bad ? `has no valid ${bad}` : '';
 }
-const testPath = (p: string): boolean => /^[^-/\0-\x1f][^\0-\x1f]*$/.test(p) && p.split('/').every((part) => !['', '.', '..', '.git'].includes(part.toLowerCase()));
+const testPath = (p: string): boolean => /^[^-/\0-\x1f][^\0-\x1f]*$/.test(p) && p.split('/').every((part) => !['', '.', '..', '.git'].includes(sameName(part)));
 /** Why this is no state of issue N on BRANCH; '' when it is one. */
 export function stateProblem(s: unknown, n: number, branch: string): string {
   const v = s as Partial<State> | null;
@@ -103,17 +105,16 @@ export function filesProblem(base: string, tree: string): string {
   for (let i = 0; i + 1 < parts.length; i += 2) {
     const [, mode = '', , blob = ''] = parts[i]!.split(' ');
     const file = parts[i + 1]!;
-    const lower = file.toLowerCase();   // some file systems do not tell them apart
-    const top = config.CONTEXT_DIR.toLowerCase();
-    if (lower === top || lower.startsWith(top + '/')) return `it holds \`${file}\`, the folder of the runner's own files`;
-    if (protectedMatch(file) || protectedMatch(lower)) return `it changes the protected path \`${file}\``;
+    const top = sameName(config.CONTEXT_DIR);
+    if (sameName(file) === top || sameName(file).startsWith(top + '/')) return `it holds \`${file}\`, the folder of the runner's own files`;
+    if (protectedMatch(file)) return `it changes the protected path \`${file}\``;
     if (mode === '160000') return `\`${file}\` is a git repository of its own`;
     if (mode !== '120000') continue;
     const to = inRepo(['cat-file', 'blob', blob]).stdout;
     const at = path.posix.normalize(path.posix.join(path.posix.dirname(file), to));
     // x/.. is not where x is, when x is a link itself.
     const back = /(?:^|\/)(?!\.{1,2}\/)[^/]+\/(?:\.?\/)*\.\.(?:\/|$)/.test(to);
-    if (!to || back || to.startsWith('/') || at === '..' || at.startsWith('../') || at.split('/').some((p) => p.toLowerCase() === '.git')) return `\`${file}\` is a link that leaves the repository`;
+    if (!to || back || to.startsWith('/') || at === '..' || at.startsWith('../') || at.split('/').some((p) => sameName(p) === '.git')) return `\`${file}\` is a link that leaves the repository`;
   }
   return '';
 }
@@ -157,6 +158,10 @@ export function secretIn(base: string, head: string, work: string): string | nul
 
 /** The tree of everything in a worktree that git does not ignore; its index stays as it is. */
 export function snapshot(worktree: string): string | null {
+  const there = placeOf(worktree);
+  return there ? snapshotThere(there, worktree) : takeSnapshot(worktree);
+}
+function takeSnapshot(worktree: string): string | null {
   const index = path.join(tempDir('factory-index'), 'index');
   const own = git(['rev-parse', '--path-format=absolute', '--git-path', 'index'], worktree);
   if (!own) return null;
@@ -171,6 +176,8 @@ export function snapshot(worktree: string): string | null {
 /** The files that git ignores only by settings of this machine (core.excludesFile, .git/info/exclude), not by a
  *  .gitignore: they are not in the snapshot. Null when git cannot read the worktree. */
 export function ignoredHere(worktree: string): string[] | null {
+  const there = placeOf(worktree);
+  if (there) return ignoredThere(there, worktree);
   const others = (how: string): string[] | null => {
     const r = inRepo(['ls-files', '-z', '--others', how], { cwd: worktree, stderr: 'keep' });
     return r.code !== 0 || r.stderr.includes('could not open directory') ? null : r.stdout.split('\0').filter(Boolean);
@@ -295,7 +302,11 @@ export function putHere(w: SavedWork): void {
 /** Puts the uncommitted files of saved work into a clean worktree at the commit it stopped at. */
 export function putFiles(tip: string, worktree: string): boolean {
   const work = git(['rev-parse', '-q', '--verify', `${tip}:work`], kit.repo);
-  if (!work) return false;
+  const elsewhere = placeOf(worktree);
+  return !!work && (elsewhere ? putTreeThere(elsewhere, work, worktree) : putTree(work, worktree));
+}
+/** The same for the tree of these files. */
+export function putTree(work: string, worktree: string): boolean {
   const there = { cwd: worktree };
   // Then back to uncommitted, as they were.
   if (inRepo(['read-tree', '-m', '-u', 'HEAD', work], there).code === 0 && inRepo(['reset', '-q'], there).code === 0

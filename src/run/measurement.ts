@@ -170,7 +170,7 @@ async function post(r: Run, point: Point): Promise<void> {
   const goal = goalOf(r);
   const target = r.goal.journal!.target!;
   const report = sanitizeAgentText(textOf(inContext(r, REPORT))).trim();
-  const diff = inWorktree(r, ['diff', `${r.implBase}..HEAD`]) ?? '';
+  const diff = inWorktree(r, ['diff', '--no-ext-diff', '--no-textconv', `${r.implBase}..HEAD`]) ?? '';
   const file = inRun(r, 'measurement-comment.md');
   const where = r.shared ? `\n${sharedNote(r)}\n` : '';
   fs.writeFileSync(file, scrubSecrets(`${MEASUREMENT_MARK}

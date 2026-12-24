@@ -3,6 +3,9 @@
 //   print DIR                 worktreePrint of it
 //   keep DIR SKIP COPIES      keepIgnored; what it remembers goes into the folder COPIES
 //   restore COPIES            puts them back; the paths that it could not, as JSON
+//   snapshot DIR              snapshot of it: a tree in the repository in there
+//   ignored DIR               ignoredHere, as JSON
+//   put-tree DIR TREE         putTree
 //   put-back DIR              the approved files of a goal, from its standard input
 //   end-marked NAME VALUE     endMarked; prints how many
 //   app DIR LOG SECONDS       the app of the repository until TERM; one JSON object per line: its port and
@@ -18,15 +21,12 @@ import { die, say } from '../lib/io.ts';
 import { endMarked } from '../lib/marked.ts';
 import { worktreePrint } from '../lib/parked.ts';
 import { sleep } from '../lib/proc.ts';
+import { ignoredHere, putTree, snapshot } from '../lib/saved-pack.ts';
 
 export default async function inContainer([verb, dir = '', ...rest]: string[]): Promise<number> {
   const memory = (copies: string): string => path.join(copies, 'memory.json');
   switch (verb) {
-    case 'print': {
-      const print = worktreePrint(dir);
-      if (print !== null) say(print);
-      return print === null ? 1 : 0;
-    }
+    case 'print': return answer(worktreePrint(dir));
     case 'keep': {
       const [skip = '', copies = ''] = rest;
       fs.mkdirSync(copies, { recursive: true });
@@ -39,6 +39,12 @@ export default async function inContainer([verb, dir = '', ...rest]: string[]): 
       writeJson(memory(dir), known);
       return 0;
     }
+    case 'snapshot': return answer(snapshot(dir));
+    case 'ignored': {
+      const files = ignoredHere(dir);
+      return answer(files && JSON.stringify(files));
+    }
+    case 'put-tree': return putTree(rest[0] ?? '', dir) ? 0 : 1;
     case 'put-back': {
       const { roots, entries } = parseJson<{ roots: string[]; entries: { path: string; mode: number; data: string | null; link: string }[] }>(fs.readFileSync(0, 'utf8')) ?? die('no files');
       return putBack(dir, { roots, entries: entries.map((e) => ({ ...e, data: e.data === null ? null : Buffer.from(e.data, 'base64') })) }) ? 0 : 1;
@@ -47,6 +53,12 @@ export default async function inContainer([verb, dir = '', ...rest]: string[]): 
     case 'app': return app(dir, rest[0] ?? '', Number(rest[1]));
     default: return die(`unknown: ${verb ?? ''}`);
   }
+}
+
+/** Null: it failed. */
+function answer(text: string | null): number {
+  if (text !== null) say(text);
+  return text === null ? 1 : 0;
 }
 
 async function app(cwd: string, log: string, seconds: number): Promise<number> {

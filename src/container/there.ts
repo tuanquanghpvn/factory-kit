@@ -18,6 +18,15 @@ function tell(there: Elsewhere, input: string | undefined, ...args: string[]): s
 
 export const printThere = (there: Elsewhere, dir: string): string | null => ask(there, 'print', dir) || null;
 
+/** As snapshot: the tree is here too, checked by git. */
+export function snapshotThere(there: Elsewhere, dir: string): string | null {
+  const tree = ask(there, 'snapshot', dir);
+  return tree && there.takeTree(tree) ? tree : null;
+}
+export const ignoredThere = (there: Elsewhere, dir: string): string[] | null => parseJson<string[]>(ask(there, 'ignored', dir));
+/** As putTree, of a tree that is here. */
+export const putTreeThere = (there: Elsewhere, tree: string, dir: string): boolean => there.giveTree(tree) && ask(there, 'put-tree', dir, tree) !== null;
+
 /** As putBack: what was approved comes from here each time. */
 export const putBackThere = (there: Elsewhere, dir: string, { roots, entries }: Approved): boolean =>
   tell(there, JSON.stringify({ roots, entries: entries.map((e) => ({ ...e, data: e.data?.toString('base64') ?? null })) }), 'put-back', dir) !== null;

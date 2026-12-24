@@ -27,6 +27,9 @@ export interface Elsewhere {
   turn(command: string, args: readonly string[], options: Pick<StartOptions, 'cwd' | 'env' | 'container'>): Turned | null;
   /** A short program there, in the worktree. */
   exec(command: readonly string[], input?: string | Uint8Array): { code: number; stdout: Buffer };
+  /** A git tree, with all that is in it, from there into the repository here, and the other way. False when it cannot. */
+  takeTree(tree: string): boolean;
+  giveTree(tree: string): boolean;
 }
 export interface Turned { command: string; args: string[]; env: Record<string, string>; after?: (code: number) => void }
 let elsewhere: Elsewhere | null = null;
@@ -41,14 +44,29 @@ export const exitCode = (code: number | null, signal: string | null): number =>
 
 const merged = (env?: Record<string, string | undefined>): NodeJS.ProcessEnv => (env ? { ...process.env, ...env } : process.env);
 
-/** Told before a program starts on this machine in a folder: what its environment gets, or null; it throws when it
- *  may not run there (src/container/own-git.ts). */
-type Guard = (command: string, args: readonly string[], cwd: string) => Record<string, string> | null;
+/** Told before a program starts on this machine in a folder: where it runs instead and what its environment gets, or
+ *  null; it throws when it may not run there (src/container/own-git.ts). */
+type Guard = (command: string, args: readonly string[], cwd: string) => { cwd: string; env: Record<string, string> } | null;
 let guard: Guard | null = null;
 export const gitGuard = (g: Guard): void => { guard = g; };
 function guarded<T extends { cwd?: string | undefined; env?: Record<string, string | undefined> }>(command: string, args: readonly string[], options: T): T {
   const more = options.cwd === undefined ? null : guard?.(command, args, options.cwd);
-  return more ? { ...options, env: { ...options.env, ...more } } : options;
+  const found = more ? { ...options, cwd: more.cwd, env: { ...options.env, ...more.env } } : options;
+  return distrusts && command === 'git' ? { ...found, env: { ...found.env, ...withDistrust({ ...process.env, ...found.env }) } } : found;
+}
+let distrusts = false;
+/** With RUN_IN=container: nothing in a repository can make git here run a program. Its hooks may live in the worktree
+ *  (core.hooksPath), and so may a repository in the repository. Only for each git itself: what else this process
+ *  starts can be the check of another repository, whose hooks count. */
+export const distrustRepositories = (yes: boolean): void => { distrusts = yes; };
+const DISTRUST = Object.entries({
+  'core.hooksPath': '/dev/null', 'core.fsmonitor': 'false', 'submodule.recurse': 'false', 'push.recurseSubmodules': 'no',
+  'fetch.recurseSubmodules': 'no', 'diff.submodule': 'short', 'gc.auto': '0', 'maintenance.auto': 'false',
+});
+function withDistrust(env: NodeJS.ProcessEnv): Record<string, string> {
+  const count = Number(env['GIT_CONFIG_COUNT'] || 0);
+  return Object.fromEntries([['GIT_CONFIG_COUNT', String(count + DISTRUST.length)],
+    ...DISTRUST.flatMap(([key, value], i) => [[`GIT_CONFIG_KEY_${count + i}`, key], [`GIT_CONFIG_VALUE_${count + i}`, value]])]) as Record<string, string>;
 }
 
 /** An environment without the runner's credentials for GitHub. */
