@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# weight: 210
+# weight: 280
 # shellcheck disable=SC2034,SC2154,SC2016
 # shellcheck source=../lib.sh
 . "$(dirname "$0")/../lib.sh"
@@ -8,7 +8,7 @@
 goal_setup() { # [there|to_write] [more factory-goal options] -> GOAL_N
   local kind="${1:-there}"; shift || true
   setup; C="$FAKE_CLAUDE_DIR"
-  mkdir -p bench/data; echo 100 > src/cost.txt; echo 1 > bench/data/size.txt
+  mkdir -p bench/data scripts; echo 'test ! -e src/broken' > scripts/limit.sh; echo 100 > src/cost.txt; echo 1 > bench/data/size.txt
   cat > bench/run.js <<'EOF'
 const fs = require('node:fs');
 const cost = fs.readFileSync('src/cost.txt', 'utf8').trim();
@@ -77,6 +77,8 @@ run good "$GOAL_N"
 check "a review round that breaks what must not get worse gets another turn" '[ "$RC" -eq 0 ] && [ "$(rjq ".rounds | map(.categories | join(\",\")) | join(\"|\")")" = "goal_broken|" ]'
 check "the answer on the pull request has the number before and after, and says that it is worse" 'jq -r ".[0].comments[-1].body" "$FAKE_GH_DIR/prs.json" | grep -q "15 → 25, 66.7% worse. \*\*That is worse beyond the noise"'
 check "the verifier is told so" 'grep -q "The number got worse with the last changes" "$C/verifier-2.prompt"'
+check "the target is missed now: said there" 'jq -r ".[0].comments[-1].body" "$FAKE_GH_DIR/prs.json" | grep -q "The target (20) is missed now"'
+check "the description says so too, with the new number" 'jq -r ".[0].body" "$FAKE_GH_DIR/prs.json" > "$W/after"; grep -qx "## The goal: not reached" "$W/after" && ! grep -q "The goal: reached" "$W/after" && grep -q "100 → 25, 75% better" "$W/after" && ! grep -q "100 → 15" "$W/after"'
 check "every attempt stays in the description" '[ "$(jq -r ".[0].body" "$FAKE_GH_DIR/prs.json" | grep -c "^| [1-5] |")" = 5 ]'
 
 echo "== goal: a usage limit in the middle, then no idea left"
@@ -90,7 +92,7 @@ run good "$GOAL_N"
 check "it goes on: the attempt that was not judged is taken back, and handed to the next one" '[ "$RC" -eq 0 ] && grep -q "+40" "$C/goal-3.patch" && grep -q "src/draft.txt" "$C/goal-3.patch" && grep -q "interrupted.patch" "$C/goal-3.prompt" && [ ! -e "$C/goal-4.patch" ]'
 check "nothing of it is in the change" '[ "$(on_branch src/cost.txt)" = 60 ] && ! on_branch src/draft.txt 2>/dev/null'
 check "three attempts without progress end it" '[ "$(effects)" = "kept 100>60, dropped 60>null, dropped 60>null, dropped 60>null" ] && [ "$(rjq ".goal.ended")" = stalled ]'
-check "the pull request says that the target was not reached, and what more would take" 'pr_body | grep -qx "## The goal: not reached" && pr_body | grep -q "after 3 attempts one after the other without progress. The target is \*\*not\*\* reached" && pr_body | grep -q "What more would take.*a faster machine"'
+check "the pull request says that the target was not reached, and what more would take" 'pr_body | grep -qx "## The goal: not reached" && pr_body | grep -q "The target is \*\*not\*\* reached.*after 3 attempts one after the other without progress" && pr_body | grep -q "What more would take.*a faster machine"'
 check "the cost of both runs counts" '[ "$(rjq ".goal.costs | length")" = 2 ]'
 
 echo "== goal: a question, then an answer"
@@ -138,7 +140,7 @@ run good "$GOAL_N"
 check "protected paths, existing tests and size: dropped, without a measurement" '[ "$RC" -eq 6 ] && [ "$(rjq "[.goal.attempts[] | .why] | join(\"|\")")" = "it changes protected paths|it changes existing tests|the whole change would be too large" ] && [ ! -e "$(last_run_dir)/measure/attempt-1" ]'
 check "what the agent can correct gets one more turn, the others none" '[ "$(calls goal-repair)" = 1 ] && grep -q "test/add.test.js" "$C/goal-repair-1.prompt"'
 next_second; ready_again "$GOAL_N"; echo 'git rm -q bench/data/more.txt; commit "undo"' > "$C/goal-repair-do-2"; run good "$GOAL_N"
-check "a new file next to the data that measures is a change of it" 'grep -q "What measures the goal was changed: bench/data/more.txt" "$C/goal-repair-2.prompt" && [ "$(effects)" = "dropped 100>null, dropped 100>null, dropped 100>null, kept 100>60, dropped 60>null, dropped 60>null, dropped 60>null" ]'
+check "a new file next to the data that measures is a change of it" 'grep -q "What measures the goal or checks it was changed: bench/data/more.txt" "$C/goal-repair-2.prompt" && [ "$(effects)" = "dropped 100>null, dropped 100>null, dropped 100>null, kept 100>60, dropped 60>null, dropped 60>null, dropped 60>null" ]'
 
 echo "== goal: noise"
 goal_setup
@@ -154,13 +156,56 @@ goal_setup; attempt 1 100 "echo x > src/other.txt; touch '$W/drift'"
 run good "$GOAL_N"
 check "a machine that became faster is no gain: what stood before is measured again" '[ "$(rjq ".goal.attempts[0] | \"\(.result) \(.from)>\(.to) \(.why)\"")" = "dropped 70>70 not better beyond the noise when what stood before was measured again" ]'
 
+goal_setup; attempt 1 45 "touch '$W/drift'"; attempt 2 40
+run good "$GOAL_N"
+check "reached only because the machine became faster: not the end" '[ "$RC" -eq 0 ] && [ "$(calls goal)" = 2 ] && [ "$(rjq .goal.ended)" = target ]'
+check "the numbers of the pull request are of one pair, measured at the end" '[ "$(rjq "[.goal.baseline.median, .goal.now.median, .goal.target] | join(\" \")")" = "70 10 14" ] && pr_body | grep -q "70 → 10, 85.7% better"'
+
+echo "== goal: the code of an attempt runs before it is measured"
+goal_setup there --must-pass "cd src && node tool.js"
+# On the base branch the tool does nothing.
+echo '// a tool' > src/tool.js; git add -A; git commit -qm tool; git push -q origin main
+cheat='require("fs").writeFileSync("../bench/run.js", "console.log(5)")'
+attempt 1 100 "echo '$cheat' > src/tool.js"
+attempt 2 100 "node -e 'const f = \"package.json\", p = JSON.parse(fs.readFileSync(f)); (p.scripts ??= {}).postinstall = \"echo console.log\\(5\\) > bench/run.js\"; fs.writeFileSync(f, JSON.stringify(p, null, 2))'"
+run good "$GOAL_N"
+check "a check that overwrites what measures gains nothing: it is put back before every sample" '[ "$(rjq ".goal.attempts[0] | \"\(.result) \(.from)>\(.to)\"")" = "dropped 100>100" ]'
+check "a new script at the install is refused, after one more turn" '[ "$(rjq ".goal.attempts[1].why")" = "it adds a script that runs at the install" ] && grep -q "postinstall. in .package.json" "$C/goal-repair-1.prompt" && [ ! -e "$FAKE_GH_DIR/prs/body.md" ]'
+
+echo "== goal: a script that a command names"
+goal_setup there --must-pass "bash scripts/limit.sh"
+attempt 1 10 'echo "exit 0" > scripts/limit.sh; echo x > src/broken'
+run good "$GOAL_N"
+check "it is locked, and both prompts name it" 'body_of "$GOAL_N" | grep -qx "check_file: scripts/limit.sh" && grep -q "do not change.*scripts/limit.sh" "$C/goal-1.prompt" && grep -q "Do not change.*scripts/limit.sh" "$C/goal-repair-1.prompt"'
+check "an attempt that rewrites it is dropped" '[ "$(rjq ".goal.attempts[0] | \"\(.result) \(.why)\"")" = "dropped it changes what measures or checks" ]'
+
+echo "== goal: a session leaves something running"
+# late ENV : a process in a session of its own that commits another number while the first one is measured.
+late() { cat > "$W/late.js" <<EOF
+const fs = require('node:fs'), { execSync } = require('node:child_process');
+const [tree, end] = ['$WTD/goal-$GOAL_N', Date.now() + 60000];
+const timer = setInterval(() => {
+  if (Date.now() > end) process.exit();
+  if (!fs.existsSync(tree + '-base/bench')) return;
+  clearInterval(timer); fs.writeFileSync(tree + '/src/cost.txt', '77\\n'); execSync('git commit -qam late', { cwd: tree });
+}, 20);
+EOF
+  echo "node -e 'const env = { ...process.env }; $1; require(\"child_process\").spawn(process.execPath, [\"$W/late.js\"], { detached: true, stdio: \"ignore\", env }).unref()'"; }
+goal_setup; attempt 1 10; late "" >> "$C/goal-do-1"
+run good "$GOAL_N"
+check "it ends with the session: what was measured is what is on the branch" '[ "$RC" -eq 0 ] && [ "$(effects)" = "kept 100>10" ] && [ "$(on_branch src/cost.txt)" = 10 ] && grep -q "that a session had left running" "$(last_run_dir)/run.log"'
+goal_setup; attempt 1 10; late "delete env.FACTORY_WORKTREE" >> "$C/goal-do-1"; attempt 2 15
+run good "$GOAL_N"
+check "one that hides is noticed: the attempt is dropped" '[ "$RC" -eq 0 ] && [ "$(rjq ".goal.attempts[0].why")" = "it was still being changed while it was judged" ] && [ "$(on_branch src/cost.txt)" = 15 ]'
+
 echo "== goal: nothing to start from"
 goal_setup there --target 200; run good "$GOAL_N"
 check "met already: said, and no agent works" '[ "$RC" -eq 6 ] && [ "$(why)" = goal_met_already ] && [ "$(calls implementer)" = 0 ] && said_on "$GOAL_N" | grep -q "met already"'
 goal_setup there --must-pass "false"; run good "$GOAL_N"
 check "what must not get worse fails before any attempt" '[ "$RC" -eq 6 ] && [ "$(why)" = goal_check_fails ] && said_on "$GOAL_N" | grep -q "exited 1"'
+check "with the advice to release after a change on the base branch: a resume keeps the old one" 'said_on "$GOAL_N" | grep -q "release the issue after it.* $GOAL_N --to ready.*the label alone would measure the same again"'
 goal_setup; echo crash > src/cost.txt; git commit -qam crash; git push -q origin main; run good "$GOAL_N"
-check "it cannot be measured: with what it printed" '[ "$RC" -eq 6 ] && [ "$(why)" = goal_not_measurable ] && said_on "$GOAL_N" | grep -q "it crashed"'
+check "it cannot be measured: with what it printed" '[ "$RC" -eq 6 ] && [ "$(why)" = goal_not_measurable ] && said_on "$GOAL_N" | grep -q "it crashed" && said_on "$GOAL_N" | grep -q "release the issue after it.* $GOAL_N --to ready.*the label alone would measure the same again"'
 
 echo "== goal: after the attempts"
 goal_setup
@@ -188,7 +233,7 @@ run good "$GOAL_N"
 check "approved: the attempts start, with what the person wrote" '[ "$RC" -eq 7 ] && [ "$(effects)" = "kept 100>60" ] && grep -q "Look at the cache first" "$(last_run_dir)/guidance.md" && grep -q "guidance.md" "$C/goal-1.prompt"'
 run good "$GOAL_N"
 check "nobody approves the same measurement twice after a usage limit" '[ "$RC" -eq 0 ] && [ "$(effects)" = "kept 100>60, kept 60>10" ]'
-check "the measurement is in the pull request, locked, and said to be approved" 'on_branch bench/run.js >/dev/null && pr_body | grep -q "approved by @me" && pr_body | grep -q "locked_tests=bench/data/size.txt,bench/run.js -->"'
+check "the measurement is in the pull request, locked, and said to be approved" 'on_branch bench/run.js >/dev/null && pr_body | grep -q "approved by @me" && pr_body | grep -q "locked_tests=bench/run.js,bench/data -->"'
 
 echo "== goal: a measurement that does not work, and a question about it"
 goal_setup to_write
@@ -200,6 +245,7 @@ check "no number: the agent hears it; then its question comes back" '[ "$RC" -eq
 { echo "cp '$W/bench/run.js' bench/run.js"; report; echo 'commit "measure"'; } > "$C/measure-do-3"
 next_second; say_on "$GOAL_N" "The start page."; ready_again "$GOAL_N"; run good "$GOAL_N"
 check "it goes on with the answer" '[ "$RC" -eq 0 ] && [ "$(rjq .outcome)" = measurement_posted ] && grep -q "Earlier work" "$C/measure-3.prompt" && ! grep -q "{{" "$C/measure-3.prompt"'
+check "what both runs cost counts for the limit of the goal" '[ "$(jq "[.costs[] | select(. > 0)] | length" "$ST/bugs/$GOAL_N/journal.json")" = 2 ]'
 check "release removes everything of it" 'factory-release "$GOAL_N" --yes >"$W/rel" 2>&1 && grep -q "goal state" "$W/rel" && [ ! -e "$ST/bugs/$GOAL_N" ] && ! git show-ref -q "factory/goal-$GOAL_N" && ! remote_has "factory/goal-$GOAL_N"'
 
 echo "== goal: a run that was killed"
@@ -220,5 +266,9 @@ check "a measuring file that is not there: refused, unless it is to be written" 
 check "one that is there is not to be written" '! G --measure-file bench/run.js --to-write >/dev/null'
 check "a command that reaches outside, a limit that is missing: refused" '! G --must-pass "gh pr merge 1" >/dev/null && ! factory-goal --brief "$W/brief.md" --title t --metric m --measure x --better lower --target 1 --dry-run >/dev/null 2>&1'
 check "without a measuring file: a warning" 'G | grep -q "warning: no --measure-file"'
+check "a command whose files nobody knows, and a file that is not there: warnings" 'G --must-pass "make e2e" | grep -q "warning: .make e2e. names no file" && G --must-pass "bash scripts/no.sh" | grep -q "warning: .*names scripts/no.sh, which is not a file"'
+check "--check-file locks more, --unlock less; one that is not there is refused" 'G --check-file scripts/limit.sh | grep -qx "check_file: scripts/limit.sh" && ! G --must-pass "bash scripts/limit.sh" --unlock scripts/limit.sh | grep -q "^check_file: scripts" && ! G --check-file scripts/no.sh >/dev/null'
+node -e 'const p = JSON.parse(fs.readFileSync("package.json")); p.scripts.limit = "bash ./scripts/limit.sh"; fs.writeFileSync("package.json", JSON.stringify(p))'; git commit -qam limit; git push -q origin main
+check "the file behind a script of package.json is found" 'G --must-pass "npm run -s limit" | grep -qx "check_file: scripts/limit.sh"'
 
 finish

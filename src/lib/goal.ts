@@ -7,6 +7,7 @@ import { linesOf } from './text.ts';
 export interface Goal {
   metric: string; command: string;
   files: string[];        // what measures, and what that reads: files or folders, locked for the agent
+  checkFiles: string[];   // what the commands below and above run besides: locked too
   toWrite: boolean;       // the repository cannot measure it yet: writing these files is the first phase
   better: 'lower' | 'higher';
   target: string;         // a number, or "10x": ten times better than the baseline
@@ -19,7 +20,7 @@ export interface Goal {
 }
 
 // ---- the fields in the issue ---------------------------------------------------------
-const LISTS = ['measuring_file', 'must_pass'] as const;
+const LISTS = ['measuring_file', 'check_file', 'must_pass'] as const;
 const FIELDS = ['metric', 'measure_command', 'measurement', 'better', 'target', 'samples', 'noise',
   'max_cost_usd', 'max_attempts_without_progress', 'max_changed_lines'] as const;
 type List = (typeof LISTS)[number];
@@ -27,7 +28,7 @@ type Field = (typeof FIELDS)[number];
 export type GoalFields = Record<Field, string> & Record<List, readonly string[]>;
 
 export const goalYaml = (f: GoalFields): string => ['```yaml',
-  ...FIELDS.flatMap((k) => [`${k}: ${f[k]}`, ...(k === 'measurement' ? f.measuring_file.map((v) => `measuring_file: ${v}`) : [])]),
+  ...FIELDS.flatMap((k) => [`${k}: ${f[k]}`, ...(k === 'measurement' ? [...f.measuring_file.map((v) => `measuring_file: ${v}`), ...f.check_file.map((v) => `check_file: ${v}`)] : [])]),
   ...f.must_pass.map((v) => `must_pass: ${v}`), '```'].join('\n');
 
 const NUMBER = /^-?\d+(?:\.\d+)?$/;
@@ -37,6 +38,12 @@ const isCount = (text: string, least: number, most: number): boolean => /^[1-9]\
 /** A path that can be locked: it is also given in a list with commas and as an argument of git. */
 export const lockablePath = (p: string): boolean => !p.startsWith(`${config.CONTEXT_DIR}/`) && p !== config.CONTEXT_DIR
   && p.split('/').every((part) => /^[\p{L}\p{N}._+@][\p{L}\p{N}._+@-]*$/u.test(part) && !['.', '..'].includes(part) && part.toLowerCase() !== '.git');
+
+/** The paths without those that lie in a folder of the list. */
+export const withoutCovered = (paths: readonly string[]): string[] =>
+  [...new Set(paths)].filter((f, _, all) => !all.some((other) => f.startsWith(`${other}/`)));
+/** What no agent may change: what measures, and what the commands run. */
+export const lockedBy = (goal: Pick<Goal, 'files' | 'checkFiles'>): string[] => withoutCovered([...goal.files, ...goal.checkFiles]);
 
 function commandProblem(name: string, command: string): string {
   if (!command.trim()) return `${name} is empty`;
@@ -51,7 +58,7 @@ export function parseGoal(text: string): Goal | { problem: string } {
   const to = lines.indexOf('```', from + 1);
   if (from < 0 || to < 0) return { problem: 'the goal has no fields' };
   const one = new Map<string, string>();
-  const many: Record<List, string[]> = { measuring_file: [], must_pass: [] };
+  const many: Record<List, string[]> = { measuring_file: [], check_file: [], must_pass: [] };
   for (const l of lines.slice(from + 1, to)) {
     const [, key = '', value = ''] = /^([a-z_]+): (.*)$/.exec(l) ?? [];
     const list = LISTS.find((k) => k === key);
@@ -64,7 +71,7 @@ export function parseGoal(text: string): Goal | { problem: string } {
   const problem = fieldsProblem(f, many);
   if (problem) return { problem };
   return {
-    metric: f('metric'), command: f('measure_command'), files: many.measuring_file, toWrite: f('measurement') === 'to_write',
+    metric: f('metric'), command: f('measure_command'), files: many.measuring_file, checkFiles: many.check_file, toWrite: f('measurement') === 'to_write',
     better: f('better') === 'lower' ? 'lower' : 'higher', target: f('target'), samples: Number(f('samples')), noise: f('noise'), checks: many.must_pass,
     maxCost: Number(f('max_cost_usd')), maxStalled: Number(f('max_attempts_without_progress')), maxLines: Number(f('max_changed_lines')),
   };
@@ -75,8 +82,8 @@ function fieldsProblem(f: (key: Field) => string, many: Record<List, string[]>):
   const command = [commandProblem('measure_command', f('measure_command')), ...many.must_pass.map((c) => commandProblem('must_pass', c))].find(Boolean);
   if (command) return command;
   if (!['there', 'to_write'].includes(f('measurement'))) return 'measurement must be there or to_write';
-  const bad = many.measuring_file.find((p) => !lockablePath(p));
-  if (bad !== undefined) return `measuring_file must be a path in the repository of letters, digits and . _ + @ -, not: ${bad}`;
+  const bad = [...many.measuring_file, ...many.check_file].find((p) => !lockablePath(p));
+  if (bad !== undefined) return `measuring_file and check_file must be a path in the repository of letters, digits and . _ + @ -, not: ${bad}`;
   if (f('measurement') === 'to_write' && !many.measuring_file.length) return 'a measurement that is still to be written needs the name of its file (measuring_file)';
   if (!['lower', 'higher'].includes(f('better'))) return 'better must be lower or higher';
   const times = Number(TIMES.exec(f('target'))?.[1] ?? 0);
@@ -192,4 +199,28 @@ export function attemptsTable(goal: Direction, attempts: readonly Attempt[]): st
   if (!attempts.length) return '';
   return ['| # | What was tried | Effect | Result |', '|---|---|---|---|', ...attempts.map((a) =>
     `| ${a.number} | ${cell(a.what)} | ${a.to === null ? 'not measured' : showChange(goal, a.from, a.to)} | ${a.result === 'kept' ? `**kept** (\`${a.commit?.slice(0, 12)}\`)` : `dropped: ${cell(a.why)}`} |`)].join('\n');
+}
+
+// ---- in the description of the pull request -------------------------------------------------------
+const REGION = { begin: '<!-- factory-goal:begin', end: '<!-- factory-goal:end -->' };
+/** What a review round has to know of the numbers before it. */
+export interface Result { baseline: number; now: number; target: number | null }
+/** How the goal stands, in a region that a review round replaces. LINES: more about the numbers; WHY: for a target
+ *  that is not reached. */
+export function resultRegion(goal: Direction, r: Result, lines: string, why: string): string {
+  const reached = r.target !== null && reaches(goal, r.target, r.now);
+  return [`${REGION.begin} baseline=${r.baseline} now=${r.now} target=${r.target ?? ''} -->`, `## The goal: ${reached ? 'reached' : 'not reached'}`, '',
+    `**${showChange(goal, r.baseline, r.now)}.** ${reached ? 'The target is reached.' : `The target is **not** reached.${why && ` ${why}`}`}`, '', lines, REGION.end].join('\n');
+}
+/** The numbers in the region of BODY; null without a region. */
+export function resultIn(body: string): Result | null {
+  const [, baseline = '', now = '', target = ''] = /<!-- factory-goal:begin baseline=(\S+) now=(\S+) target=(\S*) -->/.exec(body) ?? [];
+  const number = (text: string): number => (text ? Number(text) : NaN);
+  if (![baseline, now].every((n) => Number.isFinite(number(n)))) return null;
+  return { baseline: number(baseline), now: number(now), target: Number.isFinite(number(target)) ? number(target) : null };
+}
+/** BODY with another region; as it is without one. */
+export function replaceResult(body: string, region: string): string {
+  const [from, to] = [body.indexOf(REGION.begin), body.indexOf(REGION.end)];
+  return from < 0 || to < from ? body : body.slice(0, from) + region + body.slice(to + REGION.end.length);
 }

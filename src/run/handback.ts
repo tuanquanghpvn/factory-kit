@@ -18,14 +18,16 @@ import { bugDir, inContext, inRun, inWorktree, outcome, parkedDir, record, textO
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 /** What to tell the human when no agent asked something. */
-export function handbackQuestion(category: string): string {
+export function handbackQuestion(category: string, issue: number | string = 'N'): string {
   if (/^check:(protected_path|investigation_protected_path|proposed_fix_protected|.*too_large)$/.test(category)) {
     return 'An answer cannot allow this: change the setting or narrow the work. You can still give guidance, or put the label back to continue.';
   }
   if (category === 'not_approved') return 'Read the issue as it is now on GitHub, and put the label back there: that approves it, and the work continues.';
   if (category === 'goal_no_gain') return 'Put the label back for as many attempts again, best with an idea in a comment, or close the issue. When its cost limit is used up, only a new goal goes on.';
   if (['goal_met_already', 'goal_too_noisy', 'goal_target_unclear'].includes(category)) return 'The approved goal cannot be worked on as it is: close it, or create another one. With the label back it is measured again.';
-  if (['goal_not_measurable', 'goal_check_fails'].includes(category)) return 'Correct what fails (on the base branch, or on this machine), then put the label back: it is measured again.';
+  if (['goal_not_measurable', 'goal_check_fails'].includes(category)) {
+    return `Correct what fails. When that is a change on the base branch, release the issue after it (\`${fcmd('release')} ${issue} --to ready\`): the saved work stays on the state it began with, so the label alone would measure the same again. When it is on this machine, put the label back.`;
+  }
   if (category === 'auto_mode_stopped') return 'Say how to go on without the refused action, or put the label back to try again.';
   return ['budget_exceeded', 'stopped_by_user', 'runner_crashed', 'usage_limit', 'claude_call_failed'].includes(category)
     ? 'Nothing to decide: put the label back to continue.'
@@ -194,7 +196,7 @@ export function parkClaimed(r: Run, reason: string, category: string): void {
   // progress.
   backToHuman(r, LABEL.progress);
   r.stage = 'parked';
-  r.agent.question ||= handbackQuestion(category);
+  r.agent.question ||= handbackQuestion(category, r.issue);
   r.agent.reason = reason;
   const investigation = r.task.kind === 'bug' && r.phase === 'investigate';
   const saved = investigation ? saveInvestigation(r, category) : saveParked(r, category);

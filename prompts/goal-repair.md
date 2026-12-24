@@ -15,7 +15,8 @@ cannot work without breaking a rule, undo it all: the next attempt tries another
 
 The hard rules are unchanged:
 - {{TEST_RULE}}
-- Do not change what measures the goal: {{LOCKED_FILES}}.
+- Do not change what measures the goal or what its commands run: {{LOCKED_FILES}}. Add no script that
+  runs when dependencies are installed.
 - Do not touch these protected paths: {{PROTECTED}}
 - Keep the whole change from `{{IMPL_BASE}}` under {{MAX_LINES}} changed lines of code and {{MAX_TEST_LINES}} of tests.
 - Do not push, use `gh`, merge, rebase or change branches.

@@ -178,7 +178,7 @@ export const defaultBaseBranch = (): string =>
   (git(['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD']) ?? '').replace(/^origin\//, '') || 'main';
 
 /** Installs a worktree's dependencies (SETUP_CMD, else from the lockfile); its output goes to LOG. */
-export async function installDeps(worktree: string, logFile: string, setup: string): Promise<{ command: string; ok: boolean }> {
+export async function installDeps(worktree: string, logFile: string, setup: string, env: Record<string, string> = {}): Promise<{ command: string; ok: boolean }> {
   const has = (f: string): boolean => isFile(path.join(worktree, f));
   const command = setup
     || (has('pnpm-lock.yaml') ? 'pnpm install --frozen-lockfile'
@@ -186,7 +186,7 @@ export async function installDeps(worktree: string, logFile: string, setup: stri
         : has('bun.lockb') || has('bun.lock') ? 'bun install --frozen-lockfile'
           : has('package-lock.json') ? 'npm ci'
             : has('package.json') ? 'npm install' : '');
-  return { command, ok: !command || await runLong('bash', ['-c', command], { cwd: worktree, stdout: logFile }) === 0 };
+  return { command, ok: !command || await runLong('bash', ['-c', command], { cwd: worktree, stdout: logFile, env }) === 0 };
 }
 /** Next to the worktree of an issue: the base commit, for the moment in which a run asks whether the app
  *  starts without the change. */

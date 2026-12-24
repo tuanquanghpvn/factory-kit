@@ -3,10 +3,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { notApproved } from '../lib/approval.ts';
 import { config, protectedGlobs } from '../lib/config.ts';
-import { names, parseJson, readText } from '../lib/files.ts';
+import { names, parseJson, readText, remove } from '../lib/files.ts';
 import { commentOn, setLabel } from '../lib/github.ts';
 import { exit, log } from '../lib/io.ts';
 import { fcmd, inData, kit, kitFile, LABEL } from '../lib/kit.ts';
+import { endMarked } from '../lib/marked.ts';
 import { overBudget, pauseWatch, usageLimitReset } from '../lib/loop.ts';
 import { notify } from '../lib/news.ts';
 import { savedStateOf } from '../lib/parked.ts';
@@ -16,6 +17,7 @@ import { chomp, fence, linesOf, render, replyBlock, sanitizeAgentText, withoutBl
 import { extraArgs } from '../lib/tools.ts';
 import { autoEnv, endedByAuto, handBackEarly, isAuto, refusedCalls, type Denial } from './auto.ts';
 import { findingsNote, takeAnswers } from './findings.ts';
+import { saveJournal } from './journal.ts';
 import { handBack, handbackQuestion, saveParked, signature, startOver } from './handback.ts';
 import { contractNote, GATES, questionNote } from './rules.ts';
 import { codeLimit, inRun, lastLine, outcome, record, removeWorktree, stopPoint, tail, textOf, type Run } from './run.ts';
@@ -139,6 +141,7 @@ export function readCall(r: Run, role: Role, out: string, resumed = ''): Call {
   claude.turns += e?.num_turns ?? 0;
   claude.denied = [...new Set([...claude.denied, ...denied])].sort();
   record(r);
+  if (r.goal.journal) saveJournal(r);   // the cost, also when this run is killed
   // What a judge says is read first, and an attempt at a goal is judged first.
   if (!judges(role) && !r.goal.trying) checkBudget(r, { role, call });
   return call;
@@ -154,8 +157,20 @@ function sessionCostBefore(session: string): number {
   return Math.max(0, ...calls.filter((c) => c.session === session).map((c) => c.session_cost_usd ?? c.cost_usd ?? 0));
 }
 
+const FOR_EVER = 2_000_000;   // seconds; a timer takes no more
+
 export async function callClaude(r: Run, role: Role, promptFile: string, out: string, resume = ''): Promise<Call> {
-  await launch(r, role, promptFile, out, { resume }).done;
+  // At a goal nothing of a session may go on: it could change the commit or the numbers while they are measured.
+  // So it has a process group of its own, which ends with it, and what left that group is looked for.
+  const alone = r.task.goal ? { status: `${out}.status`, seconds: FOR_EVER, env: { FACTORY_ENDS_WITH_CALLER: '1' } } : {};
+  const endLeft = (): void => {
+    const left = r.task.goal ? endMarked('FACTORY_WORKTREE', r.worktree) : 0;
+    if (left) log(`  ended ${left} process(es) that a session had left running`);
+  };
+  endLeft();   // of a run that was killed
+  await launch(r, role, promptFile, out, { resume, ...alone }).done;
+  remove(`${out}.status`);
+  endLeft();
   await stopPoint(r);
   const call = readCall(r, role, out, resume);
   await stopPoint(r);

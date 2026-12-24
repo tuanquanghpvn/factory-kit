@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import { config } from '../lib/config.ts';
 import { readJson, remove } from '../lib/files.ts';
-import { compare, showChange } from '../lib/goal.ts';
+import { replaceResult } from '../lib/goal.ts';
 import { gh, ghMust, setLabel, viewPr } from '../lib/github.ts';
 import { exit, log, say } from '../lib/io.ts';
 import { fcmd, inData, LABEL } from '../lib/kit.ts';
@@ -18,7 +18,7 @@ import type { Build } from './build.ts';
 import { recordApprovedChanges } from './checks.ts';
 import { passesFile } from './findings.ts';
 import { handBack } from './handback.ts';
-import { goalSection, measureLine } from './journal.ts';
+import { goalSection, measureLine, measuredHead, reviewedResult, roundLine } from './journal.ts';
 import { openPrs } from './plan.ts';
 import { summaryRegion } from './summary.ts';
 import { answerCount, bugDir, headOf, inContext, inRun, outcome, record, removeWorktree, sha12, step, stopPoint, textOf, type HumanReview, type Run } from './run.ts';
@@ -35,9 +35,18 @@ async function toReview(r: Run): Promise<void> {
   r.stage = 'done';
 }
 
+/** What goes to GitHub is the commit that was measured. */
+function asMeasured(r: Run): void {
+  const sha = r.task.goal ? measuredHead(r) : '';
+  if (sha && headOf(r) !== sha) {
+    handBack(r, `The branch is at \`${sha12(headOf(r))}\`, and the runner measured and verified \`${sha12(sha)}\`: something changed it since. Nothing was pushed. Look at \`${r.worktree}\`.`, 'verifier_changed_branch');
+  }
+}
+
 // ---- the draft pull request ----------------------------------------------------------------------
 export async function openPr(r: Run, b: Build): Promise<void> {
   await step(r, '10. draft pull request');
+  asMeasured(r);
   // A run before this one may have opened it: GitHub takes one open pull request for a branch, so that
   // one is updated. Its description goes first and the push last: with this commit on it, the next run
   // would take it for finished (r.finishOnly).
@@ -168,6 +177,7 @@ export async function finishOpenPr(r: Run): Promise<void> {
 // ---- after a review round --------------------------------------------------------------------------
 export async function updatePr(r: Run, b: Build): Promise<void> {
   await step(r, '10. update the pull request');
+  asMeasured(r);
   const human = r.human!;
   if (run('git', ['push', '-q', 'origin', `HEAD:refs/heads/${r.branch}`], { cwd: r.worktree }).code !== 0) {
     await stopPoint(r);
@@ -200,18 +210,17 @@ function reviewReply(r: Run, human: HumanReview): string {
   const items = human.items.map((i) => `- **${i.id}** ${i.kind} by @${i.by}${i.where ? ` at \`${i.where}\`` : ''}: _${firstLine(i.body)}_\n  → ${human.answers.get(i.id) ?? 'no answer'}`);
   const evidence = `${r.checks.gates}\n${r.checks.proof}\nFACTORY_VERIFY: verdict=accepted (fresh session, round ${r.round} of ${r.roundLimit})`;
   const reviewers = [testerSection(r), reviewersSection(r)].filter(Boolean).join('\n\n');
-  const { review } = r.goal;
-  const number = review && r.task.goal ? `- ${r.task.goal.metric}, measured before and after this round: ${showChange(r.task.goal, review.before.median, review.after.median)}${
-    compare(r.task.goal, review.before, review.after) === -1 ? '. **That is worse beyond the noise**: decide whether what you asked for is worth it' : ''}\n` : '';
   return `<!-- factory-review-response -->\n**Factory addressed your review.**\n\n${items.join('\n')}\n\n**Evidence** (runner, not agent):\n\n${fence(evidence, 'text')}\n\n`
-    + `${number}- Whole PR: ${r.checks.diff}\n- This round: \`${sha12(human.head)}..${sha12(headOf(r))}\`\n- Run \`${r.id}\`\n\n`
+    + `${roundLine(r)}- Whole PR: ${r.checks.diff}\n- This round: \`${sha12(human.head)}..${sha12(headOf(r))}\`\n- Run \`${r.id}\`\n\n`
     + `If this settles your review, approve or merge as usual. If not, comment again and put \`${LABEL.changes}\` back.\n${reviewers && `\n${reviewers}\n`}`;
 }
 
 /** The description describes the PR as it is now, not as it was first opened. */
 function updateDescription(r: Run, b: Build): void {
   const { region } = summaryRegion(r, b, `Updated after review (run \`${r.id}\`): this part describes the whole PR as it is now.`);
-  const body = replaceRegion(viewPr(r.pr, ['body'])?.body ?? '', scrubSecrets(region));
+  const summed = replaceRegion(viewPr(r.pr, ['body'])?.body ?? '', scrubSecrets(region));
+  const result = reviewedResult(r);
+  const body = summed !== null && result ? replaceResult(summed, scrubSecrets(result)) : summed;
   if (body === null) { log('  the PR description has no summary region (opened by an older factory): left as it is'); return; }
   const file = inRun(r, 'pr-body.md');
   fs.writeFileSync(file, body);

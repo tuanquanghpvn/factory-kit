@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { attemptsTable, compare, endOf, goalYaml, newJournal, numberIn, parseGoal, reaches, showChange, summarize, targetFor, type Attempt, type Goal, type GoalFields } from '../../src/lib/goal.ts';
+import { attemptsTable, compare, endOf, goalYaml, lockedBy, newJournal, numberIn, parseGoal, reaches, replaceResult, resultIn, resultRegion, showChange, summarize, targetFor, type Attempt, type Goal, type GoalFields } from '../../src/lib/goal.ts';
 import { contentHash, finishIssueBody, handoffField } from '../../src/lib/issues.ts';
 
-const fields: GoalFields = { metric: 'loading time, ms', measure_command: 'node bench/load.mjs', measurement: 'there', measuring_file: ['bench/load.mjs', 'bench/data'],
+const fields: GoalFields = { metric: 'loading time, ms', measure_command: 'node bench/load.mjs', measurement: 'there', measuring_file: ['bench/load.mjs', 'bench/data'], check_file: ['bench/size.mjs'],
   better: 'lower', target: '10x', samples: '5', noise: '5%', must_pass: ['node bench/size.mjs --max 20', 'npm run e2e'],
   max_cost_usd: '20', max_attempts_without_progress: '5', max_changed_lines: '400' };
 const parsed = (f: Partial<GoalFields> = {}): Goal => { const g = parseGoal(goalYaml({ ...fields, ...f })); assert.ok(!('problem' in g), JSON.stringify(g)); return g; };
@@ -11,7 +11,7 @@ const goal = parsed();
 
 test('a goal is read as it was written, with the text after it', () => {
   assert.deepEqual(parseGoal(`${goalYaml(fields)}\n\nWhy: \`\`\`yaml\nmetric: another\n`), { metric: 'loading time, ms', command: 'node bench/load.mjs',
-    files: ['bench/load.mjs', 'bench/data'], toWrite: false, better: 'lower', target: '10x', samples: 5, noise: '5%', checks: ['node bench/size.mjs --max 20', 'npm run e2e'],
+    files: ['bench/load.mjs', 'bench/data'], checkFiles: ['bench/size.mjs'], toWrite: false, better: 'lower', target: '10x', samples: 5, noise: '5%', checks: ['node bench/size.mjs --max 20', 'npm run e2e'],
     maxCost: 20, maxStalled: 5, maxLines: 400 });
 });
 const wrong: [name: string, change: Partial<GoalFields>, says: RegExp][] = [
@@ -82,4 +82,21 @@ test('the table of the attempts keeps its columns', () => {
   assert.equal(rows[3], '| 2 | a \\| b | 100 → 90, 10% better | dropped: no \\| gain |');
   assert.match(rows[4]!, /not measured/);
   assert.equal(attemptsTable(goal, []), '');
+});
+
+test('an older goal without check_file is read, and what is locked names nothing twice', () => {
+  const old = parsed({ check_file: [] });
+  assert.ok(!goalYaml({ ...fields, check_file: [] }).includes('check_file'));
+  assert.deepEqual(old.checkFiles, []);
+  assert.deepEqual(lockedBy({ files: ['bench'], checkFiles: ['bench/size.mjs', 'e2e/run.sh'] }), ['bench', 'e2e/run.sh']);
+});
+test('the result in a pull request is read back and replaced, and the rest stays', () => {
+  const body = `before\n\n${resultRegion(goal, { baseline: 100, now: 8, target: 10 }, '- lines', '')}\n\n| 1 | idea |`;
+  assert.match(body, /## The goal: reached/);
+  assert.deepEqual(resultIn(body), { baseline: 100, now: 8, target: 10 });
+  const after = replaceResult(body, resultRegion(goal, { baseline: 100, now: 25, target: 10 }, '- $& lines', 'It was.'));
+  assert.match(after, /^before\n[^]*## The goal: not reached[^]*It was\.[^]*\$& lines[^]*\| 1 \| idea \|$/);
+  assert.ok(!after.includes('now=8'));
+  assert.equal(replaceResult('no region', 'x'), 'no region');
+  assert.equal(resultIn('no region'), null);
 });

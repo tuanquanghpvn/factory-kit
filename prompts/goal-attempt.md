@@ -47,7 +47,8 @@ one commit. Otherwise it is taken back and noted. **No number that you measure o
 
 {{> hard-rules}}
 
-Also: do not change what measures the goal: {{LOCKED_FILES}}. You may read it.
+Also: do not change what measures the goal or what its commands run: {{LOCKED_FILES}}. You may read it.
+Add no script that runs when dependencies are installed, and leave nothing running when you are done: the runner ends it.
 
 ## When to stop
 

@@ -99,7 +99,9 @@ export interface Run {
   goal: {
     journal: Journal | null;
     trying: number;                                // the attempt that is made now, 0 for none
-    review: { before: Point; after: Point } | null;   // what a review round changed in the number
+    /** What a review round changed in the number. baseline and target: from this round, or as the pull request has
+     *  them. */
+    review: { baseline: number; target: number | null; before: Point | null; after: Point } | null;
   };
   human: HumanReview | null;
   pr: string;              // its link

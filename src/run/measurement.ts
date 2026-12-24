@@ -5,7 +5,7 @@ import path from 'node:path';
 import { config } from '../lib/config.ts';
 import { isFile, remove, utc } from '../lib/files.ts';
 import { commentOn, setLabel } from '../lib/github.ts';
-import { gain, lockablePath, newJournal, noiseBetween, reaches, showNumber, targetFor, targetText, type Point } from '../lib/goal.ts';
+import { gain, lockablePath, lockedBy, newJournal, noiseBetween, reaches, showNumber, targetFor, targetText, withoutCovered, type Point } from '../lib/goal.ts';
 import { exit, log } from '../lib/io.ts';
 import { mdSection } from '../lib/issues.ts';
 import { fcmd, LABEL, MEASUREMENT_MARK } from '../lib/kit.ts';
@@ -17,7 +17,7 @@ import { agentTurn, prompt, recordRound, statusOf, stopBuild } from './agent.ts'
 import { changes, checkCommitted, checkGates, checking, fatal, fix, passes, pathsOf, protectedOnes, stopWhenFatal } from './checks.ts';
 import { handBack } from './handback.ts';
 import { contextFile, giveAnswers } from './inputs.ts';
-import { goalOf, saveJournal } from './journal.ts';
+import { goalOf, readJournal, saveJournal } from './journal.ts';
 import { measureAt } from './measure.ts';
 import { FINAL_IMPLEMENT } from './rules.ts';
 import { bugDir, endWith, headOf, inContext, inRun, inWorktree, lastLine, parkedDir, step, stopPoint, tail, textOf, type Checks, type INVESTIGATED_KEYS, type Run } from './run.ts';
@@ -27,7 +27,10 @@ const SECTIONS = ['What it measures', 'How it works', 'What it does not show'];
 
 /** Always ends the run: a person approves the measurement, whatever the settings say about bugs. */
 export async function writeMeasurement(r: Run): Promise<never> {
-  const point = await untilAccepted(r);
+  // What earlier runs of this phase have cost counts for the goal too, and what this one costs, however it ends.
+  r.goal.journal = { ...newJournal(goalOf(r)), costs: readJournal(r)?.costs ?? {} };
+  let point: Point;
+  try { point = await untilAccepted(r); } finally { saveJournal(r); }
   save(r, point);
   await post(r, point);
   if (!setLabel(r.issue, LABEL.progress, LABEL.fixReview)) exit(1);
@@ -94,13 +97,14 @@ async function checkMeasurement(r: Run): Promise<Point | null> {
     if (gates === 'misconfigured') fatal(c, 'gates_misconfigured', `Gates are misconfigured in the worktree: \`${c.gates}\`.`);
     if (gates === 'red') fix(c, 'types_or_lint_red', `Types or lint fail: \`${c.gates}\`. Last output:\n${fence(tail(textOf(inRun(r, `gates-${r.round}.log`)), 40))}`);
     if (gates !== 'green') return;
+    r.bug.locked = files;
     point = await tryIt(r, c);
-    if (passes(c)) r.bug.locked = files;   // before that the agent may still change them
+    if (!passes(c)) r.bug.locked = [];   // the agent may still change them
   });
   return point;
 }
 
-/** What it added, all of which is locked from now on. */
+/** What is locked from now on: what the goal names, as whole folders, all that was added, and what the commands run. */
 function checkFiles(r: Run, c: Checks): string[] {
   const list = changes(r);
   const prot = protectedOnes(pathsOf(list));
@@ -115,7 +119,7 @@ function checkFiles(r: Run, c: Checks): string[] {
   const lines = (inWorktree(r, ['diff', '--numstat', r.implBase, 'HEAD']) ?? '').split('\n').reduce((n, l) => n + (Number(l.split('\t')[0]) || 0), 0);
   c.diff = `${added.length} file(s), +${lines}`;
   if (lines > config.MAX_TEST_LINES) fix(c, 'measurement_too_large', `The measurement has ${lines} lines; the limit is ${config.MAX_TEST_LINES} (MAX_TEST_LINES). A person has to read it: make it smaller, for example generate its data.`);
-  return added;
+  return withoutCovered([...lockedBy(goalOf(r)), ...added]);
 }
 function checkReport(r: Run, c: Checks): void {
   const report = textOf(inContext(r, REPORT));
@@ -124,7 +128,7 @@ function checkReport(r: Run, c: Checks): void {
 }
 async function tryIt(r: Run, c: Checks): Promise<Point | null> {
   const goal = goalOf(r);
-  const point = await measureAt(r, headOf(r), `measurement-${r.round}`, 'HEAD');
+  const point = await measureAt(r, headOf(r), `measurement-${r.round}`, headOf(r));
   if ('what' in point) {
     fix(c, `measure_${point.what}`, `The runner tried the measurement, and it failed: ${point.report}`);
     return null;
@@ -147,7 +151,7 @@ function save(r: Run, point: Point): void {
   bug.sha = headOf(r);
   bug.at = utc();
   fs.mkdirSync(bugDir(r), { recursive: true });
-  r.goal.journal = { ...newJournal(goalOf(r)), baseline: point, now: point, target: targetFor(goalOf(r), point.median) };
+  r.goal.journal = { ...r.goal.journal!, baseline: point, now: point, target: targetFor(goalOf(r), point.median) };
   saveJournal(r);
   saveEnv(path.join(bugDir(r), 'state.env'), {
     INVESTIGATED_SHA: bug.sha, INVESTIGATED_AT: bug.at, INVESTIGATE_BASE: r.implBase, SAVED_BASE_SHA: r.baseSha,

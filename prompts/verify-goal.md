@@ -8,7 +8,7 @@ a human reviewer yet.
 - Done when: {{DONE_WHEN}}
 - The goal, binding: `{{GOAL_PATH}}`: what is wanted, its measurement, target and limits
 - Every attempt, with the effect that the runner measured: `{{JOURNAL_PATH}}`
-- What measures it, locked, approved ({{MEASUREMENT_STATUS}}): {{LOCKED_FILES}}
+- What measures it and what its commands run, locked, approved ({{MEASUREMENT_STATUS}}): {{LOCKED_FILES}}
 - The change to review: `git diff {{IMPL_BASE}}..HEAD` on branch `{{BRANCH}}`
 - The runner's own deterministic results, already checked:
   - `{{GATES_LINE}}`

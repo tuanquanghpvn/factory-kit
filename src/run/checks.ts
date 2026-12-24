@@ -1,7 +1,7 @@
 // The deterministic checks: size, gates, proof and contract of a change; investigate.ts has those of an
 // investigation. A problem that the agent can fix goes back to it; a fatal one goes to the human.
 import fs from 'node:fs';
-import { checkChanges, suppressionsAdded, type CheckChange } from '../lib/checks.ts';
+import { checkChanges, installScriptsChanged, suppressionsAdded, type CheckChange } from '../lib/checks.ts';
 import { config, globOf, isTestFile, protectedMatch } from '../lib/config.ts';
 import { log } from '../lib/io.ts';
 import { inKit } from '../lib/kit.ts';
@@ -143,9 +143,13 @@ function checkSize(r: Run, c: Checks, protectedPaths: string): void {
   }
 }
 function checkRules(r: Run, c: Checks, locked: readonly string[], tests: { added: string[]; bad: string[] }, badChecks: string): void {
+  const atInstall = r.task.goal ? installScriptsChanged(r.worktree, r.implBase, 'HEAD').filter((s) => !testChangeOf(r, s.path)) : [];
+  if (atInstall.length) {
+    fix(c, 'install_script', `New or changed scripts that run when dependencies are installed: ${atInstall.map((s) => `\`${s.script}\` in \`${s.path}\``).join(', ')}. Take them out: they run before the measurement, so they cannot be part of an attempt.`);
+  }
   const restore = `\`git checkout ${r.implBase} -- <file>\``;
   if (locked.length) fix(c, 'locked_test_changed', r.task.goal
-    ? `What measures the goal was changed: ${locked.join(' ')}. Restore it (${restore}, and remove files you added there): the number counts only as it was approved.`
+    ? `What measures the goal or checks it was changed: ${locked.join(' ')}. Restore it (${restore}, and remove files you added there): only the approved files count.`
     : `Locked regression tests were changed: ${locked.join(' ')}. Restore them (${restore}): they must pass unchanged.`);
   if (tests.bad.length) {
     fix(c, 'existing_test_changed', `Existing test files were modified, renamed or deleted: ${tests.bad.join(' ')}. ${r.testChanges.length

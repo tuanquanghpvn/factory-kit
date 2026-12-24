@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import { config } from '../lib/config.ts';
 import { utc } from '../lib/files.ts';
-import { attemptsTable, compare, endOf, endText, gain, noiseBetween, reaches, showChange, showNumber, targetFor, type Attempt, type Journal, type Point } from '../lib/goal.ts';
+import { attemptsTable, compare, endOf, endText, gain, noiseBetween, reaches, resultIn, showChange, showNumber, targetFor, type Attempt, type Ended, type Goal, type Journal, type Point } from '../lib/goal.ts';
 import { log } from '../lib/io.ts';
 import { installDeps, LABEL } from '../lib/kit.ts';
 import { issueAnswers } from '../lib/parked.ts';
@@ -13,12 +13,12 @@ import { inertLine, linesOf, plural, scrubSecrets } from '../lib/text.ts';
 import { agentTurn, checkBudget, prompt, statusOf, stopBuild } from './agent.ts';
 import type { Build } from './build.ts';
 import { checkBuild, fix, isFatal, passes, stopWhenFatal } from './checks.ts';
-import { handBack } from './handback.ts';
+import { handBack, startOver } from './handback.ts';
 import { contextFile } from './inputs.ts';
 import { giveJournal, goalOf, journalOf, saveJournal } from './journal.ts';
 import { measureAt, type Problem } from './measure.ts';
 import { resetWorktree } from './review.ts';
-import { headOf, inContext, inRun, inWorktree, lastLine, step, stopPoint, uncommitted, type Run } from './run.ts';
+import { headOf, inContext, inRun, inWorktree, lastLine, step, stopPoint, sha12, uncommitted, type HumanReview, type Run } from './run.ts';
 
 /** The commit that stands: that of the last attempt that was kept, or where the work began. */
 const standingAt = (r: Run): string => journalOf(r).kept || r.implBase;
@@ -34,14 +34,50 @@ export async function pursue(r: Run, b: Build): Promise<string> {
   try {
     discardInterrupted(r);
     await measureStanding(r, j);
-    for (j.ended = endOf(goal, j); !j.ended; j.ended = endOf(goal, j)) {
-      await attempt(r, b, j);
-      checkBudget(r);
+    let ended = endOf(goal, j);
+    while (!ended || (j.kept && !await confirmed(r, j, ended))) {
+      if (!endOf(goal, j)) {
+        await attempt(r, b, j);
+        checkBudget(r);
+      } else if (!j.kept) b.notes = '';
+      ended = endOf(goal, j);
     }
+    j.ended = endOf(goal, j);
   } finally { saveJournal(r); }
   log(`  ${endText(goal, j)}`);
   if (!j.kept) nothingGained(r, j);
   return 'done';
+}
+
+/** Measures the state before any attempt and what stands, one right after the other: the machine can have become
+ *  faster or slower since the first measurement. The numbers of the pull request come from this pair. False when the
+ *  work does not end after all: the target is not reached, or nothing is left of the gain. */
+async function confirmed(r: Run, j: Journal, ended: Ended): Promise<boolean> {
+  const goal = goalOf(r);
+  log(`  ${ended === 'target' ? 'the target seems reached' : 'it would end here'}: measuring the state before any attempt and what stands, one after the other`);
+  const [before, now] = await pair(r, standingAt(r));
+  for (const p of [before, now]) if ('what' in p) return notMeasurable(r, p);
+  const [from, to] = [before as Point, now as Point];
+  takePair(goal, j, from, to);
+  if (compare(goal, from, to) === 1) return ended !== 'target' || endOf(goal, j) === 'target';
+  log('  nothing is left of the gain');
+  for (const a of j.attempts) if (a.result === 'kept') Object.assign(a, { result: 'dropped', commit: null, why: `no gain when all was measured again at the end (${showChange(goal, from.median, to.median)})` });
+  Object.assign(j, { kept: '', now: from });
+  await takeBack(r, r.implBase, j.attempts.length, 'kept.patch');
+  return false;
+}
+async function pair(r: Run, sha: string): Promise<[Point | Problem, Point | Problem]> {
+  const name = `pair-${sha12(sha)}`;
+  const before = await measureAt(r, r.implBase, `${name}-before`);
+  return [before, 'what' in before ? before : await measureAt(r, sha, name)];
+}
+/** A factor such as 10x is one of the state before, as that is measured now. */
+function takePair(goal: Goal, j: Journal, before: Point, now: Point): void {
+  Object.assign(j, { baseline: before, now, target: targetFor(goal, before.median) ?? j.target });
+}
+function notMeasurable(r: Run, p: Problem): never {
+  return handBack(r, p.what === 'check' ? `What must not get worse failed where it has to pass: ${p.report}`
+    : `The goal cannot be measured: ${p.report}\n\nThis is about the measurement or this machine, not about an attempt.`, p.what === 'check' ? 'goal_check_fails' : 'goal_not_measurable');
 }
 
 /** The run before stopped for a reason that asks nothing of an agent, and nobody wrote anything since. */
@@ -72,7 +108,7 @@ async function measureStanding(r: Run, j: Journal): Promise<void> {
   await step(r, '7.1 measuring where it stands');
   const point = await measureAt(r, standingAt(r), 'standing');
   if ('what' in point) {
-    handBack(r, point.what === 'check' ? `What must not get worse fails already, before any attempt: ${point.report}\n\nThe goal cannot be worked on until it passes on \`${r.base}\`.`
+    handBack(r, point.what === 'check' ? `What must not get worse fails already, before any attempt: ${point.report}\n\nThe goal cannot be worked on until it passes. When that needs a change on \`${r.base}\`, release the issue after it: ${startOver(r)}. The work that is saved stays on the state it began with.`
       : `The goal cannot be measured: ${point.report}\n\nThis is about the measurement or this machine, not about an attempt.`, point.what === 'check' ? 'goal_check_fails' : 'goal_not_measurable');
   }
   j.now = point;
@@ -119,9 +155,9 @@ async function attempt(r: Run, b: Build, j: Journal): Promise<void> {
   const drop = (why: string): void => { a.why = why; };
   if (statusOf(line) === 'no_idea') drop('no idea left');
   else {
-    const why = await checked(r, b, base);
+    const { why, sha } = await checked(r, b, base);
     if (why) drop(why);
-    else await measured(r, j, a, base);
+    else await measured(r, j, a, base, sha);
   }
   if (a.result === 'kept') {
     b.notes = b.notes ? addNotes(b.notes, n, summary) : summary;
@@ -141,15 +177,23 @@ const said = (reply: string, prefix: string, max: number): string =>
   scrubSecrets(inertLine(lastLine(reply, prefix).slice(prefix.length).trim().replaceAll('`', "'"), max), { quiet: true });
 
 const DROPPED: Record<string, string> = {
-  dirty_tree: 'it left uncommitted changes', gates_red: 'the gates are not green', existing_test_changed: 'it changes existing tests', locked_test_changed: 'it changes what measures',
+  dirty_tree: 'it left uncommitted changes', gates_red: 'the gates are not green', existing_test_changed: 'it changes existing tests', locked_test_changed: 'it changes what measures or checks', install_script: 'it adds a script that runs at the install',
   check_config_changed: 'it changes what decides the checks', protected_path: 'it changes protected paths', diff_too_large: 'the whole change would be too large',
   test_diff_too_large: 'the tests would be too large', deleted_too_large: 'it deletes too much',
 };
-/** The checks of every change; one more turn for what the agent can correct. Why it is dropped, or ''. */
-async function checked(r: Run, b: Build, base: string): Promise<string> {
+/** The checks of every change; one more turn for what the agent can correct. SHA: the commit
+ *  that they judged. WHY: it is dropped, or ''. */
+async function checked(r: Run, b: Build, base: string): Promise<{ why: string; sha: string }> {
+  let sha = '';
+  const check = async (): Promise<void> => { sha = headOf(r); await checkBuild(r); };
+  return { why: await whyNot(r, b, base, check) || moved(r, sha), sha };
+}
+/** Something still works in the worktree: what was judged is not what stands there. */
+const moved = (r: Run, sha: string): string => (headOf(r) !== sha || uncommitted(r) ? 'it was still being changed while it was judged' : '');
+async function whyNot(r: Run, b: Build, base: string, check: () => Promise<void>): Promise<string> {
   const unchanged = (): boolean => !uncommitted(r) && gitOk(['diff', '--quiet', base, 'HEAD'], r.worktree);
   if (unchanged()) return 'it changed nothing';
-  await checkBuild(r);
+  await check();
   if (!passes(r.checks) && !isFatal(r.checks)) {
     log('  not accepted; one more turn for it');
     const n = r.goal.trying;
@@ -158,7 +202,7 @@ async function checked(r: Run, b: Build, base: string): Promise<string> {
     const line = lastLine(call.result, 'FACTORY_IMPLEMENT:');
     if (line.includes('status=blocked')) stopBuild(r, call, line);
     if (unchanged()) return 'it changed nothing in the end';
-    await checkBuild(r);
+    await check();
   }
   if (passes(r.checks)) return '';
   // A problem of the setup is not the attempt's: no other one would do better.
@@ -168,9 +212,9 @@ async function checked(r: Run, b: Build, base: string): Promise<string> {
 }
 
 /** Measures it, and keeps it when it is better beyond the noise. */
-async function measured(r: Run, j: Journal, a: Attempt, base: string): Promise<void> {
+async function measured(r: Run, j: Journal, a: Attempt, base: string, sha: string): Promise<void> {
   const goal = goalOf(r);
-  const point = await measureAt(r, headOf(r), `attempt-${a.number}`);
+  const point = await measureAt(r, sha, `attempt-${a.number}`);
   if ('what' in point) { a.why = notMeasured(point); return; }
   Object.assign(a, { to: point.median, spread: point.spread, samples: point.samples });
   if (compare(goal, j.now!, point) !== 1) {
@@ -182,26 +226,29 @@ async function measured(r: Run, j: Journal, a: Attempt, base: string): Promise<v
   if ('what' in again) { a.why = `what stood before could not be measured again: ${again.short}`; return; }
   a.from = again.median;
   if (compare(goal, again, point) !== 1) { a.why = 'not better beyond the noise when what stood before was measured again'; return; }
-  a.commit = squash(r, a, base);
+  a.why = moved(r, sha);
+  if (a.why) return;
+  a.commit = squash(r, a, base, sha);
   a.result = 'kept';
   j.now = { ...point, sha: a.commit };
 }
 const notMeasured = (p: Problem): string => ({ setup: 'it cannot be set up: ', check: 'something got worse: ', number: 'no number: ' })[p.what] + p.short.replaceAll('`', "'");
 
-/** One commit for the attempt, with its numbers. The agent's own commits go into it. */
-function squash(r: Run, a: Attempt, base: string): string {
+/** One commit for the attempt, with its numbers: the files of the commit that was measured. The agent's own commits go
+ *  into it. */
+function squash(r: Run, a: Attempt, base: string, measuredSha: string): string {
   const goal = goalOf(r);
   const message = `perf: ${a.what}\n\n${goal.metric}: ${showChange(goal, a.from, a.to!)}\nMeasured by the factory: attempt ${a.number} for #${r.issue}, ${plural(a.samples.length, 'sample')}, spread ${showNumber(a.spread!)}\n`;
-  const sha = gitMust(['commit-tree', 'HEAD^{tree}', '-p', base, '-m', message], r.worktree);
+  const sha = gitMust(['commit-tree', `${measuredSha}^{tree}`, '-p', base, '-m', message], r.worktree);
   resetWorktree(r, sha);
   return sha;
 }
 
 const DEPENDENCIES = /(?:^|[/._-])(?:lock|lockfile|package|go|cargo|gemfile|requirements|pyproject|setup|build)[._-]?[^/]*$/i;
 /** The worktree goes back to what stands; the change stays in the run's folder. */
-async function takeBack(r: Run, base: string, n: number): Promise<void> {
+async function takeBack(r: Run, base: string, n: number, name = `attempt-${n}.patch`): Promise<void> {
   const patch = changeSince(r, base);
-  if (patch.trim()) fs.writeFileSync(inRun(r, `attempt-${n}.patch`), patch);
+  if (patch.trim()) fs.writeFileSync(inRun(r, name), patch);
   const files = linesOf(inWorktree(r, ['diff', '--cached', '--name-only', base]) ?? '');
   resetWorktree(r, base);
   if (headOf(r) !== base) handBack(r, `Attempt ${n} could not be taken back: see \`git status\` in \`${r.worktree}\`.`, 'goal_not_restored');
@@ -231,26 +278,33 @@ export async function checkGoal(r: Run): Promise<void> {
     if (compare(goal, from, to) === -1) c.note += `\n\n**The number got worse with the last changes**, as the runner measured it: ${showChange(goal, from.median, to.median)}. Is what they fix worth it? Say so in "What to check".`;
   };
   const head = headOf(r);
-  if (r.human) {
-    if (head === r.human.head || head === r.goal.review?.after.sha) return;
-    const before = r.goal.review?.before ?? await measureAt(r, r.human.head, 'before-review');
-    if ('what' in before) { log('  the pull request could not be measured as it was before this review, so there is nothing to compare with'); return; }
-    const after = await measureAt(r, head, `round-${r.round}`);
-    if ('what' in after) { broken(after); return; }
-    r.goal.review = { before, after };
-    worse(before, after);
-    return;
-  }
+  if (r.human) return afterReview(r, r.human, head, broken, worse);
   const j = journalOf(r);
   if (head === j.now?.sha) return;
-  const point = await measureAt(r, head, `round-${r.round}`);
-  if ('what' in point) { broken(point); return; }
-  if (compare(goal, j.baseline!, point) !== 1) {
-    fix(c, 'goal_lost', `With the last changes nothing is left of what the attempts gained: ${goal.metric} ${showChange(goal, j.baseline!.median, point.median)}, against the state before any attempt. Correct them so that the gain stays.`);
+  const [before, point] = await pair(r, head);
+  if ('what' in before) return notMeasurable(r, before);
+  if ('what' in point) return broken(point);
+  if (compare(goal, before, point) !== 1) {
+    fix(c, 'goal_lost', `With the last changes nothing is left of what the attempts gained: ${goal.metric} ${showChange(goal, before.median, point.median)}, against the state before any attempt. Correct them so that the gain stays.`);
     return;
   }
   worse(j.now!, point);
-  j.now = point;
+  takePair(goal, j, before, point);
   saveJournal(r);
   giveJournal(r);
+}
+/** The state before any attempt, the pull request as it was and as it is now, one after the other. */
+async function afterReview(r: Run, human: HumanReview, head: string, broken: (p: Problem) => void, worse: (from: Point, to: Point) => void): Promise<void> {
+  if (head === (r.goal.review?.after.sha ?? human.head)) return;
+  const goal = goalOf(r);
+  const baseline = await measureAt(r, r.implBase, `round-${r.round}-baseline`);
+  const before = await measureAt(r, human.head, `round-${r.round}-before`);
+  const after = await measureAt(r, head, `round-${r.round}`);
+  if ('what' in after) return broken(after);
+  const known = resultIn(human.prBody);
+  const from = 'what' in baseline ? known?.baseline : baseline.median;
+  if ('what' in before) log('  the pull request could not be measured as it was before this review');
+  if (from === undefined) { log('  the state before any attempt could not be measured, and the pull request does not say it'); return; }
+  r.goal.review = { baseline: from, target: targetFor(goal, from) ?? known?.target ?? null, before: 'what' in before ? null : before, after };
+  if (!('what' in before)) worse(before, after);
 }

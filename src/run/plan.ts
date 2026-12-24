@@ -8,7 +8,7 @@ import { approvedBy, askedBy, rootCauseApproved } from '../lib/approval.ts';
 import { config, readEnv } from '../lib/config.ts';
 import { isFile, remove, writeJson } from '../lib/files.ts';
 import { commentOn, ghJson, isLabeled, issueEvents, lastLabeled, pages, repoName, repoVisibility, setLabel, type Comment, type PullRequest } from '../lib/github.ts';
-import type { Goal } from '../lib/goal.ts';
+import { lockedBy, type Goal } from '../lib/goal.ts';
 import { exit, log } from '../lib/io.ts';
 import { branchOf, folderOf } from '../lib/kinds.ts';
 import { branchExists, defaultBaseBranch, kit, LABEL, worktreeFor } from '../lib/kit.ts';
@@ -200,7 +200,7 @@ export function addInvestigationAnswers(r: Run): void {
 function planGoal(r: Run, goal: Goal): void {
   if (isFile(path.join(bugDir(r), 'state.env'))) { planApproved(r, 'goal'); return; }
   r.phase = goal.toWrite ? 'measure' : 'goal';
-  if (!goal.toWrite) r.bug.locked = [...goal.files];
+  if (!goal.toWrite) r.bug.locked = lockedBy(goal);
   if (isFile(path.join(parkedDir(r), 'state.env'))) loadParked(r);
 }
 
