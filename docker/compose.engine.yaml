@@ -1,0 +1,40 @@
+# The factory in a container, and each run in one of its own (RUN_IN=container): docs/linux-docker.md
+#   docker compose -f docker/compose.yaml -f docker/compose.engine.yaml up -d --build
+# The runs' containers belong to a second engine that works only for them. The factory never gets the socket
+# of your machine's engine: who has that is root on your machine.
+services:
+  factory:
+    image: ${FACTORY_ENGINE_IMAGE:-factory-kit-engine}
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.engine
+      args:
+        BASE: ${FACTORY_IMAGE:-factory-kit}
+    environment:
+      DOCKER_HOST: unix:///run/engine/docker.sock
+    depends_on:
+      engine:
+        condition: service_healthy
+    volumes:
+      - engine-socket:/run/engine
+  engine:
+    image: docker:29-dind
+    # An engine needs this. It is why it is a container of its own, in which no agent works.
+    privileged: true
+    # A socket in a volume and no port: nobody reaches it over a network. 1000: the user of the factory.
+    command: ["dockerd", "--host=unix:///run/engine/docker.sock", "--group=1000"]
+    environment:
+      DOCKER_HOST: unix:///run/engine/docker.sock
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "docker", "version"]
+      interval: 5s
+      timeout: 10s
+      retries: 24
+    volumes:
+      - engine-socket:/run/engine
+      - engine:/var/lib/docker
+      - worktrees:/data/worktrees    # at the same path as in the factory, which names it
+volumes:
+  engine-socket:
+  engine:
