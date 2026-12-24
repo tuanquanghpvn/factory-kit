@@ -5,9 +5,10 @@
 FROM node:22-trixie-slim@sha256:45721e27b64d8e502e2f73c1662ecc4ec1e21da6c750402cbff7b508b4e42298
 
 # tini is the first process: it passes a stop on and buries what agents leave behind.
-# procps: ps, which the factory asks who still runs.
+# procps: ps, which the factory asks who still runs. lsof: whether another program has the port of the app
+# that the tester uses.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates curl git jq procps tini \
+ && apt-get install -y --no-install-recommends ca-certificates curl git jq lsof procps tini \
  && rm -rf /var/lib/apt/lists/*
 
 # To raise it: a version of https://github.com/cli/cli/releases, with the two sums for

@@ -117,7 +117,7 @@ runs, history) and `claude` (Claude Code's sessions and settings). `docker compo
 - **What is pinned:** the base image (Node), `gh` and Claude Code. The top of `docker/Dockerfile` says how
   to raise them, or build with another one:
   `docker compose build --build-arg CLAUDE_CODE_VERSION=X.Y.Z`. Not pinned, so as new as the day you
-  build: the Debian packages (git, curl, jq, procps, tini) and the superpowers plugin.
+  build: the Debian packages (git, curl, jq, lsof, procps, tini) and the superpowers plugin.
 - **One container for these volumes.** A second one refuses to start, whatever it should run. Use `exec`
   for another shell.
 - **Limits:** agents can read the two tokens, as they need them to work, so give them no more than the
