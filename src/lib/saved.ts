@@ -5,7 +5,7 @@ import path from 'node:path';
 import { allowed, writesForFactory } from './accounts.ts';
 import { config, readEnv } from './config.ts';
 import { isDir, isFile, now, remove, tempDir, withLock } from './files.ts';
-import { commentOn, ghJson, issueNumbers, prsOfBranch, viewIssue } from './github.ts';
+import { commentOn, issueNumbers, prsOfBranch, viewIssue } from './github.ts';
 import { block, handoffField } from './issues.ts';
 import { log } from './io.ts';
 import { kindOfBranch } from './kinds.ts';
@@ -14,7 +14,7 @@ import { dropParked, notLocked, resumableReady, saveEnv, savedStateOf, worktreeP
 import { git, gitOk } from './proc.ts';
 import { lastMark, marksOf, releasedSince, savedMarker } from './saved-marks.ts';
 import { ignoredHere, kindOf, nameFiles, pack, putFiles, putHere, STATE_FORM, unpack, type Refused, type SavedWork } from './saved-pack.ts';
-import { claimedBy, clearRecord, commitTree, deleteOurs, deleteRef, dropSaved, fetchCommit, freeClaim, holds, isAncestor, isOurs, keptHere, moveRef, recorded, recordOf, savedRef, savedTips, saveRecord, sharing, type SavedRecord } from './saved-ref.ts';
+import { claimedBy, clearRecord, commitTree, deleteOurs, deleteRef, dropSaved, fetchCommit, freeClaim, holds, hostedRepo, isAncestor, isOurs, keptHere, moveRef, pushProblem, recorded, recordOf, savedRef, savedTips, saveRecord, sharing, type SavedRecord } from './saved-ref.ts';
 import { sha256 } from './text.ts';
 
 const prefixes = (): string[] => [config.FEATURE_BRANCH_PREFIX, config.BUG_BRANCH_PREFIX];
@@ -41,10 +41,13 @@ export function share(n: number, branch: string, worktree: string, runId: string
 type Shared = { commit: string; left: string[] };
 function tryShare(n: number, branch: string, worktree: string, runId: string): Shared | Refused {
   if (kindOfBranch(branch) === 'goal') return { category: 'goal', why: 'an attempt at a goal is judged by numbers measured here, and those of another machine do not compare with them' };
-  const visibility = ghJson<{ visibility?: string }>(['repo', 'view', '--json', 'visibility'])?.visibility ?? 'UNKNOWN';
+  const repo = hostedRepo();
+  const visibility = repo?.visibility ?? 'UNKNOWN';
   if (!['PRIVATE', 'INTERNAL'].includes(visibility) && !config.ALLOW_SAVED_WORK_ON_PUBLIC_REPO) {
     return { category: 'public', why: visibility === 'PUBLIC' ? 'the repository is public, and `ALLOW_SAVED_WORK_ON_PUBLIC_REPO` is not set' : 'GitHub did not say whether the repository is private' };
   }
+  const elsewhere = pushProblem(repo);
+  if (elsewhere) return { category: 'other_origin', why: elsewhere };
   const made = pack(n, branch, worktree);
   if ('why' in made) return made;
   const left = ignoredHere(worktree);
@@ -186,13 +189,14 @@ function named(n: number, tip: string): { is: 'named'; commit: string } | { is: 
 export function sharedWork(issues: readonly number[]): Map<number, string> {
   const found = new Map<number, string>();
   const tips = sharing() && issues.length ? savedTips(false) : null;
+  let mayClaim: boolean | undefined;
   for (const n of tips?.size ? issues : []) {
     const branch = prefixes().map((p) => p + n).find((b) => tips!.has(b));
     const tip = branch && tips!.get(branch);
     if (!branch || !tip || recordOf(n) || savedStateOf(n) || isFile(bugState(n))) continue;
     const { is } = named(n, tip);
     if (is === 'not') found.set(n, 'unnamed');
-    else if (is === 'named' && fetchCommit(tip) && !claimedBy(tip)) found.set(n, kindOf(tip));
+    else if (is === 'named' && (mayClaim ??= !pushProblem()) && fetchCommit(tip) && !claimedBy(tip)) found.set(n, kindOf(tip));
   }
   return found;
 }
@@ -245,6 +249,8 @@ export function bringSaved(n: number, look = false): Brought {
   if (source.is === 'kept') return { not: 'free', why: `its work went on after it was shared, and is only on the machine that handed it back. To start over: ${fcmd('release')} ${n}` };
   if (source.is === 'unknown') return { not: 'readable', why: 'GitHub could not be asked who put its saved work on origin' };
   if (source.is === 'not') return invalid(source.why);
+  const elsewhere = pushProblem();
+  if (elsewhere) return { not: 'free', why: `its saved work on origin cannot be claimed from here: ${elsewhere}` };
   if (!fetchCommit(tip)) return { not: 'readable', why: 'its saved work could not be fetched from origin' };
   const by = claimedBy(tip);
   if (by) return { not: 'free', why: `run ${by} on another machine has claimed its saved work. If that machine is gone: ${fcmd('release')} ${n} --claim` };
@@ -339,5 +345,7 @@ export function releaseClaim(n: number): string {
   if (source.is !== 'named') return `its saved work on origin counts for nothing: ${source.is === 'not' ? source.why : 'it was finished or released'}`;
   if (!fetchCommit(at.tip)) return 'its saved work could not be fetched from origin';
   if (!claimedBy(at.tip)) return `the saved work of #${n} is not claimed: any machine can continue it`;
+  const elsewhere = pushProblem();
+  if (elsewhere) return `nothing is pushed: ${elsewhere}`;
   return freeClaim(n, at.branch, at.tip) ? '' : 'the claim could not be freed: it moved, or origin cannot be reached';
 }

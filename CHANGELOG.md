@@ -13,7 +13,7 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
   `refs/factory/saved/<branch>` on origin, uncommitted files included, and any machine with the setting
   continues them in a fresh session, one at a time ([running](docs/running.md#continuing-on-another-machine)).
   Work with a `.env` or what looks like a key stays on its machine, and so does everything on a public
-  repository unless `ALLOW_SAVED_WORK_ON_PUBLIC_REPO=true`. What comes from origin is used only when the
+  repository unless `ALLOW_SAVED_WORK_ON_PUBLIC_REPO=true`, or when `origin` pushes to another address than the one GitHub reports. What comes from origin is used only when the
   last comment of the factory names it, and files that only one machine's git ignores are named and kept there. Goals stay on their machine, whose numbers they compare ([security](docs/security.md#saved-work-on-origin)).
 - `factory release N --claim` frees saved work that a machine which is gone has claimed.
 - **Pictures only where they help** ([pictures](docs/configuration.md#pictures)). A pull request that alters a flow or a structure shows it before

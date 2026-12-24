@@ -4,7 +4,7 @@ import { exit, log } from '../lib/io.ts';
 import { bringSaved, share } from '../lib/saved.ts';
 import { savedMarker } from '../lib/saved-marks.ts';
 import { nameFiles } from '../lib/saved-pack.ts';
-import { claimSaved, dropSaved, keptHere, recordOf, savedRef, sharing } from '../lib/saved-ref.ts';
+import { claimSaved, dropSaved, keptHere, pushProblem, recordOf, savedRef, sharing } from '../lib/saved-ref.ts';
 import { refuseResume, startOver } from './handback.ts';
 import { endWith, record, type Run } from './run.ts';
 
@@ -26,6 +26,9 @@ export function bringWork(r: Run): void {
 /** Of several machines one gets it. */
 export function claimWork(r: Run): void {
   if (r.phase === 'review') return;
+  const rec = recordOf(r.issue);
+  const elsewhere = rec && !rec.done ? pushProblem() : '';
+  if (elsewhere) refuseResume(r, `Its saved work cannot be claimed on origin, so nothing was started: ${elsewhere}. Correct the address, then put the label back.`, 'other_origin');
   const got = claimSaved(r.issue, r.id);
   if (got === 'moved') {
     log(`lost the claim race for the saved work of #${r.issue}`);

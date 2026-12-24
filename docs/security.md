@@ -135,7 +135,11 @@ pushed at all:
   machine, and those of another one do not compare;
 - a change of a protected path, a link that leaves the repository, a git repository inside it;
 - anything on a public repository, or when GitHub does not say that it is private, unless
-  `ALLOW_SAVED_WORK_ON_PUBLIC_REPO=true`.
+  `ALLOW_SAVED_WORK_ON_PUBLIC_REPO=true`;
+- anything when `origin` pushes anywhere but to the repository that GitHub reports, on that host. An SSH host alias
+  (`git@github-work:me/demo.git`) counts as another host, since it can lead anywhere: use the real address, or, when everyone may
+  read the work anyway, `ALLOW_SAVED_WORK_ON_PUBLIC_REPO=true`, which lets any SSH host with the same owner and name pass. Such
+  a machine does not claim shared work either.
 
 **What another machine checks** before it uses any of it, as input it does not trust:
 

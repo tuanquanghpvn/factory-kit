@@ -5,9 +5,9 @@ import path from 'node:path';
 import { config } from '../lib/config.ts';
 import { ghJson } from '../lib/github.ts';
 import { log } from '../lib/io.ts';
-import { kit, placeOfUrl } from '../lib/kit.ts';
+import { kit, placeOfUrl, pushUrls } from '../lib/kit.ts';
 import { pictureKind, picturesTable, type Shown } from '../lib/pictures.ts';
-import { git, run } from '../lib/proc.ts';
+import { run } from '../lib/proc.ts';
 import type { Trial } from '../lib/tester.ts';
 import { inRun, record, type Run } from './run.ts';
 
@@ -21,7 +21,7 @@ function privateRepo(): { url: string } | { problem: string } {
   if (!found?.nameWithOwner || !found.url) return { problem: 'GitHub could not be asked whether the repository is private' };
   // Also "internal" is more people than were asked.
   if (found.visibility !== 'PRIVATE') return { problem: `the repository is ${(found.visibility || 'of unknown visibility').toLowerCase()}, not private` };
-  const to = (git(['remote', 'get-url', '--push', '--all', 'origin'], kit.repo) ?? '').split('\n');
+  const to = pushUrls();
   // The host too: the same name on another one is somebody else's.
   const place = placeOfUrl(found.url);
   if (!place || to.length !== 1 || placeOfUrl(to[0]!) !== place) return { problem: `origin does not push to ${place || found.nameWithOwner} alone` };

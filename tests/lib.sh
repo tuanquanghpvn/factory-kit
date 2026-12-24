@@ -47,7 +47,7 @@ setup() {
   # The remote's path ends in owner/repo, like a GitHub URL: the factory names the
   # repository's data after it (me__demo, or FAKE_GH_REPO).
   ORIGIN="$W/remote/${FAKE_GH_REPO:-me/demo}.git"; mkdir -p "$(dirname "$ORIGIN")"
-  git init -q --bare "$ORIGIN"; export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=push.negotiate GIT_CONFIG_VALUE_0=false
+  export ORIGIN; git init -q --bare "$ORIGIN"; export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=push.negotiate GIT_CONFIG_VALUE_0=false
   git init -q -b main "$W/repo"; cd "$W/repo" || exit 1
   git config user.email t@t; git config user.name t; git config push.negotiate false
   mkdir -p src test docs/superpowers/specs docs/superpowers/plans
@@ -164,6 +164,14 @@ merge_pr() {
   git -C "$c" push -q origin "$base"
   jq --argjson n "$n" --arg t "$(date -u +%Y-%m-%dT%H:%M:%SZ)" 'map(if .number == $n then .state = "MERGED" | .mergedAt = $t else . end)' \
     "$FAKE_GH_DIR/prs.json" > "$W/p" && mv "$W/p" "$FAKE_GH_DIR/prs.json"
+}
+# on_github : origin is git@github.com:me/demo.git, through an ssh that takes github.com to the remote of this world,
+# as its alias github-work does, and any other
+# host to $W/elsewhere.
+on_github() {
+  git init -q --bare "$W/elsewhere/me/demo.git"
+  printf '#!/bin/sh\ncase "$1" in *@github.com|*@github-work) cd "%s/remote" ;; *) cd "%s/elsewhere" ;; esac && eval "git ${2#git-}"\n' "$W" "$W" > "$W/ssh"; chmod +x "$W/ssh"
+  git config core.sshCommand "$W/ssh"; git config ssh.variant simple; git remote set-url origin git@github.com:me/demo.git
 }
 # The steward (tests/suites/steward*.sh).
 head_of() { git ls-remote origin "refs/heads/$1" | cut -f1; }

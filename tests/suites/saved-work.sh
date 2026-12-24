@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# weight: 390
+# weight: 430
 # shellcheck disable=SC2034,SC2154
 # shellcheck source=../lib.sh
 . "$(dirname "$0")/../lib.sh"
@@ -18,7 +18,7 @@ two() { # [SETTING...] : both machines share saved work
   git config user.email t@t; git config user.name t; git config push.negotiate false
   "${B}factory-init" > "$W/install-b.log" 2>&1
   for m in A B; do
-    at $m; git config core.excludesFile /dev/null   # the machine's own may ignore .env
+    at $m; on_github; git config core.excludesFile /dev/null   # the machine's own may ignore .env
     [ $m = A ] || printf 'TEST_FILES_CMD="node --test"\nUSE_CAFFEINATE=false\nNOTIFY=false\nBASELINE_GATES=none\n' >> "$ST/config.conf"
     printf '%s\n' SAVED_WORK=remote "$@" >> "$ST/config.conf"
   done
@@ -165,6 +165,23 @@ check "unless it is allowed" '[ -n "$(tip feat-1)" ]'
 two; printf '#!/bin/sh\nwhile read -r _ _ ref; do case "$ref" in refs/factory/*) exit 1 ;; esac; done\n' > "$ORIGIN/hooks/pre-receive"; chmod +x "$ORIGIN/hooks/pre-receive"; run ask-dirty
 check "an origin that refuses it: handed back all the same" 'kept push_failed "it could not be pushed" && [ ! -e "$ST/saved/1.json" ]'
 
+echo "== only to the repository that GitHub means"
+nowhere() { kept other_origin ".origin. does not push to .github.com/me/demo. alone" && [ -z "$(git ls-remote "$W/elsewhere/me/demo.git" "refs/factory/*")" ] && [ -z "$(git ls-remote "$ORIGIN" "refs/factory/*")" ]; }
+two; git remote set-url --push origin git@evil.test:me/demo.git; run ask-dirty
+check "the same name on another host" 'nowhere && git --git-dir="$W/elsewhere/me/demo.git" rev-parse -q --verify refs/heads/factory/feat-1 >/dev/null'
+two; git remote set-url --add --push origin git@github.com:me/demo.git; git remote set-url --add --push origin git@evil.test:me/demo.git; run ask-dirty
+check "both at once" nowhere
+two; git remote set-url origin "$ORIGIN"; run ask-dirty
+check "a folder" nowhere
+two; git remote set-url origin git@github-work:me/demo.git; run ask-dirty
+check "an alias of the SSH configuration, which could be any host" nowhere
+two ALLOW_SAVED_WORK_ON_PUBLIC_REPO=true; git remote set-url origin git@github-work:me/demo.git; run ask-dirty
+check "...unless everyone may read it anyway" '[ -n "$(tip feat-1)" ] && [ "$(where)" = "origin " ]'
+two; run ask-dirty; S1="$(tip feat-1)"; say_on 1 "Up."; ready_again 1; at B; git remote set-url origin git@github-work:me/demo.git; run good 1
+check "nor does a machine with an alias claim shared work" '[ "$RC" -eq 4 ] && grep -q "cannot be claimed from here" <<<"$OUT" && [ "$(tip feat-1)" = "$S1" ] && [ "$(runnable)" = "" ] && [ ! -e "$ST/parked/1" ]'
+at A; git remote set-url origin git@github-work:me/demo.git; run good 1
+check "also not its own, when the address changed since" '[ "$RC" -eq 6 ] && [ "$(why)" = "refused other_origin" ] && [ "$(labels_of 1)" = factory:needs-info ] && [ "$(tip feat-1)" = "$S1" ] && [ -e "$ST/parked/1/state.env" ]'
+
 echo "== what comes from origin is not trusted"
 # forge EDIT : work on origin that somebody who can push made from the real one.
 forge() {
@@ -282,7 +299,7 @@ setup; run ask; GIT_TRACE="$W/trace" factory-release 1 --yes > "$W/rel.log" 2>&1
 check "release does not ask origin for saved work, and says nothing of it" '[ "$RC" -eq 0 ] && [ -s "$W/trace" ] && ! grep -q "refs/factory" "$W/trace" && ! comments_of 1 | grep -q "factory-saved"'
 
 echo "== with the steward"
-sw SAVED_WORK=remote; on_main theirs; steward; run conflict-ask
+sw SAVED_WORK=remote; on_github; on_main theirs; steward; run conflict-ask
 check "its round shares nothing: the pull request has the work" '[ "$RC" -eq 6 ] && [ "$(labels_of 1)" = factory:needs-info ] && [ -z "$(git ls-remote origin "refs/factory/*")" ] && [ ! -e "$ST/parked/1" ] && ! comments_of 1 | grep -q "factory-saved"'
 two STEWARD=true; run ask-dirty; S1="$(tip feat-1)"; say_on 1 "Round half up."; ready_again 1
 at B; run good; next_second; rm -f "$FAKE_CLAUDE_DIR"/*.count; H1="$(head_of factory/feat-1)"; on_main theirs; BASE="$M"; steward; run good

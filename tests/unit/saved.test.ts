@@ -5,7 +5,7 @@ import path from 'node:path';
 import { beforeEach, test } from 'node:test';
 import { config } from '../../src/lib/config.ts';
 import { BUG_FORM, filesProblem, isSecretFile, putFiles, secretIn, snapshot, STATE_FORM, stateProblem } from '../../src/lib/saved-pack.ts';
-import { claimedBy, claimSaved, commitTree, dropSaved, isOurs, moveRef, recordOf, savedRef, savedTips, treeOf } from '../../src/lib/saved-ref.ts';
+import { claimedBy, claimSaved, commitTree, dropSaved, isOurs, moveRef, pushProblem, recordOf, savedRef, savedTips, treeOf } from '../../src/lib/saved-ref.ts';
 import { looksSecret } from '../../src/lib/text.ts';
 import { INVESTIGATED_KEYS, PARKED_KEYS } from '../../src/run/run.ts';
 
@@ -180,4 +180,32 @@ test('origin that cannot be reached: the record says what is not known, and a de
   dropSaved(1);
   assert.equal(tipOf(), '');
   assert.equal(recordOf(1), null);
+});
+
+test('only an origin that pushes to the repository GitHub names, and to nothing else', () => {
+  const problem = (...urls: string[]): string => {
+    git(repo, 'config', '--unset-all', 'remote.origin.url');
+    for (const u of urls) git(repo, 'config', '--add', 'remote.origin.url', u);
+    return pushProblem({ url: 'https://github.com/me/demo' });
+  };
+  const [ssh, https] = ['git@github.com:me/demo.git', 'https://github.com/me/demo.git'];
+  try {
+    const same = [ssh, https, 'https://github.com/me/demo', 'https://x-access-token:t@github.com/Me/demo.git', 'ssh://git@github.com/me/demo.git'];
+    for (const url of same) assert.equal(problem(url), '', url);
+    const alias = 'git@github-work:me/demo.git';
+    const others = ['https://evil.test/me/demo.git', 'git@github.com:other/demo.git', 'git@github-work:other/demo.git', 'https://github.com.evil.test/me/demo', origin, 'http://github.com/me/demo'];
+    for (const url of [alias, ...others]) assert.match(problem(url), /does not push to `github\.com\/me\/demo` alone/, url);
+    assert.notEqual(problem(ssh, https), '');
+    assert.notEqual(pushProblem({}), '');
+    config.ALLOW_SAVED_WORK_ON_PUBLIC_REPO = true;
+    assert.equal(problem(alias), '');
+    for (const url of others) assert.notEqual(problem(url), '', url);
+    // What git would really use counts, not what the setting says.
+    git(repo, 'config', 'url.https://evil.test/.pushInsteadOf', 'https://github.com/');
+    assert.notEqual(problem(https), '');
+  } finally {
+    config.ALLOW_SAVED_WORK_ON_PUBLIC_REPO = false;
+    git(repo, 'config', '--remove-section', 'url.https://evil.test/');
+    problem(origin);
+  }
 });

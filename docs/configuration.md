@@ -51,7 +51,7 @@ for machine settings such as `WORKTREE_ROOT`, in `~/.factory-hub/config.conf`.
 | `STACKING` | `true` | A task whose dependency has an open PR builds on top of it ([stacked PRs](running.md#dependent-tasks-and-stacked-pull-requests)); `false`: it waits for the merge |
 | `SPEC_IN_PR` / `REMOTE_CLAIM` | `true` / `true` | See [what reaches GitHub](#what-reaches-github) |
 | `SAVED_WORK` | `local` | `remote`: handed-back and paused work, uncommitted files included, also goes to a ref of the factory's own on origin, and any machine with this setting can [continue it](running.md#continuing-on-another-machine). Only in the hub |
-| `ALLOW_SAVED_WORK_ON_PUBLIC_REPO` | `false` | Allow that on a public repository, where everyone can read it |
+| `ALLOW_SAVED_WORK_ON_PUBLIC_REPO` | `false` | Allow that on a public repository, where everyone can read it, and through an [SSH host alias](security.md#saved-work-on-origin) |
 | `ALLOW_TOOLS_ON_PUBLIC_REPO` | `false` | Allow read-only production tools on a public repository |
 | `FEATURE_BRANCH_PREFIX` / `BUG_BRANCH_PREFIX` / `GOAL_BRANCH_PREFIX` | `factory/feat-` / `factory/fix-` / `factory/goal-` | Branch names |
 | `IMPLEMENT_MODEL` / `VERIFY_MODEL` | empty | For example, the strongest model for the verifier |

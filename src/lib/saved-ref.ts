@@ -9,7 +9,7 @@ import { config } from './config.ts';
 import { names, readJson, remove, writeJson } from './files.ts';
 import { ghJson } from './github.ts';
 import { log } from './io.ts';
-import { inData, kit } from './kit.ts';
+import { inData, kit, placeOfUrl, pushUrls } from './kit.ts';
 import { git, gitOk, run, type RunOptions } from './proc.ts';
 
 const PREFIX = 'refs/factory/saved/';
@@ -98,6 +98,21 @@ const CLAIMED = 'factory: claimed by run ';
 export function claimedBy(tip: string): string {
   const subject = git(['log', '-1', '--format=%s', tip], kit.repo) ?? '';
   return subject.startsWith(CLAIMED) ? subject.slice(CLAIMED.length).replace(/[^\w-]/g, '').slice(0, 40) || 'unknown' : '';
+}
+
+export interface HostedRepo { visibility?: string; url?: string }
+export const hostedRepo = (): HostedRepo | null => ghJson(['repo', 'view', '--json', 'visibility,url']);
+/** Why nothing of saved work may be pushed: origin could be another repository than the one that GitHub was asked
+ *  about. '' when it is that one. Asked before each push, since the address can change. With
+ *  ALLOW_SAVED_WORK_ON_PUBLIC_REPO an SSH host of another name will do, when it has the same owner and name. */
+export function pushProblem(repo = hostedRepo()): string {
+  const place = placeOfUrl(repo?.url ?? '');
+  if (!place) return 'GitHub did not say which repository this is';
+  const [to = '', ...more] = pushUrls();
+  const goes = placeOfUrl(to);
+  const name = (p: string): string => p.slice(p.indexOf('/'));
+  if (!more.length && (goes === place || (config.ALLOW_SAVED_WORK_ON_PUBLIC_REPO && goes && !/^https:/i.test(to) && name(goes) === name(place)))) return '';
+  return `\`origin\` does not push to \`${place}\` alone (a host alias of the SSH configuration counts as another host)`;
 }
 
 // ---- changing it -----------------------------------------------------------------------
