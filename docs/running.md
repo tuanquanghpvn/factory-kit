@@ -355,7 +355,8 @@ In Claude Code: `/factory:routines`. The loop runs those that are on:
 3. **The runner decides what becomes an issue.** It drops what an open issue already says and what you
    rejected before, and checks the limits. A routine has at most `max_open_issues` proposals open, and all
    together create at most `ROUTINES_MAX_WEEKLY` (5) in seven days. The rest is in
-   `factory routines digest`.
+   `factory routines digest`, and so is what GitHub did not take: the look then counts as failed, and the
+   next one covers the same time again.
 
 **Your answer to a proposal** (`factory:proposed`, listed by `/factory:status`):
 
@@ -363,7 +364,7 @@ In Claude Code: `/factory:routines`. The loop runs those that are on:
 |---|---|---|
 | A bug | Put `factory:ready-to-implement` on | It runs as any bug, up to the root cause that you approve |
 | A feature or a goal | `/factory:new N` | It has no approved spec yet: you plan it, and that makes the issue that is built |
-| Any | Close it, to reject it | It is not proposed again. Take the label off as well, and it is forgotten |
+| Any | Close it, to reject it | It is not proposed again, unless it is a bug whose pull request by the factory was merged. Take the label off as well, and it is forgotten |
 
 - **It waits for everything else.** A routine runs only when no issue, review or answer waits, in any
   repository of this machine. Pause, `MAX_REVIEW`, `WATCH_MAX_ACTIVE` and `MAX_COST_PER_DAY` hold for it,
@@ -378,7 +379,11 @@ In Claude Code: `/factory:routines`. The loop runs those that are on:
   `vulnerable-dependencies`, `production-errors` and every routine with `security` or `tools`: what they read
   is written by others.
 - **A security finding** becomes an issue only in a private repository. Otherwise it is in
-  `factory routines digest` on this machine, and the notification says only that there is one.
+  `factory routines digest` on this machine, and the notification says only that there is one. Once kept
+  there, it never becomes an issue that others can read, also after `digest --clear`.
+- **One machine per repository.** Turn the routines of a repository on where its loop runs, on one machine only.
+  What is on, the digest and the times are known only there, and two machines that look at the same time can
+  propose the same thing twice.
 - **A suggestion, once.** When something appears that a routine needs, such as the first workflow of
   GitHub Actions, the loop says so one time.
 

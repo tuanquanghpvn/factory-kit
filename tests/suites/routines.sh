@@ -62,6 +62,8 @@ check "the same finding again: known" '[ "$(fates)" = duplicate ] && [ "$(issues
 echo "== the guard keeps a routine from writing"
 guard() { jq -n --arg c "$1" '{tool_name: "Bash", tool_input: {command: $c}}' | FACTORY_RUN=1 FACTORY_ROLE=routine FACTORY_WORKTREE="$PWD" FACTORY_BASE_SHA=x bash "$KIT_SRC/hooks/guard.sh" 2>/dev/null; }
 check "reading passes; commit, gh, and git options that write or read elsewhere do not" 'guard "git log -3 -- src" && ! guard "git commit -m x" && ! guard "gh issue list" && ! guard "git log --output=x" && ! guard "git diff --no-index /etc/hosts x"'
+check "nor do those options cut short, quoted, or a pager that is a program" '! guard "git blame --cont=/etc/hosts README.md" && ! guard "git log --outp=x" && ! guard "git diff --no-i /etc/hosts x" && ! guard "git log --ext" && ! guard "git blame \"--contents=/etc/hosts\" x" && ! guard "git blame --con\\tents=/etc/hosts x" && ! guard "git grep --open=sh x" && ! guard "git grep -Osh x"'
+check "options that look like them pass" 'guard "git log --oneline --no-merges --color=never --text --cached -- src" && guard "git show --no-patch HEAD"'
 check "nor an edit" '! jq -n "{tool_name: \"Write\", tool_input: {file_path: \"x\"}}" | FACTORY_RUN=1 FACTORY_ROLE=routine bash "$KIT_SRC/hooks/guard.sh" 2>/dev/null'
 
 echo "== approving"
@@ -96,12 +98,21 @@ FACTORY_ROUTINES_NOW=$(( $(date +%s) + 8 * 86400 )); export FACTORY_ROUTINES_NOW
 check "a week later there is room, and the digest no longer has it" '[ "$(fates)" = created ] && [ "$(jq length "$ST/routines/digest.json")" = 0 ]'
 
 echo "== security findings"
-world; found "$(bug_of inject "Query takes any text" true)"; export FAKE_GH_VISIBILITY=PUBLIC; rt preview sums; rt run sums
+world; found "$(bug_of inject "Query takes any text" true)"; export FAKE_GH_VISIBILITY=PUBLIC; rt preview sums
+found "$(bug_of inject "Query takes any text")"; rt run sums
+check "what a preview called a security finding stays one" '[ "$(fates)" = private ] && [ "$(issues_of)" = 0 ]'
+rm "$ST/routines/digest.json"; found "$(bug_of inject "Query takes any text" true)"; rm -f "$ST/news.jsonl"; rt run sums
 check "no issue that others can read; the human reads it here" '[ "$(fates)" = private ] && [ "$(issues_of)" = 0 ] && "${B}factory-routines" digest | grep -q "Query takes any text"'
 check "the message that leaves this machine says nothing of it" 'grep -q "a security finding needs you" "$ST/news.jsonl" && ! grep -q "Query" "$ST/news.jsonl"'
 rt run sums; check "told once" '[ "$(grep -c "security finding" "$ST/news.jsonl")" = 1 ]'
-export FAKE_GH_VISIBILITY=PRIVATE; rt run sums; unset FAKE_GH_VISIBILITY
-check "in a private repository it is an issue" '[ "$(fates)" = created ] && [ "$(issues_of)" = 1 ]'
+found "$(bug_of inject "Another title")" "$(bug_of other "Query takes any text")"; rt run sums
+check "the same finding, now said to be none, by key or by title: it stays here" '[ "$(fates)" = private,private ] && [ "$(issues_of)" = 0 ] && "${B}factory-routines" digest | grep -q "Query takes any text"'
+"${B}factory-routines" digest --clear > /dev/null; rt run sums
+check "also after you cleared the digest" '[ "$(fates)" = private,private ] && [ "$(issues_of)" = 0 ]'
+found "$(bug_of text "Said as text" '"true"')"; rt run sums
+check "security as a text counts" '[ "$(fates)" = private ] && [ "$(issues_of)" = 0 ]'
+found "$(bug_of inject "Query takes any text" true)"; export FAKE_GH_VISIBILITY=PRIVATE; rt run sums; unset FAKE_GH_VISIBILITY
+check "in a private repository it is an issue, and the message still does not name it" '[ "$(fates)" = created ] && [ "$(issues_of)" = 1 ] && grep -q "1 proposal from sums.*a security finding" "$ST/news.jsonl" && ! grep -q "Query" "$ST/news.jsonl"'
 
 echo "== nothing to look at, and what goes wrong"
 world; rt preview sums; A="$(asked)"; : > "$EVIDENCE"; rt run sums
@@ -114,8 +125,29 @@ rt on sums; check "a preview that failed does not turn it on" '[ "$RC" -eq 1 ] &
 echo 'ROUTINE_TIMEOUT=1' >> "$ST/config.conf"; with 'echo x; sleep 20'; check "ROUTINE_TIMEOUT ends it" '[ "$RC" -eq 1 ] && grep -q "longer than ROUTINE_TIMEOUT" <<<"$OUT"'
 world; rt preview sums; A="$(asked)"; export FAKE_GH_NO_ISSUES=list; rt run sums
 check "GitHub cannot say what is known: nothing is proposed" '[ "$RC" -eq 1 ] && [ "$(issues_of)" = 0 ] && [ "$(asked)" = "$A" ]'
+covered() { jq .routines.sums.covered "$ST/routines/state.json"; }
 export FAKE_GH_NO_ISSUES=create; rt run sums; unset FAKE_GH_NO_ISSUES
-check "GitHub refuses the issue: told, and it can come again" '[ "$(fates)" = failed ] && { rt run sums; [ "$(fates)" = created ]; }'
+check "GitHub refuses the issue: it failed, is told and kept, and the next look covers the same time" '[ "$RC" -eq 1 ] && [ "$(outcome)" = failed ] && [ "$(fates)" = failed ] && grep -q "routine sums failed" "$ST/news.jsonl" && "${B}factory-routines" digest | grep -q "Returns 23" && [ "$(covered)" = 0 ]'
+rt run sums; check "and it comes again" '[ "$RC" -eq 0 ] && [ "$(fates)" = created ] && [ "$(jq length "$ST/routines/digest.json")" = 0 ] && [ "$(covered)" -gt 0 ]'
+
+echo "== what changes on GitHub while it looks"
+world; rt preview sums; export FAKE_DURING='echo x > "$FAKE_GH_DIR/b"; gh issue create --title "add() joins strings" --body-file "$FAKE_GH_DIR/b"'; rt run sums; unset FAKE_DURING
+check "someone wrote it down meanwhile: known" '[ "$(fates)" = duplicate ] && [ "$(issues_of)" = 0 ]'
+found "$(bug_of a A)" "$(bug_of b B)"; export FAKE_GH_ALSO=B; rt run sums; unset FAKE_GH_ALSO
+check "also between two of its issues" '[ "$(fates)" = created,duplicate ] && [ "$(issues_of)" = 1 ]'
+found "$(bug_of c C)"; export FAKE_DURING='touch "$FAKE_GH_DIR/down"'; rt run sums; unset FAKE_DURING; rm "$FAKE_GH_DIR/down"
+check "GitHub is away by then: kept in the digest, nothing created" '[ "$RC" -eq 1 ] && [ "$(outcome)" = failed ] && [ "$(issues_of)" = 1 ] && "${B}factory-routines" digest | grep -q "^## C$"'
+routine slow; sed -i.bak 's/^collect: .*/collect: echo x; sleep 3/' .factory/routines/slow.md; rm -f .factory/routines/*.bak; found; rt preview slow; rt run slow
+check "the next look covers what happened during this one" 'jq -e ".routines.slow | .covered > 0 and .covered <= .last.at - 3" "$ST/routines/state.json" >/dev/null'
+
+echo "== built, or only looked into"
+world; rt preview sums; rt run sums; N="$(jq -r 'map(.number) | max' "$FAKE_GH_DIR/issues.json")"; gh issue edit "$N" --add-label factory:fix-review; gh issue close "$N"; rt run sums
+check "closed at its root cause: rejected" '[ "$(fates)" = rejected ] && [ "$(issues_of)" = 1 ]'
+jq -n --arg h "factory/fix-$N" '[{number: 900, title: "x", headRefName: $h, state: "CLOSED"}]' > "$FAKE_GH_DIR/prs.json"; rt run sums
+check "nor does a pull request that was closed count" '[ "$(fates)" = rejected ]'
+jq '.[0].state = "MERGED"' "$FAKE_GH_DIR/prs.json" > "$W/prs" && mv "$W/prs" "$FAKE_GH_DIR/prs.json"; rt run sums
+check "merged: it can come back" '[ "$(fates)" = created ] && [ "$(issues_of)" = 2 ]'
+world; rt preview sums
 export FAKE_SCENARIO=no-json; rt run sums; check "a reply without a list" '[ "$RC" -eq 1 ] && grep -q "no valid list" <<<"$OUT"'
 export FAKE_SCENARIO=api-error; rt run sums; check "a call that failed" '[ "$RC" -eq 1 ] && grep -q "Authentication error" <<<"$OUT"'
 

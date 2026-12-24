@@ -264,7 +264,8 @@ alerts) and proposes work. Every one is off until you turn it on.
   merge there. So nothing runs one until you preview it: that shows the command and runs it, so read the file
   first when you do not know it. The loop then runs exactly that text, and stops when it changes. A script of the repository that it calls is not part of that text.
 - **Security findings stay with you.** Unless GitHub says that the repository is private, one is written only to
-  the digest on your machine, and the notification names nothing. Claude decides whether a finding is one,
+  the digest on your machine, and the notification names nothing. What was kept there once stays a security
+  finding, by its key and by its title, whatever a later session says of it. Claude decides whether a finding is one,
   except in a routine with `security: true`: read the previews of the others in a public repository.
 
 ## What leaves your machine

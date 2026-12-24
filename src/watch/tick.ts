@@ -12,7 +12,7 @@ import { decisionsWaiting, resumableReady } from '../lib/parked.ts';
 import { run, sleep, start } from '../lib/proc.ts';
 import { runnableReadyIssues } from '../lib/queue.ts';
 import { cleanUpWhenStopped } from '../lib/stop.ts';
-import { chomp, linesOf } from '../lib/text.ts';
+import { chomp, linesOf, oneLine } from '../lib/text.ts';
 import { workerPid } from '../batch/state.ts';
 import { dueRoutine, suggestRoutines } from '../routines/due.ts';
 import { activeRoutine } from '../routines/record.ts';
@@ -129,7 +129,10 @@ export async function checkRepo(): Promise<void> {
   if (config.WATCH) {
     startReviews(c);
     c.state = await startWork(c);
-    if (c.state === 'idle') lookAtRoutines(c);
+    if (c.state === 'idle') {
+      // Whatever a file of theirs holds, the rest of the loop goes on.
+      try { lookAtRoutines(c); } catch (e) { c.due = null; c.state = `idle; routines cannot be checked: ${oneLine(String(e)).slice(0, 200)}`; }
+    }
   }
   say(JSON.stringify(c));
 }

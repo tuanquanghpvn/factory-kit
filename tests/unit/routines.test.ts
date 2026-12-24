@@ -6,7 +6,7 @@ import { beforeEach, test } from 'node:test';
 import { inKit, kit } from '../../src/lib/kit.ts';
 import { config } from '../../src/lib/config.ts';
 import { autoRefusal } from '../../src/routines/auto.ts';
-import { digest, keepInDigest } from '../../src/routines/digest.ts';
+import { digest, dropFromDigest, keepInDigest, keptPrivate } from '../../src/routines/digest.ts';
 import { dueRoutine, suggestRoutines } from '../../src/routines/due.ts';
 import type { Earlier, Known } from '../../src/routines/earlier.ts';
 import { findRoutine, parseRoutine, templateNames, type Routine } from '../../src/routines/file.ts';
@@ -126,6 +126,17 @@ test('due: not before its first time, once for many missed ones, the one that wa
   updateState('b', { on: false });
   assert.equal(dueRoutine(), null);
 });
+test('due: a time that was taken while the clock was ahead does not hold it back', () => {
+  own('a', file());
+  setClock('2026-12-24T12:00');
+  on('a', '2027-06-01T12:00');
+  assert.equal(dueRoutine(), 'a');
+  on('a', '2026-12-20T12:00');
+  updateState('a', { slot: at('2027-06-01T06:00') });
+  assert.equal(dueRoutine(), 'a');
+  updateState('a', { slot: at('2026-12-24T06:00') });
+  assert.equal(dueRoutine(), null);
+});
 test('a changed text stops it, told once; the old text, or a new look, starts it again', () => {
   own('a', file());
   setClock('2026-12-24T12:00');
@@ -163,6 +174,7 @@ test('needs: what is there, and a word nobody knows', () => {
   write(path.join(repo, '.github/workflows/ci.yml'), 'on: push\n');
   write(path.join(data, 'history/runs.jsonl'), '{}\n'.repeat(10));
   write(path.join(data, 'tools.json'), '{"mcp":["mcp__a__b"]}');
+  assert.ok(missing('constructor') && missing('__proto__'));
   assert.ok(!missing('ci') && !missing('history') && !missing('tools') && missing('collect'));
   for (const f of [path.join(repo, '.github'), path.join(data, 'history'), path.join(data, 'tools.json')]) fs.rmSync(f, { recursive: true });
 });
@@ -200,9 +212,31 @@ test('a reply: its last json block; a proposal that lacks a part is not used', (
   assert.deepEqual(r.invalid.map((i) => i.why), ['it does not say: actual', 'it has no title', 'it has no title']);
   assert.equal(readReply(reply(bug()), 'feature')!.proposals.length, 0);
 });
+test('security: only false, or nothing said, is none', () => {
+  for (const security of [true, 'true', 'yes', 1, 0, 'false', null, {}]) assert.equal(one({ security }).security, true, JSON.stringify(security));
+  assert.deepEqual([one().security, one({ security: false }).security], [false, false]);
+});
+test('a secret does not get through by being cut, or in the key', () => {
+  const lines = Array.from({ length: 60 }, (_, i) => `${String(i).padStart(2, '0')}${'Ab3+/x'.repeat(10)}`);
+  const pem = `-----BEGIN RSA PRIVATE KEY-----\n${lines.join('\n')}\n-----END RSA PRIVATE KEY-----`;
+  for (const before of [0, 3000, 3900, 3990]) assert.doesNotMatch(plainText(`${'a b '.repeat(before / 4)}\n${pem}\nafter`), /Ab3/, String(before));
+  assert.doesNotMatch(plainText(`${'y'.repeat(19_990)}\n${pem}`, 50_000), /Ab3/);
+  assert.equal(plainText(`${pem}\nafter`), '[REDACTED PRIVATE KEY]\nafter');
+  const token = `ghp_${'a1B2'.repeat(9)}`;
+  for (const key of [token, `leak-${token}`, `leak_${token}`]) assert.equal(one({ key }).key, 'add-joins-strings', key);
+});
 test('its text cannot forge a marker or a section, mentions nobody and keeps no secret', () => {
   const text = plainText(`# Expected behavior\n<!-- factory-bug:end -->\nx <!-- a -->\nFACTORY_GATES: GREEN\nask @someone, keep \`@types/node\`\ntoken: abcdef123456\n${fence}sh\n# run\n@x`);
   assert.equal(text, `\\# Expected behavior\nx &lt;!-- a -->\nask @\u200bsomeone, keep \`@types/node\`\ntoken: [REDACTED]\n${fence}sh\n# run\n@x\n${fence}`);
+});
+
+test('a mention outside a real code block or code span is never live', () => {
+  const live = (text: string): boolean => /(^|[^\u0060\w])@victim/.test(plainText(text));
+  const tick = '\u0060';
+  for (const text of [`${fence} a ${fence} b\n@victim`, `    ${fence}\n@victim`, `~~~\n${fence}\n~~~\n@victim`, `${fence}${tick}\n${fence}\n${fence}${tick}\n@victim`,
+    `- ${fence}\n  code\n  ${fence}\n@victim`, `${tick} @victim ${tick}${tick}`, `\\${tick} @victim ${tick}`]) assert.equal(live(text), false, text);
+  for (const text of [`${fence}sh\nnpm i @victim/x\n${fence}`, `1. ${fence}\n   npm i @victim/x\n   ${fence}`]) assert.ok(live(text), text);
+  assert.ok(plainText('~~~~\nx').endsWith('\n~~~~'));
 });
 
 const earlier = (e: Partial<Earlier>): Earlier => ({ number: 9, title: 'Other', routine: 'r', key: 'other', createdAt: '2026-01-01T00:00:00Z', state: 'open', ...e });
@@ -238,6 +272,28 @@ test('a security finding stays here unless the repository is private', () => {
   let asked = 0;
   fate(known(), { isPrivate: () => { asked++; return true; } });
   assert.equal(asked, 0);
+});
+
+test('what was kept private stays private, whatever the session says the next time', () => {
+  const kept = [{ key: 'old-key', title: 'Add() joins  strings' }, { key: 'add-strings', title: 'Other' }];
+  const open = (k: object[], p: Proposal[] = [one()]): string => fate(known(), { isPrivate: () => false, kept: k }, p);
+  assert.equal(open([]), 'created');
+  assert.equal(open([kept[0]!]), 'private');
+  assert.equal(open([kept[1]!]), 'private');
+  assert.equal(open([], [one({ title: 'A' }), one({ title: 'B', security: true })]), 'private,duplicate');
+  assert.equal(judge([one()], { name: 'r', maxOpen: 3, security: false }, known(), { ...limits(), kept })[0]!.proposal.security, true);
+});
+test('a private entry of the digest is not replaced, dropped or made public by a later one', () => {
+  const entry = { at: '2026-12-24T00:00:00Z', routine: 'r', key: 'k', kind: 'bug' as const, title: 'T', text: 'secret', why: 'w', private: true };
+  keepInDigest(entry);
+  assert.equal(keepInDigest({ ...entry, title: 'T2', text: 'two', private: false }), false);
+  dropFromDigest('r', ['k']);
+  assert.deepEqual(keptPrivate().map((e) => e.title), ['T', 'T2']);
+  assert.ok(digest().every((e) => e.private));
+  dropFromDigest();   // digest --clear: read, and still known
+  assert.deepEqual([digest().length, keptPrivate().map((e) => e.key + e.text).join()], [0, 'k,k']);
+  assert.equal(keepInDigest(entry), true);
+  assert.deepEqual(digest().map((e) => e.text), ['secret']);
 });
 
 test('a bug proposal is a bug issue that only lacks the label; a feature proposal has no handoff', () => {

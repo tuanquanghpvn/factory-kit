@@ -6,7 +6,9 @@
 #   FAKE_GH_SLOW_COMMENT seconds each issue comment takes
 #   FAKE_GH_NO_EDITOR   who last edited a comment cannot be read
 #   FAKE_GH_CREATED     when the next issues are created (default: a fixed day)
-#   FAKE_GH_NO_ISSUES   issues can neither be listed (list) nor created (create)
+#   FAKE_GH_NO_ISSUES   issues can neither be listed (list) nor created (create); a file "down" in
+#                       $FAKE_GH_DIR does the same as list, from then on
+#   FAKE_GH_ALSO        another machine creates an issue with this title right after the next one
 # "run list" prints $FAKE_GH_DIR/failed-runs.
 # A comment someone edited has `editor` in issues.json: the login, or null for an account
 # that is gone. Like the real CLI, "issue view" only says that it was edited.
@@ -87,7 +89,7 @@ case "$1 ${2:-}" in
              "factory:review-requested" ] + $made | map({name: .})' --argjson made "$(sed -n 's/^label //p' "$S/labels.log" 2>/dev/null | jq -R . | jq -s 'map(select(. == "factory:proposed")) | unique')" ;;
   "label create") echo "label $3" >> "$S/labels.log" ;;
   "issue list")
-    [ "${FAKE_GH_NO_ISSUES:-}" != list ] || { echo "gh: HTTP 502" >&2; exit 1; }
+    [ "${FAKE_GH_NO_ISSUES:-}" != list ] && [ ! -e "$S/down" ] || { echo "gh: HTTP 502" >&2; exit 1; }
     label="$(opt label "$@" || true)"; st="$(opt state "$@" || echo open)"
     jq --arg l "$label" --arg st "$st" '[.[] | select(($st == "all") or (.state | ascii_downcase) == $st)
        | select($l == "" or ([.labels[].name] | index($l) != null))
@@ -125,6 +127,7 @@ case "$1 ${2:-}" in
              labels: [], events: [], comments: [], url: "https://github.com/me/demo/issues/\($n)",
              createdAt: (if $made != "" then $made else "2026-12-12T00:00:\($n | tostring | if length < 2 then "0" + . else . end)Z" end), updatedAt: $now}]'
     while IFS= read -r l; do [ -n "$l" ] && add_label "$n" "$l"; done < <(opts label "$@")
+    [ -z "${FAKE_GH_ALSO:-}" ] || save --argjson n "$n" --arg t "$FAKE_GH_ALSO" 'if any(.[]; .title == $t) then . else . + [(map(select(.number == $n))[0] | .number += 1 | .title = $t | .body = "" | .labels = [])] end'
     echo "https://github.com/me/demo/issues/$n" ;;
   "pr create")
     mkdir -p "$S/prs"

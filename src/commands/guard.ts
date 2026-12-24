@@ -30,6 +30,14 @@ const starts = (command: string, what: string): boolean => {
 
 const listed = (name: string): string[] => (process.env[name] ?? '').split('\n').filter(Boolean);
 
+/** Options that make a git command that reads write a file, read one outside the worktree or run a program. */
+const REACH_OUT = ['output', 'output-directory', 'no-index', 'contents', 'ext-diff', 'textconv', 'open-files-in-pager'];
+/** Git takes an option cut short, and the shell one in quotes. --text and --no are others. */
+const reachesOut = (command: string): boolean => command.replace(/["'\\]/g, '').split(/\s+/).some((word) => {
+  const name = /^--([a-z][a-z-]*)/.exec(word)?.[1];
+  return /^-[a-z]*O/.test(word) || (name !== undefined && name !== 'text' && REACH_OUT.some((o) => o.startsWith(name)));
+});
+
 function checkCommand(command: string): void {
   if (starts(command, 'git\\s+push')) block('git push is done by the runner, not the agent');
   if (starts(command, 'gh\\s')) block('GitHub access is done by the runner, not the agent');
@@ -42,8 +50,7 @@ function checkCommand(command: string): void {
   if (readOnly && starts(command, 'git\\s+(add|commit|reset|checkout|restore|stash|clean|rm|mv|apply|am|cherry-pick|revert|tag)')) {
     block('the verifier reads and runs; it never changes the branch');
   }
-  // These make a git command that reads write a file, or read one outside the worktree.
-  if (role === 'routine' && /\bgit\b/.test(command) && /\s--(output|no-index|contents|ext-diff|textconv)\b/.test(command)) block('a routine only reads this repository');
+  if (role === 'routine' && /\bgit\b/.test(command) && reachesOut(command)) block('a routine only reads this repository');
 }
 
 /** The path in the worktree, which may be named by its real path too. */

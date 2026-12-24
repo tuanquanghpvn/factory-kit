@@ -18,7 +18,9 @@ const NEEDS: Record<string, { has: () => boolean; else: string }> = {
   tools: { has: () => toolsConfigured(), else: 'read-only tools (factory tools)' },
 };
 
+/** Only the words above: not "constructor", which every object has. */
+const needOf = (word: string): (typeof NEEDS)[string] | undefined => (Object.hasOwn(NEEDS, word) ? NEEDS[word] : undefined);
 /** The needs that are not met. A word that this version does not know is one. */
 export const unmet = (r: Pick<Routine, 'needs'>): Need[] =>
-  r.needs.filter((n) => !NEEDS[n.word]?.has()).map((n) => ({ word: n.word, why: n.why || NEEDS[n.word]?.else || 'not known to this version of the factory' }));
+  r.needs.filter((n) => !needOf(n.word)?.has()).map((n) => ({ word: n.word, why: n.why || needOf(n.word)?.else || 'not known to this version of the factory' }));
 export const needsText = (needs: readonly Need[]): string => needs.map((n) => `${n.word}: ${n.why}`).join('; ');

@@ -8,7 +8,7 @@ import { ghJson, ghMust, type Named } from './github.ts';
 import { die, log } from './io.ts';
 import { BLOCK, fcmd, kitFile, LABEL } from './kit.ts';
 import { gitOk, requireCommands, succeeds } from './proc.ts';
-import { linesOf, sha256, trimBlankLines } from './text.ts';
+import { fenceAfter, linesOf, sha256, trimBlankLines } from './text.ts';
 
 export type Kind = 'feature' | 'bug';
 type BlockName = keyof typeof BLOCK;
@@ -107,11 +107,9 @@ export function mdSection(name: string, markdown: string): string {
   let level = 0;   // of the section, once it began
   const body: string[] = [];
   for (const l of linesOf(markdown.replaceAll('\r', ''))) {
-    const mark = /^[ \t]*(`{3,}|~{3,})(.*)$/.exec(l);
     const inFence = fence !== '';
-    if (mark && !fence) fence = mark[1]!;
-    else if (mark && mark[1]!.startsWith(fence) && !mark[2]!.trim()) fence = '';
-    const heading = inFence || mark ? null : /^(#+)([ \t].*)$/.exec(l);
+    fence = fenceAfter(l, fence);
+    const heading = inFence || fence ? null : /^(#+)([ \t].*)$/.exec(l);
     if (heading) {
       if (level && heading[1]!.length <= level) break;
       if (!level && heading[1]!.length >= 2 && heading[2]!.trim().toLowerCase() === name.trim().toLowerCase()) { level = heading[1]!.length; continue; }

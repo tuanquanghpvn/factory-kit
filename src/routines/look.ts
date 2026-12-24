@@ -12,8 +12,8 @@ import { cleanControls, plural } from '../lib/text.ts';
 import { cleanUpWhenStopped } from '../lib/stop.ts';
 import { autoRefusal } from './auto.ts';
 import { collect, makeWorkplace, type Workplace } from './collect.ts';
-import { dropFromDigest, keepInDigest } from './digest.ts';
-import { openOf, whatIsKnown } from './earlier.ts';
+import { dropFromDigest, keepInDigest, keptPrivate } from './digest.ts';
+import { openOf, whatIsKnown, type Earlier, type Known } from './earlier.ts';
 import type { Routine } from './file.ts';
 import { noteAutoReady } from './marker.ts';
 import { needsText, unmet } from './needs.ts';
@@ -49,30 +49,36 @@ function finish(run: RoutineRun, outcome: Outcome, note: string, slot: number): 
   Object.assign(run, { outcome, note, finished_at: utc() });
   save(run);
   if (run.preview) return;
-  updateState(run.routine, { last: { at: clock(), outcome, note }, ...(outcome === 'done' || outcome === 'nothing' ? { covered: clock() } : {}), ...(outcome === 'stopped' || outcome === 'usage_limit' ? { slot } : {}) });
+  updateState(run.routine, { last: { at: clock(), outcome, note }, ...(outcome === 'done' || outcome === 'nothing' ? { covered: run.collected_at ?? clock() } : {}), ...(outcome === 'stopped' || outcome === 'usage_limit' ? { slot } : {}) });
 }
 
+/** Where the last look that worked began; a month back without one, or when the clock was ahead then. */
+function since(name: string): number {
+  const { covered } = stateOf(name);
+  return covered > 0 && covered <= clock() ? covered : clock() - 30 * 86_400;
+}
 type End = { outcome: Outcome; note: string };
 const end = (outcome: Outcome, note = ''): End => ({ outcome, note });
 async function work(r: Routine, run: RoutineRun, how: How): Promise<End> {
   const told = run.proposals;
   const missing = unmet(r);
   if (missing.length) return end('needs', needsText(missing));
-  const known = whatIsKnown();
-  if (!known) return end('failed', 'GitHub could not be asked what was proposed before, so nothing was proposed');
-  const room = r.maxOpen - openOf(known, r.name);
-  if (room <= 0 && !how.preview) return end('full', `${plural(openOf(known, r.name), 'proposal')} of it wait for you (max_open_issues=${r.maxOpen})`);
+  const before = whatIsKnown();
+  if (!before) return end('failed', 'GitHub could not be asked what was proposed before, so nothing was proposed');
+  const room = r.maxOpen - openOf(before, r.name);
+  if (room <= 0 && !how.preview) return end('full', `${plural(openOf(before, r.name), 'proposal')} of it wait for you (max_open_issues=${r.maxOpen})`);
   const granted = toolsFor(r);
   if (typeof granted === 'string') return end('needs', granted);
+  run.collected_at = clock();   // before the worktree is made: what comes after that is for the next look
   const w = await makeWorkplace(r, run.id);
   if (typeof w === 'string') return end('failed', w);
 
   log('collecting evidence');
-  const found = await collect(r, w, run.id, stateOf(r.name).covered || clock() - 30 * 86_400);
+  const found = await collect(r, w, run.id, since(r.name));
   if (found.state === 'nothing') return end('nothing', 'nothing to look at: collect found no evidence, so Claude was not called');
   if ('why' in found) return end(found.state, found.why);
 
-  const answer = await ask(r, run, w, known, Math.max(room, 1), granted);
+  const answer = await ask(r, run, w, before, Math.max(room, 1), granted);
   if (!('reply' in answer)) return end(answer.outcome, answer.why);
   const reply = readReply(answer.reply, r.kind);
   if (!reply) return end('failed', `the session gave no valid list of proposals, see ${inLook(run.id, 'reply.json')}`);
@@ -84,28 +90,45 @@ async function work(r: Routine, run: RoutineRun, how: How): Promise<End> {
   });
   let visibility: string | undefined;
   const isPrivate = (): boolean => (visibility ??= repoVisibility()) === 'PRIVATE';
-  for (const j of judge(sound, r, known, { weekly: config.ROUTINES_MAX_WEEKLY, at: clock(), isPrivate })) {
-    told.push({ key: j.proposal.key, title: j.proposal.title, kind: r.kind, ...(how.preview ? previewed(r, j) : settle(r, run, w, j)) });
+  const limits = { weekly: config.ROUTINES_MAX_WEEKLY, at: clock(), isPrivate, kept: keptPrivate() };
+  // The session took a while, and so does each issue: GitHub is asked again before each decision.
+  const made: Earlier[] = [];
+  const known = (): Known | null => { const now = whatIsKnown(); return now && withMade(now, made); };
+  const fresh = known();
+  for (const first of judge(sound, r, fresh ?? before, limits)) {
+    const now = first.fate === 'created' && !how.preview && fresh ? known() : fresh;
+    const j = first.fate !== 'created' || how.preview ? first : now ? judge([first.proposal], r, now, limits)[0]! : unasked(first);
+    const s = how.preview ? previewed(r, j) : settle(r, run, w, j);
+    const { key, title, security } = j.proposal;
+    told.push({ key, title, kind: r.kind, ...s, ...(security ? { security } : {}) });
+    if (s.issue !== null) made.push({ number: s.issue, title, routine: r.name, key, createdAt: utc(), state: 'open' });
   }
-  return end('done', reply.summary);
+  const lost = told.filter((p) => p.fate === 'failed').length;
+  return lost ? end('failed', `${plural(lost, 'proposal')} could not become an issue on GitHub, see: ${fcmd('routines')} digest`) : end('done', reply.summary);
 }
+/** What GitHub does not list yet right after it was created. */
+const withMade = ({ earlier, open }: Known, made: readonly Earlier[]): Known => {
+  const missing = made.filter((m) => !earlier.some((e) => e.number === m.number));
+  return { earlier: [...earlier, ...missing], open: [...open, ...missing] };
+};
+const unasked = (j: Judged): Judged => ({ ...j, fate: 'failed', why: 'GitHub could not be asked what is known by now' });
 
 type Settled = Pick<Told, 'fate' | 'why' | 'issue' | 'known'>;
+function keep(r: Routine, p: Proposal, fate: 'digest' | 'private' | 'failed', why: string): Settled {
+  const isNew = keepInDigest({ at: utc(), routine: r.name, key: p.key, kind: r.kind, title: p.title, text: proposalText(p), why, private: p.security });
+  return { fate, why, issue: null, known: !isNew };
+}
 function previewed(r: Routine, { proposal, fate, why }: Judged): Settled {
+  if (fate === 'private') keep(r, proposal, fate, why);   // so that a later look cannot make it public
   say(cleanControls(`\n--- ${proposal.title}\n\n${proposalText(proposal)}\n`));
   return { fate: fate === 'created' ? 'preview' : fate, why: fate === 'created' ? `would be a new ${r.kind} issue` : why, issue: null };
 }
 function settle(r: Routine, run: RoutineRun, w: Workplace, { proposal, fate, why }: Judged): Settled {
-  if (fate === 'digest' || fate === 'private') {
-    const isNew = keepInDigest({
-      at: utc(), routine: r.name, key: proposal.key, kind: r.kind, title: proposal.title, text: proposalText(proposal), why, private: fate === 'private',
-    });
-    return { fate, why, issue: null, known: !isNew };
-  }
+  if (fate === 'digest' || fate === 'private' || fate === 'failed') return keep(r, proposal, fate, why);
   if (fate !== 'created') return { fate, why, issue: null };
   const auto = stateOf(r.name).mode === 'auto' && autoRefusal(r) === null && !proposal.security;
   const issue = createProposal(r, run, w, proposal, auto);
-  if (issue === null) return { fate: 'failed', why: 'GitHub refused the issue', issue: null };
+  if (issue === null) return keep(r, proposal, 'failed', 'GitHub did not take the issue');
   dropFromDigest(r.name, [proposal.key]);
   if (auto) {
     noteAutoReady(issue);   // first: a run may look as soon as the label is there
@@ -141,7 +164,7 @@ function tell(r: Routine, run: RoutineRun, again: boolean): void {   // AGAIN: i
   const [created, kept] = [of('created'), of('digest')];
   if (created.length) {
     notify(`Factory: ${plural(created.length, 'proposal')} from ${r.name}`,
-      [created.map((p) => `#${p.issue} ${p.title}`).join('; '), ...(kept.length ? [`${kept.length} more in the digest: ${fcmd('routines')} digest`] : [])].join('. '));
+      [created.map((p) => `#${p.issue} ${p.security ? 'a security finding' : p.title}`).join('; '), ...(kept.length ? [`${kept.length} more in the digest: ${fcmd('routines')} digest`] : [])].join('. '));
   } else if (kept.length) notify(`Factory: ${r.name} kept ${plural(kept.length, 'proposal')} in the digest`, `a limit is reached; read them with: ${fcmd('routines')} digest`);
   // Nothing about it in a message that leaves this machine.
   if (of('private').length) notify('Factory: a security finding needs you', `read it on this machine: ${fcmd('routines')} digest`);

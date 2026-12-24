@@ -41,13 +41,15 @@ export function scrubSecrets(text: string, { quiet = false } = {}): string {
     text = text.replace(re, (_, keep) => { n++; return by.replace('$1', () => (typeof keep === 'string' ? keep : '')); });
   };
   swap(/-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----/gs, '[REDACTED PRIVATE KEY]');
-  swap(/\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g, '[REDACTED AWS KEY]');
-  swap(/\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36,}\b/g, '[REDACTED TOKEN]');
-  swap(/\bgithub_pat_[A-Za-z0-9_]{20,}/g, '[REDACTED TOKEN]');
-  swap(/\bxox[abprs]-[A-Za-z0-9-]{10,}/g, '[REDACTED TOKEN]');
+  // One that was cut: its beginning, and the lines of a key that follow.
+  swap(/-----BEGIN [A-Z ]*PRIVATE KEY-----(?:(?:\\[nr]|[\s>|*"',]|\d+[:|])*(?:(?:Proc-Type|DEK-Info|Version|Comment):[^\n]*|[A-Za-z0-9+/=]{16,}))*(?:(?:\\[nr]|[\s>|"'])*[A-Za-z0-9+/=]+(?=[ \t]*(?:\n|$)))?/g, '[REDACTED PRIVATE KEY]');
+  swap(/(?<![A-Za-z0-9])(?:AKIA|ASIA)[0-9A-Z]{16}\b/g, '[REDACTED AWS KEY]');
+  swap(/(?<![A-Za-z0-9])(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36,}\b/g, '[REDACTED TOKEN]');
+  swap(/(?<![A-Za-z0-9])github_pat_[A-Za-z0-9_]{20,}/g, '[REDACTED TOKEN]');
+  swap(/(?<![A-Za-z0-9])xox[abprs]-[A-Za-z0-9-]{10,}/g, '[REDACTED TOKEN]');
   swap(/\b[0-9]{8,12}:[A-Za-z0-9_-]{35}\b/g, '[REDACTED TOKEN]');
-  swap(/\bsk-(?:ant-)?[A-Za-z0-9_-]{20,}/g, '[REDACTED TOKEN]');
-  swap(/\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g, '[REDACTED JWT]');
+  swap(/(?<![A-Za-z0-9])sk-(?:ant-)?[A-Za-z0-9_-]{20,}/g, '[REDACTED TOKEN]');
+  swap(/(?<![A-Za-z0-9])eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g, '[REDACTED JWT]');
   swap(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/-]{16,}=*/g, '$1 [REDACTED]');
   swap(/\b((?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key)["']?\s*[:=]\s*["']?)[^\s"',;]{6,}/gi, '$1[REDACTED]');
   swap(/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, '[REDACTED EMAIL]');
@@ -56,15 +58,24 @@ export function scrubSecrets(text: string, { quiet = false } = {}): string {
 }
 
 /** Text of an agent must not be able to forge the runner's machine-readable lines or close a marker
- *  block early. Also scrubbed, and at most about 20000 characters. */
+ *  block early. Also scrubbed, before it is cut to about 20000 characters: a part of a secret is not known as one. */
 export function sanitizeAgentText(text: string): string {
   let size = 0;
-  const kept = linesOf(text).filter((l) => !/^(FACTORY_[A-Z]+:|PROVE_TEST:|REPRODUCE:|<!-- \/?factory-)/.test(l)).filter((l) => {
+  const kept = linesOf(scrubSecrets(text)).filter((l) => !/^(FACTORY_[A-Z]+:|PROVE_TEST:|REPRODUCE:|<!-- \/?factory-)/.test(l)).filter((l) => {
     if (size + l.length >= 20000) return false;
     size += l.length + 1;
     return true;
   });
-  return chomp(scrubSecrets(kept.join('\n')));
+  return chomp(kept.join('\n'));
+}
+
+/** The code fence that is open after LINE; FENCE: the one that was open before it, or ''. A line of
+ *  backticks that holds more of them later is code in a sentence and opens none. */
+export function fenceAfter(line: string, fence: string): string {
+  const [, mark = '', rest = ''] = /^[ \t]*(`{3,}|~{3,})(.*)$/.exec(line) ?? [];
+  if (!mark) return fence;
+  if (fence) return mark.startsWith(fence) && !rest.trim() ? '' : fence;
+  return mark.startsWith('`') && rest.includes('`') ? '' : mark;
 }
 
 /** Conventional Commits title: keeps one the human already wrote. */

@@ -23,11 +23,12 @@ function runnable(): Routine[] {
     return [];
   });
 }
-/** The one whose time passed first. However many times passed meanwhile, it runs once for them. */
+/** The one whose time passed first. However many times passed meanwhile, it runs once for them. A
+ *  time later than now was noted while the clock was ahead, and does not count. */
 export function dueRoutine(): string | null {
   const at = clock();
   return runnable().map((r) => ({ r, s: stateOf(r.name) }))
-    .map(({ r, s }) => ({ name: r.name, from: s.slot || s.enabledAt, last: lastTime(r.schedule, at) }))
+    .map(({ r, s }) => ({ name: r.name, from: [s.slot, s.enabledAt].find((t) => t > 0 && t <= at) ?? 0, last: lastTime(r.schedule, at) }))
     .filter(({ from, last }) => last > from)
     .sort((a, b) => a.from - b.from || (a.name < b.name ? -1 : 1))[0]?.name ?? null;
 }
@@ -39,7 +40,7 @@ export const fitting = (): string[] => routineNames().filter((name) => { const r
 export function suggestRoutines(): void {
   const { fitting: before, lookedAt = 0 } = readState();
   const at = clock();
-  if (at - lookedAt < 86_400) return;
+  if (lookedAt <= at && at - lookedAt < 86_400) return;
   const now = fitting();
   saveFitting([...new Set([...before ?? [], ...now])], at);
   if (!before) return;

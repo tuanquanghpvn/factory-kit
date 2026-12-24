@@ -37,6 +37,11 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
   changes or adds one is handed back. If agents should keep changing them, set `PRINCIPLES=""` or
   name other files. An override of a prompt needs the line `{{PRINCIPLES_NOTE}}` to point to them.
 
+### Fixed
+
+- A private key that was cut before its end is now removed from what the factory posts, and so is a token
+  after an underscore. Long text of an agent is searched for secrets before it is cut.
+
 ## 8.0.0 - 2026-12-24
 
 ### Breaking

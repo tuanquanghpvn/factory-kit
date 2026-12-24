@@ -4,7 +4,7 @@ import { parseJson, utc } from '../lib/files.ts';
 import { bugIssueBody, missingSection } from '../lib/bug-issue.ts';
 import { finishIssueBody } from '../lib/issues.ts';
 import { LABEL } from '../lib/kit.ts';
-import { lastJsonBlock, linesOf, oneLine, sanitizeAgentText, sha256, shorten } from '../lib/text.ts';
+import { fenceAfter, lastJsonBlock, linesOf, oneLine, sanitizeAgentText, scrubSecrets, sha256, shorten } from '../lib/text.ts';
 import type { Known } from './earlier.ts';
 import { openOf } from './earlier.ts';
 import type { ProposalKind, Routine } from './file.ts';
@@ -33,18 +33,27 @@ export interface Proposal {
   parts: { heading: string; text: string }[];
 }
 
+/** As fenceAfter, for what must not come alive: four spaces make no fence, and one can start in an item of
+ *  a list. */
+function fenceOnGitHub(line: string, fence: string): string {
+  const l = fence ? line : line.replace(/^ {0,3}(?:(?:[-*+]|\d{1,9}[.)]) {1,4})+/, '');
+  return /^ {0,3}\S/.test(l) ? fenceAfter(l, fence) : fence;
+}
+/** Code in a sentence ends at as many backticks as it began with. */
+const CODE_OR_MENTION = /(?<![`\\])(`+)(?!`)(?:.*?[^`])\1(?!`)|@(?=[\w-])/g;
 /** Text of a session as it may stand in an issue: no secrets, no line that passes for one of the kit's, no
  *  HTML comment, nobody mentioned, no heading of its own, and every code fence closed. */
 export function plainText(value: unknown, max = 4000): string {
   if (typeof value !== 'string') return Array.isArray(value) ? plainText(value.map((v) => `- ${String(v)}`).join('\n'), max) : '';
-  const text = sanitizeAgentText([...value.replaceAll('\r', '')].slice(0, max).join('')).replaceAll('<!--', '&lt;!--');
-  let fenced = false;
+  // Scrubbed as a whole, then cut: half a key would not be known as one.
+  const text = [...sanitizeAgentText(value.replaceAll('\r', ''))].slice(0, max).join('').replaceAll('<!--', '&lt;!--');
+  let fence = '';
   const lines = linesOf(text).map((l) => {
-    if (/^\s*(```|~~~)/.test(l)) { fenced = !fenced; return l; }
-    if (fenced) return l;
-    return l.replace(/^(\s*)#/, '$1\\#').replace(/`[^`]*`|@(?=[\w-])/g, (found) => (found === '@' ? '@\u200b' : found));
+    const inFence = fence !== '';
+    fence = fenceOnGitHub(l, fence);
+    return inFence || fence ? l : l.replace(/^(\s*)#/, '$1\\#').replace(CODE_OR_MENTION, (found) => (found === '@' ? '@\u200b' : found));
   });
-  return [...lines, ...(fenced ? ['```'] : [])].join('\n').trim();
+  return [...lines, ...(fence ? [fence] : [])].join('\n').trim();
 }
 const slug = (text: string): string => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 /** A short name that stays the same; one that is long, or has no Latin letter, is told apart by its hash. */
@@ -65,10 +74,11 @@ export function readReply(reply: string, kind: ProposalKind): Reply | null {
     if (!isObject(p) || !title) { found.invalid.push({ title: title || '(no title)', why: 'it has no title' }); continue; }
     const parts = PARTS[kind].map((part) => ({ ...part, text: plainText(p[part.field]) }));
     const missing = parts.find((part) => !part.optional && !part.text);
-    const key = keyOf(typeof p['key'] === 'string' && slug(p['key']) ? p['key'] : title);
+    const named = typeof p['key'] === 'string' ? p['key'] : '';
+    const key = keyOf(slug(named) && scrubSecrets(named) === named ? named : title);
     if (missing) { found.invalid.push({ title, why: `it does not say: ${missing.field}` }); continue; }
     found.proposals.push({
-      key, title, overview: plainText(p['overview'], 1500), security: p['security'] === true,
+      key, title, overview: plainText(p['overview'], 1500), security: p['security'] !== undefined && p['security'] !== false,   // "true" is a yes too
       doneWhen: oneLine(plainText(p['done_when'], 500)) || 'a new regression test fails on the base branch and passes after the fix; every gate is green',
       parts: parts.filter((part) => part.text).map(({ heading, text }) => ({ heading, text })),
     });
@@ -78,21 +88,26 @@ export function readReply(reply: string, kind: ProposalKind): Reply | null {
 
 export const plainTitle = (title: string): string => title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const WEEK = 7 * 86_400;
-export interface Limits { weekly: number; at: number; isPrivate: () => boolean }
-export interface Judged { proposal: Proposal; fate: Exclude<Fate, 'preview' | 'invalid' | 'failed'>; why: string }
+/** kept: the findings that were kept private before. */
+export interface Limits { weekly: number; at: number; isPrivate: () => boolean; kept?: readonly { key: string; title: string }[] }
+export interface Judged { proposal: Proposal; fate: Exclude<Fate, 'preview' | 'invalid'>; why: string }
 
 /** What becomes of each proposal, in their order: the first ones get what room is left. */
 export function judge(proposals: readonly Proposal[], r: Pick<Routine, 'name' | 'maxOpen' | 'security'>, known: Known, limits: Limits): Judged[] {
   let open = openOf(known, r.name);
   let week = known.earlier.filter((e) => Date.parse(e.createdAt) / 1000 > limits.at - WEEK).length;
   const seen = new Set<string>();
-  return proposals.map((proposal): Judged => {
+  // Once a security finding, always one: the session may name it otherwise, or not see it, the next time.
+  const secret = [...limits.kept ?? [], ...proposals.filter((p) => p.security)];
+  const isSecret = (p: Proposal): boolean => r.security || secret.some((s) => s.key === p.key || plainTitle(s.title) === plainTitle(p.title));
+  return proposals.map((p): Judged => {
+    const proposal = isSecret(p) ? { ...p, security: true } : p;
     const { key } = proposal;
     const title = plainTitle(proposal.title);
     const is = (fate: Judged['fate'], why: string): Judged => ({ proposal, fate, why });
     if (seen.has(key) || seen.has(title)) return is('duplicate', 'proposed twice in this reply');
     seen.add(key).add(title);
-    if ((r.security || proposal.security) && !limits.isPrivate()) return is('private', 'a security finding, and others can read the issues of this repository');
+    if (proposal.security && !limits.isPrivate()) return is('private', 'a security finding, and others can read the issues of this repository');
     const before = known.earlier.filter((e) => e.state !== 'built' && ((e.routine === r.name && e.key === key) || plainTitle(e.title) === title));
     const waiting = before.find((e) => e.state === 'open') ?? known.open.find((i) => plainTitle(i.title) === title);
     if (waiting) return is('duplicate', `#${waiting.number} is open`);

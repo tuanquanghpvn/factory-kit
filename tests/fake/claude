@@ -113,6 +113,7 @@ fi
 # A routine (prompts/routine.md): the proposals are in routine-reply, a JSON list; none without it.
 if [ "$role" = routine ]; then
   cp "$CTX/evidence.txt" "$D/routine-$n.evidence"; pwd > "$D/routine-$n.cwd"
+  [ -z "${FAKE_DURING:-}" ] || bash -c "$FAKE_DURING" >/dev/null   # what happens on GitHub meanwhile
   [ "$SC" != no-json ] || { reply_json "I found something."; exit 0; }
   list='[]'; [ ! -e "$D/routine-reply" ] || list="$(cat "$D/routine-reply")"
   reply_json "I looked."$'\n\n```json\n'"$(jq -n --argjson p "$list" '{summary: "Looked at the evidence.", proposals: $p}')"$'\n```'
