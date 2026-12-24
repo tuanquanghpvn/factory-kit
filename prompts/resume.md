@@ -16,6 +16,8 @@ you need is named here.
 
 {{TOOLS_NOTE}}
 
+{{PRINCIPLES_NOTE}}
+
 ## Where it stands
 
 Committed so far (`git log {{IMPL_BASE}}..HEAD`), newest first:
