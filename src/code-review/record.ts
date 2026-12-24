@@ -2,6 +2,7 @@
 // the hold that a review has on its pull request.
 import fs from 'node:fs';
 import path from 'node:path';
+import { writePid } from '../lib/alive.ts';
 import { readEnv } from '../lib/config.ts';
 import { isFile, now, readJson, readText, remove, utc, writeJson } from '../lib/files.ts';
 import { die, log } from '../lib/io.ts';
@@ -109,7 +110,7 @@ export function takeHold(pr: string, preparing: boolean): string | null {
     remove(hold);
     if (!newFolder(hold)) return taken;
   }
-  fs.writeFileSync(pidFile, `${process.pid}\n`);
+  writePid(pidFile);
   return null;
 }
 /** From the hold of a process to that of a prepared review, without a moment in which there is none. */

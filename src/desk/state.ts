@@ -9,14 +9,15 @@ import { ghJson, hasLabel, isFactoryBranch, issuesWithLabel, viewIssue, type Iss
 import { die } from '../lib/io.ts';
 import { block, handoffField, hasBlock } from '../lib/issues.ts';
 import { fcmd, inData, kit, LABEL, repoOfKey } from '../lib/kit.ts';
-import { loopsIn } from '../lib/loop.ts';
+import { loopsIn, runnerOf } from '../lib/loop.ts';
 import { handbackOn, notLocked, questionOn, questions, savedStateOf, type Question } from '../lib/parked.ts';
 import { dependencyState, runnableReadyIssues } from '../lib/queue.ts';
 import type { RunJson } from '../lib/run-json.ts';
 import { chomp, cleanControls } from '../lib/text.ts';
 import { proposalOf } from '../routines/marker.ts';
 import { pausedNow } from '../watch/control.ts';
-import { lastCheck, runnerOf } from '../watch/status.ts';
+import { checksStopped } from '../watch/health.ts';
+import { lastCheck } from '../watch/status.ts';
 import { blockedBy, inOrder, type Decision, type Waiting } from './order.ts';
 
 export interface RepoState {
@@ -142,7 +143,8 @@ function heldRepo(full: boolean, count: number, toRun: number, batch: { state: s
   if (!kit.remote && loopsIn(kit.key)) {
     const paused = pausedNow();
     if (paused) held.push(`the loop is paused: ${paused.reason}`);
-    if (!runnerOf(kit.data)) held.push('the loop is on, but nothing makes its checks: the session that did is closed');
+    const stopped = checksStopped({ key: kit.key, checkout: kit.repo, data: kit.data });
+    if (stopped) held.push(`the loop is on, but ${stopped}`);
     const state = lastCheck()?.repos.find((r) => r.key === kit.key)?.state ?? '';
     if (/^(cannot read|could not start|error)/.test(state)) held.push(`the last check of the loop: ${state}`);
   } else if (!kit.remote && toRun && batch?.state !== 'running') held.push(`the loop is off: ${toRun} to run start only when you say so`);

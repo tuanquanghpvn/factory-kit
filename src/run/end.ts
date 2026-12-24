@@ -21,8 +21,8 @@ export async function end(r: Run, result: number): Promise<number> {
   if (code !== 0) await step(() => tidyUp(r, code, stopped));
   // Stopped before the claim: nothing was written to GitHub, the issue is still ready.
   if (stopped) await step(() => outcome(r, 'stopped', 'stopped_by_user', 'stopped before the issue was claimed; it is still ready'));
-  if (r.lock) await step(() => remove(r.lock));
   if (r.active) await step(() => remove(r.active));
+  if (r.lock) await step(() => remove(r.lock));   // after what only its holder writes
   await step(() => finalize(r, code));
   return code;
 }
@@ -40,7 +40,7 @@ function tidyUp(r: Run, code: number, stopped: boolean): void {
     git(['branch', '-D', r.branch]);
   } else if (r.stage === 'remade') removeWorktree(r);
   else if (r.stage === 'claimed') {
-    if (stopped) parkClaimed(r, 'Stopped by you while it was working (factory batch stop --now). The worktree and branch are kept.', 'stopped_by_user');
+    if (stopped) parkClaimed(r, 'Stopped while it was working: by you (factory batch stop --now), or with the machine or container it ran on. The worktree and branch are kept.', 'stopped_by_user');
     else parkClaimed(r, `The runner stopped unexpectedly (exit ${code}). See the log.`, 'runner_crashed');
   }
 }

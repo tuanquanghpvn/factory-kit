@@ -26,7 +26,7 @@ request_changes stranger
 rm -f "$FAKE_CLAUDE_DIR"/*.count
 run good
 check "requested by someone not allowed -> refused, nothing written" '[ "$RC" -eq 6 ] && grep -q "not applied by someone in ALLOWED_AUTHORS" <<<"$OUT" && [ "$(labels_of 1)" = "factory:changes-requested" ] && [ ! -e "$FAKE_CLAUDE_DIR/implementer.count" ]'
-next_second; gh issue edit 1 --add-label factory:changes-requested >/dev/null    # you apply it
+next_second; gh issue edit 1 --remove-label factory:changes-requested --add-label factory:changes-requested >/dev/null    # you apply it
 for i in 1 2 3; do
   jq --argjson n $((i + 10)) '. + [{number: $n, title: "x", body: "", author: {login: "me"}, editor: null, state: "OPEN",
      labels: [{name: "factory:awaiting-review"}], url: "u", createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z"}]' \

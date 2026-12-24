@@ -79,6 +79,7 @@ for machine settings such as `WORKTREE_ROOT`, in `~/.factory-hub/config.conf`.
 | `WATCH` | `false` | The loop works in this repository: it runs its ready issues and requested code reviews by itself. Set by `factory loop start` / `stop` ([the loop](running.md#the-loop-working-by-itself)) |
 | `WATCH_MAX_ACTIVE` | 1 | Batches and code reviews the loop lets run at once on this machine, every repository together; a machine setting |
 | `WATCH_INTERVAL` | 300 | Seconds between the loop's checks; a machine setting |
+| `WATCH_STALE_AFTER` | 1800 | Seconds after which a check that was due and has not ended counts as stopped ([is it still working?](linux-docker.md#is-it-still-working)); a machine setting |
 | `ROUTINES_MAX_WEEKLY` | 5 | Issues that all [routines](running.md#routines-looking-for-work) of a repository together may create in seven days; the rest is kept in a digest. 0: every proposal goes there |
 | `ROUTINE_TIMEOUT` | 1800 | Seconds that a routine's command, and its Claude session, may each take. What one look may cost is in the routine (`max_cost`), and `MAX_COST_PER_RUN` holds as well |
 | `MAX_COST_PER_RUN` | empty (no limit) | US dollars of Claude cost after which a run is handed back (`budget_exceeded`). What a `codex` reviewer uses is not counted, nor a `claude` reviewer that was stopped at `REVIEWER_TIMEOUT` |
@@ -386,6 +387,7 @@ it hides itself without any other ignore rule.
 | Bug investigation state between the two phases, or handed back to resume | `bugs/N/` |
 | A feature or a fix that was handed back, or paused by a usage limit: where it stopped, its question, why, and the agent's summary. Gone when its PR opens or with `factory release` | `parked/N/` |
 | Background batches | `batch/` |
+| What runs now; when the loop's last good check ended; since when its checks have stopped | `active/`, `loop-beat`, `loop-stopped` |
 | Specs, plans and bug reports, out of git | `docs/specs`, `docs/plans`, `docs/bugs` |
 | Prompt, permission and template overrides | `prompts/`, `settings/`, `templates/` |
 | [Routines](running.md#routines-looking-for-work): which are on, the digest, and each look with its evidence and transcript | `routines/` |

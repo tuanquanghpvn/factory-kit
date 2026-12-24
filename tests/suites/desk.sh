@@ -75,6 +75,7 @@ at alpha; "${B}factory-loop" start --repo me/beta >/dev/null 2>&1
 check "the loop of the other one, not of this" 'grep -q "^WATCH=true" "$HERE_HUB/repos/me__beta/config.conf" && ! grep -q "^WATCH=true" "$ST/config.conf"'
 check "on without a runner: held, and said" 'desk | jq -e ".repos[] | select(.repo == \"me/beta\") | .loop.on and (.held | map(.why) | any(contains(\"nothing makes its checks\")))" >/dev/null'
 "${B}factory-loop" stop --repo me/beta >/dev/null 2>&1; check "and off again" 'grep -q "^WATCH=false" "$HERE_HUB/repos/me__beta/config.conf"'
+OUT="$("${B}factory-loop" stop --all --repo me/beta 2>&1)"; RC=$?; check "stopping one is never stopping all" 'no "every repository"'
 b status --repo nonsense; check "a name that is none" 'no "OWNER/NAME"'
 b status --repo me/nowhere; check "a repository that nobody can reach" 'no "gh cannot reach it"'
 

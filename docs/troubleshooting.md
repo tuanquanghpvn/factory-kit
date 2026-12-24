@@ -58,6 +58,7 @@ comment on the issue (where one is needed) and then `factory:ready-to-implement`
 | `not_approved` | [The factory's own account](running.md#a-github-account-for-the-factory), or a [routine](running.md#routines-looking-for-work), wrote the issue, and no person approved its title and text as they are now, or one took the approval back: read it on GitHub, then put `factory:ready-to-implement` on it |
 | `hash_mismatch` | The issue was edited after approval: create it again with `/factory:new` |
 | `stopped_by_user`, `runner_crashed`, `claude_call_failed` | Nothing to decide: put the label back and it continues (after a failed call, first look at [why](#claude-code-did-not-start)) |
+| `run_killed` | The machine or its container was killed or restarted in the middle of the run, so nothing was saved from it. Start over with `factory release N --to ready`, as the comment says. If an earlier hand-back is still saved, put the label back to continue from there. A review round: `factory release N` (the PR is kept), then `factory:changes-requested` again. Only told that a run was killed, with the issue still in progress? Look whether another machine works on it; if none does, `factory release N` |
 | `auto_mode_stopped` | With `IMPLEMENT_PERMISSION_MODE=auto`: Claude Code ended the turn after many refused actions, or because its safety check did not answer. The comment lists the last refusals. Say how to do without the action, or do that part yourself; allow an ordinary command in `settings/implementer.json` ([denied tool calls](#denied-tool-calls)); or set `dontAsk`. The next run starts a new session on the saved work |
 | `proposal_without_spec` | The proposal of a feature or a goal has no approved spec: `/factory:new N` plans it with you |
 | `budget_exceeded` | The run cost more than `MAX_COST_PER_RUN`. Look at the log for a loop (the same failure round after round), then continue, with guidance if it was one: the next run has its own budget. Or raise the limit, or split the issue |
@@ -272,6 +273,9 @@ version it uses on its first line.
 - **`NOT RUNNING`**: the loop is on in that repository, but the session or terminal that made
   its checks is closed. `/factory:loop start` in Claude Code there, or `factory loop run` in a
   terminal, starts it again.
+- **`CHECKS STOPPED`**, also told once as "the loop has stopped": no check has ended for too long. With
+  a pid, its process hangs, or a check takes longer than `WATCH_STALE_AFTER`: look at the log, then end
+  that process and start the loop again. Without one, as for `NOT RUNNING`.
 - **No check for a long time** though it runs: the machine slept (the missed check comes when it
   wakes), or a check fails: `~/.factory-hub/watch/watch.log` says why.
 

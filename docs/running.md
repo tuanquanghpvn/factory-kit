@@ -367,6 +367,13 @@ handed back. On its first start on a machine, `/factory:loop` offers
   changes and answered issues still run), `WATCH_MAX_ACTIVE`
   batches, reviews and routines already running on this machine (1 by default, all repositories
   together), `MAX_COST_PER_DAY`, a Claude usage limit, and `factory loop pause`.
+- **Every repository at once:** `factory loop run --all` makes the checks wherever the loop is on, for
+  a [machine or container that builds](linux-docker.md).
+- **Killed runs:** when the machine or its container is killed, the runs in it cannot hand back their
+  issues. The next check does, with the reason `run_killed`, and goes on with other work. When another
+  machine may have the issue by now, its label stays and you are only told.
+- **Do the checks go on?** `factory loop health` exits with 1 when they stopped somewhere, and tells
+  it once through your [notifications](#notifications).
 - **Where to look:** `/factory:status` shows the loop, or `factory loop status`
   (`--json`): where it runs, a pause and its reason, the cost of the last 24 hours, and
   the last check per repository. Its log is `~/.factory-hub/watch/watch.log`.
@@ -664,7 +671,8 @@ On macOS a notification appears when a draft PR opens, an issue is handed back, 
 cause is ready or a code review is posted (`NOTIFY=true`). For a phone, set
 `NOTIFY_WEBHOOK` in the hub's `config.conf`: an [ntfy](https://ntfy.sh) topic URL (pick a
 hard-to-guess topic: anyone who knows it can read it) or a Slack incoming webhook. It
-gets the same events, plus the loop pausing or reaching its budget: titles and links
+gets the same events, plus the loop pausing, reaching its budget or having stopped
+([who looks](linux-docker.md#is-it-still-working)): titles and links
 only, scrubbed of secrets.
 
 ### Telegram
@@ -786,7 +794,9 @@ What changes then:
 ## Several machines
 
 Plan on one machine and build on another: GitHub is the only link, since the issue carries the
-whole spec and plan. Install the plugin and run `/factory:init` on both.
+whole spec and plan. Install the plugin and run `/factory:init` on both. The one that builds can be a
+Mac mini, a Linux VM or a container that works without anyone there:
+[A machine that builds](linux-docker.md).
 
 - With different GitHub accounts, list both in `ALLOWED_AUTHORS` on the machine that builds.
 - Each machine has its own hub, so grant read-only tools where the factory runs. Gates and limits in

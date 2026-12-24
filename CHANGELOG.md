@@ -52,6 +52,13 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 - A run that is handed back records what information or permission it did not have (`missing` in `run.json`).
   `factory stats` counts it, and `/factory:improve` groups it into tools to grant. An override of
   `prompts/` needs no change.
+- **The factory in a container**, for a machine that builds by itself: `docker/` has the image and a
+  compose file, for amd64 and arm64. Tokens come at run time, best as files, and it runs without root.
+  [A machine that builds](docs/linux-docker.md) also covers a Mac mini and a Linux VM.
+- `factory loop run --all` makes the checks of every repository where the loop is on. With
+  `--hand-back`, stopping it hands back what runs.
+- `factory loop health` exits with 1 when the loop's checks have stopped, and tells it once through your
+  notifications. `factory loop status` says `CHECKS STOPPED`. New setting: `WATCH_STALE_AFTER`.
 - **The tester** uses the running app before the verifier: a fresh Claude session tries each acceptance
   criterion as a person would, and what fails goes back to the agent with the steps to see it again.
   It is on once your base branch has `.claude/skills/verify/SKILL.md`; `APP_START_CMD` and
@@ -68,6 +75,13 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 - **`docs/PRODUCT.md`, `docs/DESIGN.md` and `docs/THREAT_MODEL.md` are now protected files:** work that
   changes or adds one is handed back. If agents should keep changing them, set `PRINCIPLES=""` or
   name other files. An override of a prompt needs the line `{{PRINCIPLES_NOTE}}` to point to them.
+- While the loop is on, an issue whose run was killed is handed back at the next check, with the reason
+  `run_killed`. Before, it stayed `factory:in-progress` until you released it. When another machine may
+  have the issue by now, its label stays and you are told.
+- A run takes the lock of its issue before it shows up in `factory batch status`, and does not claim an
+  issue whose label is gone by then.
+- A lock left by a killed process no longer looks alive when another process has its id. Locks of
+  older versions are read as before.
 - Program output in a hand-back or in the feedback to an agent is cut after 10,000 characters, and
   cannot leave its code block any more.
 

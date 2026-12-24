@@ -7,6 +7,7 @@
 import fs from 'node:fs';
 import { hubState, type HubState } from '../desk/all.ts';
 import type { Decision } from '../desk/order.ts';
+import { whoIs } from '../lib/alive.ts';
 import { config } from '../lib/config.ts';
 import { names, now, onEnd, readJson, remove, utc, writeJson } from '../lib/files.ts';
 import { die, say } from '../lib/io.ts';
@@ -65,7 +66,7 @@ function listen(): void {
   for (const { data } of hubRepos()) {
     const file = `${data}/listeners/${process.pid}`;
     fs.mkdirSync(`${data}/listeners`, { recursive: true });
-    fs.writeFileSync(file, '');
+    fs.writeFileSync(file, whoIs());
     onEnd(() => remove(file));
   }
   cleanUpWhenStopped();

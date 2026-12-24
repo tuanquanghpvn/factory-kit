@@ -100,7 +100,7 @@ fi
 
 echo "== skills follow the Claude Code skill format"
 SK="$KIT_SRC/skills"
-check "exactly eight skills, named for /factory:<name>" '[ "$(ls "$SK" | LC_ALL=C sort | tr "\n" " ")" = "code-review improve init loop new routines run status " ]'
+check "exactly nine skills, named for /factory:<name>" '[ "$(ls "$SK" | LC_ALL=C sort | tr "\n" " ")" = "code-review desk improve init loop new routines run status " ]'
 for d in "$SK"/*/; do
   n="$(basename "$d")"; f="$d/SKILL.md"
   fm="$(awk 'NR == 1 && $0 != "---" { exit 1 } NR > 1 && $0 == "---" { exit } NR > 1 { print }' "$f")"

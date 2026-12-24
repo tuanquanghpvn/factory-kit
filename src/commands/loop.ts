@@ -6,6 +6,13 @@
 //                                       seconds (default WATCH_INTERVAL), until the loop is off
 //                                       here. It needs this terminal or session open. --session:
 //                                       end when news waits and no session listens (wait --news)
+//   factory loop run --all [--interval S] [--hand-back]
+//                                       the same for every repository on this machine where the
+//                                       loop is on, also one turned on later, until it is stopped.
+//                                       For a container or a service. --hand-back: a stop also
+//                                       stops what runs and hands it back, instead of leaving it
+//   factory loop health [--json]        exit 0 when the checks go on wherever the loop is on, else
+//                                       1; checks that stay stopped are also told once, like news
 //   factory loop stop [--now] [--all]   off here; what runs finishes (--now: stopped
 //                                       and handed back). --all: every repository, every run
 //   factory loop status [--json]        on or off, who runs it, paused, the last check, cost of the day
@@ -49,29 +56,33 @@ import { die, numberOf, out, say, usage } from '../lib/io.ts';
 import { enterRepo, fcmd, kit, requireSetup } from '../lib/kit.ts';
 import { loopRunner } from '../lib/loop.ts';
 import { requireCommands } from '../lib/proc.ts';
+import { runEverywhere } from '../loop/all.ts';
 import { runLoop, runnerText } from '../loop/run.ts';
 import { waitForNews, waitForQuestion } from '../loop/wait.ts';
 import { waitForAll } from '../loop/wait-all.ts';
 import { inWatch, pause, resume, turnOff, turnOffEverywhere, turnOn } from '../watch/control.ts';
+import { printHealth } from '../watch/health.ts';
 import { printWatchStatus } from '../watch/status.ts';
 import { stopEverything, stopRoutine } from '../watch/stop.ts';
 import { tick } from '../watch/tick.ts';
 
-export default function loop(all: string[]): void | Promise<void> {
+export default function loop(all: string[]): number | void | Promise<void> {
   if (['-h', '--help', 'help'].includes(all[0] ?? '')) return out(usage(import.meta.filename));
+  if (all.includes('--all') && all.includes('--repo')) die('--all is every repository, --repo is one');
   takeRepo(all);
   const [command = 'status', ...args] = all;
   loadConfig();
   switch (command) {
     case 'start': return startLoop(args);
-    case 'run': return runHere(args);
+    case 'run': return args.includes('--all') ? runAll(args) : runHere(args);
+    case 'health': return printHealth(args[0] === '--json');
     case 'stop': return stopLoop(args);
     case 'wait': return wait(args);
     case 'status': return printWatchStatus(args[0] === '--json');
     case 'pause': return pause(args[0]);
     case 'resume': return resume();
     case 'tick': return tick();   // one check
-    default: die(`unknown command: ${command} (start, run, stop, status, wait, pause, resume)`);
+    default: die(`unknown command: ${command} (start, run, health, stop, status, wait, pause, resume)`);
   }
 }
 
@@ -94,8 +105,20 @@ function runHere(args: string[]): Promise<void> {
     else if (a === '--session') session = true;
     else die(`unknown argument: ${a}`);
   }
-  if (interval < 60) die('--interval: at least 60 seconds');
+  requireInterval(interval);
   return runLoop(interval, session);
+}
+const requireInterval = (seconds: number): void => { if (seconds < 60) die('--interval: at least 60 seconds'); };
+
+function runAll(args: string[]): Promise<void> {
+  let interval: number | null = null;
+  let handBack = false;
+  for (let a = args.shift(); a !== undefined; a = args.shift()) {
+    if (a === '--interval') requireInterval(interval = numberOf(args, '--interval needs seconds'));
+    else if (a === '--hand-back') handBack = true;
+    else if (a !== '--all') die(`--all does not go with ${a}`);
+  }
+  return runEverywhere(interval, handBack);
 }
 
 function stopLoop(args: readonly string[]): void {

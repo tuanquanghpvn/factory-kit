@@ -37,7 +37,8 @@ The repository is the plugin, and its own marketplace.
 | `reviewers/` | The reviewer `codex`, and the format of a reviewer's result |
 | `skills/` | The `/factory:*` commands: a short `SKILL.md`, and the files it reads when needed in `references/` |
 | `tests/` | `run.sh`, one file per subject in `suites/`, unit tests of `src/lib/` in `unit/`, stand-ins for `gh`, `claude` and `codex` in `fake/` |
-| `docs/` | `guide.html`, published as the [online guide](https://tuanquanghpvn.github.io/factory-kit/guide.html), and four pages to look things up |
+| `docker/` | The image of the factory, and its compose files. `tests/docker/run.sh` builds it and kills it at work |
+| `docs/` | `guide.html`, published as the [online guide](https://tuanquanghpvn.github.io/factory-kit/guide.html), and the pages to look things up |
 
 Nothing is ever written inside the plugin, since an update replaces it. Data goes to the
 [hub](docs/configuration.md#where-everything-lives).
@@ -67,7 +68,7 @@ Also run, before you open a pull request:
 
 ```bash
 npm install --no-save --no-package-lock typescript@5.9.3 @types/node@22 && npx tsc -p .   # types
-shellcheck -x -S warning bin/factory scripts/*.sh reviewers/*.sh hooks/guard.sh tests/*.sh tests/suites/*.sh tests/unit/ask tests/fake/* tests/evals/run.sh tests/evals/claude
+shellcheck -x -S warning bin/factory scripts/*.sh reviewers/*.sh hooks/guard.sh tests/*.sh tests/suites/*.sh tests/unit/ask tests/fake/* tests/evals/run.sh tests/evals/claude docker/*.sh tests/docker/*.sh
 claude plugin validate --strict .
 python3 tests/release/release.py check
 python3 tests/docs/check-links.py
@@ -82,6 +83,9 @@ unless `--max-usd` says otherwise, so run it by hand: before and after a change 
 made-up form, never with code or data of a private repository. CI checks the cases with a stand-in and
 never calls Claude. `--role tester` does the same for the tester, after a change to
 `prompts/try-app.md`: 5 cases in `tests/evals/tester/`, 3 with a defect that only shows in use.
+
+**After a change to `docker/`, or to how a restart is noticed:** `bash tests/docker/run.sh`, with Docker
+running. It removes what it made.
 
 **CI runs on Linux only.** Run the suites on a Mac as well when you change how processes, signals or
 locks work, above all before a release.

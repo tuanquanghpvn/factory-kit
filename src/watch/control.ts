@@ -5,7 +5,7 @@ import path from 'node:path';
 import { isFile, now, readText, remove, utc, writeAtomic } from '../lib/files.ts';
 import { die, log } from '../lib/io.ts';
 import { enterRepo, fcmd, kit, requireSetup } from '../lib/kit.ts';
-import { hubRepos, pauseWatch } from '../lib/loop.ts';
+import { goneRepos, hubRepos, pauseWatch } from '../lib/loop.ts';
 import { run } from '../lib/proc.ts';
 import { linesOf } from '../lib/text.ts';
 
@@ -38,7 +38,7 @@ export function turnOff(): void {
 }
 export function turnOffEverywhere(): void {
   removeOldSchedule();
-  for (const r of hubRepos()) setWatch(r.data, false);
+  for (const r of [...hubRepos(), ...goneRepos()]) setWatch(r.data, false);
   watchLog('off: every repository');
 }
 /** Until 5.0.0 a LaunchAgent (macOS) or a cron line made the checks. Can go once nobody updates from

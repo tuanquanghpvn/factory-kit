@@ -1,15 +1,15 @@
 // factory-loop wait: blocks until there is something to tell.
 import fs from 'node:fs';
 import { batchStatus, statusLines } from '../batch/status.ts';
+import { whoIs } from '../lib/alive.ts';
 import { onEnd, remove } from '../lib/files.ts';
 import { log, out, say } from '../lib/io.ts';
 import { inData, kit } from '../lib/kit.ts';
-import { activeIn, loopRunner, loopsIn } from '../lib/loop.ts';
+import { activeIn, loopRunner, loopsIn, runnerOf } from '../lib/loop.ts';
 import { markNewsTold, newsAfter, newsCount, newsTold } from '../lib/news.ts';
 import { questionsText, questionWatch, type Question } from '../lib/parked.ts';
 import { sleep } from '../lib/proc.ts';
 import { cleanUpWhenStopped } from '../lib/stop.ts';
-import { runnerOf } from '../watch/status.ts';
 import { pollMs } from './run.ts';
 
 /** TIMEOUT in seconds, 0: none. SEEN: the runs whose questions were told. */
@@ -62,7 +62,7 @@ export async function waitForNews(w: Waiting, after: number | null, atOnce: bool
 function listen(): void {
   const file = inData('listeners', String(process.pid));
   fs.mkdirSync(inData('listeners'), { recursive: true });
-  fs.writeFileSync(file, '');
+  fs.writeFileSync(file, whoIs() + '\n');
   onEnd(() => remove(file));
   cleanUpWhenStopped();
 }
