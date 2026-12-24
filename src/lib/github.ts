@@ -3,6 +3,7 @@ import { die, exit } from './io.ts';
 import { run, type RunOptions } from './proc.ts';
 import { parseJson } from './files.ts';
 import { config } from './config.ts';
+import { kit } from './kit.ts';
 
 export interface Named { name: string }
 export interface Login { login: string }
@@ -55,8 +56,9 @@ export const setLabel = (issue: number | string, remove: string | readonly strin
 export const commentOn = (issue: number | string, bodyFile: string): boolean => gh(['issue', 'comment', String(issue), '--body-file', bodyFile]) !== null;
 
 export const me = (): string => ghJson<Login>(['api', 'user'], { stderr: 'show' })?.login ?? die('could not read who gh is signed in as');
-export const repoName = (): string => ghJson<{ nameWithOwner: string }>(['repo', 'view', '--json', 'nameWithOwner'], { stderr: 'show' })?.nameWithOwner ?? exit(1);
-export const repoVisibility = (): string => ghJson<{ visibility?: string }>(['repo', 'view', '--json', 'visibility'], { stderr: 'show' })?.visibility || 'UNKNOWN';
+// gh repo view goes by the current folder only, also with GH_REPO.
+export const repoName = (): string => kit.remote || (ghJson<{ nameWithOwner: string }>(['repo', 'view', '--json', 'nameWithOwner'], { stderr: 'show' })?.nameWithOwner ?? exit(1));
+export const repoVisibility = (): string => ghJson<{ visibility?: string }>(['repo', 'view', ...(kit.remote ? [kit.remote] : []), '--json', 'visibility'], { stderr: 'show' })?.visibility || 'UNKNOWN';
 
 export interface Edit { by: string; at: string; title: string; body: string }
 /** The last edit of the issue body, with the title and the body: who ('' when never edited, or when GitHub names nobody)

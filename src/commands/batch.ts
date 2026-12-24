@@ -14,12 +14,22 @@
 //   factory-batch review N ...        you reviewed these PRs: label their issues
 //                                     factory:changes-requested and run them (in the
 //                                     running batch, or a new one)
+//   factory-batch review N TEXT | --file PATH | --file -
+//                                     the same for one PR, with your words on it first
 //   factory-batch answer N [TEXT | --file PATH | --file -] [--test-change "PATH: REASON"]...
 //                                     issue N was handed back to you: posts your words on it
 //                                     as they are, puts its label back and runs it next (in
 //                                     the running batch, or a new one). --file - reads
 //                                     standard input; --test-change allows an existing test
-//                                     to change (repeatable, also without a text)
+//                                     to change (repeatable, also without a text). Its work is
+//                                     on another machine? The words and the label go on the
+//                                     issue, and that machine continues
+//   factory-batch approve N [--seen CODE] [GUIDANCE | --file PATH | --file -]
+//                                     shows what waits for your approval on issue N (a root
+//                                     cause, or an issue that the factory's own account wrote)
+//                                     and a CODE; with that CODE it approves exactly this, by
+//                                     putting the ready label on. GUIDANCE steers the fix of a
+//                                     root cause. Starts nothing, and approves no PR
 //   factory-batch answer N --by-agent --source "WHERE: QUOTE" [TEXT | --file PATH | --file -]
 //                                     the same for an answer that the agent in the conversation
 //                                     gives by itself (AGENT_ANSWERS=sourced): only when it is
@@ -28,6 +38,10 @@
 //                                     person wrote on issue N); QUOTE: the words there. Marked as
 //                                     the agent's, it approves nothing and allows no test to change
 // N is an issue number, or the number of the factory's PR for it.
+//   factory-batch COMMAND ... --repo OWNER/NAME
+//                                     for another repository than the one here. It runs in the
+//                                     checkout that is set up on this machine; without one,
+//                                     answer, review and approve work through GitHub alone
 //   factory-batch status [--json]     running (issue, step, time), queued, finished
 //   factory-batch questions [--json] [--seen RUN_ID]...
 //                                     what waits for your answer: the question, where the work
@@ -48,35 +62,52 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { answer, parseAnswer } from '../batch/answer.ts';
+import { approve, parseApproval } from '../batch/approve.ts';
 import { startBatch, stopBatch, type Order } from '../batch/control.ts';
 import { queueLast } from '../batch/queue.ts';
 import { currentBatch, fileOf, has, isActive, workerPid } from '../batch/state.ts';
 import { batchStatus, statusLines } from '../batch/status.ts';
+import { bodyFile, refuseCredentials, requireCounted, requireCountedAuthor, textOption, unknownOption } from '../batch/words.ts';
 import { work } from '../batch/worker.ts';
 import { isFactoryAccount } from '../lib/accounts.ts';
+import { takeRepo } from '../lib/at-repo.ts';
 import { config, loadConfig } from '../lib/config.ts';
 import { isFile, names, readJson, readText } from '../lib/files.ts';
-import { me, resolveIssueNumber, setLabel } from '../lib/github.ts';
+import { gh, me, prOfBranch, resolveIssueNumber, setLabel } from '../lib/github.ts';
 import { die, numberOf, out, say, usage } from '../lib/io.ts';
-import { ensureDataDirs, enterRepo, fcmd, inData, LABEL, requireSetup } from '../lib/kit.ts';
+import { ensureDataDirs, enterRepo, fcmd, inData, kit, LABEL, requireSetup } from '../lib/kit.ts';
 import { questions, questionsText, questionWatch, type Question } from '../lib/parked.ts';
 import { leaveClaudeSession, requireCommands, sleep } from '../lib/proc.ts';
 import { linesOf } from '../lib/text.ts';
 
-export default async function batch([command = 'status', ...args]: string[]): Promise<void> {
-  if (['-h', '--help', 'help'].includes(command)) { out(usage(import.meta.filename)); return; }
+/** What GitHub alone is enough for. */
+const REMOTE = ['answer', 'review', 'approve'];
+
+export default async function batch(all: string[]): Promise<void> {
   const calledFrom = process.cwd();
+  if (['-h', '--help', 'help'].includes(all[0] ?? '')) { out(usage(import.meta.filename)); return; }
+  takeRepo(all);
+  const [command = 'status', ...args] = all;
   loadConfig();
   leaveClaudeSession();
-  enterRepo();
-  requireSetup();
-  ensureDataDirs();
-  for (const d of ['batch', 'active']) fs.mkdirSync(inData(d), { recursive: true });
+  if (!kit.remote || !REMOTE.includes(command)) {
+    enterRepo();
+    requireSetup();
+    ensureDataDirs();
+    for (const d of ['batch', 'active']) fs.mkdirSync(inData(d), { recursive: true });
+  }
 
   switch (command) {
     case 'start': return startOrDie(parseStart(args));
     case 'add': return add(args);
-    case 'review': return review(args);
+    case 'review': return review(args, calledFrom);
+    case 'approve': {
+      const n = args.shift() ?? '';
+      if (!isNumber(n)) die('usage: factory-batch approve N [--seen CODE] [GUIDANCE | --file PATH | --file -]');
+      const given = parseApproval(args, calledFrom);
+      requireCommands('gh');
+      return approve(issueOf(n), given);
+    }
     case 'answer': {
       const n = args.shift() ?? '';
       if (!isNumber(n)) die('usage: factory-batch answer N [TEXT | --file PATH | --file -] [--test-change "PATH: REASON"]... [--by-agent --source "WHERE: QUOTE"]');
@@ -130,22 +161,48 @@ function addToBatch(issues: readonly number[]): void {
   queueLast(b, issues);
   say(`queued in batch ${b.id}: ${issues.map((n) => `#${n}`).join(' ')}`);
 }
-async function review(args: string[]): Promise<void> {
-  if (!args.length) die('usage: factory-batch review N ... (issue or PR numbers)');
+async function review(args: string[], folder: string): Promise<void> {
+  if (!args.length) die('usage: factory-batch review N ... (issue or PR numbers), or review N TEXT');
   requireCommands('gh');
+  const words = reviewWords(args, folder);
   if (config.FACTORY_ACCOUNT && isFactoryAccount(me())) {
     die(`gh is signed in as the factory's own account (FACTORY_ACCOUNT), and only a person can ask for changes: put ${LABEL.changes} on the issue yourself. Nothing was changed`);
   }
   const issues = args.map((n) => {
-    if (!isNumber(n)) die(`not a number: ${n}`);
     const issue = issueOf(n);
+    if (words) commentOnPr(issue, words);
     // The label is the request; it counts because you (this machine's gh account) apply it.
     if (!setLabel(issue, LABEL.review, LABEL.changes)) die(`could not label #${issue} ${LABEL.changes}`);
     say(`#${issue}: ${LABEL.changes}${issue === Number(n) ? '' : ` (PR #${n})`}`);
     return issue;
   });
-  if (workerPid() === null) await startOrDie({ all: false, parallel: 1, issues });
+  if (kit.remote) say(`the machine that has ${kit.remote} addresses the review: with its loop, or with ${fcmd('batch')} start ${issues.join(' ')} there`);
+  else if (workerPid() === null) await startOrDie({ all: false, parallel: 1, issues });
   else addToBatch(issues);
+}
+
+/** Takes the human's words out of ARGS, which keeps the numbers; '' without any. */
+function reviewWords(args: string[], folder: string): string {
+  const numbers = args.splice(0, args.findIndex((a) => !isNumber(a)) + 1 || args.length);
+  const first = numbers.findLast((a) => !isNumber(a));
+  if (first === undefined) { args.push(...numbers); return ''; }
+  numbers.pop();
+  const read = textOption(first, args, folder) ?? unknownOption(first);
+  if (args.length || numbers.length !== 1) die(`a text goes with one pull request: ${fcmd('batch')} review N "TEXT" (or --file). Nothing was changed`);
+  args.push(...numbers);
+  requireCountedAuthor(false);
+  const words = read();
+  if (!/\S/.test(words)) die('the text is empty: nothing was changed');
+  requireCounted(words);
+  refuseCredentials(words);
+  return words;
+}
+/** Before the label: whatever sees that finds the words. */
+function commentOnPr(issue: number, words: string): void {
+  const pr = [config.FEATURE_BRANCH_PREFIX, config.BUG_BRANCH_PREFIX].map((p) => prOfBranch(`${p}${issue}`, ['state'])).find((p) => p?.state === 'OPEN');
+  if (!pr) die(`#${issue} has no open pull request of the factory: nothing was changed`);
+  if (gh(['pr', 'comment', String(pr.number), '--body-file', bodyFile(words)]) === null) die(`could not post your words on PR #${pr.number}; no label was changed`);
+  say(`PR #${pr.number}: your words are on it`);
 }
 
 // ---- how it goes -----------------------------------------------------------------------------
