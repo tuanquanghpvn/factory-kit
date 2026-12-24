@@ -125,6 +125,7 @@ its limits: [Security](docs/security.md).
 |---|---|
 | [Configuration](docs/configuration.md) | Every setting, reviewers, read-only access to Sentry or logs, where data lives |
 | [Running](docs/running.md) | Labels, answering questions, the loop, routines, stacked pull requests, budgets, stopping |
+| [A machine that builds](docs/linux-docker.md) | The factory on a Mac mini or a Linux VM, or in a container |
 | [Troubleshooting](docs/troubleshooting.md) | An issue came back, or something does not start |
 | [Security](docs/security.md) | The layers of protection and their limits |
 

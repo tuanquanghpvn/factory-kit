@@ -134,8 +134,11 @@ export async function stopLimited(started: Started): Promise<void> {
 /** Alive and not a zombie (a finished child that waits to be reaped still answers a signal). */
 export function pidRunning(pid: number | string | null | undefined): boolean {
   if (!/^[1-9][0-9]*$/.test(String(pid ?? ''))) return false;
-  const state = capture('ps', ['-o', 'stat=', '-p', String(pid)], { stderr: 'drop' })?.trim();
-  return !!state && !state.startsWith('Z');
+  const ps = run('ps', ['-o', 'stat=', '-p', String(pid)], { stderr: 'keep' });
+  // It says nothing about a process that is gone. With words there is no ps here, or one that cannot tell.
+  if (ps.code !== 0 && ps.stderr) return exists(Number(pid));
+  const state = ps.stdout.trim();
+  return state !== '' && !state.startsWith('Z');
 }
 /** Whether a process, or with -N a process group, exists; also when it belongs to someone else. */
 export function exists(pid: number): boolean {
