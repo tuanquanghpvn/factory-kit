@@ -20,6 +20,7 @@ export function handbackQuestion(category: string): string {
   if (/^check:(protected_path|investigation_protected_path|proposed_fix_protected|.*too_large)$/.test(category)) {
     return 'An answer cannot allow this: change the setting or narrow the work. You can still give guidance, or put the label back to continue.';
   }
+  if (category === 'auto_mode_stopped') return 'Say how to go on without the refused action, or put the label back to try again.';
   return ['budget_exceeded', 'stopped_by_user', 'runner_crashed', 'usage_limit', 'claude_call_failed'].includes(category)
     ? 'Nothing to decide: put the label back to continue.'
     : 'Give guidance on how to go on, or put the label back to continue.';
@@ -144,7 +145,8 @@ export function saveParked(r: Run, category: string): boolean {
   if (category === 'verifier_changed_branch' || category === 'check:prove_restore_failed') { dropParked(r.issue); return false; }
   const dir = parkedDir(r);
   const saved = saveHandback(r, path.join(dir, 'state.env'), r.phase, category, {
-    PARKED_SESSION: parkedSession(r), SAVED_BASE: r.base, SAVED_BASE_SHA: r.baseSha, SAVED_IMPL_BASE: r.implBase, SAVED_TRUNK: r.trunk,
+    // After a turn that auto mode ended, a new session: the old one would go on from its refusals.
+    PARKED_SESSION: category === 'auto_mode_stopped' ? '' : parkedSession(r), SAVED_BASE: r.base, SAVED_BASE_SHA: r.baseSha, SAVED_IMPL_BASE: r.implBase, SAVED_TRUNK: r.trunk,
     SAVED_STACKED_ON: r.stackedOn, SAVED_STACKED_PR: r.stackedPr, SAVED_HASH: r.task.hash, SAVED_SPEC_IN_PR: String(config.SPEC_IN_PR),
     SAVED_ROOTCAUSE_STATUS: r.bug.status, SAVED_HANDED_BACK_AT: r.handedBackAt, SAVED_REVIEWED_SHA: r.reviewers.sha,
   });

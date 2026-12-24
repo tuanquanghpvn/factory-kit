@@ -23,11 +23,46 @@ where the limits are.
    commit, run the package manager, tests and read-only git commands. They cannot
    `git push`, use `gh`, `git merge`, `git rebase`, `git worktree` or `git switch`, run
    `curl`, `wget` or `sudo`, or use the web fetch and search tools. The verifier cannot edit
-   or commit at all.
+   or commit at all. [Auto mode](#auto-mode) replaces the allowlist for the agents that write
+   code, when you turn it on.
 4. **A role-aware `PreToolUse` hook** (`hooks/guard.sh`): blocks protected paths, edits to
    existing tests, writes outside the worktree, and per role the investigator's writes to
    product code and the fixer's edits to the locked regression test. The hook is a second
    layer; the checks in 2 are what count.
+
+## Auto mode
+
+`IMPLEMENT_PERMISSION_MODE=auto` in the hub runs the investigator, the implementer and the fixer
+in Claude Code's [auto mode](https://code.claude.com/docs/en/permission-modes.md). An agent then
+needs no allowlist entry for each command of your project: a classifier model looks at what the
+allowlist does not name, and blocks what it finds risky. It is off by default, and a repository's
+shared config cannot turn it on.
+
+**Use it only inside a container or a virtual machine** that holds the checkout and no
+credentials that matter. The classifier is a model and can be wrong: any command it lets through
+runs with your rights, and can reach the network and what your user can reach.
+
+What stays as it is:
+
+- **The deny list and the guard hook.** Claude Code applies both before the classifier. A deny
+  rule matches only the usual form of a command, so in auto mode the guard also looks for the
+  denied commands in others: `git -C . push`, `/usr/bin/curl`, `bash -c "gh ..."`. It reads the
+  text of the command: a name put together at run time gets past it.
+- **MCP tools: only the granted ones.** The guard blocks every other MCP tool. The commands you
+  granted with `factory tools` are no limit here: the classifier may allow others of that program,
+  so read-only credentials matter even more.
+- **The checks after every round, the verifier and the reviewers**, which keep `dontAsk`.
+
+Tools that run commands past the hook or act outside the worktree (`Monitor`, `PowerShell`, Code
+Mode, cloud tasks, publishing) are denied by name. Claude Code itself ignores broad allow rules in
+auto mode, such as `Bash(node:*)`: the classifier sees those commands too.
+
+Nobody answers prompts, so a refused action just does not run. When Claude Code ends the turn
+after many refusals, or because its safety check does not answer, the issue is
+[handed back](troubleshooting.md#an-issue-was-handed-back) (`auto_mode_stopped`) with the refused
+actions. Where auto mode is not available, Claude Code starts in its default mode, which allows
+only the allowlist; the log says so. `run.json` records the mode of every call, and
+`factory stats` compares the hand-back rate and the cost per run of the modes you used.
 
 ## Files in the repository
 
@@ -38,7 +73,7 @@ text you approved. A run writes nothing there, and neither does `/factory:init` 
 
 `.factory/config.conf` is read as data, never run: plain `KEY=VALUE` lines, no expansion,
 and only keys that describe the repository (gates, test layout, limits). Trust settings
-(`ALLOWED_AUTHORS`, whose review comments count, tools, budgets) are refused there, and
+(`ALLOWED_AUTHORS`, whose review comments count, tools, budgets, the permission mode) are refused there, and
 its `PROTECTED_GLOBS` can only add paths. So a commit to the repository can change which
 commands the gates run, as `package.json` scripts always could, but not who may queue work
 or what is protected. Agents cannot edit `.factory/**`. One setting there does move protection:

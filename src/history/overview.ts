@@ -76,6 +76,9 @@ export function overviewText(o: Overview): string {
     'Usage (Claude Code estimate)',
     row('Cost', `${money(c.cost)} · ${money(c.cost_per_merged)} per merged PR`, change(c.cost_per_merged, p?.cost_per_merged, ' $')),
     row('Claude sessions', `${c.sessions} · ${c.turns} turns`),
+    // Only when there is something to compare with the default.
+    ...(c.by_permission_mode.some((m) => m.mode !== 'dontAsk') ? c.by_permission_mode.map((m) =>
+      row(`Permission mode ${m.mode}`, `${m.runs} run(s) · ${or(m.handed_back_pct)}% handed back · ${money(m.cost_per_run)} per run`)) : []),
     '',
     'Top problems',
     `  Handed back               ${tops(c.top_back)}`,
