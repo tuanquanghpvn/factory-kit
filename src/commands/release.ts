@@ -28,7 +28,7 @@ import { die, exit, log, out, readLine, say, usage } from '../lib/io.ts';
 import { baseWorktree, branchExists, defaultBaseBranch, dropBaseWorktree, enterRepo, fcmd, inData, kit, LABEL, requireSetup, worktreeFor } from '../lib/kit.ts';
 import { dropParked } from '../lib/parked.ts';
 import { git, gitOk, requireCommands } from '../lib/proc.ts';
-import { releaseClaim, releaseSaved, savedOnOrigin } from '../lib/saved.ts';
+import { releaseClaim, releaseSaved, savedOnOrigin, voidSaved } from '../lib/saved.ts';
 import { savedRef } from '../lib/saved-ref.ts';
 
 interface Options { issue: string; to: string | null; yes: boolean; claim: boolean }
@@ -98,6 +98,7 @@ function keepPullRequest({ issue, to, yes }: Options, places: readonly Place[], 
   sayParked(issue, 'It also removes:');
   requireApproved(issue, label);
   if (!yes) confirm();
+  sayReleased(issue);
   for (const { worktree } of places) removeLocal(worktree);
   remove(inData('bugs', `${issue}.lock`));
   forgetKilled(issue);
@@ -125,6 +126,7 @@ function removeAll({ issue, to, yes }: Options, places: readonly Place[]): void 
   requireApproved(issue, label);
   say(`and set #${issue} to ${label}.`);
   if (!yes) confirm();
+  sayReleased(issue);
   for (const { branch, worktree } of places) {
     removeLocal(worktree);
     git(['branch', '-D', branch]);
@@ -137,6 +139,14 @@ function removeAll({ issue, to, yes }: Options, places: readonly Place[]): void 
   releaseSaved(Number(issue));
   setOnlyLabel(issue, label);
   log(`#${issue} released -> ${label}`);
+}
+
+/** First: from here on no copy of the saved work counts, also one that comes back to origin or that another
+ *  machine still has. */
+function sayReleased(issue: string): void {
+  if (!voidSaved(Number(issue), '**Factory released this issue.** What was saved of its work does not continue anywhere.')) {
+    die(`could not say on #${issue} that its saved work is released: nothing was removed. Try again`);
+  }
 }
 
 /** What a run that was killed left: the loop would hand its issue back. */

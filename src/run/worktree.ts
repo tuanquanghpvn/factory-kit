@@ -211,7 +211,12 @@ async function openParkedWorktree(r: Run, p: Parked): Promise<void> {
     }
     await setUp(r);
     r.treeNote = 'The worktree was deleted and has been made again from the branch; nothing was uncommitted.';
-    if (!clean && restoreFiles(r.issue, r.worktree)) {
+    const files = clean ? 'none' : restoreFiles(r.issue, r.worktree);
+    if (files === 'failed') {
+      refuseResume(r, `Its uncommitted changes, which were shared on origin, could not be put into a new worktree here as they were. Nothing was claimed, and they are still on origin. `
+        + `Something on this machine changes files that git checks out (a filter, line endings, a file system that does not tell a.txt from A.txt), or its setup made one of them. To start over: ${startOver(r)}.`, 'saved_files');
+    }
+    if (files === 'done') {
       r.treeNote = 'The worktree has been made again, with the uncommitted changes it stopped with (`git status`, `git diff`). Commit what belongs to the change and discard the rest.';
       log(`${r.worktree} made from ${r.branch}, with the uncommitted changes from the saved work on origin`);
     } else if (!clean) {

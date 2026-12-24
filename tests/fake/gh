@@ -70,10 +70,16 @@ case "$1 ${2:-}" in
       exit 0
     fi
     n=""; for a in "$@"; do case "$a" in n=*) n="${a#n=}" ;; esac; done
+    if grep -q COMMENT_DELETED_EVENT <<<"$*"; then   # an issue has `deleted`: [{createdAt, actor, deletedCommentAuthor}]
+      jq --argjson n "$n" '{data:{repository:{issue:{timelineItems:{nodes: (map(select(.number == $n))[0].deleted // [])}}}}}' "$I"; exit 0
+    fi
     jq --argjson n "$n" 'map(select(.number == $n))[0] | {data:{repository:{issue:{title, body, lastEditedAt: .edited_at,
        editor: (.editor | if . then {login: .} else null end)}}}}' "$I" ;;
   "api repos/"*)
     case "$2" in
+      */git/commits/*)   # as origin has it
+        git -C "$(git remote get-url origin)" log -1 --format='%H %T %P' "${2##*/}" -- 2>/dev/null \
+          | jq -R 'split(" ") | {sha: .[0], tree: {sha: .[1]}, parents: (.[2:] | map(select(. != "") | {sha: .}))}' ;;
       */pulls/*/comments)   # inline review comments
         n="$(printf '%s' "$2" | sed -E 's|.*/pulls/([0-9]+)/comments$|\1|')"
         jq --argjson n "$n" 'map(select(.number == $n))[0].review_comments // []' "$S/prs.json" ;;

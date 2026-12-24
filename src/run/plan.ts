@@ -12,6 +12,8 @@ import { exit, log } from '../lib/io.ts';
 import { branchExists, defaultBaseBranch, kit, LABEL, worktreeFor } from '../lib/kit.ts';
 import { answersFrom, byAgent, handbackAt, issueAnswers, validAnswersRange } from '../lib/parked.ts';
 import { dependencyState, prMarkerField } from '../lib/queue.ts';
+import { shownRootCause } from '../lib/saved-marks.ts';
+import { recordOf } from '../lib/saved-ref.ts';
 import { sha256 } from '../lib/text.ts';
 import { refuseResume, signature, startOver } from './handback.ts';
 import { bugDir, endWith, inRun, INVESTIGATED_KEYS, isResumedBuild, isResumedInvestigation, outcome, PARKED_KEYS, parkedDir, record, type ReviewItem, type Run } from './run.ts';
@@ -154,18 +156,24 @@ function planFix(r: Run): void {
     loadParked(r, r.bug.at);
     since = r.answersFrom;
   }
+  const shown = shownRootCause(r.source.comments ?? []);
+  if (shown?.sha ? shown.sha !== r.bug.sha : recordOf(r.issue) !== null) {
+    refuseResume(r, `The saved root cause is not the one that the factory last showed on this issue, so nobody approved it. To investigate again: ${startOver(r)}.`, 'approval_missing');
+  }
   // Only now: an answer in the investigation is no approval of the root cause it led to.
   if (r.bug.askedAt) addInvestigationAnswers(r);
 
   const last = lastLabeled(r.issue, LABEL.ready);
-  if (last && last.at > since && (allowed(last.by) || agentContinues(r, last.by))) {
+  // What a person approves is what the last comment showed: not before it was there.
+  const seen = !shown?.sha || r.parked !== null || (last !== null && last.at >= shown.at);
+  if (last && last.at > since && seen && (allowed(last.by) || agentContinues(r, last.by))) {
     // Putting back a fix that stopped answers it; who approved the root cause stays as it was.
     r.bug.status = r.parked?.SAVED_ROOTCAUSE_STATUS || approvedBy(last.by);
     return;
   }
   const why = !last ? 'GitHub does not say who put it back'
     : !allowed(last.by) ? `it was put back by \`${last.by}\`, who is not in \`ALLOWED_AUTHORS\`, at ${last.at}`
-      : `it was put back by \`${last.by}\` at ${last.at}, before the factory stopped for you (${since})`;
+      : `it was put back by \`${last.by}\` at ${last.at}, before the factory stopped for you (${seen ? since : shown!.at})`;
   if (r.parked) {
     refuseResume(r, `A fix continues only after someone in \`ALLOWED_AUTHORS\` has put \`${LABEL.ready}\` back, and ${why}. To continue, someone in \`ALLOWED_AUTHORS\` puts it back.`, 'approval_missing');
   }

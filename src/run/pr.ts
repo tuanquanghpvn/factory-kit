@@ -8,7 +8,7 @@ import { fcmd, inData, LABEL } from '../lib/kit.ts';
 import { notify } from '../lib/news.ts';
 import { answersForPr, byAgent, dropParked, issueAnswers } from '../lib/parked.ts';
 import { gitMust, run } from '../lib/proc.ts';
-import { dropSaved } from '../lib/saved-ref.ts';
+import { finishSaved } from '../lib/saved.ts';
 import { findingsForPr, readPasses } from '../lib/reviewers.ts';
 import type { RunJson } from '../lib/run-json.ts';
 import { trialForPr } from '../lib/tester.ts';
@@ -138,7 +138,7 @@ async function finish(r: Run, head: string, rounds: number | null, diff: string)
   if (!markVerified(r)) log(`  (could not add ${LABEL.verified} to the PR)`);
   await toReview(r);
   dropParked(r.issue);
-  dropSaved(r.issue);
+  finishSaved(r.issue, r.pr);
   record(r, { pr_url: r.pr, head_sha: head, rounds_to_accept: rounds, diff });
   outcome(r, 'pr_opened', 'none', r.pr);
   if (config.REMOVE_WORKTREE_ON_SUCCESS) removeWorktree(r);

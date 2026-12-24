@@ -275,7 +275,7 @@ export function stopForUsageLimit(r: Run, ...files: string[]): void {
       }
       log('could not save where the work stopped: the earlier state stays');
     }
-    kept = r.shared?.tree ? ` The work so far is kept, and continues from where it stopped. ${sharedNote(r)} To start over: ${startOver(r)}.`
+    kept = r.shared?.commit ? ` The work so far is kept, and continues from where it stopped. ${sharedNote(r)} To start over: ${startOver(r)}.`
       : ` The work so far is kept on this machine, and continues from where it stopped.${r.shared ? ` ${sharedNote(r)}` : ''} To start over, or to free the issue for another machine: ${startOver(r)}.`;
   }
   outcome(r, 'requeued', 'usage_limit', `Claude usage limit; back in the queue, resets around ${when}`);

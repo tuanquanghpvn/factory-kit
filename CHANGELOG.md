@@ -13,8 +13,8 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
   `refs/factory/saved/<branch>` on origin, uncommitted files included, and any machine with the setting
   continues them in a fresh session, one at a time ([running](docs/running.md#continuing-on-another-machine)).
   Work with a `.env` or what looks like a key stays on its machine, and so does everything on a public
-  repository unless `ALLOW_SAVED_WORK_ON_PUBLIC_REPO=true`. What comes from origin is used only when a comment
-  of the factory names its hash ([security](docs/security.md#saved-work-on-origin)).
+  repository unless `ALLOW_SAVED_WORK_ON_PUBLIC_REPO=true`. What comes from origin is used only when the
+  last comment of the factory names it ([security](docs/security.md#saved-work-on-origin)).
 - `factory release N --claim` frees saved work that a machine which is gone has claimed.
 - **Routines:** the factory looks for work on a schedule and proposes it as issues that wait for you
   (`factory:proposed`, never ready). 17 come with the kit, such as `broken-tests`, `dead-code` and

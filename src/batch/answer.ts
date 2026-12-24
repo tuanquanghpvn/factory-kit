@@ -128,7 +128,7 @@ function waitingIssue(n: number): Waiting {
 function bringForAnswer(n: number, issue: Waiting, byAgent: boolean): void {
   requireCountedAuthor(byAgent);
   if (dropEditedComments(issue) === null) die(`could not read who edited a comment on #${n}: nothing was posted. Try again`);
-  const got = bringSaved(n, issue.comments);
+  const got = bringSaved(n);
   if (typeof got !== 'string') die(`#${n}: ${got.why}. Nothing was posted`);
 }
 function stillEnding(n: number): boolean {

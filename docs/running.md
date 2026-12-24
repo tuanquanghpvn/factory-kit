@@ -225,13 +225,16 @@ the reason and the summary of the one before.
   once one gets it; the other stops with exit 4 and changes nothing.
 - **The machine that had it before** notices with its next check that the work went on elsewhere, and
   removes its own copy (worktree, branch, saved state) when that is exactly what it had shared.
-  When you changed something there since, it is kept and the issue is left to the others; the log says
+  When you changed something there since, or nothing on GitHub shows what became of the work, it is kept and the issue is left to the others; the log says
   what to do.
 - **Work that may not leave the machine**, for example with a `.env` that git does not ignore, stays
   there as before. The hand-back comment says why.
 - **A machine that is gone** can still hold the claim. `factory release 12 --claim` frees the work as it
   was when it was saved; what that machine did after it is not in it.
-- It is removed from origin when the pull request opens, and by `factory release 12`.
+- It is removed from origin when the pull request opens, and by `factory release 12`. Both say so in a comment
+  on the issue, and from then on no copy of it continues anywhere.
+- **All or nothing.** When the uncommitted files cannot be put back exactly as they were, the run stops before it
+  claims anything, and the work stays on origin.
 
 What is pushed, what is refused and what is checked: [saved work on
 origin](security.md#saved-work-on-origin).
@@ -291,7 +294,8 @@ change the setting, narrow the work, or write a new issue.
 **When it cannot continue** (the worktree changed, the approved text was edited, the branch
 is gone), the run says why on the issue, changes nothing else, and the issue waits for you
 again ([the reasons](troubleshooting.md#run-it-again)). Only the machine that ran the issue
-can continue it: worktree and Claude session are there.
+can continue it, where worktree and Claude session are, unless the work is
+[shared](#continuing-on-another-machine).
 
 **When the draft PR is open already** (the run ended right after opening it), the next run
 only does what was left, the labels and the cleanup, without an agent. What you write on the

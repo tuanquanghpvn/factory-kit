@@ -78,9 +78,10 @@ comments why, keeps what was saved, and leaves the issue in `factory:needs-info`
 | `no_answer` | The agent had asked something, the label is back, and nobody in `ALLOWED_AUTHORS` has answered since its last question. Answer. The comment says so when an answer was left out because someone else edited it, or because it was the agent's and `AGENT_ANSWERS` is off here |
 | `worktree_changed` | The worktree is not as the hand-back left it: files changed, or other commits. Undo that (the comment says what), then put the label back. Also when a deleted worktree cannot be made again from its branch |
 | `setup_failed` | The worktree was deleted, and installing its dependencies again failed. Fix the cause, then put the label back |
-| `approval_missing` | A bug's fix: the label was put back by someone who is not in `ALLOWED_AUTHORS`. One of them puts it back |
+| `approval_missing` | A bug's fix: the label was put back by someone who is not in `ALLOWED_AUTHORS`. One of them puts it back. Or the saved root cause is not the one last shown on the issue: start over |
 | `branch_gone` | The local branch with the work was deleted. Only starting over is left (an investigation does that by itself) |
-| `saved_work_invalid` | `SAVED_WORK=remote`: the work on origin does not pass the [checks](security.md#saved-work-on-origin), for example because no comment of the factory names it. The machine that saved it can still continue it. When that machine uses another GitHub account, add it to `ALLOWED_AUTHORS` here |
+| `saved_work_invalid` | `SAVED_WORK=remote`: the work on origin does not pass the [checks](security.md#saved-work-on-origin), for example because the factory's last comment on it does not name it, someone else edited or deleted a comment since, or the base branch was rewritten. The machine that saved it can still continue it. When that machine uses another GitHub account, add it to `ALLOWED_AUTHORS` here |
+| `saved_files` | `SAVED_WORK=remote`: this machine could not put the uncommitted files back as they were, for example because of a git filter or line endings. Nothing was claimed. Fix that, or put the label back and let another machine continue it |
 | `content_changed` | The issue has another approved content than the one this work was built from. Start over to build it |
 
 A worktree that was deleted is made again from the branch; what was not committed is lost

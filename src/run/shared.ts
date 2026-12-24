@@ -1,15 +1,16 @@
 // Saved work on origin (SAVED_WORK=remote), as a run uses it: brought before it is planned, claimed before it
 // goes on, pushed when it stops.
 import { exit, log } from '../lib/io.ts';
-import { bringSaved, savedMarker, share } from '../lib/saved.ts';
-import { claimSaved, keptHere, savedRef, sharing } from '../lib/saved-ref.ts';
+import { bringSaved, share } from '../lib/saved.ts';
+import { savedMarker } from '../lib/saved-marks.ts';
+import { claimSaved, dropSaved, keptHere, recordOf, savedRef, sharing } from '../lib/saved-ref.ts';
 import { refuseResume, startOver } from './handback.ts';
 import { endWith, record, type Run } from './run.ts';
 
 /** Work that another machine shared becomes this machine's, before anything here is read. */
 export function bringWork(r: Run): void {
   if (r.phase === 'review') return;
-  const got = bringSaved(r.issue, r.source.comments ?? [], r.dry);
+  const got = bringSaved(r.issue, r.dry);
   if (got === 'brought' && r.dry) {
     log('dry run: its saved work on origin would continue here; nothing claimed or changed');
     endWith(r, 0, 'dry_run', 'none', 'saved work on origin');
@@ -34,24 +35,35 @@ export function claimWork(r: Run): void {
 
 /** After the state was saved here: also on origin, when the setting says so. Never fails the hand-back. */
 export function shareWork(r: Run): void {
-  if (!sharing()) { keptHere(r.issue); return; }
+  if (!sharing()) { keepWork(r); return; }
   let done: ReturnType<typeof share>;
   try { done = share(r.issue, r.branch, r.worktree, r.id); } catch (e) {
-    keptHere(r.issue);
     done = { category: 'error', why: e instanceof Error ? e.message : String(e) };
   }
-  if ('tree' in done) {
-    r.shared = { tree: done.tree, why: '' };
+  if ('commit' in done) {
+    r.shared = { commit: done.commit, why: '' };
+    r.savedMark = done.commit;
     log(`saved work pushed to ${savedRef(r.branch)}: any machine with SAVED_WORK=remote can continue it`);
   } else {
-    r.shared = { tree: '', why: done.why };
+    r.shared = { commit: '', why: done.why };
+    keepWork(r);
     log(`the saved work stays on this machine: ${done.why}`);
   }
-  record(r, { saved_work: { at: 'tree' in done ? 'origin' : 'here', why: 'tree' in done ? '' : done.category } });
+  record(r, { saved_work: { at: 'commit' in done ? 'origin' : 'here', why: 'commit' in done ? '' : done.category } });
 }
-/** What the comment of a run says about it; '' when nothing was to be shared. The marker is how another
- *  machine knows that the factory put the work there. */
-export const sharedNote = (r: Run): string => (!r.shared ? '' : r.shared.tree
+/** The state here is newer than what was shared before: that one must not go on anywhere. */
+export function keepWork(r: Run): void {
+  if (recordOf(r.issue)) r.savedMark = 'kept';
+  keptHere(r.issue);
+}
+/** The work may not be continued, also not what was shared of it. */
+export function dropWork(r: Run): void {
+  if (recordOf(r.issue)) r.savedMark = 'released';
+  dropSaved(r.issue);
+}
+/** What the comment of a run says about it; '' when nothing was to be shared. */
+export const sharedNote = (r: Run): string => (!r.shared ? '' : r.shared.commit
   ? `Any machine set up for this repository with \`SAVED_WORK=remote\` can continue it, uncommitted changes included (\`${savedRef(r.branch)}\` on origin).`
   : `It can only continue on this machine: ${r.shared.why}.`);
-export const sharedMark = (r: Run): string => (r.shared?.tree ? `${savedMarker(r.shared.tree)}\n` : '');
+/** For other machines (saved-marks.ts): what the factory put on origin, or that nothing there counts now. */
+export const sharedMark = (r: Run): string => (r.savedMark ? `${savedMarker(r.savedMark)}\n` : '');

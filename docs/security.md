@@ -109,6 +109,10 @@ one: the new commit is a child of the one before, so origin refuses it when anot
 faster, and nothing is overwritten. Only deleting such a ref, when the pull request opens or the
 issue is released, uses a lease on the commit that was read.
 
+A machine deletes its own copy of work it shared (worktree, branch, saved state) only when GitHub shows
+that it is not needed: origin has work that follows from it and that the factory's last comment names, a
+comment released it, or a pull request of the factory holds its commits. A ref that is only gone proves nothing.
+
 ## Saved work on origin
 
 `SAVED_WORK=remote` lets any machine continue what was handed back or paused, and fix a bug whose
@@ -124,29 +128,36 @@ the repository can fetch it**, and GitHub can keep commits for a while after a r
 **What stays on the machine instead**, with the reason in the hand-back comment, and nothing is
 pushed at all:
 
-- a file such as `.env`, `.npmrc`, `*.pem` or `credentials.json`, or something in the files, the
-  commits or their messages that looks like a private key, a token, or a password with a value,
-  when origin does not have it yet. It works by patterns: a safety net, not a guarantee;
+- a file such as `.env`, `prod.env`, `.npmrc`, `*.pem` or `credentials.json` (not `.env.example` or `env.ts`),
+  or something in the files, the commits or their messages that looks like a private key, a token, a
+  password with a value, or a URL with a password in it, when origin does not have it yet. It works by patterns: a safety net, not a guarantee;
 - a change of a protected path, a link that leaves the repository, a git repository inside it;
 - anything on a public repository, or when GitHub does not say that it is private, unless
   `ALLOW_SAVED_WORK_ON_PUBLIC_REPO=true`.
 
 **What another machine checks** before it uses any of it, as input it does not trust:
 
-- **Who put it there.** The hand-back comment names the hash of all that was saved. Without a comment
-  that names it, by the factory's account or someone in `ALLOWED_AUTHORS` and not edited by anyone
-  else, the work is refused. Whoever can only push cannot put work there. So machines that use
+- **Who put it there.** The hand-back comment names the commit with all that was saved. Only the last such
+  comment counts, by the factory's account or someone in `ALLOWED_AUTHORS`: older work does not come
+  back, and what was released or is in its pull request is void, which the factory says in a comment too.
+  When anyone else edited or deleted a comment of theirs after it, the work is refused. All this is checked before
+  the work is fetched, so whoever can only push can neither put work there nor make machines download it. So machines that use
   different GitHub accounts need each other's in `ALLOWED_AUTHORS`.
 - **Its form.** Only files with known names are read, at most 1 MB each. The state is JSON, each value must
-  have its form, and it is never run or sourced. The commits must belong together, and the approved
-  content must be the one of the issue, as for any saved work.
+  have its form, and it is never run or sourced. The commits must belong together and start from a commit that the base branch has on
+  origin, and the approved content must be the one of the issue, as for any saved work.
 - **Its files.** Again no protected path (Claude Code would load `.claude/settings.json`), no link that
-  leaves the repository, nothing in the folder of the runner's own files. In the hub only
+  leaves the repository or has `..` after a folder, nothing in the folder of the runner's own files. In the hub only
   `parked/N/`, `bugs/N/` and `saved/N.json` are written, under names that do not come from origin.
 
 Nothing of it runs while it is checked. After that the run is like any other: it installs the
 dependencies and runs the gates on that code. The approvals stay as they are: a fix still needs the
-label from someone in `ALLOWED_AUTHORS`, put on after the root cause.
+label from someone in `ALLOWED_AUTHORS`, put on after the root cause. It counts only for the investigation that the
+factory's last root cause comment names.
+
+Whoever can push can still delete the ref, or put a claim on it. That stops other machines, but the one
+that saved the work keeps it. With `SAVED_WORK=local` origin is not asked for any of this, except about work
+that this machine shared before the setting changed, and by `factory release --claim`.
 
 ## The plugin and the agents
 

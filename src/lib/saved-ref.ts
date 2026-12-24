@@ -7,6 +7,7 @@
 // request shows it, and an ordinary clone or fetch does not bring it.
 import { config } from './config.ts';
 import { names, readJson, remove, writeJson } from './files.ts';
+import { ghJson } from './github.ts';
 import { log } from './io.ts';
 import { inData, kit } from './kit.ts';
 import { git, gitOk, run, type RunOptions } from './proc.ts';
@@ -20,6 +21,7 @@ export interface SavedRecord {
   branch: string; commit: string;
   prev?: string;     // while a push goes on, or its end is not known: what the ref had before; '' for nothing
   pushed: boolean;   // the saved state here is the one in that commit; false: this machine has something newer
+  saved?: string;    // the commit that a comment of the factory names; COMMIT can be a claim on it
   done?: boolean;    // the work is finished, and the ref still has to be deleted
 }
 const recordFile = (n: number | string): string => inData('saved', `${n}.json`);
@@ -60,12 +62,36 @@ export function savedTips(fresh = true): Map<string, string> | null {
   return tips;
 }
 const isHere = (commit: string): boolean => gitOk(['cat-file', '-e', `${commit}^{commit}`], kit.repo);
-/** Gets a commit of the ref; git checks each new object. Nothing is checked out. */
-export function fetchTip(branch: string, tip: string): boolean {
-  return isHere(tip) || (inRepo(['-c', 'fetch.fsckObjects=true', 'fetch', '-q', '--no-tags', '--no-write-fetch-head', '--no-recurse-submodules', 'origin', savedRef(branch)]).code === 0 && isHere(tip));
-}
+/** Gets a commit by its id, not what a ref has by now; git checks each new object. Nothing is checked out. */
+export const fetchCommit = (commit: string): boolean => isHere(commit)
+  || (inRepo(['-c', 'fetch.fsckObjects=true', 'fetch', '-q', '--no-tags', '--no-write-fetch-head', '--no-recurse-submodules', 'origin', commit]).code === 0 && isHere(commit));
 export const isAncestor = (older: string, newer: string): boolean => gitOk(['merge-base', '--is-ancestor', older, newer], kit.repo);
 export const treeOf = (commit: string): string => git(['rev-parse', '-q', '--verify', `${commit}^{tree}`], kit.repo) ?? '';
+
+/** A commit without fetching it, so that nobody can make a machine download something large; null when it cannot be read. */
+function look(commit: string): { tree: string; parents: string[] } | null {
+  if (isHere(commit)) {
+    const [tree = '', parents = ''] = (git(['log', '-1', '--format=%T%n%P', commit], kit.repo) ?? '').split('\n');
+    return tree ? { tree, parents: parents.split(' ').filter(Boolean) } : null;
+  }
+  const c = ghJson<{ tree?: { sha?: string }; parents?: { sha: string }[] }>(['api', `repos/{owner}/{repo}/git/commits/${commit}`]);
+  return c?.tree?.sha && Array.isArray(c.parents) ? { tree: c.tree.sha, parents: c.parents.map((p) => p.sha) } : null;
+}
+/** TIP is the commit SAVED, or only claims of it and freed claims came after it: the same files, one after
+ *  the other. Null when that cannot be read. */
+export function holds(tip: string, saved: string): boolean | null {
+  if (tip === saved) return true;
+  const tree = look(saved)?.tree;
+  if (!tree) return null;
+  for (let at = tip, i = 0; i < 100; i++) {
+    const c = look(at);
+    if (!c) return null;
+    if (c.tree !== tree || c.parents.length !== 1) return false;
+    at = c.parents[0]!;
+    if (at === saved) return true;
+  }
+  return false;
+}
 
 const CLAIMED = 'factory: claimed by run ';
 /** The run that has claimed it; '' when it is free. */
@@ -87,11 +113,12 @@ const push = (...args: string[]): boolean => inRepo(['push', '-q', '--no-verify'
 
 /** Moves the ref to COMMIT, a child of what it has, and records it. PUSHED: as in SavedRecord. moved:
  *  someone else was first; failed: origin cannot be reached or refuses. */
-export function moveRef(n: number | string, branch: string, commit: string, pushed: boolean): 'ok' | 'moved' | 'failed' {
+export function moveRef(n: number | string, branch: string, commit: string, pushed: boolean, saved = recordOf(n)?.saved): 'ok' | 'moved' | 'failed' {
   const before = recordOf(n);
   const prev = before?.commit ?? '';
   // Written first: a run that is killed right after the push still knows its own commit.
-  saveRecord(n, { branch, commit, prev, pushed });
+  const mine: SavedRecord = { branch, commit, pushed, ...(saved ? { saved } : {}) };
+  saveRecord(n, { ...mine, prev });
   let tip: string | undefined = commit;
   if (!push('origin', `${commit}:${savedRef(branch)}`)) {
     const tips = savedTips();
@@ -99,7 +126,7 @@ export function moveRef(n: number | string, branch: string, commit: string, push
     tip = tips.get(branch);
   }
   if (tip === commit) {
-    saveRecord(n, { branch, commit, pushed });
+    saveRecord(n, mine);
     git(['update-ref', savedRef(branch), commit], kit.repo);   // keeps its objects here
     return 'ok';
   }
@@ -119,7 +146,10 @@ export function freeClaim(n: number | string, branch: string, tip: string): bool
   const freed = commitTree(treeOf(tip), [tip], `factory: claim on #${n} freed`);
   if (!freed || !push('origin', `${freed}:${savedRef(branch)}`)) return false;
   const rec = recordOf(n);
-  if (rec && isOurs(rec, tip)) saveRecord(n, { branch, commit: freed, pushed: rec.pushed });
+  if (rec && isOurs(rec, tip)) {
+    const { prev: _, ...known } = rec;
+    saveRecord(n, { ...known, commit: freed });
+  }
   return true;
 }
 /** Deletes the ref when it still has COMMIT. True when it is gone, or someone else's by now. */
