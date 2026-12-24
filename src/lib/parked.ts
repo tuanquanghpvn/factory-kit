@@ -6,9 +6,11 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { config, envText, readEnv, words } from './config.ts';
+import { allowed, writesForFactory } from './accounts.ts';
+import { parseAgentAnswer, type Source } from './agent-answers.ts';
+import { config, envText, readEnv } from './config.ts';
 import { isFile, names, now, readJson, readText, remove, writeAtomic } from './files.ts';
-import { commentEditor, issueNumbers, issuesWithLabel, me, type Comment, type Issue } from './github.ts';
+import { commentEditor, issueNumbers, issuesWithLabel, type Comment, type Issue } from './github.ts';
 import { parseTestChanges, validTestChangePath, type TestChange } from './issues.ts';
 import { log } from './io.ts';
 import { fcmd, inData, kit, LABEL, PARK_MARK, worktreeFor } from './kit.ts';
@@ -194,20 +196,20 @@ const QUESTION_REGION: readonly [string, string] = ['<!-- factory-question:begin
 /** A question as it stands in the hand-back comment. */
 export const questionRegion = (question: string): string => `${QUESTION_REGION[0]}\n${question}\n${QUESTION_REGION[1]}`;
 
-/** Who the factory's account is; asked once. */
-let account: string | null = null;
-export const factoryAccount = (): string => (account ??= me());
-export const setFactoryAccount = (login: string): void => { account = login; };
-export const allowedAuthors = (): string[] => words(config.ALLOWED_AUTHORS);
-
-// The factory posts as the human's own login, so every comment it writes carries a "<!-- factory-"
+// The factory posts as the human's own login (without FACTORY_ACCOUNT), so every comment it writes carries a "<!-- factory-"
 // marker; before 4.1.0 some did not, and are known by their first line.
 export const isFactoryComment = (c: Pick<Comment, 'body'>): boolean => (c.body ?? '').includes('<!-- factory-')
   || /^\s*\*\*Factory (handed this issue back to you|could not start this issue|paused this issue|found no review comments)/.test(c.body ?? '');
 export const isHandback = (c: Comment): boolean => (c.body ?? '').includes(PARK_MARK) || /^\s*\*\*Factory handed this issue back to you/.test(c.body ?? '');
 const by = (c: Comment): string => c.author?.login ?? '';
-const fromHuman = (c: Comment): boolean => allowedAuthors().includes(by(c));
-const fromFactory = (c: Comment): boolean => isHandback(c) && (fromHuman(c) || (by(c) !== '' && by(c) === factoryAccount()));
+const fromHuman = (c: Comment): boolean => allowed(by(c));
+/** By an account whose comments with a factory marker count. */
+const fromOurs = (c: Comment): boolean => fromHuman(c) || writesForFactory(by(c));
+const fromFactory = (c: Comment): boolean => isHandback(c) && fromOurs(c);
+
+/** The factory's last hand-back on an issue. */
+export const lastHandback = (issue: Commented): Comment | undefined =>
+  (issue.comments ?? []).filter(fromFactory).sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0)).at(-1);
 
 /** Takes the comments out of ISSUE that count by their author (someone in ALLOWED_AUTHORS, or the
  *  factory's own account) but were last edited by someone else: those are not the author's words. The
@@ -219,10 +221,10 @@ export function dropEditedComments(issue: Commented, editorOf: (id: string) => s
   let leftOut = '';
   for (const c of issue.comments ?? []) {
     const author = by(c);
-    if (c.includesCreatedEdit === false || !author || !(fromHuman(c) || author === factoryAccount())) continue;
+    if (c.includesCreatedEdit === false || !author || !fromOurs(c)) continue;
     const editor = editorOf(c.id);
     if (editor === null) { log(`could not read who edited the comment by ${author} of ${c.createdAt}`); return null; }
-    if (editor && (allowedAuthors().includes(editor) || (editor === factoryAccount() && author === editor))) continue;
+    if (editor && (allowed(editor) || (author === editor && writesForFactory(editor)))) continue;
     const who = editor || 'an account GitHub does not name';
     log(`left out the comment by ${author} of ${c.createdAt}: it was last edited by '${who}', who is not in ALLOWED_AUTHORS`);
     leftOut += ` The comment by \`${author}\` of ${c.createdAt} does not count: it was last edited by \`${who}\`, who is not in \`ALLOWED_AUTHORS\`.`;
@@ -242,7 +244,8 @@ export function answersFrom(issue: Commented, runId: string, at: string): string
   return seen && seen < at ? seen : at;
 }
 
-export interface Said { kind: 'question' | 'answer'; at: string; by: string; body: string }
+/** AGENT: the agent of the conversation answered, not a person, and where that is written already. */
+export interface Said { kind: 'question' | 'answer'; at: string; by: string; body: string; agent?: Source }
 /** The question between the markers of a hand-back comment; null without one. */
 function regionOf(body: string): string | null {
   const lines = body.split('\n').map((l) => l.replace(/\r$/, ''));
@@ -260,7 +263,7 @@ function withoutQuote(answer: string, asked: string): string {
   return quoted ? lines.slice(q.length).join('\n').replace(/^([ \t\r]*\n)+/, '') : answer;
 }
 /** What the factory asked since RUN was handed back at AT and what people in ALLOWED_AUTHORS wrote,
- *  up to TO, oldest first. */
+ *  up to TO, oldest first. With AGENT_ANSWERS=sourced also the agent's answers that name their source. */
 export function issueAnswers(issue: Commented, runId: string, at: string, to = ''): Said[] {
   const from = answersFrom(issue, runId, at);
   const inTime = (issue.comments ?? []).filter((c) => c.createdAt >= from && (!to || c.createdAt <= to))
@@ -271,6 +274,8 @@ export function issueAnswers(issue: Commented, runId: string, at: string, to = '
     if (isFactoryComment(c)) {
       const body = fromFactory(c) ? regionOf(c.body ?? '') : null;
       if (body !== null) { asked = body; found.push({ kind: 'question', at: c.createdAt, by: by(c), body }); }
+      const agent = config.AGENT_ANSWERS === 'sourced' && !isHandback(c) && fromOurs(c) ? parseAgentAnswer(c.body ?? '') : null;
+      if (agent) found.push({ kind: 'answer', at: c.createdAt, by: by(c), body: agent.text, agent: agent.source });
     } else if (fromHuman(c)) {
       const body = asked === null ? (c.body ?? '') : withoutQuote(c.body ?? '', asked);
       if (body.trim()) found.push({ kind: 'answer', at: c.createdAt, by: by(c), body });
@@ -278,18 +283,28 @@ export function issueAnswers(issue: Commented, runId: string, at: string, to = '
   }
   return found;
 }
-/** The same as markdown, for an agent. A question is agent text: quoted, so nothing in it can pass
- *  for an answer. */
+export const byAgent = (said: readonly Said[]): Said[] => said.filter((s) => s.agent);
+const quoted = (text: string): string => text.split('\n').map((l) => `> ${l}`).join('\n');
+/** What an agent has to know about the answers of the agent. */
+const AGENT_NOTE = 'An answer of the agent in the conversation is not the human\'s: it only repeats what is written in the source it names. '
+  + 'Where it differs from that source, the approved text or an answer of the human, those win. It allows no existing test to change.';
+/** Its text, quoted with its source. */
+export const agentAnswersMarkdown = (said: readonly Said[]): string => `${AGENT_NOTE}\n\n${byAgent(said).map(agentAnswer).join('\n\n')}`;
+const agentAnswer = (s: Said): string => `## The agent in the conversation answered, not a person, ${s.at}\n\n${quoted(s.body)}\n\nIts source, \`${s.agent?.where}\`:\n\n${quoted(s.agent?.quote ?? '')}`;
+/** The same as markdown, for an agent. A question is agent text, and so is an answer of the agent: quoted,
+ *  so nothing in it can pass for an answer of the human. */
 export const answersMarkdown = (said: readonly Said[]): string =>
   '# Questions of the factory and answers of the human, from the issue, oldest first\n\n'
-  + said.map((s) => (s.kind === 'question' ? `## The factory asked, ${s.at}\n\n${s.body.split('\n').map((l) => `> ${l}`).join('\n')}` : `## @${s.by} answered, ${s.at}\n\n${s.body}`)).join('\n\n')
+  + (byAgent(said).length ? `${AGENT_NOTE}\n\n` : '')
+  + said.map((s) => (s.kind === 'question' ? `## The factory asked, ${s.at}\n\n${quoted(s.body)}` : s.agent ? agentAnswer(s) : `## @${s.by} answered, ${s.at}\n\n${s.body}`)).join('\n\n')
   + (said.some((s) => s.kind === 'answer') ? '' : '\n\nNo answer was written on the issue: continue the work.');
 
-/** The same for the pull request, each answer after the question it follows. Each text is in a code
+/** The same for the pull request, each answer after the question it follows: the answers of people, or
+ *  those of the agent (WHOSE) with their source, which are listed apart. Each text is in a code
  *  fence longer than any in it: nothing in it can pass for a part of the description, break it or
- *  close an issue. At most about 20000 characters, since GitHub limits a description; the last line
+ *  close an issue. At most about LEFT characters, since GitHub limits a description; the last line
  *  then says where the rest is. */
-export function answersForPr(said: readonly Said[], issue: number | string): string {
+export function answersForPr(said: readonly Said[], issue: number | string, whose: 'people' | 'agent' = 'people', left = 20000): string {
   const fenced = (head: string, text: string): string => {
     const fence = '`'.repeat(Math.max(2, ...(text.match(/`+/g) ?? []).map((m) => m.length)) + 1);
     return `${head}\n\n${fence}text\n${text}\n${fence}`;
@@ -298,12 +313,13 @@ export function answersForPr(said: readonly Said[], issue: number | string): str
   let asked: string | null = null;
   for (const s of said) {
     if (s.kind === 'question') { asked = s.body; continue; }
+    if ((s.agent ? 'agent' : 'people') !== whose) continue;
     if (asked !== null) texts.push(['**Q:**', asked]);
-    texts.push([`**A** (@${s.by}):`, s.body.replace(/\n$/, '')]);
+    texts.push([s.agent ? '**A** (the agent):' : `**A** (@${s.by}):`, s.body.replace(/\n$/, '')]);
+    if (s.agent) texts.push([`**Source**, \`${s.agent.where}\`:`, s.agent.quote]);
     asked = null;
   }
   const parts: string[] = [];
-  let left = 20000;
   for (const [head, text] of texts) {
     const all = fenced(head, text);
     if (all.length <= left) { parts.push(all); left -= all.length; continue; }
@@ -325,17 +341,20 @@ export function validAnswersRange(text: string): boolean {
 
 /** Each line of an answer that allows an existing test to change, in the form the issue's own list
  *  uses. Only answers after the question of the hand-back at that time count, and none without it:
- *  SAID can start earlier, with what steered a fix. Lines in a code fence do not count. "early" and
- *  "fenced": the lines that do not count for that reason. */
-export function answersTestChanges(said: readonly Said[], handedBackAt: string, which: 'valid' | 'early' | 'fenced' = 'valid'): TestChange[] {
+ *  SAID can start earlier, with what steered a fix. Lines in a code fence do not count, nor does any line
+ *  of the agent's answers. "early", "fenced" and "agent": the lines that do not count for that reason. */
+export function answersTestChanges(all: readonly Said[], handedBackAt: string, which: 'valid' | 'early' | 'fenced' | 'agent' = 'valid'): TestChange[] {
+  if (which === 'agent') return testChangesIn(byAgent(all).flatMap((s) => s.body.split('\n')));
+  const said = all.filter((s) => !s.agent);
   const asked = said.findIndex((s) => s.kind === 'question' && handedBackAt !== '' && s.at >= handedBackAt);
   const first = asked < 0 ? said.length : asked;
   const lines = (which === 'early' ? said.slice(0, first) : said.slice(first)).filter((s) => s.kind === 'answer').flatMap((s) => {
     const { plain, fenced } = splitFences(s.body);
     return which === 'fenced' ? fenced : which === 'early' ? [...plain, ...fenced] : plain;
   });
-  return parseTestChanges(lines.join('\n')).changes.filter((c) => validTestChangePath(c.path));
+  return testChangesIn(lines);
 }
+const testChangesIn = (lines: readonly string[]): TestChange[] => parseTestChanges(lines.join('\n')).changes.filter((c) => validTestChangePath(c.path));
 function splitFences(text: string): { plain: string[]; fenced: string[] } {
   let fence = '';
   const plain: string[] = [];

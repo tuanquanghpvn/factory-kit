@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # Minimal stand-in for the GitHub CLI, backed by JSON files in $FAKE_GH_DIR.
 # Implements only the calls the local factory makes.
-#   FAKE_GH_ACTOR       login recorded for label events and comments (default: me)
+#   FAKE_GH_ACTOR       who gh is signed in as (default: me): the login recorded for issues, pull
+#                       requests, label events and comments
 #   FAKE_GH_VISIBILITY  PRIVATE (default) or PUBLIC
 #   FAKE_GH_SLOW_COMMENT seconds each issue comment takes
 #   FAKE_GH_NO_EDITOR   who last edited a comment cannot be read
 # A comment someone edited has `editor` in issues.json: the login, or null for an account
-# that is gone. Like the real CLI, "issue view" only says that it was edited.
+# that is gone. Like the real CLI, "issue view" only says that it was edited. An issue has `editor`
+# and `edited_at` for its body.
 set -euo pipefail
 S="${FAKE_GH_DIR:?}"
 # Parallel runs call gh at the same time: one call at a time, like a real server.
@@ -41,10 +43,16 @@ add_label() { # issue label
          | .events = ((.events // []) + [{event: "labeled", label: {name: $l}, actor: {login: $a}, created_at: $t}])
          else . end)'
 }
+remove_label() { # issue label : an event only when it was there
+  save --argjson n "$1" --arg l "$2" --arg a "$ACTOR" --arg t "$NOW" \
+    'map(if .number == $n and any(.labels[]; .name == $l) then .labels |= map(select(.name != $l))
+         | .events = ((.events // []) + [{event: "unlabeled", label: {name: $l}, actor: {login: $a}, created_at: $t}])
+         else . end)'
+}
 
 case "$1 ${2:-}" in
   "auth status") exit 0 ;;
-  "api user") echo '{"login":"me"}' ;;
+  "api user") jq -n --arg a "$ACTOR" '{login: $a}' ;;
   "api graphql")
     id=""; for a in "$@"; do case "$a" in id=*) id="${a#id=}" ;; esac; done
     if [ -n "$id" ]; then   # an issue comment: IC_<issue>_<index>
@@ -55,8 +63,8 @@ case "$1 ${2:-}" in
       exit 0
     fi
     n=""; for a in "$@"; do case "$a" in n=*) n="${a#n=}" ;; esac; done
-    jq --argjson n "$n" '{data:{repository:{issue:{editor:
-       (map(select(.number == $n))[0].editor | if . then {login: .} else null end)}}}}' "$I" ;;
+    jq --argjson n "$n" 'map(select(.number == $n))[0] | {data:{repository:{issue:{title, body, lastEditedAt: .edited_at,
+       editor: (.editor | if . then {login: .} else null end)}}}}' "$I" ;;
   "api repos/"*)
     case "$2" in
       */pulls/*/comments)   # inline review comments
@@ -97,7 +105,7 @@ case "$1 ${2:-}" in
     while [ $# -gt 0 ]; do
       case "$1" in
         --add-label)    add_label "$n" "$2" ;;
-        --remove-label) save --argjson n "$n" --arg l "$2" 'map(if .number == $n then .labels = (.labels | map(select(.name != $l))) else . end)' ;;
+        --remove-label) remove_label "$n" "$2" ;;
       esac
       shift 2
     done ;;
@@ -111,8 +119,8 @@ case "$1 ${2:-}" in
   "issue create")
     title="$(opt title "$@")"; body="$(cat "$(opt body-file "$@")")"
     n="$(jq 'map(.number) | max // 0 | . + 1' "$I")"
-    save --argjson n "$n" --arg t "$title" --arg b "$body" --arg now "$NOW" \
-      '. + [{number: $n, title: $t, body: $b, author: {login: "me"}, editor: null, state: "OPEN",
+    save --argjson n "$n" --arg t "$title" --arg b "$body" --arg now "$NOW" --arg a "$ACTOR" \
+      '. + [{number: $n, title: $t, body: $b, author: {login: $a}, editor: null, state: "OPEN",
              labels: [], events: [], comments: [], url: "https://github.com/me/demo/issues/\($n)",
              createdAt: "2026-12-12T00:00:\($n | tostring | if length < 2 then "0" + . else . end)Z", updatedAt: $now}]'
     while IFS= read -r l; do [ -n "$l" ] && add_label "$n" "$l"; done < <(opts label "$@")
@@ -131,9 +139,9 @@ case "$1 ${2:-}" in
     P="$S/prs.json"; [ -f "$P" ] || echo '[]' > "$P"
     num="$(jq 'map(.number) | max // 99 | . + 1' "$P")"
     sha="$(git ls-remote origin "refs/heads/$head" 2>/dev/null | cut -f1)"
-    jq --argjson n "$num" --arg t "$(opt title "$@")" --arg h "$head" --arg sha "$sha" --arg now "$NOW" --argjson d "$draft" \
+    jq --argjson n "$num" --arg t "$(opt title "$@")" --arg h "$head" --arg sha "$sha" --arg now "$NOW" --argjson d "$draft" --arg a "$ACTOR" \
       --rawfile body "$S/prs/body.md" --arg base "$(opt base "$@")" \
-      '. + [{number: $n, url: "https://github.com/me/demo/pull/\($n)", title: $t, headRefName: $h, baseRefName: $base, isDraft: $d,
+      '. + [{number: $n, url: "https://github.com/me/demo/pull/\($n)", title: $t, author: {login: $a}, headRefName: $h, baseRefName: $base, isDraft: $d,
              state: "OPEN", createdAt: $now, mergedAt: null, closedAt: null, reviews: [], comments: [],
              review_comments: [], body: $body, commits: [{oid: $sha}]}]' "$P" > "$P.tmp" && mv "$P.tmp" "$P"
     echo "https://github.com/me/demo/pull/$num" ;;

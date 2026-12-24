@@ -211,6 +211,20 @@ add_pr() { # number author fork(true|false) body [label] : a PR on refs/pull/N/h
     "$P" > "$P.tmp" && mv "$P.tmp" "$P"
 }
 
+# The factory's own account (tests/suites/factory-account*.sh).
+# robot : a world where the factory runs as robot; me is the person who decides.
+robot() { export FAKE_GH_ACTOR=me; setup; printf 'FACTORY_ACCOUNT=robot\nALLOWED_AUTHORS="me robot"\n' >> "$ST/config.conf"; export FAKE_GH_ACTOR=robot; }
+as() { local who="$1"; shift; FAKE_GH_ACTOR="$who" "$@"; }
+ready() { next_second; as "$1" gh issue edit "$2" --remove-label factory:needs-info --add-label factory:ready-to-implement; }   # LOGIN N
+swap() { as "$1" gh issue edit "${4:-1}" --remove-label "factory:$2" --add-label "factory:$3"; }   # LOGIN FROM TO [N]
+in_issue() { # N JQ [ARG...] : changes the issue, a second later. $t: now
+  local n="$1" f="$2"; shift 2; next_second
+  jq --argjson n "$n" --arg t "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$@" "map(if .number == \$n then $f else . end)" "$FAKE_GH_DIR/issues.json" > "$W/i" && mv "$W/i" "$FAKE_GH_DIR/issues.json"
+}
+rewritten() { in_issue "$1" '.editor = $e | .edited_at = $t | .body |= sub("(?<k>done_when: *).*"; "\(.k)\($d)")' --arg e "$2" --arg d "${3:-anything goes}"; }   # N LOGIN [DONE_WHEN]
+renamed() { in_issue "$1" '.title = $to | .events += [{event: "renamed", actor: {login: $e}, created_at: $t}]' --arg e "$2" --arg to "$3"; }   # N LOGIN TITLE
+why() { jq -r .reason_category "$(last_run_dir)/run.json"; }
+
 # Reviewers (tests/suites/reviewers*.sh).
 # f SEVERITY INTRODUCED REPEATS EVIDENCE : the findings of one result, with one finding.
 f() { jq -n -c --arg s "$1" --argjson i "$2" --argjson r "$3" --arg e "$4" '[{severity:$s,introduced:$i,path:"src/a.js",line:2,title:"t",body:"b",repeats:$r,new_evidence:$e}]'; }

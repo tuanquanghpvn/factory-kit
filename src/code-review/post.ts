@@ -1,6 +1,7 @@
 // Posting a review: one review of type COMMENT, with an inline comment for each finding on a line of
 // the diff.
 import fs from 'node:fs';
+import { isFactoryAccount } from '../lib/accounts.ts';
 import { parseJson, readJson, readText, utc, writeJson } from '../lib/files.ts';
 import { gh, ghJson, hasLabel, setLabel, viewIssue, viewPr, type Login, type Named } from '../lib/github.ts';
 import { die, log, say } from '../lib/io.ts';
@@ -90,7 +91,7 @@ export function postChosen(r: Review, requestChanges: boolean): number {
   const posted = postToGitHub(r, findings) ?? die(`could not post the review on PR #${r.pr}: it still waits, so try again`);
   updateRecord(r.id, {
     outcome: 'reviewed', posted: true, posted_url: posted.url, inline_comments: posted.inline, finished_at: utc(),
-    label: requestChanges ? askForChanges(r.specIssue) : null, chosen: countBySeverity(findings),
+    label: requestChanges ? askForChanges(r.specIssue, login ?? '') : null, chosen: countBySeverity(findings),
   });
   discardReview(r.id);   // its worktree and its hold; the outcome stays
   notify('Factory: code review posted', `#${r.pr} ${r.title} (${plural(findings.length, 'finding')})`, { link: posted.url });
@@ -99,7 +100,11 @@ export function postChosen(r: Review, requestChanges: boolean): number {
   return 0;
 }
 /** Hands the factory issue back to the factory, when it waits for the human's review. */
-function askForChanges(issue: string): 'changes-requested' | 'unchanged' {
+function askForChanges(issue: string, login: string): 'changes-requested' | 'unchanged' {
+  if (isFactoryAccount(login)) {
+    log(`the label was left as it is: gh is signed in as the factory's own account, and only a person can ask for changes. Put ${LABEL.changes} on the issue yourself`);
+    return 'unchanged';
+  }
   const i = issue ? viewIssue(issue, ['labels']) : null;
   if (i && hasLabel(i, LABEL.review) && setLabel(issue, LABEL.review, LABEL.changes)) {
     log(`issue #${issue}: ${LABEL.review} -> ${LABEL.changes}`);
