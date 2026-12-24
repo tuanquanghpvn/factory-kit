@@ -248,17 +248,21 @@ function checked(item: Item, where: string): Checked {
 }
 const failed = (error: string): Checked => ({ contract: null, errors: [error], warnings: [] });
 
-function readPlan(file: string): { items: Item[]; errors: string[] } {
+interface Read { items: Item[]; errors: string[] }
+function readPlan(file: string): Read {
   if (!existsSync(file)) return { items: [], errors: [`${file}: no such file`] };
+  try { return readItems(readFileSync(file, 'utf8'), file); } catch (e) { return { items: [], errors: [`${file}: ${message(e)}`] }; }
+}
+function readItems(document: string, name: string): Read {
   const items: Item[] = [];
   const errors: string[] = [];
-  try {
-    for (const b of contractBlocks(readFileSync(file, 'utf8'))) {
-      try { items.push(...parseItems(b.text, b.line)); } catch (e) { errors.push(`${file}: ${message(e)}`); }
-    }
-  } catch (e) { errors.push(`${file}: ${message(e)}`); }
+  for (const b of contractBlocks(document)) {
+    try { items.push(...parseItems(b.text, b.line)); } catch (e) { errors.push(`${name}: ${message(e)}`); }
+  }
   return { items, errors };
 }
+/** The valid contracts in the text of a document, in their order. */
+export const contractsIn = (document: string): Contract[] => readItems(document, '').items.flatMap((i) => checked(i, '').contract ?? []);
 
 /** One contract of a plan, whose other contracts are not checked. */
 export function readContract(file: string, id: string): Checked {
@@ -284,13 +288,15 @@ export const problemLines = ({ errors, warnings }: { errors: readonly string[]; 
 
 export interface Plans { contracts: { fields: Fields; plan: string }[]; errors: string[]; warnings: string[] }
 /** Every contract in these plans, each by itself and with those it depends on. */
-export function checkPlans(files: readonly string[]): Plans {
+export const checkPlans = (files: readonly string[]): Plans => checkAll([...new Set(files)].map((plan) => ({ plan, read: readPlan(plan) })));
+/** The same for the text of one document. */
+export const checkPlanText = (document: string, name: string): Plans => checkAll([{ plan: name, read: readItems(document, name) }]);
+function checkAll(plans: readonly { plan: string; read: Read }[]): Plans {
   const errors: string[] = [];
   const warnings: string[] = [];
   const all: { item: Item; plan: string }[] = [];
   const byId = new Map<string, { item: Item; plan: string }>();
-  for (const plan of new Set(files)) {
-    const read = readPlan(plan);
+  for (const { plan, read } of plans) {
     errors.push(...read.errors);
     if (!read.items.length && !read.errors.length) warnings.push(`${plan}: no task contracts (a fenced yaml list starting with "- id:")`);
     for (const item of read.items) {

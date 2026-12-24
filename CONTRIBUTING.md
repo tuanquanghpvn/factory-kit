@@ -30,6 +30,7 @@ The repository is the plugin, and its own marketplace.
 | `src/code-review/`, `src/restack/`, `src/history/` | The parts of those commands |
 | `src/steward/` | What the steward finds on an open pull request (`factory steward`). Its round is a review round: `src/run/steward.ts`, and `src/run/merge.ts` for the base merged in |
 | `src/routines/`, `routines/` | How a routine is read, run and turned into issues; the templates, one Markdown file each. A template's `collect` works in any repository, or says with `needs` what is missing |
+| `src/project/` | A project: its document, and where it stands as GitHub tells it |
 | `src/lib/` | Shared by all, one file per subject; line 1 of each says which |
 | `src/boot.cjs`, `src/limited.cjs` | Checks the Node version and starts a command; runs a program with a time limit |
 | `scripts/gates.sh`, `scripts/prove-test.sh`, `hooks/guard.sh` | The project's checks, the proof that new tests fail without the change, and what an agent may do. Each only starts its file in `src/commands/`: settings and overrides call them by these paths |

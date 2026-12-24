@@ -13,6 +13,7 @@ import { reviewRounds, runnableReadyIssues } from '../lib/queue.ts';
 import { cleanUpWhenStopped } from '../lib/stop.ts';
 import { chomp, linesOf, oneLine } from '../lib/text.ts';
 import { workerPid } from '../batch/state.ts';
+import { suggestTooHard } from '../history/too-hard.ts';
 import { dueRoutine, suggestRoutines } from '../routines/due.ts';
 import { activeRoutine } from '../routines/record.ts';
 import { inWatch, pausedNow, watchLog } from './control.ts';
@@ -128,6 +129,7 @@ export async function checkRepo(): Promise<void> {
     startReviews(c);
     c.state = await startWork(c);
     if (c.state === 'idle') {
+      try { suggestTooHard(); } catch { /* the next check looks again */ }
       // Whatever a file of theirs holds, the rest of the loop goes on.
       try { lookAtRoutines(c); } catch (e) { c.due = null; c.state = `idle; routines cannot be checked: ${oneLine(String(e)).slice(0, 200)}`; }
     }

@@ -9,6 +9,7 @@ import type { TrialResult } from './tester.ts';
 /** One call of Claude Code. */
 export interface ClaudeCall {
   role: string; session: string; ok: boolean; model: string;
+  model_id?: string;           // the one that answered, as Claude Code reports it
   permission_mode?: string;    // the one the session ran in; older versions: dontAsk
   cost_usd: number;            // of this call
   session_cost_usd?: number;   // of its session so far, earlier runs included; older versions: only cost_usd, the same

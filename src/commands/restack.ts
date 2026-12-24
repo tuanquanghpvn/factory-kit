@@ -87,6 +87,7 @@ async function restackOne(p: Listed, job: Job): Promise<boolean> {
   if (!parent) return false;
   if (!base) return skip('no base_sha in its factory marker; skipped');
   const below = prOfBranch(parent, ['url', 'state', 'baseRefName']);
+  if (below === undefined) return skip(`could not read the pull request of ${parent}; skipped`);
   if (!below) return skip(`no pull request for ${parent}; skipped`);
   // Not to be fetched is not the end: the others can still move.
   run('git', ['fetch', '-q', 'origin', ...[p.headRefName, trunk].map((b) => `+refs/heads/${b}:refs/remotes/origin/${b}`)]);
