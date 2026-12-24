@@ -1,6 +1,6 @@
 // guard.sh - PreToolUse guard for unattended factory runs: reads the tool call as JSON on standard
 // input. Exit 2 blocks it and shows the reason to the agent. Roles: implementer (feature),
-// investigator and fixer (bug), verifier and reviewer (read-only), reader (code review of a PR whose
+// investigator and fixer (bug), verifier, reviewer and routine (read-only), reader (code review of a PR whose
 // code must not run: reads files, runs nothing).
 //
 // This is defense in depth: the runner re-checks the finished diff deterministically, and GitHub
@@ -12,7 +12,7 @@ import { err, exit } from '../lib/io.ts';
 interface ToolCall { tool_name?: string; tool_input?: { command?: unknown; file_path?: unknown; notebook_path?: unknown } }
 
 const role = process.env['FACTORY_ROLE'] || 'implementer';
-const readOnly = role === 'verifier' || role === 'reviewer';
+const readOnly = role === 'verifier' || role === 'reviewer' || role === 'routine';
 
 function block(why: string): never {
   err(`BLOCKED by factory guard (${role}): ${why}\n`);
@@ -37,6 +37,8 @@ function checkCommand(command: string): void {
   if (readOnly && starts(command, 'git\\s+(add|commit|reset|checkout|restore|stash|clean|rm|mv|apply|am|cherry-pick|revert|tag)')) {
     block('the verifier reads and runs; it never changes the branch');
   }
+  // These make a git command that reads write a file, or read one outside the worktree.
+  if (role === 'routine' && /\bgit\b/.test(command) && /\s--(output|no-index|contents|ext-diff|textconv)\b/.test(command)) block('a routine only reads this repository');
 }
 
 /** The path in the worktree, which may be named by its real path too. */

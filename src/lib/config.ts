@@ -34,6 +34,7 @@ const defaults = {
   REVIEW_REMINDER_RUNS: 10,
   REVIEW_COMMENTS_FROM: 'everyone', REVIEW_BOTS: false,
   WATCH: false, WATCH_MAX_ACTIVE: 1, WATCH_INTERVAL: 300,
+  ROUTINES_MAX_WEEKLY: 5, ROUTINE_TIMEOUT: 1800,
   MAX_COST_PER_RUN: '', MAX_COST_PER_DAY: '', NOTIFY_WEBHOOK: '',   // empty: no limit, none
   CODE_REVIEW_RUN_CODE: 'allowed', CODE_REVIEW_MAX_LINES: 3000, CODE_REVIEW_CODEX: false, CODE_REVIEW_HOLD: 7200,
   WORKTREE_ROOT: path.join(process.env['HOME'] || '~', 'factory-worktrees'),
@@ -121,10 +122,11 @@ function setValue(key: Key, text: string): void {
   const fallback = defaults[key];
   if (typeof fallback === 'boolean') store[key] = text === 'true';
   else if (typeof fallback === 'number') {
-    const least = key === 'CHECK_TIMEOUT' ? 1 : 0;
+    const seconds = key === 'CHECK_TIMEOUT' || key === 'ROUTINE_TIMEOUT';
+    const least = seconds ? 1 : 0;
     if (/^(0|[1-9][0-9]*)$/.test(text) && Number(text) >= least) store[key] = Number(text);
     else {
-      warn(`${key} must be a whole number of at least ${least}${key === 'CHECK_TIMEOUT' ? ' (seconds)' : ''}, not '${text}': using ${fallback}`);
+      warn(`${key} must be a whole number of at least ${least}${seconds ? ' (seconds)' : ''}, not '${text}': using ${fallback}`);
       store[key] = fallback;
     }
   } else store[key] = text;

@@ -1,0 +1,134 @@
+// What a routine's session proposes: read, checked against what is known and against the limits, and
+// written as an issue.
+import { parseJson, utc } from '../lib/files.ts';
+import { bugIssueBody, missingSection } from '../lib/bug-issue.ts';
+import { finishIssueBody } from '../lib/issues.ts';
+import { LABEL } from '../lib/kit.ts';
+import { lastJsonBlock, linesOf, oneLine, sanitizeAgentText, sha256, shorten } from '../lib/text.ts';
+import type { Known } from './earlier.ts';
+import { openOf } from './earlier.ts';
+import type { ProposalKind, Routine } from './file.ts';
+import { markerLine } from './marker.ts';
+import type { Fate } from './record.ts';
+
+interface Part { field: string; heading: string; optional?: true }
+/** What each kind has to say, and the heading above it. */
+export const PARTS: Record<ProposalKind, readonly Part[]> = {
+  bug: [
+    { field: 'expected', heading: 'Expected behavior' }, { field: 'actual', heading: 'Actual behavior' }, { field: 'steps', heading: 'Steps to reproduce' },
+    { field: 'evidence', heading: 'Evidence' }, { field: 'scope', heading: 'Scope', optional: true },
+  ],
+  feature: [
+    { field: 'problem', heading: 'Problem' }, { field: 'proposal', heading: 'Proposal' }, { field: 'evidence', heading: 'Evidence' },
+    { field: 'value', heading: 'What it is worth', optional: true },
+  ],
+  goal: [
+    { field: 'metric', heading: 'What is measured' }, { field: 'measure', heading: 'How it is measured' }, { field: 'target', heading: 'Now, and the target' },
+    { field: 'limits', heading: 'What must not get worse' }, { field: 'evidence', heading: 'Evidence' },
+  ],
+};
+
+export interface Proposal {
+  key: string; title: string; overview: string; doneWhen: string; security: boolean;
+  parts: { heading: string; text: string }[];
+}
+
+/** Text of a session as it may stand in an issue: no secrets, no line that passes for one of the kit's, no
+ *  HTML comment, nobody mentioned, no heading of its own, and every code fence closed. */
+export function plainText(value: unknown, max = 4000): string {
+  if (typeof value !== 'string') return Array.isArray(value) ? plainText(value.map((v) => `- ${String(v)}`).join('\n'), max) : '';
+  const text = sanitizeAgentText([...value.replaceAll('\r', '')].slice(0, max).join('')).replaceAll('<!--', '&lt;!--');
+  let fenced = false;
+  const lines = linesOf(text).map((l) => {
+    if (/^\s*(```|~~~)/.test(l)) { fenced = !fenced; return l; }
+    if (fenced) return l;
+    return l.replace(/^(\s*)#/, '$1\\#').replace(/`[^`]*`|@(?=[\w-])/g, (found) => (found === '@' ? '@\u200b' : found));
+  });
+  return [...lines, ...(fenced ? ['```'] : [])].join('\n').trim();
+}
+const slug = (text: string): string => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+/** A short name that stays the same; one that is long, or has no Latin letter, is told apart by its hash. */
+function keyOf(text: string): string {
+  const key = slug(text);
+  return key && key.length <= 80 ? key : `${key.slice(0, 70).replace(/-+$/, '') || 'x'}-${sha256(text).slice(0, 8)}`;
+}
+
+export interface Reply { summary: string; proposals: Proposal[]; invalid: { title: string; why: string }[] }
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+/** The json block that ends the reply; null without a valid one. A proposal that lacks a part is not used. */
+export function readReply(reply: string, kind: ProposalKind): Reply | null {
+  const raw = parseJson(lastJsonBlock(reply));
+  if (!isObject(raw) || !Array.isArray(raw['proposals'])) return null;
+  const found: Reply = { summary: shorten(oneLine(plainText(raw['summary'])), 500), proposals: [], invalid: [] };
+  for (const p of raw['proposals']) {
+    const title = shorten(oneLine(plainText(isObject(p) ? p['title'] : '')).replace(/^\\#+\s*/, ''), 120);
+    if (!isObject(p) || !title) { found.invalid.push({ title: title || '(no title)', why: 'it has no title' }); continue; }
+    const parts = PARTS[kind].map((part) => ({ ...part, text: plainText(p[part.field]) }));
+    const missing = parts.find((part) => !part.optional && !part.text);
+    const key = keyOf(typeof p['key'] === 'string' && slug(p['key']) ? p['key'] : title);
+    if (missing) { found.invalid.push({ title, why: `it does not say: ${missing.field}` }); continue; }
+    found.proposals.push({
+      key, title, overview: plainText(p['overview'], 1500), security: p['security'] === true,
+      doneWhen: oneLine(plainText(p['done_when'], 500)) || 'a new regression test fails on the base branch and passes after the fix; every gate is green',
+      parts: parts.filter((part) => part.text).map(({ heading, text }) => ({ heading, text })),
+    });
+  }
+  return found;
+}
+
+export const plainTitle = (title: string): string => title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+const WEEK = 7 * 86_400;
+export interface Limits { weekly: number; at: number; isPrivate: () => boolean }
+export interface Judged { proposal: Proposal; fate: Exclude<Fate, 'preview' | 'invalid' | 'failed'>; why: string }
+
+/** What becomes of each proposal, in their order: the first ones get what room is left. */
+export function judge(proposals: readonly Proposal[], r: Pick<Routine, 'name' | 'maxOpen' | 'security'>, known: Known, limits: Limits): Judged[] {
+  let open = openOf(known, r.name);
+  let week = known.earlier.filter((e) => Date.parse(e.createdAt) / 1000 > limits.at - WEEK).length;
+  const seen = new Set<string>();
+  return proposals.map((proposal): Judged => {
+    const { key } = proposal;
+    const title = plainTitle(proposal.title);
+    const is = (fate: Judged['fate'], why: string): Judged => ({ proposal, fate, why });
+    if (seen.has(key) || seen.has(title)) return is('duplicate', 'proposed twice in this reply');
+    seen.add(key).add(title);
+    if ((r.security || proposal.security) && !limits.isPrivate()) return is('private', 'a security finding, and others can read the issues of this repository');
+    const before = known.earlier.filter((e) => e.state !== 'built' && ((e.routine === r.name && e.key === key) || plainTitle(e.title) === title));
+    const waiting = before.find((e) => e.state === 'open') ?? known.open.find((i) => plainTitle(i.title) === title);
+    if (waiting) return is('duplicate', `#${waiting.number} is open`);
+    if (before[0]) return is('rejected', `#${before[0].number} was closed without being built`);
+    if (open >= r.maxOpen) return is('digest', `${open} proposals of this routine are open (max_open_issues)`);
+    if (week >= limits.weekly) return is('digest', `${week} proposals in the last 7 days (ROUTINES_MAX_WEEKLY)`);
+    open++;
+    week++;
+    return is('created', '');
+  });
+}
+
+/** The proposal as Markdown, for the digest and a preview. */
+export const proposalText = (p: Proposal): string =>
+  [p.overview, ...p.parts.map((part) => `### ${part.heading}\n\n${part.text}`)].filter(Boolean).join('\n\n');
+
+const REJECT = 'Close it to reject it: a proposal that was closed without being built is not made again.';
+const HOW: Record<ProposalKind, string> = {
+  bug: `**To approve it**, check that the expected behavior is right, then put the \`${LABEL.ready}\` label on. ${REJECT}`,
+  feature: `It has no approved spec, so the \`${LABEL.ready}\` label does not start it. **To approve it**, plan it with \`/factory:new N\` in Claude Code (N is the number of this issue): that makes the issue that is built. ${REJECT}`,
+  goal: `This version of the factory does not work towards a goal by itself, and the \`${LABEL.ready}\` label does not start it. Keep it as a note, or plan a first step with \`/factory:new N\` in Claude Code (N is the number of this issue). ${REJECT}`,
+};
+/** The body of the issue. AUTO: it is made ready at once. */
+export function proposalBody(p: Proposal, r: Pick<Routine, 'name' | 'kind'>, base: string, auto: boolean): string {
+  const how = auto ? 'It is built without asking, as chosen on the machine that runs the routine. You still approve the root cause (unless BUG_FIX_REVIEW is auto), and you merge.' : HOW[r.kind];
+  const lead = ['## Overview', p.overview || p.title, `> **Proposed by the \`${r.name}\` routine of the factory on ${utc().slice(0, 10)}.** ${how}`].join('\n\n');
+  const mark = markerLine({ routine: r.name, kind: r.kind, key: p.key });
+  if (r.kind !== 'bug') return [lead, ...p.parts.map((part) => `## ${part.heading}\n\n${part.text}`), mark].join('\n\n') + '\n';
+  const report = [`# ${p.title}`, ...p.parts.map((part) => `## ${part.heading}\n${part.text}`)].join('\n\n');
+  return finishIssueBody(`${bugIssueBody({
+    title: p.title, report, doneWhen: p.doneWhen, gate: 'full', terms: { base, tests: [] }, origin: '', overview: lead,
+    confirmed: auto ? 'proposed by a routine' : 'proposed by a routine; the ready label confirms it, and then it is binding',
+  }).trimEnd()}\n\n${mark}\n`, 'bug');
+}
+/** Why a bug proposal does not follow the report format of this repository, or ''. */
+export function reportProblem(p: Proposal): string {
+  const missing = missingSection(p.parts.map((part) => `## ${part.heading}\n${part.text}`).join('\n\n'));
+  return missing ? `the bug report of this repository also needs '${missing}'` : '';
+}

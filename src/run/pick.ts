@@ -8,6 +8,8 @@ import { inData, LABEL } from '../lib/kit.ts';
 import { notify } from '../lib/news.ts';
 import { decisionsWaiting, dropEditedComments, resumableReady, savedStateOf } from '../lib/parked.ts';
 import { runnableReadyIssues } from '../lib/queue.ts';
+import { approvalProblem, proposalOf } from '../routines/marker.ts';
+import { refuseIssue } from './handback.ts';
 import { allowed, endWith, inRun, outcome, record, step, type Run } from './run.ts';
 
 /** ASKED: the issue the human named, or the factory's pull request for it; '' for the next one. */
@@ -83,6 +85,9 @@ function readIssue(r: Run): void {
     log(`#${n} was last edited by '${editor}', who is not in ALLOWED_AUTHORS. Refusing.`);
     endWith(r, 6, 'refused', 'untrusted_editor', editor);
   }
+  // The factory's own account wrote a proposal: only the ready label of an allowed person approves it.
+  const unapproved = r.phase !== 'review' && proposalOf(r.body) ? approvalProblem(n) : null;
+  if (unapproved) refuseIssue(r, unapproved, 'proposal_not_approved');
   // Comments become instructions too: from here on only those that count are there.
   const leftOut = dropEditedComments(issue);
   if (leftOut === null) { log(`could not read who edited a comment on #${n}, so nothing was started. Run it again.`); return exit(1); }

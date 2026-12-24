@@ -14,11 +14,13 @@ import { runnableReadyIssues } from '../lib/queue.ts';
 import { cleanUpWhenStopped } from '../lib/stop.ts';
 import { chomp, linesOf } from '../lib/text.ts';
 import { workerPid } from '../batch/state.ts';
+import { dueRoutine, suggestRoutines } from '../routines/due.ts';
+import { activeRoutine } from '../routines/record.ts';
 import { inWatch, pausedNow, watchLog } from './control.ts';
 import { lastCheck, type Check } from './status.ts';
 
-/** What the check of one repository prints, as one line of JSON. */
-interface RepoCheck extends Check { slots_left: number | null }
+/** What the check of one repository prints, as one line of JSON. due: a routine that could start. */
+interface RepoCheck extends Check { slots_left: number | null; due?: string | null }
 
 /** ONLY: the key of one repository. */
 export async function tick(only = ''): Promise<void> {
@@ -41,13 +43,25 @@ export async function tick(only = ''): Promise<void> {
   const repos = hubRepos();
   let slots = Math.max(config.WATCH_MAX_ACTIVE - repos.reduce((sum, r) => sum + activeIn(r.data), 0), 0);
   const checks: Check[] = [];
+  const due: { repo: HubRepo; check: Check; routine: string }[] = [];
   for (const repo of repos) {
     if (only && repo.key !== only) continue;
-    const { slots_left, ...check } = await checkApart(repo, slots);
+    const { slots_left, due: routine, ...rest } = await checkApart(repo, slots);
+    const check: Check = { ...rest, at: utc() };
     slots = slots_left ?? slots;
-    checks.push({ ...check, at: utc() });
+    checks.push(check);
     tellHold(repo, check.state);
     if (check.started?.length) watchLog(`${repo.key}: started ${check.started.join(', ')}`);
+    if (routine) due.push({ repo, check, routine });
+  }
+  // Routines come last: only when nothing else waits for a slot, in any repository that was checked.
+  const waiting = checks.some((c) => c.state.includes('waiting for a free slot'));
+  for (const { repo, check, routine } of waiting ? [] : due) {
+    if (slots <= 0) break;
+    if (!await startRoutine(repo, routine)) continue;
+    slots--;
+    Object.assign(check, { state: 'routine started', started: [`routine ${routine}`] });
+    watchLog(`${repo.key}: started routine ${routine}`);
   }
   record(null, checks);
 }
@@ -80,6 +94,19 @@ async function checkApart({ key, checkout }: HubRepo, slots: number): Promise<Re
   }).done;
   return parseJson<RepoCheck>(linesOf(readText(answer) ?? '').at(-1) ?? null) ?? { key, state: 'error (see watch.log)', slots_left: null };
 }
+/** In the background. Back once it holds the repository, so that the next check sees it; false when it
+ *  ended before. */
+async function startRoutine({ checkout, data }: HubRepo, name: string): Promise<boolean> {
+  const log = path.join(data, 'routines', 'loop.log');
+  fs.mkdirSync(path.dirname(log), { recursive: true });
+  const { child, done } = start(inKit('bin', 'factory-routines'), ['run', name, '--scheduled'],
+    { cwd: checkout, env: { FACTORY_REPO: checkout }, stdout: log, append: true, detached: true });
+  let ended = false;
+  void done.then(() => { ended = true; });
+  for (let i = 0; i < 300 && !ended && activeRoutine(data) === null; i++) await sleep(100);
+  child.unref();
+  return !ended;
+}
 /** The first time a check finds that something holds the loop back, it is news; not again at every
  *  check while it stays so. */
 function tellHold({ key, data }: HubRepo, state: string): void {
@@ -98,12 +125,25 @@ function tellHold({ key, data }: HubRepo, state: string): void {
 export async function checkRepo(): Promise<void> {
   enterRepo();
   requireSetup();
-  const c: Required<Omit<RepoCheck, 'at'>> = { key: kit.key, state: 'not watched', started: [], slots_left: Number(process.env['WATCH_SLOTS'] || 0) };
+  const c: Required<Omit<RepoCheck, 'at'>> = { key: kit.key, state: 'not watched', started: [], slots_left: Number(process.env['WATCH_SLOTS'] || 0), due: null };
   if (config.WATCH) {
     startReviews(c);
     c.state = await startWork(c);
+    if (c.state === 'idle') lookAtRoutines(c);
   }
   say(JSON.stringify(c));
+}
+/** Nothing else is to do here: a routine that is due may start, unless enough waits for you already. */
+function lookAtRoutines(c: Slots & Pick<RepoCheck, 'state' | 'due'>): void {
+  suggestRoutines();
+  const active = activeRoutine();
+  if (active) c.state = `routine ${active.routine} running`;
+  const due = active ? null : dueRoutine();
+  if (due === null) return;
+  const pending = decisionsWaiting();
+  if (pending >= config.MAX_REVIEW) c.state = `idle; the routine ${due} waits: ${pending} decisions wait for you (MAX_REVIEW=${config.MAX_REVIEW})`;
+  else if (!free(c)) c.state = `idle; the routine ${due} waits for a slot (WATCH_MAX_ACTIVE=${config.WATCH_MAX_ACTIVE})`;
+  else c.due = due;
 }
 type Slots = { started: string[]; slots_left: number | null };
 function took(c: Slots, what: string): void {
