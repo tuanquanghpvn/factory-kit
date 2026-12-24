@@ -393,7 +393,8 @@ it hides itself without any other ignore rule.
 | What this machine shared or took over with `SAVED_WORK=remote` | `saved/N.json` |
 | Background batches | `batch/` |
 | What runs now; when the loop's last good check ended; since when its checks have stopped | `active/`, `loop-beat`, `loop-stopped` |
-| Specs, plans, bug reports and briefs of goals, out of git | `docs/specs`, `docs/plans`, `docs/bugs`, `docs/goals` |
+| Specs, plans, bug reports, briefs of goals and documents of projects, out of git | `docs/specs`, `docs/plans`, `docs/bugs`, `docs/goals`, `docs/projects` |
+| Which model wrote here at the loop's last look, for [what was too hard](running.md#what-was-too-hard) | `model-seen.json` |
 | Prompt, permission and template overrides | `prompts/`, `settings/`, `templates/` |
 | [The steward](running.md#the-steward-a-pull-request-stays-ready): rounds of each PR, and `evidence.jsonl` (flaky checks, and those that fail on the base branch); its log is `steward.log` | `steward/` |
 | [Routines](running.md#routines-looking-for-work): which are on, the digest, and each look with its evidence and transcript | `routines/` |
@@ -420,7 +421,9 @@ while you plan:
 
 - the superpowers spec and plan of a feature in `docs/specs/` and `docs/plans/`;
 - the bug report in `docs/bugs/`;
-- the brief of a goal in `docs/goals/`.
+- the brief of a goal in `docs/goals/`;
+- the document of a [project](running.md#projects-from-an-idea-to-milestones) in `docs/projects/`. Its tracking issue
+  carries all of it: product, architecture and milestones.
 
 The issue carries their content, so the machine that builds needs no copy. With
 `SPEC_IN_PR=true`, the runner commits the spec and plan in the PR under

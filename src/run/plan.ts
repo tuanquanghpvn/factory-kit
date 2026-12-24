@@ -230,7 +230,7 @@ function planReview(r: Run): void {
   const events = issueEvents(r.issue) ?? exit(1);
   const last = events.findLast((e) => isLabeled(e, LABEL.changes))?.actor?.login ?? '';
   let by = allowed(last) ? last : askedBy(events.slice(events.findLastIndex((e) => isLabeled(e, LABEL.review)) + 1), LABEL.changes).by || last;
-  const list = ghJson<ReviewedPr[]>(['pr', 'list', '--head', r.branch, '--state', 'open', '--json', 'number,url,body,createdAt,baseRefName'], { stderr: 'show' }) ?? exit(1);
+  const list = ghJson<(ReviewedPr & Pick<PullRequest, 'isCrossRepository'>)[]>(['pr', 'list', '--head', r.branch, '--state', 'open', '--json', 'number,url,body,createdAt,baseRefName,isCrossRepository'], { stderr: 'show' })?.filter((p) => !p.isCrossRepository) ?? exit(1);
   const pr = list[0];
   const talk = pr && talkOn(repoName(), pr.number);
   if (talk === null) { log('could not read what people said on the pull request, so nothing was started. Run it again.'); return exit(1); }

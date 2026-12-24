@@ -418,6 +418,18 @@ alerts) and proposes work. Every one is off until you turn it on.
   finding, by its key and by its title, whatever a later session says of it. Claude decides whether a finding is one,
   except in a routine with `security: true`: read the previews of the others in a public repository.
 
+## Projects
+
+The document of a [project](running.md#projects-from-an-idea-to-milestones) decides which contracts its issues get.
+
+- **It counts only as you approved it:** pinned by a hash, written and last edited by someone in `ALLOWED_AUTHORS` or the
+  factory's own account. Otherwise no issue is created from it, and the desk says why. The issues of a project count by the same rule: one
+  that a stranger opens with the project's number is not part of it.
+- **The tracking issue is never built,** also with the ready label.
+- **It gives no issue more than another has.** Each is an ordinary feature with its own hash, spec and plan. One that the
+  [factory's own account](#who-can-make-the-factory-work) created waits for a person's label, as always.
+- **On a public repository the document is public** once you create the project.
+
 ## What leaves your machine
 
 - Issues, labels, comments, the branch and the draft PR, plus optionally the claim commit

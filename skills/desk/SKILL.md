@@ -83,6 +83,11 @@ stopped, and offer to release it, with the command in `next`.
 
 It does not become a fix here: the loop runs it, or the human starts it.
 
+**A project** (`milestone`). Its `question` says what happened: a milestone is merged, some of its issues are missing, or
+something went differently than planned. Tell what was reached, and ask whether to go on or to adjust the plan. The issues of the
+next milestone are planned with the human: `/factory:new N` in a session of that repository, or here as under "New work" below.
+Never create them without their yes to the list. When every milestone is merged, the human closes the project.
+
 **A proposal of a routine** (`proposal`), always last: nothing waits for it. A bug: its `next` is `approve`, as
 above. A feature or a goal has no spec yet: `/factory:new N` in a session of that repository plans it. To reject
 one, the human closes it on GitHub, and it is not proposed again.

@@ -31,7 +31,7 @@ import { cleanControls, sha256 } from '../lib/text.ts';
 import { checkName, runAgain, type Check } from '../steward/checks.ts';
 import { atLimit, look, needs, watched, WATCHED_FIELDS, type Look, type Seen, type Watched } from '../steward/inspect.ts';
 import { evidenceFile, keepEvidence, memoryOf, remember, tellOnce, type Evidence } from '../steward/memory.ts';
-import { ensureLabel } from './labels.ts';
+import { ensureLabel } from '../lib/labels.ts';
 
 interface Job { repo: string; dry: boolean; named: boolean; seen: Seen }
 

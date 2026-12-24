@@ -5,7 +5,7 @@ import path from 'node:path';
 import { allowed, writesForFactory } from './accounts.ts';
 import { config, readEnv } from './config.ts';
 import { isDir, isFile, now, remove, tempDir, withLock } from './files.ts';
-import { commentOn, ghJson, issueNumbers, viewIssue, type PullRequest } from './github.ts';
+import { commentOn, ghJson, issueNumbers, prsOfBranch, viewIssue } from './github.ts';
 import { block, handoffField } from './issues.ts';
 import { log } from './io.ts';
 import { kindOfBranch } from './kinds.ts';
@@ -96,13 +96,12 @@ function findFate(n: number, rec: SavedRecord, tip: string): Fate {
 /** A pull request that the factory opened from this branch, or merged, holds the commit the work stopped at, and the
  *  files that were uncommitted then. Null when that cannot be told. */
 function inPullRequest(n: number, rec: SavedRecord): boolean | null {
-  const list = ghJson<Pick<PullRequest, 'number' | 'state' | 'headRefOid' | 'isCrossRepository' | 'author' | 'body'>[]>(
-    ['pr', 'list', '--head', rec.branch, '--state', 'all', '--json', 'number,state,headRefOid,isCrossRepository,author,body']);
+  const list = prsOfBranch(rec.branch, ['state', 'headRefOid', 'author', 'body']);
   const stopped = stoppedAt(n);
   if (!list) return null;
   if (!stopped) return false;
   let unread = false;
-  for (const p of list.filter((x) => !x.isCrossRepository && x.state !== 'CLOSED' && /<!-- factory-pr:v1 [^>\n]*-->/.test(x.body ?? '') && (allowed(x.author?.login ?? '') || writesForFactory(x.author?.login ?? '')))) {
+  for (const p of list.filter((x) => x.state !== 'CLOSED' && /<!-- factory-pr:v1 [^>\n]*-->/.test(x.body ?? '') && (allowed(x.author?.login ?? '') || writesForFactory(x.author?.login ?? '')))) {
     if (!fetchCommit(p.headRefOid)) unread = true;
     else if (isAncestor(stopped.sha, p.headRefOid) && hasUncommitted(rec, stopped, p.headRefOid)) return true;
   }
