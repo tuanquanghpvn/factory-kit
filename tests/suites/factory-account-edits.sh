@@ -26,9 +26,9 @@ check "renamed after the label: not approved" '[ "$RC" -eq 6 ] && [ "$(why)" = n
 ready me "$N"; run good "$N"; check "the label after that approves the new title" '[ "$RC" -eq 0 ]'
 
 echo "== own account: edits while a pull request is open"
-next_second; add_review me comment "Rename add."; rewritten "$N" robot; swap me awaiting-review changes-requested "$N"; run good "$N"; run good "$N"
+next_second; add_review me comment "Rename add."; rewritten "$N" robot; swap me awaiting-review changes-requested "$N"; next_second; run good "$N"; run good "$N"
 check "a round waits for the approval, and the issue says so once" '[ "$RC" -eq 6 ] && [ "$(why)" = not_approved ] && [ "$(labels_of "$N")" = factory:changes-requested ] && [ "$(count "$N" factory-not-approved:v1)" = 1 ]'
-rewritten "$N" robot "something new"; run good "$N"; check "another edit: said again" '[ "$RC" -eq 6 ] && [ "$(count "$N" factory-not-approved:v1)" = 2 ]'
+rewritten "$N" robot "something new"; next_second; run good "$N"; check "another edit: said again" '[ "$RC" -eq 6 ] && [ "$(count "$N" factory-not-approved:v1)" = 2 ]'
 next_second; as me gh issue edit "$N" --add-label factory:ready-to-implement; run good "$N"
 check "approved: the round runs, and nothing stays ready" '[ "$RC" -eq 0 ] && [ "$(labels_of "$N")" = factory:awaiting-review ]'
 
