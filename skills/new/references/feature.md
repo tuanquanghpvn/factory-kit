@@ -34,19 +34,32 @@ Copy into the task list:
 Skip this step if the human gave paths to a spec and a plan they approved, or both were
 approved earlier in this session.
 
-1. Invoke `superpowers:brainstorming` with the human's description as the idea. Follow it
+1. Read the `principles` that are `in_checkout` (`factory-status --paths`); skip this when there
+   are none. The product document is where the design starts from: for whom, and what the product
+   is not. When one is not `on_base` yet, say that the agents get it only once it is merged.
+2. Invoke `superpowers:brainstorming` with the human's description as the idea. Follow it
    fully: its questions, the design sections, the human's approval, the spec file. It ends
    by invoking `superpowers:writing-plans`; follow that too.
-2. **Save both files out of git:** the spec in `docs.specs` and the plan in `docs.plans` from
+3. **Save both files out of git:** the spec in `docs.specs` and the plan in `docs.plans` from
    `factory-status --paths`, with the names the superpowers skills would use. **Do not commit
    them**, even where the skills say to: the issue carries both, and the factory commits
    them in its PR (`SPEC_IN_PR`). If the human asks to keep them in the repository instead,
    save them where the skills say and leave committing to the human.
-3. At the **Execution Handoff** of `writing-plans`, ask the human to review the plan and
+4. At the **Execution Handoff** of `writing-plans`, ask the human to review the plan and
    choose **Subagent-driven** or **Native**, as the skill says. Remember the choice as
    `execution` (`subagent-driven` or `native`) and continue with step 1. **Do not invoke the
    execution sub-skill and do not implement anything here**: the factory implements, on the
    machine that builds.
+
+**A conflict with a principle?** Before the design is approved, and again for the finished plan,
+compare it with each of those documents. Quote the sentence and the part of the design that goes
+against it, and let the human decide:
+
+- change the design;
+- keep it: the approved spec wins. Write in the spec that it is on purpose, and why, so that
+  nobody takes it for a mistake later;
+- change the principle first, in a pull request of their own. Leave it out of the plan: these
+  files are protected, so a run that changes one is handed back.
 
 **Removing something** (a function, endpoint, feature, integration)? Before the design is
 approved, trace what it leaves unused (step 2, Removals) so the spec says whether that goes
@@ -89,7 +102,7 @@ against a run, so anything not decided here simply stays.
    `MAX_DELETED_LINES` (files deleted whole) and `PROTECTED_GLOBS`. The first of these files
    with an uncommented line wins: `config.conf` in the data folder, the hub's `config.conf`,
    the repository's `.factory/config.conf`, the kit's `defaults.conf`. `PROTECTED_GLOBS` in the
-   repository's file adds to the kit's.
+   repository's file adds to the kit's. The documents in `principles` are protected too.
 2. Go through the plan task by task. For each, list the files it creates, changes or
    deletes, and a rough number of lines: code, tests, and deleted whole. Use the plan's own
    code blocks where it has them, and the current size of the files it changes or deletes.

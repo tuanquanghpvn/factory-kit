@@ -4,6 +4,7 @@ import path from 'node:path';
 import { config } from '../lib/config.ts';
 import { isFile } from '../lib/files.ts';
 import { log } from '../lib/io.ts';
+import { principlesAt, principlesNote } from '../lib/principles.ts';
 import { addNotes, findingsAsked, openFindings, reviewerNames } from '../lib/reviewers.ts';
 import { linesOf, sanitizeAgentText } from '../lib/text.ts';
 import { agentTurn, checkBudget, prompt, recordRound, statusOf, stopBuild } from './agent.ts';
@@ -30,6 +31,8 @@ export interface Build {
 export async function build(r: Run): Promise<Build> {
   const b = r.phase === 'review' ? planAnswers(r, r.human!) : r.phase === 'fix' ? planFix(r) : planFeature(r);
   r.agent.role = b.role;
+  log(`principles on the base commit: ${principlesAt(r.baseSha, r.worktree).map((p) => `${p.role} (${p.path})`).join(', ') || 'none'}`);
+  b.values['PRINCIPLES_NOTE'] = principlesNote(b.role, r.baseSha, r.worktree);
   if (isResumedBuild(r)) continueWork(r, b);
   if (r.phase === 'review') carryFindings(r);
   noteAnswers(r);
@@ -172,7 +175,7 @@ async function oneRound(r: Run, b: Build): Promise<'accepted' | 'revise' | 'find
 
   await step(r, `9.${n} fresh verifier`);
   const verdict = await verify(r, b.verifyPrompt, { ...b.values, GATES_LINE: r.checks.gates, PROOF_LINE: r.checks.proof, DIFF_STATS: r.checks.diff,
-    REPRO_LINE: r.bug.repro, REVIEW_NOTE: verifierNote(r), ACCOUNT_EXCEPT: findingsAsked(r.reviewers.store) ? ', except the answers to the reviewers\' findings' : '' });
+    REPRO_LINE: r.bug.repro, PRINCIPLES_NOTE: principlesNote('verifier', r.baseSha, r.worktree), REVIEW_NOTE: verifierNote(r), ACCOUNT_EXCEPT: findingsAsked(r.reviewers.store) ? ', except the answers to the reviewers\' findings' : '' });
   b.verdict = verdict.findings;
   r.json.rounds.at(-1)!.verdict = verdict.accepted ? 'accepted' : 'rejected';
   record(r);

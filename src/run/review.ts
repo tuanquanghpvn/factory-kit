@@ -6,6 +6,7 @@ import { config } from '../lib/config.ts';
 import { names, readText, remove } from '../lib/files.ts';
 import { log } from '../lib/io.ts';
 import { inKit } from '../lib/kit.ts';
+import { principlesNote } from '../lib/principles.ts';
 import { git, limitedCommand, signal, sleep, start, type Started } from '../lib/proc.ts';
 import { cleanText, mergeFindings, readFindings, readPasses, reviewerNames, reviewerSource, type Severity } from '../lib/reviewers.ts';
 import { superpowersFile } from '../lib/superpowers.ts';
@@ -84,7 +85,8 @@ export async function reviewPass(r: Run, inputs: string): Promise<void> {
   const pass = ++r.reviewers.pass;
   const dir = inRun(r, 'reviewers', String(pass));
   fs.mkdirSync(dir, { recursive: true });
-  const promptFile = prompt(r, 'review-change.md', `reviewers/${pass}/prompt.md`, { INPUTS: inputs, REVIEW_NOTE: r.notes.review, PASS_NOTE: note });
+  const promptFile = prompt(r, 'review-change.md', `reviewers/${pass}/prompt.md`, { INPUTS: inputs, PRINCIPLES_NOTE: principlesNote('reviewer', r.baseSha, r.worktree),
+    REVIEW_NOTE: r.notes.review, PASS_NOTE: note });
 
   const claudeOut = inRun(r, `reviewer-${pass}.json`);   // with the other calls of the run
   const all = reviewerNames();

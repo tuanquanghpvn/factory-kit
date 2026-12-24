@@ -48,7 +48,7 @@ comment on the issue (where one is needed) and then `factory:ready-to-implement`
 | `rounds_exhausted` | Read the last findings in the comment; the plan may be ambiguous or the task too large. Continue with guidance, or without: it gets up to `MAX_ROUNDS` new rounds |
 | `investigation_not_reproduced` | Answer with reproduction steps or data: the investigation resumes |
 | `investigation_blocked`, `investigation_environmental` | Answer the open questions: the investigation resumes |
-| `check:protected_path` | The work needs a protected file, which an answer cannot allow: continue with guidance to leave it out, and do that part yourself, or narrow the plan in a new issue |
+| `check:protected_path` | The work needs a protected file (`PROTECTED_GLOBS`, or a [principles document](configuration.md#principles-documents)), which an answer cannot allow: continue with guidance to leave it out, and do that part yourself, or narrow the plan in a new issue |
 | `check:diff_too_large` | Too much code for one run: raise `MAX_CHANGED_LINES` and continue, or split the plan into smaller issues (`/factory:new` proposes a split when its estimate is high) |
 | `check:test_diff_too_large` | The tests alone are over `MAX_TEST_LINES`: raise the limit if such tests are normal in this repository and continue, or split the issue |
 | `check:deleted_too_large` | The files deleted whole are over `MAX_DELETED_LINES`: raise the limit and continue, or split the removal into smaller issues |

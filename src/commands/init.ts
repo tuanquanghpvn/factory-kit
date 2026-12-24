@@ -69,6 +69,9 @@ CONTRACT_GLOBS="docs/plans/*.md"
 # MAX_TEST_LINES=800
 # GENERATED_GLOBS="**/__snapshots__/** **/*.snap"
 # PROTECTED_GLOBS="src/auth/**"
+
+# The principles documents that the agents are pointed to and may not change.
+# PRINCIPLES="product:docs/PRODUCT.md design:docs/DESIGN.md threats:docs/THREAT_MODEL.md"
 `;
 }
 

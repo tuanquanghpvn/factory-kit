@@ -15,6 +15,8 @@ worktree only.
 
 {{TOOLS_NOTE}}
 
+{{PRINCIPLES_NOTE}}
+
 ## How
 
 1. Read the spec, then the plan, then `CLAUDE.md` if the repository has one.

@@ -1,7 +1,7 @@
 // The agents: their prompts, the calls of Claude Code, budgets and limits, and what an agent asks.
 import fs from 'node:fs';
 import path from 'node:path';
-import { config } from '../lib/config.ts';
+import { config, protectedGlobs } from '../lib/config.ts';
 import { names, parseJson, readText } from '../lib/files.ts';
 import { commentOn, setLabel } from '../lib/github.ts';
 import { exit, log } from '../lib/io.ts';
@@ -29,9 +29,9 @@ export function prompt(r: Run, template: string, name: string, values: Record<st
   const file = inRun(r, name);
   fs.writeFileSync(file, render(kitFile(`prompts/${template}`), {
     ISSUE: r.issue, TITLE: r.title, DONE_WHEN: r.task.doneWhen, BRANCH: r.branch, IMPL_BASE: r.implBase, BASE_SHA: r.baseSha,
-    GATES, GATE_LEVEL: r.task.gateLevel, TEST_RULE: r.notes.testRule, TEST_CHANGES_NOTE: r.notes.testChanges, PROTECTED: config.PROTECTED_GLOBS,
+    GATES, GATE_LEVEL: r.task.gateLevel, TEST_RULE: r.notes.testRule, TEST_CHANGES_NOTE: r.notes.testChanges, PROTECTED: protectedGlobs(),
     MAX_LINES: config.MAX_CHANGED_LINES, MAX_TEST_LINES: config.MAX_TEST_LINES, MAX_DELETED_LINES: config.MAX_DELETED_LINES, MAX_ROUNDS: r.roundLimit,
-    CONTEXT_DIR: config.CONTEXT_DIR, TOOLS_NOTE: r.notes.tools, CONTRACT_NOTE: contractNote(r), QUESTION_NOTE: questionNote(r),
+    CONTEXT_DIR: config.CONTEXT_DIR, TOOLS_NOTE: r.notes.tools, PRINCIPLES_NOTE: '', CONTRACT_NOTE: contractNote(r), QUESTION_NOTE: questionNote(r),
     CHECKS_NOTE: r.checks.note, FINDINGS_NOTE: findingsNote(r), LOCKED_CSV: r.bug.locked.join(','), ...values,
   }));
   return file;

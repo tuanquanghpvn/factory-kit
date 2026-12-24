@@ -72,7 +72,7 @@ python3 tests/docs/check-links.py
 ```
 
 **A changed prompt or model is measured, not guessed.** `bash tests/evals/run.sh` gives the real
-verifier 16 changes that pass every deterministic check, 9 with a known defect and 7 sound, and
+verifier 22 changes that pass every deterministic check, 11 with a known defect and 11 sound, and
 counts what it catches and what it rejects wrongly. It calls Claude on your account, at most about $5
 unless `--max-usd` says otherwise, so run it by hand: before and after a change to
 `prompts/verify-feature.md`, with `--trials 3` before you trust a difference. A case is a folder in
