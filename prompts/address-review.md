@@ -17,6 +17,8 @@ asked for changes. Address their review on branch `{{BRANCH}}`, in this worktree
 
 {{TOOLS_NOTE}}
 
+{{PRINCIPLES_NOTE}}
+
 ## How
 
 {{> review-steps}}

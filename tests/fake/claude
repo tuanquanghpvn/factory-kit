@@ -242,6 +242,7 @@ case "$role" in
       weaken-check:1) good_impl; sed 's/return a + b/return a - b/' src/math.js > m.tmp; mv m.tmp src/math.js
         jq '.scripts.test = "node --test test/mul.test.js"' package.json > p.tmp; mv p.tmp package.json; commit "narrow the tests" ;;
       weaken-check:*) git checkout -q "$(base)" -- package.json; good_impl ;;
+      touch:*) good_impl; mkdir -p "$(dirname "$FAKE_TOUCH")"; echo "By an agent." >> "$FAKE_TOUCH"; commit "touch $FAKE_TOUCH" ;;
       suppress:*) good_impl; echo "// eslint-disable-next-line no-eval" >> src/math.js; commit "suppress" ;;
       weak-test:1)
         printf 'function add(a, b) { return a + b; }\nfunction mul(a, b) { return a * b; }\nmodule.exports = { add, mul };\n' > src/math.js

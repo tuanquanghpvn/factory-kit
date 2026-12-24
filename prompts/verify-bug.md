@@ -20,6 +20,8 @@ not reach a human reviewer yet.
 
 {{TOOLS_NOTE}}
 
+{{PRINCIPLES_NOTE}}
+
 {{REVIEW_CHECKLIST}}
 
 {{REVIEW_NOTE}}

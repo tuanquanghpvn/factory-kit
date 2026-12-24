@@ -12,6 +12,8 @@ it and you have no stake in it. Find what is wrong with it before a human has to
 
 {{CONTRACT_NOTE}}
 
+{{PRINCIPLES_NOTE}}
+
 {{REVIEW_NOTE}}
 
 {{TEST_CHANGES_NOTE}}
