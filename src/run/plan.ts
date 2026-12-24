@@ -165,7 +165,11 @@ function planApproved(r: Run, phase: 'fix' | 'goal'): void {
   }
   const what = phase === 'goal' ? 'measurement' : 'root cause';
   const shown = shownIn(lastPosted(r.source, what));
-  if (shown?.sha ? shown.sha !== r.bug.sha : recordOf(r.issue) !== null) {
+  if (!shown) {
+    refuseResume(r, `No ${what} of the factory that counts is on this issue: its comment was deleted, or edited by someone outside \`ALLOWED_AUTHORS\`, so what was approved is not known. To start over: ${startOver(r)}.`, 'approval_missing');
+  }
+  // Without its commit: from a version that did not say it, and those shared nothing.
+  if (shown.sha ? shown.sha !== r.bug.sha : recordOf(r.issue) !== null) {
     refuseResume(r, `The saved ${what} is not the one that the factory last showed on this issue, so nobody approved it. To start over: ${startOver(r)}.`, 'approval_missing');
   }
   // Only now: an answer in the investigation is no approval of the root cause it led to.
@@ -178,7 +182,7 @@ function planApproved(r: Run, phase: 'fix' | 'goal'): void {
 
   const last = lastLabeled(r.issue, LABEL.ready);
   // What a person approves is what the last comment showed: not before it was there.
-  const seen = !shown?.sha || r.parked !== null || (last !== null && last.at >= shown.at);
+  const seen = !shown.sha || r.parked !== null || (last !== null && last.at >= shown.at);
   if (last && last.at > since && seen && (allowed(last.by) || agentContinues(r, last.by))) {
     // Putting back a fix that stopped answers it; who approved the root cause stays as it was.
     r.bug.status = r.parked?.SAVED_ROOTCAUSE_STATUS || approvedBy(last.by);
@@ -186,7 +190,7 @@ function planApproved(r: Run, phase: 'fix' | 'goal'): void {
   }
   const why = !last ? 'GitHub does not say who put it back'
     : !allowed(last.by) ? `it was put back by \`${last.by}\`, who is not in \`ALLOWED_AUTHORS\`, at ${last.at}`
-      : `it was put back by \`${last.by}\` at ${last.at}, before the factory stopped for you (${seen ? since : shown!.at})`;
+      : `it was put back by \`${last.by}\` at ${last.at}, before the factory stopped for you (${seen ? since : shown.at})`;
   if (r.parked) {
     refuseResume(r, `This work continues only after someone in \`ALLOWED_AUTHORS\` has put \`${LABEL.ready}\` back, and ${why}. To continue, someone in \`ALLOWED_AUTHORS\` puts it back.`, 'approval_missing');
   }

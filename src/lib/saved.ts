@@ -13,7 +13,7 @@ import { branchExists, defaultBaseBranch, fcmd, inData, kit, LABEL, worktreeFor 
 import { dropParked, notLocked, resumableReady, saveEnv, savedStateOf, worktreePrint } from './parked.ts';
 import { git, gitOk } from './proc.ts';
 import { lastMark, marksOf, releasedSince, savedMarker } from './saved-marks.ts';
-import { kindOf, pack, putFiles, putHere, STATE_FORM, unpack, type Refused, type SavedWork } from './saved-pack.ts';
+import { ignoredHere, kindOf, nameFiles, pack, putFiles, putHere, STATE_FORM, unpack, type Refused, type SavedWork } from './saved-pack.ts';
 import { claimedBy, clearRecord, commitTree, deleteOurs, deleteRef, dropSaved, fetchCommit, freeClaim, holds, isAncestor, isOurs, keptHere, moveRef, recorded, recordOf, savedRef, savedTips, saveRecord, sharing, type SavedRecord } from './saved-ref.ts';
 import { sha256 } from './text.ts';
 
@@ -32,12 +32,14 @@ function stoppedAt(n: number): { sha: string; print: string } | null {
 
 // ---- sharing what was just saved -------------------------------------------------------------
 /** Pushes the saved state of an issue with the files of its worktree. The state here stays as it is. */
-export function share(n: number, branch: string, worktree: string, runId: string): { commit: string } | Refused {
+export function share(n: number, branch: string, worktree: string, runId: string): Shared | Refused {
   const done = tryShare(n, branch, worktree, runId);
   if ('why' in done) keptHere(n);
   return done;
 }
-function tryShare(n: number, branch: string, worktree: string, runId: string): { commit: string } | Refused {
+/** left: files that only this machine's own git ignores leave out, so nobody else knows of them. */
+type Shared = { commit: string; left: string[] };
+function tryShare(n: number, branch: string, worktree: string, runId: string): Shared | Refused {
   if (kindOfBranch(branch) === 'goal') return { category: 'goal', why: 'an attempt at a goal is judged by numbers measured here, and those of another machine do not compare with them' };
   const visibility = ghJson<{ visibility?: string }>(['repo', 'view', '--json', 'visibility'])?.visibility ?? 'UNKNOWN';
   if (!['PRIVATE', 'INTERNAL'].includes(visibility) && !config.ALLOW_SAVED_WORK_ON_PUBLIC_REPO) {
@@ -45,10 +47,12 @@ function tryShare(n: number, branch: string, worktree: string, runId: string): {
   }
   const made = pack(n, branch, worktree);
   if ('why' in made) return made;
+  const left = ignoredHere(worktree);
+  if (!left) return { category: 'unreadable', why: 'git could not read all of the worktree' };
   const before = recordOf(n)?.commit;
   const commit = commitTree(made.tree, [made.head, ...(before ? [before] : [])], `factory: saved work of #${n} (run ${runId})`);
   const how = commit ? moveRef(n, branch, commit, true, commit) : 'failed';
-  if (commit && how === 'ok') return { commit };
+  if (commit && how === 'ok') return { commit, left };
   return how === 'moved' ? { category: 'moved', why: `origin has other saved work of this issue (\`${savedRef(branch)}\`)` }
     : { category: 'push_failed', why: 'it could not be pushed to origin' };
 }
@@ -58,7 +62,7 @@ function tryShare(n: number, branch: string, worktree: string, runId: string): {
  *  here      it is as this machine left it, or origin has lost it: the copy here is the one that counts
  *  elsewhere another machine claimed it or went on with it, and origin has all that was shared
  *  over      its pull request was opened, or it was released
- *  moved     origin has something else, and nobody says why
+ *  moved     origin has something else and nobody says why, or what the factory said about it was changed
  *  unknown   GitHub or origin cannot be asked */
 type Fate = 'here' | 'elsewhere' | 'over' | 'moved' | 'unknown';
 const known = new Map<string, { at: number; fate: Fate }>();
@@ -76,31 +80,41 @@ function findFate(n: number, rec: SavedRecord, tip: string): Fate {
   const marks = marksOf(n);
   if (!marks) return 'unknown';
   if (rec.saved && releasedSince(marks, rec.saved)) return 'over';
-  if (isOurs(rec, tip)) return 'here';
-  const opened = inPullRequest(n, rec.branch);
-  if (opened !== false) return opened ? 'over' : 'unknown';
-  if (!tip) return 'here';
   const said = lastMark(n, marks);
   if (!said) return 'unknown';
-  if (!('what' in said) || !/^[0-9a-f]{40,}$/.test(said.what)) return 'moved';
+  const changed = 'why' in said;   // it could have said that this was released
+  if (isOurs(rec, tip)) return changed ? 'moved' : 'here';
+  const opened = inPullRequest(n, rec);
+  if (opened !== false) return opened ? 'over' : 'unknown';
+  if (changed) return 'moved';
+  if (!tip) return 'here';
+  if (!/^[0-9a-f]{40,}$/.test(said.what)) return 'moved';
   const held = holds(tip, said.what);
   if (held === null) return 'unknown';
   return held && fetchCommit(tip) && isAncestor(rec.commit, tip) ? 'elsewhere' : 'moved';
 }
-/** A pull request that the factory opened from this branch, or merged, holds the commit the work stopped at. Null
- *  when that cannot be told. */
-function inPullRequest(n: number, branch: string): boolean | null {
-  const list = ghJson<Pick<PullRequest, 'number' | 'state' | 'headRefOid' | 'isCrossRepository' | 'author'>[]>(
-    ['pr', 'list', '--head', branch, '--state', 'all', '--json', 'number,state,headRefOid,isCrossRepository,author']);
-  const sha = stoppedAt(n)?.sha;
+/** A pull request that the factory opened from this branch, or merged, holds the commit the work stopped at, and the
+ *  files that were uncommitted then. Null when that cannot be told. */
+function inPullRequest(n: number, rec: SavedRecord): boolean | null {
+  const list = ghJson<Pick<PullRequest, 'number' | 'state' | 'headRefOid' | 'isCrossRepository' | 'author' | 'body'>[]>(
+    ['pr', 'list', '--head', rec.branch, '--state', 'all', '--json', 'number,state,headRefOid,isCrossRepository,author,body']);
+  const stopped = stoppedAt(n);
   if (!list) return null;
-  if (!sha) return false;
+  if (!stopped) return false;
   let unread = false;
-  for (const p of list.filter((x) => !x.isCrossRepository && x.state !== 'CLOSED' && (allowed(x.author?.login ?? '') || writesForFactory(x.author?.login ?? '')))) {
+  for (const p of list.filter((x) => !x.isCrossRepository && x.state !== 'CLOSED' && /<!-- factory-pr:v1 [^>\n]*-->/.test(x.body ?? '') && (allowed(x.author?.login ?? '') || writesForFactory(x.author?.login ?? '')))) {
     if (!fetchCommit(p.headRefOid)) unread = true;
-    else if (isAncestor(sha, p.headRefOid)) return true;
+    else if (isAncestor(stopped.sha, p.headRefOid) && hasUncommitted(rec, stopped, p.headRefOid)) return true;
   }
   return unread ? null : false;
+}
+/** HEAD has each file as it was uncommitted here, or none where one was deleted. */
+function hasUncommitted(rec: SavedRecord, stopped: { sha: string; print: string }, head: string): boolean {
+  if (stopped.print === sha256('')) return true;
+  const files = (a: string, b: string): string[] | null => git(['diff-tree', '-r', '-z', '--name-only', '--no-renames', a, b], kit.repo)?.split('\0').filter(Boolean) ?? null;
+  const mine = rec.pushed ? files(stopped.sha, `${rec.commit}:work`) : null;
+  const differ = mine && files(`${rec.commit}:work`, head);
+  return !!mine && !!differ && !mine.some((f) => differ.includes(f));
 }
 
 let settledAt = 0;
@@ -125,11 +139,13 @@ function letGo(n: number, rec: SavedRecord, tip: string, fate: Fate): void {
   const kept = (why: string): void => log(`#${n}: ${why}. The copy here stays: ${isDir(worktree) ? `worktree ${worktree}, ` : ''}branch ${rec.branch}`);
   if (fate === 'unknown') return;
   if (fate === 'here') { kept('its saved work is gone from origin, and nothing on GitHub says that it was finished or released'); return; }
-  if (fate === 'moved') { kept('origin has other saved work, and no comment of the factory says that it follows from this one'); return; }
+  if (fate === 'moved') { kept('what became of its saved work is not known: no comment of the factory that counts says it'); return; }
   withLock(inData('bugs', '.take-lock'), () => {
     if (!notLocked(n) || JSON.stringify(recordOf(n)) !== JSON.stringify(rec)) return;
     const what = fate === 'over' ? 'is finished or was released elsewhere' : 'went on on another machine';
     if (!rec.pushed || ((isDir(worktree) || branchExists(rec.branch)) && !asShared(n, rec.branch, worktree))) { kept(`its saved work ${what}, but here is something that was not shared`); return; }
+    const left = isDir(worktree) ? ignoredHere(worktree) : [];
+    if (!left || left.length) { kept(`its saved work ${what}, but ${left ? `only this machine's git ignores ${nameFiles(left)}, so nobody else has that` : 'git could not read the worktree'}`); return; }
     if (isOurs(rec, tip) && !deleteRef(rec.branch, tip)) return;
     git(['worktree', 'remove', '--force', worktree], kit.repo);
     git(['branch', '-D', rec.branch], kit.repo);
@@ -210,13 +226,17 @@ export function bringSaved(n: number, look = false): Brought {
     const fate = fateOf(n, rec, tip, true);
     if (fate === 'here') { if (!look) restoreBranch(n, rec); return 'here'; }
     if (fate === 'unknown') return { not: 'readable', why: 'GitHub or origin could not be asked what became of its saved work' };
+    const said = fate === 'moved' ? lastMark(n) : null;
+    if (said && 'why' in said) {
+      return { not: 'valid', why: `What became of its saved work is not known: ${said.why}. The copy here stays (branch ${rec.branch}). If nobody released it, someone in ALLOWED_AUTHORS writes a comment with only this line, and it continues here: \`${savedMarker('kept')}\`.` };
+    }
     if (fate === 'over' && !look) { letGo(n, rec, tip, fate); if (!recordOf(n)) return bringSaved(n); }
   }
   if (!branch || (!rec && !tip)) return 'none';
   if (rec || savedStateOf(n) || isFile(bugState(n))) {
     return { not: 'free', why: `its saved work went on elsewhere, and this machine has work of it that is not part of that: worktree ${worktreeOf(n, branch)}, branch ${branch}. Keep what you need of it, then remove both to go on with the work on origin` };
   }
-  const invalid = (why: string): Brought => ({ not: 'valid', why: `The saved work on origin (\`${savedRef(branch)}\`) is not used: ${why}.` });
+  const invalid = (why: string): Brought => ({ not: 'valid', why: `The saved work on origin (\`${savedRef(branch)}\`) is not used: ${why}. It continues on the machine that saved it.` });
   const source = named(n, tip);
   if (source.is === 'void') {
     log(`#${n}: ${savedRef(branch)} on origin counts for nothing: that work was finished or released`);

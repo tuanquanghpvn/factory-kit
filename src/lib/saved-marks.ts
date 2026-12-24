@@ -35,12 +35,10 @@ export function marksOf(n: number | string): Mark[] | null {
  *  GitHub cannot be asked. */
 export function lastMark(n: number | string, marks = marksOf(n)): { what: string } | { why: string } | null {
   if (!marks) return null;
-  const at = marks.findLastIndex((m) => m.what !== 'edited');
-  if (at >= 0 && marks.length > at + 1) return { why: 'a comment after the one that names it was edited by someone outside ALLOWED_AUTHORS, and could have said otherwise' };
-  const last = marks[at];
-  if (!last) return { what: '' };
-  const gone = deletedSince(n, last.at);
-  return gone === null ? null : gone ? { why: 'someone outside ALLOWED_AUTHORS deleted a comment of the factory after the one that names it, which could have said otherwise' } : { what: last.what };
+  const last = marks.findLast((m) => m.what !== 'edited');
+  if (marks.at(-1)?.what === 'edited') return { why: 'a later comment of the factory was edited by someone outside ALLOWED_AUTHORS, and could have said otherwise' };
+  const gone = deletedSince(n, last?.at ?? '');
+  return gone === null ? null : gone ? { why: 'someone outside ALLOWED_AUTHORS deleted a comment of the factory, which could have said otherwise' } : { what: last?.what ?? '' };
 }
 /** Whether someone else deleted a comment of ours after AT: whoever may push may do that too. */
 function deletedSince(n: number | string, at: string): boolean | null {

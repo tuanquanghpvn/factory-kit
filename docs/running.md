@@ -245,6 +245,11 @@ the reason and the summary of the one before.
   When you changed something there since, it is kept and the issue is left to the others; the log says
   what to do. When the work is only gone from origin, and no comment or pull request says why, the copy stays and
   continues here.
+- **Files that only one machine's git ignores**, by its `core.excludesFile` or `.git/info/exclude` and not by a
+  `.gitignore`, are not shared. The comment names them, and as long as one is there that machine keeps its copy.
+- **When someone outside `ALLOWED_AUTHORS` edited or deleted what the factory said**, no machine goes on: it could have
+  been the release. If it was not, someone in `ALLOWED_AUTHORS` writes the comment that the refusal shows, and the machine
+  that has the work continues it.
 - **Work that may not leave the machine**, for example with a `.env` that git does not ignore, stays
   there as before, and so does every [goal](#goals), whose numbers are those of its machine. The comment on the issue
   says why.

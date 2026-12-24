@@ -100,7 +100,7 @@ export interface Run {
   base: string; trunk: string; stackedOn: string; stackedPr: string;   // a stacked PR builds on another one's branch
   baseSha: string; implBase: string;   // the change is measured from implBase
   treeNote: string;
-  shared: { commit: string; why: string } | null;   // the saved work on origin (SAVED_WORK=remote), or why it is only here
+  shared: { commit: string; why: string; left: string[] } | null;   // the saved work on origin (SAVED_WORK=remote), or why it is only here
   savedMark: string;   // what the comment of this run says of it to other machines: savedMarker
 
   parked: Parked | null;   // the saved work that this run continues: an investigation, or a build (the others)

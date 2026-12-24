@@ -168,6 +168,22 @@ export function snapshot(worktree: string): string | null {
   return tree.code === 0 ? tree.stdout.trim() : null;
 }
 
+/** The files that git ignores only by settings of this machine (core.excludesFile, .git/info/exclude), not by a
+ *  .gitignore: they are not in the snapshot. Null when git cannot read the worktree. */
+export function ignoredHere(worktree: string): string[] | null {
+  const others = (how: string): string[] | null => {
+    const r = inRepo(['ls-files', '-z', '--others', how], { cwd: worktree, stderr: 'keep' });
+    return r.code !== 0 || r.stderr.includes('could not open directory') ? null : r.stdout.split('\0').filter(Boolean);
+  };
+  const [all, seen] = [others('--exclude-per-directory=.gitignore'), others('--exclude-standard')];
+  if (!all || !seen) return null;
+  const known = new Set(seen);
+  return all.filter((f) => !known.has(f));
+}
+/** The first of them, for a comment. */
+export const nameFiles = (files: readonly string[]): string =>
+  files.slice(0, 10).map((f) => `\`${f.replace(/[\0-\x1f\x7f`]/g, '?')}\``).join(', ') + (files.length > 10 ? ` and ${files.length - 10} more` : '');
+
 // ---- making one --------------------------------------------------------------------------------
 /** Why it stays here: a word for run.json, and a sentence for the human. */
 export interface Refused { why: string; category: string }

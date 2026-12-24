@@ -142,7 +142,8 @@ pushed at all:
 - **Who put it there.** The hand-back comment names the commit with all that was saved. Only the last such
   comment counts, by the factory's account or someone in `ALLOWED_AUTHORS`: older work does not come
   back, and what was released or is in its pull request is void, which the factory says in a comment too.
-  When anyone else edited or deleted a comment of theirs after it, the work is refused. All this is checked before
+  When anyone else edited or deleted a comment of theirs after it, the work is refused, also on the machine that
+  saved it: the comment could have said that it was released. All this is checked before
   the work is fetched, so whoever can only push can neither put work there nor make machines download it. So machines that use
   different GitHub accounts need each other's in `ALLOWED_AUTHORS`.
 - **Its form.** Only files with known names are read, at most 1 MB each. The state is JSON, each value must
@@ -155,7 +156,7 @@ pushed at all:
 Nothing of it runs while it is checked. After that the run is like any other: it installs the
 dependencies and runs the gates on that code. The approvals stay as they are: a fix still needs the
 label from someone in `ALLOWED_AUTHORS`, put on after the root cause. It counts only for the investigation that the
-factory's last root cause comment names. The same holds for the measurement of a goal, whatever `SAVED_WORK` says.
+factory's last root cause comment names, and not when that comment was deleted, or edited by someone else. The same holds for the measurement of a goal, whatever `SAVED_WORK` says.
 
 Whoever can push can still delete the ref, or put a claim on it. That stops other machines, but the one
 that saved the work keeps it. With `SAVED_WORK=local` origin is not asked for any of this, except about work
