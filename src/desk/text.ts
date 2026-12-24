@@ -2,6 +2,7 @@
 import { fcmd } from '../lib/kit.ts';
 import { linesOf, plural } from '../lib/text.ts';
 import { projectLine } from '../project/text.ts';
+import { UNFINISHED, unfinishedLine } from '../watch/owed.ts';
 import type { HubState } from './all.ts';
 import type { Decision, DecisionKind } from './order.ts';
 
@@ -33,6 +34,7 @@ export function hubText({ decisions, repos, errors }: HubState): string {
       ...r.elsewhere.map((x) => `  ${r.repo}  #${x.issue}  ${x.title}  on another machine`),
       ...(r.queued.length ? [`  ${r.repo}  queued: ${numbers(r.queued)}`] : []),
     ])),
+    ...(repos.some((r) => r.unfinished.length) ? ['', UNFINISHED, ...repos.flatMap((r) => r.unfinished.map((u) => `  ${r.repo}  ${unfinishedLine(u)}`))] : []),
     ...(repos.some((r) => r.projects.length) ? ['', 'Projects', ...repos.flatMap((r) => r.projects.map((p) => `  ${r.repo}  ${projectLine(p)}`))] : []),
     '', 'Held', ...list(repos.flatMap((r) => r.held.map((h) => `  ${r.repo}  ${h.issue === null ? '' : `#${h.issue}  `}${h.why}`))),
     '', 'Repositories', ...list(repos.map((r) => `  ${r.repo}  ${r.checkout === null ? 'not on this machine' : `loop ${r.loop?.on ? 'on' : 'off'}`}, `

@@ -82,6 +82,7 @@ import { ensureDataDirs, enterRepo, fcmd, inData, kit, LABEL, requireSetup } fro
 import { questions, questionsText, questionWatch, type Question } from '../lib/parked.ts';
 import { leaveClaudeSession, requireCommands, sleep } from '../lib/proc.ts';
 import { linesOf } from '../lib/text.ts';
+import { settleOwed } from '../watch/owed.ts';
 
 /** What GitHub alone is enough for. */
 const REMOTE = ['answer', 'review', 'approve'];
@@ -99,6 +100,9 @@ export default async function batch(all: string[]): Promise<void> {
     ensureDataDirs();
     for (const d of ['batch', 'active']) fs.mkdirSync(inData(d), { recursive: true });
   }
+
+  // What GitHub did not take from a run that ended here: it can be the issue in question.
+  if (!kit.remote && ['start', 'add', ...REMOTE].includes(command)) settleOwed();
 
   switch (command) {
     case 'start': return startOrDie(parseStart(args));

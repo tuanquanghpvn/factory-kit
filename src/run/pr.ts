@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import { config } from '../lib/config.ts';
 import { readJson, remove } from '../lib/files.ts';
 import { replaceResult } from '../lib/goal.ts';
-import { gh, ghMust, setLabel, unlabel, viewPr } from '../lib/github.ts';
+import { gh, ghMust, viewPr } from '../lib/github.ts';
 import { exit, log, say } from '../lib/io.ts';
 import { fcmd, inData, LABEL } from '../lib/kit.ts';
 import { notify } from '../lib/news.ts';
@@ -21,6 +21,7 @@ import { passesFile } from './findings.ts';
 import { handBack } from './handback.ts';
 import { responseMark } from '../steward/people.ts';
 import { goalSection, measureLine, measuredHead, reviewedResult, roundLine } from './journal.ts';
+import { endLabel } from './labels.ts';
 import { sharedPictures } from './pictures.ts';
 import { openPrs } from './plan.ts';
 import { notPushed, stewardReply, stillWanted } from './steward.ts';
@@ -37,7 +38,7 @@ async function toReview(r: Run): Promise<void> {
   await stopPoint(r);
   // After a round of the steward it waits for the same review as before: with the label put on again, what
   // people wrote meanwhile would count as dealt with.
-  if (!(r.steward ? unlabel(r.issue, LABEL.progress) : setLabel(r.issue, LABEL.progress, LABEL.review))) exit(1);
+  endLabel(r, [LABEL.progress], r.steward ? null : LABEL.review);
   await stopPoint(r);
   r.stage = 'done';
 }

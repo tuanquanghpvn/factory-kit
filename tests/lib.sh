@@ -36,6 +36,7 @@ setup() {
   export FAKE_GH_DIR="$W/gh" FAKE_CLAUDE_DIR="$W/claude"
   export FACTORY_HUB_DIR="${HUB_OVERRIDE:-$W/hub}"   # never the real ~/.factory-hub
   export FACTORY_LAUNCH_AGENTS_DIR="$W/agents" FACTORY_LAUNCHCTL=true   # nor the real LaunchAgents
+  export FACTORY_RETRY_MS=10   # between the tries of a label that GitHub does not take
   mkdir -p "$FAKE_GH_DIR" "$FAKE_CLAUDE_DIR"; echo '[]' > "$FAKE_GH_DIR/issues.json"
   export PATH="$HERE/fake:$PATH0"   # from PATH0: a PATH that grows with every world slows each command
   # A superpowers plugin laid out like Claude Code's plugin cache.
@@ -294,12 +295,12 @@ rjq() { jq -r "$1" "$RJ"; }
 answers() { rjq '[.findings[] | "\(.id) \(.answer) \(.reason)"] | join("; ")'; }
 accepted() { [ "$RC" -eq 0 ] && [ "$(rjq .outcome)" = pr_opened ]; }
 reviewed() { rjq '.reviewers | map("\(.name) \(.status) \(.reason)") | join("; ")'; }
-# unfinished_run : run good, which ends right after it opened the pull request.
+# unfinished_run : run good, stopped right after it opened the pull request.
 unfinished_run() {
   local P="$PATH"; mkdir "$W/bin"
   cat > "$W/bin/gh" <<SH
 #!/usr/bin/env bash
-case "\$*" in "issue edit "*"--add-label factory:awaiting-review"*) exit 1 ;; esac
+case "\$*" in "issue edit "*"--add-label factory:awaiting-review"*) kill -TERM "\$PPID"; exit 0 ;; esac
 exec "$HERE/fake/gh" "\$@"
 SH
   chmod +x "$W/bin/gh"; PATH="$W/bin:$PATH"; run good; PATH="$P"

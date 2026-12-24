@@ -16,6 +16,7 @@
 #   FAKE_GH_NO_COMMENTS the comments of an issue cannot be read
 #   FAKE_GH_CREATE_ONLY no issue is created once there are so many
 #   FAKE_GH_FAIL_LABEL  the label that can neither be created nor put on
+#   $FAKE_GH_DIR/refuse  a pattern (grep -E): GitHub refuses each call that matches it, or as many as refuse-times says
 #   FAKE_GH_ALSO        another machine creates an issue with this title right after the next one
 # "run list" prints $FAKE_GH_DIR/failed-runs.
 # A comment someone edited has `editor` in issues.json: the login, or null for an account
@@ -47,6 +48,13 @@ trap '[ "$(cat "$S/.lock" 2>/dev/null)" != "$$" ] || rm -f "$S/.lock"' EXIT
 trap 'exit 143' TERM INT
 until (set -C; echo "$$" > "$S/.lock") 2>/dev/null; do sleep 0.05; done
 echo "gh $*" >> "$S/calls.log"
+if [ -e "$S/refuse" ] && grep -Eqf "$S/refuse" <<<"$*"; then
+  left="$(cat "$S/refuse-times" 2>/dev/null || echo all)"
+  if [ "$left" != 0 ]; then
+    [ "$left" = all ] || echo $((left - 1)) > "$S/refuse-times"
+    echo "gh: HTTP 502" >&2; exit 1
+  fi
+fi
 I="$S/issues.json"
 ACTOR="${FAKE_GH_ACTOR:-me}"
 NOW="$(date -u +%Y-%m-%dT%H:%M:%SZ)"

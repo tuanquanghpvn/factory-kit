@@ -4,7 +4,7 @@ import path from 'node:path';
 import { NOT_REVIEWED } from '../lib/approval.ts';
 import { config, isTestFile, words } from '../lib/config.ts';
 import { remove, utc } from '../lib/files.ts';
-import { commentOn, setLabel } from '../lib/github.ts';
+import { commentOn } from '../lib/github.ts';
 import { exit, log } from '../lib/io.ts';
 import { rootcauseSummary } from '../lib/issues.ts';
 import { fcmd, LABEL, ROOTCAUSE_MARK } from '../lib/kit.ts';
@@ -18,6 +18,7 @@ import { agentTurn, investigationStopped, prompt, recordRound, statusOf, stopInv
 import { changes, checkCommitted, checkGates, checking, fatal, fix, passes, pathsOf, protectedOnes, stopWhenFatal } from './checks.ts';
 import { handBack, removeProbes } from './handback.ts';
 import { allowAnsweredTests, contextFile, giveInvestigationGuidance } from './inputs.ts';
+import { endLabel } from './labels.ts';
 import { addInvestigationAnswers, dropInvestigation } from './plan.ts';
 import { FINAL_INVESTIGATE } from './rules.ts';
 import { keepWork, sharedMark, sharedNote, shareWork } from './shared.ts';
@@ -215,7 +216,7 @@ function rootcauseComment(r: Run, report: string): string {
 }
 
 async function waitForApproval(r: Run): Promise<never> {
-  if (!setLabel(r.issue, LABEL.progress, LABEL.fixReview)) exit(1);
+  endLabel(r, [LABEL.progress], LABEL.fixReview);
   await stopPoint(r);
   r.stage = 'done';
   log(`#${r.issue} -> ${LABEL.fixReview}. Your move: read the root cause, comment to steer, put ${LABEL.ready} back to approve.`);

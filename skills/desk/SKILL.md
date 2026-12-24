@@ -31,7 +31,7 @@ nothing stops.
    at that one: `factory-status --json --repo owner/name`. It also works for a repository that is
    not on this machine, from GitHub alone.
 3. Show, short, leaving out what is empty: what needs the human (number them), what runs, what is held and why,
-   which repository could not be read. **Every line names its repository.** Then ask about the first few.
+   what has ended without its last label on GitHub (`unfinished` of a repository: the next check finishes it), which repository could not be read. **Every line names its repository.** Then ask about the first few.
 4. Listen, below.
 
 ## Listen

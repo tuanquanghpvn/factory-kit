@@ -17,6 +17,7 @@ import { dropParked, questionRegion, saveEnv, savedStateOf, worktreePrint } from
 import { git } from '../lib/proc.ts';
 import { detailsBlock, linesOf, sanitizeAgentText, scrubSecrets, trimBlankLines } from '../lib/text.ts';
 import { removeIn } from '../lib/worktree-files.ts';
+import { endLabel } from './labels.ts';
 import { allMissing } from './missing.ts';
 import { dropWork, sharedMark, sharedNote, shareWork } from './shared.ts';
 import { dropRound, rememberAsked, sayStopped, stewardHandback } from './steward.ts';
@@ -41,9 +42,10 @@ export function handbackQuestion(category: string, issue: number | string = 'N')
     : 'Give guidance on how to go on, or put the label back to continue.';
 }
 
-/** The issue goes from LABEL to needs-info. run.json says so only when GitHub took the label. */
-function backToHuman(r: Run, label: string | readonly string[]): void {
-  if (setLabel(r.issue, label, LABEL.needsInfo)) record(r, { back_to_human: true });
+/** Before the claim: the issue goes from ready to needs-info. run.json says so only when GitHub took the label; else
+ *  the issue is still ready, and the next run says it again. */
+function noLongerReady(r: Run): void {
+  if (setLabel(r.issue, LABEL.ready, LABEL.needsInfo)) record(r, { back_to_human: true });
 }
 /** When this issue has saved work, `refused` next to it says that it did not continue: the run id,
  *  then the reason. */
@@ -57,6 +59,17 @@ function comment(r: Run, name: string, text: string): void {
   fs.writeFileSync(inRun(r, name), text);
   commentOn(r.issue, inRun(r, name));
 }
+/** The same at the end of a claimed run: what GitHub does not take is kept for later. So is the comment of a label that is
+ *  still to come: it belongs after that. */
+function lastComment(r: Run, name: string, text: string): void {
+  const file = inRun(r, name);
+  fs.writeFileSync(file, text);
+  if (!r.owed) {
+    if (commentOn(r.issue, file)) return;
+    log(`GitHub did not take the comment on #${r.issue}: the loop posts it at its next check`);
+  }
+  r.owed = { remove: [], add: null, since: utc(), ...r.owed, comment: file };
+}
 export const signature = (r: Run): string => `<sub>run ${r.id}</sub>\n`;
 
 // ---- before the claim ------------------------------------------------------------------
@@ -68,7 +81,7 @@ export function refuseIssue(r: Run, reason: string, category = 'invalid_issue'):
   writeRefused(r, reason);
   comment(r, 'park.md', `<!-- factory-invalid:v1 -->\n**Factory could not start this issue.**\n\n${reason}\n\n`
     + `Fix the issue (or recreate it with \`${fcmd('feature')}\`, \`${fcmd('bug')}\` or \`${fcmd('goal')}\`), then put the \`${LABEL.ready}\` label back.\n\n${signature(r)}`);
-  backToHuman(r, LABEL.ready);
+  noLongerReady(r);
   notify(`Factory: #${r.issue} could not start`, r.title, { link: r.url });
   return exit(6);
 }
@@ -92,7 +105,7 @@ export function refuseResume(r: Run, why: string, category: string): never {
   outcome(r, 'refused', category, reason);
   if (r.dry) exit(6);
   writeRefused(r, reason);
-  backToHuman(r, LABEL.ready);
+  noLongerReady(r);
   comment(r, 'refused.md', `${REFUSED_MARK}\n**Factory could not continue this issue.**\n\n${reason}\n\n${signature(r)}`);
   notify(`Factory: #${r.issue} could not continue`, r.title, { link: r.url });
   return exit(6);
@@ -205,10 +218,10 @@ export function parkClaimed(r: Run, reason: string, category: string): void {
   outcome(r, 'parked', category, reason);
   // The label first: the queue reads it, and whatever ends this run early must not leave the issue in
   // progress.
-  backToHuman(r, r.steward ? [LABEL.progress, LABEL.review] : LABEL.progress);
+  const ours = endLabel(r, [LABEL.progress, ...(r.steward ? [LABEL.review] : []), ...r.alsoOn], LABEL.needsInfo);
   r.stage = 'parked';
   if (r.steward || r.merge) rememberAsked(r);
-  if (r.steward) sayStopped(r.pr, r.issue, r.steward.round, r.human!.head);
+  if (r.steward && ours) sayStopped(r.pr, r.issue, r.steward.round, r.human!.head);
   if (r.steward) dropRound(r);   // the pull request stays as it is, and the next round starts from it
   r.agent.question ||= handbackQuestion(category, r.issue);
   r.agent.reason = reason;
@@ -219,9 +232,13 @@ export function parkClaimed(r: Run, reason: string, category: string): void {
   if (saved) record(r, { question: r.agent.question });
   // An older state stays with the run before: who has seen that one must hear of this one.
   else writeRefused(r, scrubSecrets(`It went on, and stopped again:\n\n${reason}\n\nWhere it stopped could not be saved. The hand-back comment on the issue says how to go on.`));
+  if (!ours) {
+    notify(`Factory: a run of #${r.issue} ended`, `${r.title}. Another run has claimed the issue since, so nothing was changed on it. What this one did is on this machine: ${r.dir}`, { link: r.url });
+    return;
+  }
   // A review round has its pull request: that is no work that was given up.
   const tooHard = isTooHard(category) && r.phase !== 'review';
-  comment(r, 'park.md', scrubSecrets(handbackComment(r, reason, asked, saved, investigation)) + (tooHard ? `\n${tooHardMark(category, writerIn(r.json.claude.calls))}\n` : ''));
+  lastComment(r, 'park.md', scrubSecrets(handbackComment(r, reason, asked, saved, investigation)) + (tooHard ? `\n${tooHardMark(category, writerIn(r.json.claude.calls))}\n` : ''));
   if (tooHard && !(ensureLabel(LABEL.tooHard) && gh(['issue', 'edit', String(r.issue), '--add-label', LABEL.tooHard]) !== null)) log(`could not put ${LABEL.tooHard} on #${r.issue}`);
   notify(`Factory: #${r.issue} needs you`, r.title, { link: r.url });
 }

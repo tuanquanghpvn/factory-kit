@@ -6,7 +6,7 @@ import { Exit, log } from '../lib/io.ts';
 import { git, shieldPrograms } from '../lib/proc.ts';
 import { parkClaimed } from './handback.ts';
 import { resetWorktree, stopReviewers } from './review.ts';
-import { TAMPERED } from './worktree.ts';
+import { TAMPERED, writeActive } from './worktree.ts';
 import { stewardRefused } from './steward.ts';
 import { finalize, hearSignals, inRun, outcome, removeWorktree, type Run } from './run.ts';
 
@@ -28,7 +28,7 @@ export async function end(r: Run, result: number): Promise<number> {
   await step(closeContainer);   // before anybody else may have the worktree
   // Stopped before the claim: nothing was written to GitHub, the issue is still ready.
   if (stopped) await step(() => outcome(r, 'stopped', 'stopped_by_user', 'stopped before the issue was claimed; it is still ready'));
-  if (r.active) await step(() => remove(r.active));
+  if (r.active) await step(() => { if (r.owed) writeActive(r); else remove(r.active); });
   if (r.lock) await step(() => remove(r.lock));   // after what only its holder writes
   await step(() => finalize(r, code));
   return code;

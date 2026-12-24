@@ -33,6 +33,7 @@ import { tools } from '../lib/tools.ts';
 import { projectStates } from '../project/state.ts';
 import { projectLine } from '../project/text.ts';
 import { proposalOf } from '../routines/marker.ts';
+import { UNFINISHED, unfinished, unfinishedLine } from '../watch/owed.ts';
 
 export default function status(args: string[]): number | void | Promise<number> {
   if (args[0] === '-h' || args[0] === '--help') return out(usage(import.meta.filename));
@@ -97,6 +98,8 @@ function printStatus(): void {
   say(`Decisions waiting for you: ${waiting} / ${config.MAX_REVIEW}${full}`);
   section('On this machine', statusLines(batchStatus()).map((l) => `  ${l}`));
 
+  const left = unfinished();
+  if (left.length) section(`${UNFINISHED} (${left.length})`, left.map((u) => `  ${unfinishedLine(u)}`));
   proposals();
   const projects = projectStates();
   if (projects?.length) section(`Projects (${projects.length})`, projects.map((p) => `  ${projectLine(p)}${['running', 'finished'].includes(p.stage) ? '' : `  (/factory:new ${p.issue})`}`));

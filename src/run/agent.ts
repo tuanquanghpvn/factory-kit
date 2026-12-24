@@ -4,8 +4,8 @@ import path from 'node:path';
 import { pluginArgs } from '../container/container.ts';
 import { notApproved } from '../lib/approval.ts';
 import { config, protectedGlobs } from '../lib/config.ts';
-import { names, parseJson, readText, remove } from '../lib/files.ts';
-import { commentOn, setLabel } from '../lib/github.ts';
+import { names, parseJson, readText, remove, utc } from '../lib/files.ts';
+import { commentOn } from '../lib/github.ts';
 import { exit, log } from '../lib/io.ts';
 import { fcmd, inData, kit, kitFile, LABEL } from '../lib/kit.ts';
 import { endMarked } from '../lib/marked.ts';
@@ -20,6 +20,7 @@ import { autoEnv, endedByAuto, handBackEarly, isAuto, refusedCalls, type Denial 
 import { findingsNote, takeAnswers } from './findings.ts';
 import { saveJournal } from './journal.ts';
 import { handBack, handbackQuestion, saveParked, signature, startOver } from './handback.ts';
+import { endLabel, standing } from './labels.ts';
 import { missingIn, refusedAsMissing } from './missing.ts';
 import { contractNote, GATES, questionNote } from './rules.ts';
 import { sharedMark, sharedNote } from './shared.ts';
@@ -311,8 +312,11 @@ export function stopForUsageLimit(r: Run, ...files: string[]): void {
   const back = r.steward ? LABEL.steward : review ? LABEL.changes : LABEL.ready;
   fs.writeFileSync(inRun(r, 'requeue.md'), `<!-- factory-requeue:v1 -->\n**Factory paused this issue: Claude Code reached its usage limit** (resets around ${when}). `
     + `Nothing is wrong with the issue: it is back in the queue as \`${back}\`, and the watch starts it again after the reset.${kept}\n\n${sharedMark(r)}${signature(r)}`);
-  commentOn(r.issue, inRun(r, 'requeue.md'));
-  setLabel(r.issue, LABEL.progress, back);
+  // Before the label, which can start another machine at once.
+  const wanted = { remove: [LABEL.progress], add: back };
+  const said = standing(r.issue, r.claim, wanted) === 'other' || commentOn(r.issue, inRun(r, 'requeue.md'));
+  endLabel(r, wanted.remove, back);
+  if (!said) r.owed = { remove: [], add: null, since: utc(), ...r.owed, comment: inRun(r, 'requeue.md') };
   notify('Factory paused: Claude usage limit', `resets around ${when}`, { everywhere: true });
   exit(7);
 }

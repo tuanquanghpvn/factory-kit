@@ -34,12 +34,15 @@ export const textOf = (b: Batch, name: string): string => readText(fileOf(b, nam
 
 export const workerFolder = (data = kit.data): string => path.join(data, 'batch', 'worker.lock');
 export const workerPid = (data = kit.data): number | null => runningPid(path.join(workerFolder(data), 'pid'));
+/** What GitHub did not take from a run that ended: the labels to take off and the one to put on (null: none), and a file
+ *  with the comment ('': none). SINCE: when the run gave up. */
+export interface Owed { remove: string[]; add: string | null; comment: string; since: string }
 /** <data>/active/N.json, which a run writes once it holds the lock of issue N: its process with who it is
  *  (alive.ts), its group, and with `claim` the event on GitHub by which it took the issue. Older versions
- *  wrote none of those three. */
+ *  wrote none of those three. It goes with the run, unless that leaves something `owed` (watch/owed.ts). */
 export interface Active {
   issue: number; pid: number; who?: string; group?: number | null; run_id: string; run_dir: string; started_at: string; dry_run?: boolean;
-  claim?: number;
+  claim?: number; owed?: Owed;
 }
 /** A run works on issue N, from a batch or started by hand. */
 export function isActive(n: number): boolean {

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { config } from '../lib/config.ts';
 import { remove, utc } from '../lib/files.ts';
-import { commentOn, setLabel } from '../lib/github.ts';
+import { commentOn } from '../lib/github.ts';
 import { gain, lockablePath, lockedBy, newJournal, noiseBetween, reaches, showNumber, targetFor, targetText, withoutCovered, type Point } from '../lib/goal.ts';
 import { exit, log } from '../lib/io.ts';
 import { mdSection } from '../lib/issues.ts';
@@ -20,6 +20,7 @@ import { changes, checkCommitted, checkGates, checking, fatal, fix, passes, path
 import { handBack } from './handback.ts';
 import { contextFile, giveAnswers } from './inputs.ts';
 import { goalOf, readJournal, saveJournal } from './journal.ts';
+import { endLabel } from './labels.ts';
 import { measureAt } from './measure.ts';
 import { FINAL_IMPLEMENT } from './rules.ts';
 import { sharedNote, shareWork } from './shared.ts';
@@ -36,7 +37,7 @@ export async function writeMeasurement(r: Run): Promise<never> {
   try { point = await untilAccepted(r); } finally { saveJournal(r); }
   save(r, point);
   await post(r, point);
-  if (!setLabel(r.issue, LABEL.progress, LABEL.fixReview)) exit(1);
+  endLabel(r, [LABEL.progress], LABEL.fixReview);
   await stopPoint(r);
   r.stage = 'done';
   log(`#${r.issue} -> ${LABEL.fixReview}. Your move: read the measurement, comment to steer the attempts, put ${LABEL.ready} back to approve.`);

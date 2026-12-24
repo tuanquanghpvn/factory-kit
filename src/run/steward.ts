@@ -18,6 +18,7 @@ import { HANDBACK_MARK, memoryOf, remember, stewardMark, tellOnce } from '../ste
 import { changesRequested, heldBy, openSince, talkOn } from '../steward/people.ts';
 import { handBack } from './handback.ts';
 import { roundLine } from './journal.ts';
+import { endLabel } from './labels.ts';
 import { endWith, headOf, outcome, record, removeWorktree, sha12, stopPoint, type ReviewItem, type Run, type StewardRound } from './run.ts';
 
 export const newSteward = (): StewardRound => ({ kind: 'ci', round: 0, baseRed: false, checks: [], logs: [] });
@@ -96,7 +97,8 @@ export function callOff(r: Run, why: string, again = false): never {
   log(`steward: ${why}. Nothing to do.`);
   if (r.dry) endWith(r, 0, 'dry_run', 'none', why);
   const claimed = r.stage === 'claimed';
-  if (!unlabel(r.issue, claimed ? LABEL.progress : LABEL.steward)) exit(1);
+  if (claimed) endLabel(r, [LABEL.progress], null);
+  else if (!unlabel(r.issue, LABEL.steward)) exit(1);
   outcome(r, 'called_off', 'none', why);
   if (claimed) {
     if (again) roundUndone(r);
