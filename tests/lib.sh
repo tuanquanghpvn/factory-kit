@@ -177,14 +177,14 @@ ci() {
 }
 # on_main TEXT : a commit on origin's main that conflicts with mul: sub() and its test, with TEXT.
 on_main() {
-  rm -rf "$W/other"; git clone -q "$ORIGIN" "$W/other" 2>/dev/null; git -C "$W/other" config user.email t@t; git -C "$W/other" config user.name t
+  rm -rf "$W/other"; git clone -q -b main "$ORIGIN" "$W/other" 2>/dev/null; git -C "$W/other" config user.email t@t; git -C "$W/other" config user.name t
   printf 'function add(a, b) { return a + b; }\nfunction sub(a, b) { return a - b; } // %s\nmodule.exports = { add, sub };\n' "$1" > "$W/other/src/math.js"
   printf "const test = require('node:test');\nconst assert = require('node:assert');\nconst { sub } = require('../src/math.js');\ntest('sub', () => assert.strictEqual(sub(3, 2), 1));\n" > "$W/other/test/sub.test.js"
   git -C "$W/other" add -A; git -C "$W/other" commit -q -m "add sub"; git -C "$W/other" push -q origin main; M="$(head_of main)"
 }
 # no_conflict_on_main FILE TEXT : one that does not.
 also_on_main() {
-  rm -rf "$W/other"; git clone -q "$ORIGIN" "$W/other" 2>/dev/null; git -C "$W/other" config user.email t@t; git -C "$W/other" config user.name t
+  rm -rf "$W/other"; git clone -q -b main "$ORIGIN" "$W/other" 2>/dev/null; git -C "$W/other" config user.email t@t; git -C "$W/other" config user.name t
   mkdir -p "$W/other/$(dirname "$1")"; printf '%s\n' "$2" > "$W/other/$1"; git -C "$W/other" add -A; git -C "$W/other" commit -q -m "main: $1"; git -C "$W/other" push -q origin main; M="$(head_of main)"
 }
 pr_state() { jq --arg s "$1" 'map(if .number == 100 then .state = $s else . end)' "$FAKE_GH_DIR/prs.json" > "$W/p" && mv "$W/p" "$FAKE_GH_DIR/prs.json"; }
