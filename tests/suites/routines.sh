@@ -70,8 +70,11 @@ echo "== approving"
 run good; check "an unapproved proposal is not run" '[ "$(labels_of "$N")" = "factory:proposed" ]'
 run good "$N"; check "not even when named" '[ "$RC" -ne 0 ] && [ "$(labels_of "$N")" = "factory:proposed" ]'
 FAKE_GH_ACTOR=stranger gh issue edit "$N" --add-label factory:ready-to-implement; run good "$N"
-check "the ready label of someone else does not approve it" '[ "$RC" -eq 6 ] && [ "$(jq -r .reason_category "$(last_run_dir)/run.json")" = proposal_not_approved ] && [ "$(labels_of "$N")" = "factory:proposed,factory:needs-info" ]'
-gh issue edit "$N" --remove-label factory:needs-info --add-label factory:ready-to-implement; run good "$N"
+check "the ready label of someone else does not approve it" '[ "$RC" -eq 6 ] && [ "$(jq -r .reason_category "$(last_run_dir)/run.json")" = not_approved ] && [ "$(labels_of "$N")" = "factory:proposed,factory:needs-info" ]'
+check "it says how to approve it" 'grep -q "A routine of the factory proposed this issue.*Putting that label on it approves it" "$FAKE_GH_DIR/comments/$N.md"'
+ready me "$N"; next_second; gh issue edit "$N" --remove-label factory:ready-to-implement; FAKE_GH_ACTOR=stranger gh issue edit "$N" --add-label factory:ready-to-implement; run good "$N"
+check "nor does it after you took yours off" '[ "$RC" -eq 6 ] && [ "$(why)" = not_approved ]'
+ready me "$N"; run good "$N"
 check "yours does: it runs as any bug, up to the root cause" '[ "$RC" -eq 0 ] && [ "$(labels_of "$N")" = "factory:proposed,factory:fix-review" ]'
 "${B}factory-status" > "$W/status" 2>&1
 check "and is no proposal any more" '! grep -q "Proposals of routines" "$W/status"'
@@ -162,6 +165,19 @@ rt on sums --auto; rt on sums --auto --yes; found "$(bug_of a A)" "$(bug_of b B 
 check "what it finds is ready at once, a security finding is not" '[ "$(labels_of "$N")" = "factory:proposed,factory:ready-to-implement" ] && [ "$(labels_of $((N + 1)))" = "factory:proposed" ]'
 run good "$N"; check "and runs, up to the root cause that you approve" '[ "$RC" -eq 0 ] && [ "$(labels_of "$N")" = "factory:proposed,factory:fix-review" ]'
 rt off sums; check "off" '[ "$RC" -eq 0 ] && jq -e ".routines.sums.on | not" "$ST/routines/state.json" >/dev/null'
+
+echo "== the factory's own account"
+robot; C="$FAKE_CLAUDE_DIR"; export EVIDENCE="$W/evidence" FAKE_SCENARIO=good; echo x > "$EVIDENCE"; routine sums; found "$(bug_of zero zero)"; rt preview sums; rt run sums; N="$(jq -r 'map(.number) | max' "$FAKE_GH_DIR/issues.json")"
+ready robot "$N"; run good "$N"; check "its label approves no proposal" '[ "$RC" -eq 6 ] && [ "$(why)" = not_approved ]'
+ready me "$N"; run good "$N"; check "yours does" '[ "$RC" -eq 0 ] && [ "$(labels_of "$N")" = "factory:proposed,factory:fix-review" ]'
+auto() { found "$(bug_of "$1" "$1")"; rt run sums; N="$(jq -r 'map(.number) | max' "$FAKE_GH_DIR/issues.json")"; }
+rt on sums --auto; rt on sums --auto --yes; auto one
+run good "$N"; check "mode auto: what you chose once holds, without a label of yours" '[ "$RC" -eq 0 ] && [ "$(labels_of "$N")" = "factory:proposed,factory:fix-review" ]'
+gh issue close "$N"; auto two; rewritten "$N" robot; run good "$N"
+check "...for the text the routine wrote, not for another" '[ "$RC" -eq 6 ] && [ "$(why)" = not_approved ]'
+gh issue close "$N"; auto three; next_second; as me gh issue edit "$N" --remove-label factory:ready-to-implement; ready robot "$N"; run good "$N"
+check "...and not after you took the label off" '[ "$RC" -eq 6 ] && [ "$(why)" = not_approved ]'
+export FAKE_GH_ACTOR=me
 
 echo "== production tools"
 world; routine sums bug 'tools: true\n'; factory-tools add-mcp mcp__logs__search >/dev/null 2>&1; factory-tools add-cli "aws logs tail" >/dev/null 2>&1

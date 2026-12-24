@@ -15,6 +15,15 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
   evidence Claude is not called. Rejected proposals do not come back, a changed text stops its routine,
   `ROUTINES_MAX_WEEKLY` (5) limits all of them together, and a security finding never becomes an issue that
   others can read. `/factory:routines`, `factory routines` ([running](docs/running.md#routines-looking-for-work)).
+- **The factory can have a GitHub account of its own** (`FACTORY_ACCOUNT`, in the hub). That account
+  decides nothing: it cannot approve a root cause, ask for changes or answer as a person, and an issue
+  it creates runs only after someone in `ALLOWED_AUTHORS` put `factory:ready-to-implement` on it, after
+  the last edit of its title and text, and did not take it off again. You can then use GitHub's own Approve and Request changes on its pull
+  requests. Without the setting everything is as before.
+- **The agent of your conversation may answer what is written already**, with `AGENT_ANSWERS=sourced`
+  (default `off`): `factory batch answer N --by-agent --source "WHERE: QUOTE" TEXT`. The command checks
+  the quote, the comment is marked as the agent's, and the pull request lists it apart. It never allows
+  a test to change and approves nothing.
 - **Auto mode for the agents that write code**, off by default: `IMPLEMENT_PERMISSION_MODE=auto` in the
   hub runs the investigator, the implementer and the fixer in Claude Code's auto mode. The deny list,
   the guard and the granted MCP tools still hold; the verifier and the reviewers keep `dontAsk`. Use it

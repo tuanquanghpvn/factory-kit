@@ -69,7 +69,8 @@ The keys are described in the comment at the top of a template and in
 human, one at a time, with your own look at the code when they ask:
 
 - **a bug** they approve: they put `factory:ready-to-implement` on, or you do after their yes, with
-  `gh issue edit N --add-label factory:ready-to-implement`;
+  `gh issue edit N --add-label factory:ready-to-implement`; never you when `factory_account` in
+  `factory-status --paths` is set, since the label counts only from a person;
 - **a feature or a goal** they want: `/factory:new N`;
 - **no**: `gh issue close N --reason "not planned"` after their yes. It is then not proposed again.
 

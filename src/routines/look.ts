@@ -2,7 +2,7 @@
 // issues that wait for the human.
 import fs from 'node:fs';
 import { config } from '../lib/config.ts';
-import { onEnd, utc } from '../lib/files.ts';
+import { onEnd, readText, utc } from '../lib/files.ts';
 import { gh, repoVisibility, setLabel } from '../lib/github.ts';
 import { die, log, say } from '../lib/io.ts';
 import { fcmd, LABEL } from '../lib/kit.ts';
@@ -131,13 +131,14 @@ function settle(r: Routine, run: RoutineRun, w: Workplace, { proposal, fate, why
   if (issue === null) return keep(r, proposal, 'failed', 'GitHub did not take the issue');
   dropFromDigest(r.name, [proposal.key]);
   if (auto) {
-    noteAutoReady(issue);   // first: a run may look as soon as the label is there
-    if (setLabel(issue, null, LABEL.ready)) return { fate, why: 'ready: it is built without asking (mode auto)', issue };
+    noteAutoReady(issue, { title: proposal.title, body: readText(issueFile(run, proposal)) });   // first: a run may look as soon as the label is there
+    if (setLabel(issue, [], LABEL.ready)) return { fate, why: 'ready: it is built without asking (mode auto)', issue };
   }
   return { fate, why: 'waits for your approval', issue };
 }
+const issueFile = (run: RoutineRun, p: Proposal): string => inLook(run.id, `${p.key}.issue.md`);
 function createProposal(r: Routine, run: RoutineRun, w: Workplace, p: Proposal, auto: boolean): number | null {
-  const file = inLook(run.id, `${p.key}.issue.md`);
+  const file = issueFile(run, p);
   fs.writeFileSync(file, proposalBody(p, r, w.base, auto));
   const labels = [LABEL.proposed, ...(r.kind === 'bug' ? [LABEL.bug] : [])];
   const url = gh(['issue', 'create', '--title', p.title, '--body-file', file, ...labels.flatMap((l) => ['--label', l])])?.trim() ?? '';

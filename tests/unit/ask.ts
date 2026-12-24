@@ -7,17 +7,18 @@
 //   answers FILE RUN AT AUTHOR     what was said on an issue (its JSON) since RUN handed it back
 //   answered-tests FILE RUN AT AUTHOR   the existing tests that those answers allow to change
 import fs from 'node:fs';
+import { setSignedIn } from '../../src/lib/accounts.ts';
 import { config, loadConfig, type Config } from '../../src/lib/config.ts';
 import type { Issue } from '../../src/lib/github.ts';
 import { contentHash } from '../../src/lib/issues.ts';
-import { answersTestChanges, issueAnswers, openQuestions, setFactoryAccount, worktreePrint } from '../../src/lib/parked.ts';
+import { answersTestChanges, issueAnswers, openQuestions, worktreePrint } from '../../src/lib/parked.ts';
 import { runnableReadyIssues } from '../../src/lib/queue.ts';
 
 const [question, first = '', run = '', at = '', author = ''] = process.argv.slice(2);
 loadConfig();
 const said = () => {
   config.ALLOWED_AUTHORS = author;
-  setFactoryAccount(author);
+  setSignedIn(author);
   return issueAnswers(JSON.parse(fs.readFileSync(first, 'utf8')) as Issue, run, at);
 };
 switch (question) {

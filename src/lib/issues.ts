@@ -1,10 +1,11 @@
 // What an issue body holds: marker blocks, the approved hash, tests that may change, templates.
 import fs from 'node:fs';
 import path from 'node:path';
+import { isFactoryAccount } from './accounts.ts';
 import { isCheckFile, isManifest } from './checks.ts';
 import { config, isTestFile } from './config.ts';
 import { isFile } from './files.ts';
-import { ghJson, ghMust, type Named } from './github.ts';
+import { ghJson, ghMust, me, type Named } from './github.ts';
 import { die, log } from './io.ts';
 import { BLOCK, fcmd, kitFile, LABEL } from './kit.ts';
 import { gitOk, requireCommands, succeeds } from './proc.ts';
@@ -191,15 +192,21 @@ export function finishIssueBody(body: string, kind: Kind): string {
   return done;
 }
 
-/** Creates the issue, and queues it unless HOLD. Its URL. */
-export function createIssue(title: string, bodyFile: string, kind: Kind, hold: boolean): string {
+/** Creates the issue, and queues it unless ON_HOLD. The factory's own account queues none: the label that
+ *  does is the approval, which a person gives. Its URL. */
+export function createIssue(title: string, bodyFile: string, kind: Kind, onHold: boolean): string {
   requireCommands('gh');
   if (!succeeds('gh', ['auth', 'status'])) die('gh is not authenticated (gh auth login)');
   const have = ghJson<Named[]>(['label', 'list', '--limit', '200', '--json', 'name'])?.map((l) => l.name) ?? [];
   if (![LABEL.ready, LABEL[kind]].every((l) => have.includes(l))) die(`factory labels are missing; run ${fcmd('labels')} --apply first`);
+  const own = config.FACTORY_ACCOUNT !== '' && isFactoryAccount(me());
+  const hold = onHold || own;
   const url = ghMust(['issue', 'create', '--title', title, '--body-file', bodyFile, '--label', LABEL[kind], ...(hold ? [] : ['--label', LABEL.ready])]).trim();
   const n = path.basename(url);
-  if (hold) {
+  if (own) {
+    log(`created, waiting for approval: ${url}`);
+    log(`the factory's own account (FACTORY_ACCOUNT) created it, so someone in ALLOWED_AUTHORS approves it by putting ${LABEL.ready} on it`);
+  } else if (hold) {
     log(`created (not queued): ${url}`);
     log(`queue it later with: gh issue edit ${n} --add-label ${LABEL.ready}`);
   } else {

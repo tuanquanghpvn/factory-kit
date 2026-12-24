@@ -1,8 +1,8 @@
-// How an issue shows that a routine proposed it, and whether the human approved it.
+// How an issue shows that a routine proposed it, and which ones the human let it make ready. Whether one is
+// approved: lib/approval.ts.
 import { readJson, withLock, writeJson } from '../lib/files.ts';
-import { lastLabeled } from '../lib/github.ts';
-import { inData, LABEL } from '../lib/kit.ts';
-import { allowedAuthors, factoryAccount } from '../lib/parked.ts';
+import { inData } from '../lib/kit.ts';
+import { sha256 } from '../lib/text.ts';
 import { KINDS, type ProposalKind } from './file.ts';
 
 export interface Marked { routine: string; kind: ProposalKind; key: string }
@@ -14,16 +14,12 @@ export function proposalOf(body: string): Marked | null {
   return m && kind ? { routine: m[1]!, kind, key: m[3]! } : null;
 }
 
-// The issues that a routine in mode auto made ready by itself, as the human here allowed.
+// The issues that a routine in mode auto made ready by itself, as the human here allowed, each with its text:
+// {"12": SHA-256}. That choice holds for what the routine wrote, not for a later text.
 const autoFile = (): string => inData('routines', 'auto.json');
-const autoReady = (): number[] => readJson<number[]>(autoFile()) ?? [];
-export const noteAutoReady = (issue: number): void => withLock(autoFile(), () => writeJson(autoFile(), [...autoReady(), issue]));
-
-/** The factory's own account writes a proposal, so who wrote it approves nothing: the last one who put
- *  the ready label on does. Why that does not count, or null. */
-export function approvalProblem(issue: number): string | null {
-  const by = lastLabeled(issue, LABEL.ready)?.by;
-  if (by !== undefined && (allowedAuthors().includes(by) || (by === factoryAccount() && autoReady().includes(issue)))) return null;
-  return `A routine proposed this issue, so someone in \`ALLOWED_AUTHORS\` has to approve it, by putting the \`${LABEL.ready}\` label on. ${
-    by === undefined ? 'GitHub does not say who did.' : `\`${by}\` did, who is not one of them.`}`;
-}
+const autoReady = (): Record<string, string> => readJson<Record<string, string>>(autoFile()) ?? {};
+interface Text { title: string; body?: string | null }
+const hashOf = ({ title, body }: Text): string => sha256(`${title}\n${(body ?? '').replaceAll('\r', '').trimEnd()}`);
+export const noteAutoReady = (issue: number, text: Text): void =>
+  withLock(autoFile(), () => writeJson(autoFile(), { ...autoReady(), [issue]: hashOf(text) }));
+export const isAutoReady = (issue: number | string, text: Text): boolean => autoReady()[issue] === hashOf(text);
