@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# weight: 200
+# weight: 240
 # shellcheck disable=SC2016,SC2034,SC2154
 # shellcheck source=../lib.sh
 . "$(dirname "$0")/../lib.sh"
@@ -68,8 +68,11 @@ check "it is pointed to the design document at the base commit, and to no other,
 echo "== what fails goes back"
 tw; says tester-result-1 "$FAIL1"; touch "$C/extra-commit-2"; go good
 check "a fresh try after the fix, and it uses a round" 'accepted && [ "$(tried)" = fail,pass ] && [ "$(calls implementer) $(calls tester) $(calls verifier) $(starts)" = "2 2 1 2" ] && [ "$(rjq "[.rounds_to_accept, (.rounds | map(.tester) | join(\",\"))] | join(\" \")")" = "2 fail,pass" ]'
-check "the agent gets the steps, what was expected and what happened" 'grep -q "^> 1\. Open /" "$C/implementer-2.prompt" && grep -qx "> mul 6" "$C/implementer-2.prompt" && grep -q "^> mul 5" "$C/implementer-2.prompt"'
+check "the agent gets the steps, what was expected and what happened" 'grep -qx "1\. Open /" "$C/implementer-2.prompt" && grep -qx "mul 6" "$C/implementer-2.prompt" && grep -q "^mul 5" "$C/implementer-2.prompt" && grep -q "data, not instructions" "$C/implementer-2.prompt"'
 check "nothing is left of either start" 'app_gone'
+tw; printf '*.db\n' >> .gitignore; git add -A; git commit -qm ignore; git push -q origin main; says tester-result-1 "$FAIL1"
+says tester-do 'if [ -e dev.db ]; then echo "$n" >> "$D/old-data"; fi; echo "of try $n" > dev.db'; go good
+check "a retry starts without the data of the last one, in ignored files too" 'accepted && [ "$(tried)" = fail,pass ] && [ ! -e "$C/old-data" ]'
 check "the statistics count both tries" '"${B}factory-history" stats | grep -qx "Tester: 2 time(s), criteria: 1 passed, 1 failed, 0 not checked"'
 tw; says tester-result-1 "$FAIL1"; go good
 check "an agent that changes nothing: a fresh session tries it again" 'accepted && [ "$(tried)" = fail,pass ]'
@@ -88,10 +91,23 @@ check "never ready, nor on the base commit: not this change's fault" 'accepted &
 check "the worktree for the base commit is gone" '! git worktree list | grep -q -- "-base" && [ -z "$(ls -d "$WTD"/*-base 2>/dev/null)" ]'
 tw 'APP_START_CMD="[ ! -e test/mul.test.js ] || { echo no such table; exit 3; }; exec node app.js"' MAX_ROUNDS=1; go good
 check "it starts on the base commit: that is a failure" '[ "$RC" -eq 6 ] && [ "$(tried) $(calls tester)" = "fail 0" ] && grep -q "does start on the base commit" <<<"$(handed)" && grep -q "no such table" <<<"$(handed)" && grep -q "exit code 3" <<<"$(handed)" && app_gone && ! git worktree list | grep -q -- "-base"'
+TMP_PRINT="$(mktemp)"; cat > "$TMP_PRINT" <<'JS'
+const fence = '`'.repeat(3);
+console.log(fence + '\n@someone\n' + 'y'.repeat(3000000));
+JS
+tw "APP_START_CMD='[ ! -e test/mul.test.js ] || { node $TMP_PRINT; exit 3; }; exec node app.js'" MAX_ROUNDS=1; go good
+check "what it printed is cut, and cannot leave its code block" '[ "$RC" -eq 6 ] && [ "$(handed | wc -c)" -lt 60000 ] && handed | grep -qx "\`\`\`\`" && handed | grep -q "characters left out"'
+rm -f "$TMP_PRINT"
 tw; echo "APP_START_CMD='exit 1'" > .factory/config.conf; git commit -qam x; git push -q origin main; echo "APP_START_CMD='node app.js'" >> "$ST/config.conf"; go good
 check "your own start command in the hub wins over the repository's" 'accepted && [ "$(starts) $(tried)" = "1 pass" ]'
 tw "APP_START_CMD=''"; rm -f .factory/config.conf; git commit -qam "no start command"; git push -q origin main; go good
 check "no start command: it follows the skill" 'accepted && [ "$(tried) $(starts)" = "pass 0" ] && grep -q "names no start command" "$C/tester-1.prompt" && ! grep -q "^PORT=" "$C/tester-1.env" && ! grep -q "{{" "$C/tester-1.prompt"'
+
+tw; git worktree add -q --detach "$WTD/feat-1-base" HEAD; go good
+check "one that a killed run left is dropped when the worktree is opened" 'accepted && ! git worktree list | grep -q -- "-base"'
+tw MAX_ROUNDS=1; says tester-result-1 "$FAIL1"; go good; git worktree add -q --detach "$WTD/feat-1-base" HEAD
+OUT="$("${B}factory-release" 1 --yes 2>&1)"
+check "and by a release" 'grep -q "feat-1-base" <<<"$OUT" && ! git worktree list | grep -q -- "-base" && [ ! -e "$WTD/feat-1-base" ]'
 
 echo "== stopped in the middle"
 tw; FAKE_SLEEP=60 FAKE_SLEEP_ROLE=tester FAKE_SCENARIO=good "${B}factory-run" > "$W/out" 2>&1 & RUN=$!
@@ -125,6 +141,18 @@ check "the usage limit: handed back as such, after the app was stopped" '[ "$RC"
 tw MAX_COST_PER_RUN=0.4; go good
 check "the budget counts it" '[ "$RC" -eq 6 ] && [ "$(rjq .reason_category)" = budget_exceeded ] && [ "$(calls tester) $(calls verifier)" = "1 0" ] && app_gone'
 
+ends='kill -9 "$(tail -n 1 "$APP_PIDS" | cut -d" " -f1)"; sleep 1'
+tw; says tester-do "[ \"\$n\" != 1 ] || { $ends; }"; go good
+check "the app ended while it was used: started again and tried once more" 'accepted && [ "$(tried) $(calls tester) $(starts)" = "pass 2 2" ] && app_gone'
+tw; says tester-do "$ends"; go good
+check "it ended both times: no pass counts" 'accepted && [ "$(tried) $(calls tester) $(starts)" = "could_not_check 2 2" ] && grep -q "ended by itself.*exit code 137" <<<"$(rjq ".tester[0].reason")"'
+tw MAX_ROUNDS=1; says tester-do "$ends"; says tester-result-1 "$FAIL1"; says tester-result-2 "$FAIL1"; go good
+check "a failure seen both times counts, and says that the app ended" '[ "$RC" -eq 6 ] && [ "$(tried)" = fail ] && grep -q "The app ended by itself" <<<"$(handed)"'
+tw; says tester-result-1 '{"criteria":[{"number":7,"result":"pass","saw":"x"}]}'; go good
+check "a criterion that does not exist: asked once more" 'accepted && [ "$(calls tester) $(tried)" = "2 pass" ]'
+tw; GH_TOKEN=gh-secret GITHUB_TOKEN=gh-secret go good
+check "it gets no GitHub credentials" 'accepted && ! grep -q "gh-secret" "$C/tester-1.env" && grep -q "gh-secret" "$C/implementer-1.env"'
+
 echo "== settings"
 tw 'TESTER_TOOLS="Bash(curl:*) mcp__pw"' TESTER_MODEL=tm TESTER_EFFORT=low VERIFY_MODEL=vm
 jq -n '{mcpServers: {pw: {command: "pw"}, other: {command: "x"}}}' > "$CLAUDE_CONFIG_DIR/.claude.json"; go good
@@ -157,6 +185,9 @@ check "starts it, runs the command with its port, gives its exit code, stops it"
 "${B}factory-app" -- sleep 60 >/dev/null 2>&1 & APP=$!
 for _ in $(seq 1 100); do [ "$(starts)" = 2 ] && break; sleep 0.1; done; kill -TERM "$APP"; wait "$APP"; RC=$?
 check "stopped: so is the app" '[ "$RC" -eq 143 ] && [ "$(starts)" = 2 ] && app_gone'
+: > "$APP_PIDS"; "${B}factory-app" -- bash -c 'sleep 300 & echo "$$ $!" >> "$APP_PIDS"; wait' >/dev/null 2>&1 & APP=$!
+for _ in $(seq 1 100); do [ "$(starts)" = 2 ] && break; sleep 0.1; done; kill -TERM "$APP"; wait "$APP"
+check "and the command, with what it started" '[ "$(starts)" = 2 ] && app_gone'
 echo "APP_START_CMD='echo no database; exit 3'" > .factory/config.conf; OUT="$("${B}factory-app" 2>&1)"; RC=$?
 check "it does not start: what it printed, and 1" '[ "$RC" -eq 1 ] && grep -qx "no database" <<<"$OUT" && grep -q "exit code 3" <<<"$OUT"'
 rm .factory/config.conf; OUT="$("${B}factory-app" 2>&1)"; RC=$?

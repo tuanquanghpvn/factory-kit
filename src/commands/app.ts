@@ -13,7 +13,7 @@ import { appEnv, startApp } from '../lib/app.ts';
 import { config, loadConfig } from '../lib/config.ts';
 import { readText, tempDir } from '../lib/files.ts';
 import { die, log, out, say, usage } from '../lib/io.ts';
-import { exitCode, git, start } from '../lib/proc.ts';
+import { exitCode, git, limitedCommand, sleep, start } from '../lib/proc.ts';
 import { linesOf } from '../lib/text.ts';
 
 export default async function app(args: string[]): Promise<number> {
@@ -36,7 +36,7 @@ export default async function app(args: string[]): Promise<number> {
   try {
     if (!running.problem) {
       say(`the app is ready on port ${running.port}, after ${Math.round((Date.now() - started) / 1000)} s`);
-      code = command ? await Promise.race([start(command, rest, { cwd, stdin: 'inherit', stdout: 'inherit', stderr: 'inherit', env: appEnv(running.port) }).done, stopped.then(() => 1)]) : 0;
+      code = command ? await between([command, ...rest], cwd, running.port, stopped) : 0;
     }
   } finally { await running.stop(); }
   if (signal) return exitCode(null, signal);
@@ -45,4 +45,21 @@ export default async function app(args: string[]): Promise<number> {
     log(`the app does not start: ${running.problem}`);
   } else log('stopped');
   return code;
+}
+
+/** Runs COMMAND to its end, or until this command is stopped: then it is stopped too, with what it started.
+ *  At a terminal it stays in this process group, or it could not read from there. */
+async function between(command: readonly [string, ...string[]], cwd: string, port: number, stopped: Promise<void>): Promise<number> {
+  const terminal = process.stdin.isTTY;
+  const [name, args] = terminal ? [command[0], command.slice(1)]
+    : limitedCommand(config.TESTER_TIMEOUT, path.join(tempDir('factory-app'), 'command'), command);
+  const running = start(name, args, { cwd, stdin: 'inherit', stdout: 'inherit', stderr: 'inherit',
+    env: { ...appEnv(port), ...(terminal ? {} : { FACTORY_ENDS_WITH_CALLER: '1' }) } });
+  const code = await Promise.race([running.done, stopped.then(() => null)]);
+  if (code !== null) return code;
+  running.child.kill('SIGTERM');
+  // src/limited.cjs ends its group by itself, within 5 s.
+  if (terminal && await Promise.race([running.done, sleep(5000)]) === undefined) running.child.kill('SIGKILL');
+  await running.done;
+  return 1;
 }

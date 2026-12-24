@@ -9,9 +9,9 @@ import { fcmd, inData, kit, kitFile, LABEL } from '../lib/kit.ts';
 import { overBudget, pauseWatch, usageLimitReset } from '../lib/loop.ts';
 import { notify } from '../lib/news.ts';
 import { savedStateOf } from '../lib/parked.ts';
-import { limitedCommand, start, type Started } from '../lib/proc.ts';
+import { limitedCommand, NO_GITHUB, start, type Started } from '../lib/proc.ts';
 import type { RunJson } from '../lib/run-json.ts';
-import { chomp, linesOf, render, replyBlock, sanitizeAgentText, withoutBlock } from '../lib/text.ts';
+import { chomp, fence, linesOf, render, replyBlock, sanitizeAgentText, withoutBlock } from '../lib/text.ts';
 import { extraArgs } from '../lib/tools.ts';
 import { autoEnv, endedByAuto, handBackEarly, isAuto, refusedCalls, type Denial } from './auto.ts';
 import { findingsNote, takeAnswers } from './findings.ts';
@@ -47,16 +47,17 @@ const modeOf = (role: Role): string => (judges(role) ? 'dontAsk' : config.IMPLEM
 const streamOf = (out: string): string => out.replace(/\.json$/, '.stream.jsonl');
 
 /** What the guard and the gates in an agent's session know of the run. */
-function agentEnv(r: Run, role: Role): Record<string, string> {
-  const env: Record<string, string> = {
+function agentEnv(r: Run, role: Role): Record<string, string | undefined> {
+  const env: Record<string, string | undefined> = {
     FACTORY_RUN: '1', FACTORY_ROLE: role, FACTORY_WORKTREE: r.worktree, FACTORY_BASE_SHA: r.baseSha, FACTORY_CONTEXT_DIR: config.CONTEXT_DIR,
     FACTORY_LOCKED_FILES: r.bug.locked.join('\n'),
   };
   // Only the stages that change product code get the list.
   if (role === 'implementer' || role === 'fixer') env['FACTORY_TEST_CHANGES'] = r.testChanges.map((c) => c.path).join('\n');
   if (!judges(role) && isAuto()) Object.assign(env, autoEnv(r));
-  // The tester uses the app, not production: it gets neither the read-only tools nor their environment.
-  if (role === 'tester') return env;
+  // The tester uses the app, not production: it gets neither the read-only tools nor their environment,
+  // and no credentials for GitHub.
+  if (role === 'tester') return { ...env, ...NO_GITHUB };
   // The tools' environment is for the tools: the gates undo it, so that the agent's gates see what the
   // runner's see (its names, and the runner's own values of them).
   for (const [key, value] of Object.entries(r.tools.env)) {
@@ -172,7 +173,7 @@ export async function agentTurn(r: Run, role: Role, promptFile: string, out: str
   if (call.early) return handBackEarly(r, call.early, call.refused);
   stopForUsageLimit(r, out, `${out}.err`);
   const said = [call.result.slice(0, 500), tail(textOf(`${out}.err`), 5)].filter(Boolean).join('\n');
-  return handBack(r, `The Claude Code call failed, so nothing was judged:\n\n\`\`\`\n${said}\n\`\`\`\n\n`
+  return handBack(r, `The Claude Code call failed, so nothing was judged:\n\n${fence(said)}\n\n`
     + 'Check `claude` works in a terminal (sign-in, usage limits), then run it again as described below.', 'claude_call_failed');
 }
 

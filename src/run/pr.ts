@@ -11,7 +11,7 @@ import { gitMust, run } from '../lib/proc.ts';
 import { findingsForPr, readPasses } from '../lib/reviewers.ts';
 import type { RunJson } from '../lib/run-json.ts';
 import { trialForPr } from '../lib/tester.ts';
-import { conventionalTitle, detailsBlock, replaceRegion, sanitizeAgentText, scrubSecrets } from '../lib/text.ts';
+import { conventionalTitle, detailsBlock, fence, replaceRegion, sanitizeAgentText, scrubSecrets } from '../lib/text.ts';
 import { prompt } from './agent.ts';
 import type { Build } from './build.ts';
 import { recordApprovedChanges } from './checks.ts';
@@ -19,7 +19,7 @@ import { passesFile } from './findings.ts';
 import { handBack } from './handback.ts';
 import { openPrs } from './plan.ts';
 import { summaryRegion } from './summary.ts';
-import { answerCount, bugDir, fence, headOf, inContext, inRun, outcome, record, removeWorktree, sha12, step, stopPoint, textOf, type HumanReview, type Run } from './run.ts';
+import { answerCount, bugDir, headOf, inContext, inRun, outcome, record, removeWorktree, sha12, step, stopPoint, textOf, type HumanReview, type Run } from './run.ts';
 
 const reviewersSection = (r: Run): string => findingsForPr(r.reviewers.store, readPasses(passesFile(r)), headOf(r));
 const testerSection = (r: Run): string => (r.tester.trial ? trialForPr(r.tester.trial) : '');
@@ -99,7 +99,7 @@ function prBody(r: Run, b: Build, region: string, stackNote: string): string {
     ORIGIN_LINE: task.origin && `\nFixes #${task.origin}`, SPEC_NOTE: r.notes.spec,
     ROOTCAUSE: bug ? sanitizeAgentText(textOf(inContext(r, 'rootcause.md'))).replace(/^#/gm, '##') : '',
     RUN_ID: r.id, RUN_DIR: r.dir, VERIFY_FINDINGS: b.verdict, IMPL_SUMMARY: b.notes || '_(none)_', SUMMARY_REGION: region,
-    CONTRACT_DETAILS: task.contract ? detailsBlock(`Task contract <code>${task.contract.id}</code> (<code>${task.contract.path}</code>)`, fence(task.contract.yaml, 'yaml')) : '',
+    CONTRACT_DETAILS: task.contract ? detailsBlock(`Task contract <code>${task.contract.id}</code> (<code>${task.contract.path}</code>)`, fence(task.contract.yaml, 'yaml', 20_000)) : '',
     CONTRACT_LINE: c.contract, STACK_NOTE: stackNote, TRUNK: r.trunk, STACKED_ON: r.stackedOn,
     // Last: nothing is filled in inside a reason, which can be the human's words.
     TEST_CHANGES: sections.join('\n\n'),

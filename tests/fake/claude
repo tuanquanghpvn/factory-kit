@@ -29,7 +29,7 @@ prev=""; for a in "$@"; do
   if [ "$prev" = --mcp-config ]; then cp "$a" "$D/$role-$n.mcp"; ls -l "$a" | cut -c1-10 > "$D/$role-$n.mcp-mode"; fi
   prev="$a"
 done
-env | grep -E '^(AWS_PROFILE|FACTORY_ROLE|FACTORY_LOCKED_FILES|FACTORY_DENIED_COMMANDS|FACTORY_GRANTED_MCP|FACTORY_APP_PORT|FACTORY_SCREENSHOTS|PORT|CLAUDE_CODE_DISABLE_UNCHECKED_ACTIONS_ERROR|CLAUDECODE|CLAUDE_CODE_ENTRYPOINT)=' > "$D/$role-$n.env" || true
+env | grep -E '^(AWS_PROFILE|FACTORY_ROLE|FACTORY_LOCKED_FILES|FACTORY_DENIED_COMMANDS|FACTORY_GRANTED_MCP|FACTORY_APP_PORT|FACTORY_SCREENSHOTS|PORT|GH_TOKEN|GITHUB_TOKEN|CLAUDE_CODE_DISABLE_UNCHECKED_ACTIONS_ERROR|CLAUDECODE|CLAUDE_CODE_ENTRYPOINT)=' > "$D/$role-$n.env" || true
 # guard-calls: tool calls, one JSON a line. Each goes through the hooks of the session's settings whose
 # matcher fits, with its environment, as the real CLI does it: "TOOL CODE" for each, 0 without a hook.
 MODE=default; SETTINGS=""; prev=""

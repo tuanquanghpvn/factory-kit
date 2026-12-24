@@ -8,7 +8,7 @@ import net from 'node:net';
 import { beforeEach, test } from 'node:test';
 import { appEnv, freePort, startApp, type App } from '../../src/lib/app.ts';
 import { config } from '../../src/lib/config.ts';
-import { exists, sleep } from '../../src/lib/proc.ts';
+import { exists, sleep, which } from '../../src/lib/proc.ts';
 
 // A server with a child of its own, as a dev server has. It says who they are, and which port it got.
 const SERVER = write(inWorld('server.cjs'), `
@@ -60,6 +60,54 @@ test('with a ready command: ready when that says so, and it knows the port', asy
   assert.equal(app.problem, '');
   assert.equal((await get(app.port, '/health')).status, 200);
   await app.stop();
+});
+test('another program took the port while the app booted: a new port, never that program', { skip: !which('lsof') }, async () => {
+  // Only at the first start: a server outside the app's process group, on the port that the app was given.
+  const thief = write(inWorld('thief.cjs'), `require('node:http').createServer((q, s) => s.end('foreign')).listen(process.env.PORT, () => {
+  require('node:fs').writeFileSync('thief', String(process.pid)); });`);
+  config.APP_START_CMD = `if [ ! -e thief ]; then node -e "require('node:child_process').spawn(process.execPath, ['${thief}'], { detached: true, stdio: 'ignore' }).unref()"; sleep 3; fi; exec node ${SERVER}`;
+  const app = await started();
+  try {
+    assert.equal(app.problem, '');
+    assert.match((await get(app.port)).text, /^port /);
+  } finally {
+    await app.stop();
+    process.kill(Number(fs.readFileSync(inWorld('thief'), 'utf8')), 'SIGKILL');
+  }
+});
+test('an app that always listens from outside its process group, as a container does, is used all the same', async () => {
+  // Each start leaves a process group of its own; its number is noted, to end it below.
+  config.APP_START_CMD = `node -e "const c = require('node:child_process').spawn(process.execPath, ['${SERVER}'], { detached: true, stdio: 'ignore' }); c.unref(); require('node:fs').appendFileSync('groups', c.pid + ' ')"; sleep 60`;
+  const app = await started();
+  assert.equal(app.problem, '');
+  assert.match((await get(app.port)).text, /^port /);
+  await app.stop();
+  const groups = fs.readFileSync(inWorld('groups'), 'utf8').trim().split(' ').map(Number);
+  for (const g of groups) process.kill(-g, 'SIGKILL');
+  assert.equal(groups.length, 2, 'it was tried on another port first');
+});
+test('it ended, and a child that ignores TERM is still there: that counts as ended at once', async () => {
+  config.APP_START_CMD = `node ${SERVER} stubborn & sleep 1.5`;
+  const app = await started();
+  assert.equal(app.problem, '');
+  await sleep(2500);
+  assert.equal(app.ended(), 0);
+  await app.stop();
+  assert.equal(app.ended(), 0);
+});
+test('it gets no GitHub credentials, and neither does the ready command', async () => {
+  const names = ['GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN'];
+  for (const n of names) process.env[n] = 'secret';
+  process.env['OTHER'] = 'kept';
+  try {
+    config.APP_READY_CMD = 'env > ready.env';
+    config.APP_START_CMD = `env > app.env; exec node ${SERVER}`;
+    await (await started()).stop();
+    for (const f of ['app.env', 'ready.env']) {
+      const env = fs.readFileSync(inWorld(f), 'utf8');
+      assert.ok(!env.includes('secret') && env.includes('OTHER=kept'), f);
+    }
+  } finally { for (const n of [...names, 'OTHER']) delete process.env[n]; }
 });
 test('two at once get a port each', async () => {
   const [a, b] = await Promise.all([started(), started()]);

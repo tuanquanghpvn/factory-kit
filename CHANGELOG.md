@@ -27,7 +27,8 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
   criterion as a person would, and what fails goes back to the agent with the steps to see it again.
   It is on once your base branch has `.claude/skills/verify/SKILL.md`; `APP_START_CMD` and
   `APP_READY_CMD` say how the app starts, and `TESTER_TOOLS` in the hub what the tester may use.
-  `/factory:init` drafts all three. Without the skill nothing changes. ([The tester](docs/configuration.md#the-tester))
+  `/factory:init` drafts all three. Without the skill nothing changes. The app and the tester do not get the
+  GitHub tokens of the runner's environment. ([The tester](docs/configuration.md#the-tester))
 - `factory app` starts your app the way the tester does, and stops it again.
 - `bash tests/evals/run.sh --role tester` measures the tester with planted defects.
 
@@ -36,6 +37,8 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 - **`docs/PRODUCT.md`, `docs/DESIGN.md` and `docs/THREAT_MODEL.md` are now protected files:** work that
   changes or adds one is handed back. If agents should keep changing them, set `PRINCIPLES=""` or
   name other files. An override of a prompt needs the line `{{PRINCIPLES_NOTE}}` to point to them.
+- Program output in a hand-back or in the feedback to an agent is cut after 10,000 characters, and
+  cannot leave its code block any more.
 
 ## 8.0.0 - 2026-12-24
 

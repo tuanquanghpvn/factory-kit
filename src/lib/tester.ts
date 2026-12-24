@@ -2,7 +2,7 @@
 import { config } from './config.ts';
 import { parseJson } from './files.ts';
 import { cleanText } from './reviewers.ts';
-import { inertLine, lastJsonBlock, plural, quote } from './text.ts';
+import { fence, inertLine, lastJsonBlock, plural } from './text.ts';
 
 /** The skill of the repository that turns the tester on, and says how to use the app. */
 export const TESTER_SKILL = '.claude/skills/verify';
@@ -53,28 +53,41 @@ const untried = (number: number, criterion: string, reason: string): Tried =>
   ({ number, criterion, result: 'could_not_check', saw: '', steps: [], expected: '', actual: '', reason });
 export const allUntried = (criteria: readonly string[], reason: string): Tried[] => criteria.map((c, i) => untried(i + 1, c, reason));
 
-/** The result for each criterion, from the last fenced json block of the reply. Null when that is not
- *  what was asked for: also for a failure that nobody could reproduce from it. */
-export function readTried(reply: string, criteria: readonly string[]): Tried[] | null {
+/** The result for each criterion, from the last fenced json block of the reply; null without a list of
+ *  them. Each entry is read by itself. One that is not valid (no such criterion, or a failure that nobody
+ *  could reproduce from it) leaves its criterion unchecked. `valid`: no need to ask again, since every
+ *  entry is, or there is a failure to go back with. */
+export function readTried(reply: string, criteria: readonly string[]): { tried: Tried[]; valid: boolean } | null {
   const given = (parseJson(lastJsonBlock(reply)) as { criteria?: unknown } | null)?.criteria;
   if (!Array.isArray(given)) return null;
   const text = (v: unknown, max = 1000): string => (typeof v === 'string' ? cleanText(v, max).trim() : '');
   const read: Tried[] = [];
+  const invalid = new Set<number>();   // 0: not even a criterion
   for (const g of given as (Record<string, unknown> | null)[]) {
-    const result = g?.['result'];
-    if (!g || !Number.isInteger(g['number']) || (result !== 'pass' && result !== 'fail' && result !== 'could_not_check')) return null;
-    const number = g['number'] as number;
-    const steps = Array.isArray(g['steps']) ? g['steps'].slice(0, 20).map((s) => text(s, 500)).filter(Boolean) : [];
-    const t: Tried = { number, criterion: criteria[number - 1] ?? '', result, saw: text(g['saw']), steps, expected: text(g['expected']), actual: text(g['actual']), reason: text(g['reason']) };
-    if (result === 'fail' && !(steps.length && t.expected && t.actual)) return null;
-    read.push(t);
+    const number = typeof g === 'object' && g !== null && Number.isInteger(g['number']) ? g['number'] as number : 0;
+    const criterion = criteria[number - 1];
+    if (!g || criterion === undefined) { invalid.add(0); continue; }
+    const result = g['result'];
+    const steps = (Array.isArray(g['steps']) ? g['steps'] : [g['steps']]).slice(0, 20).map((s) => text(s, 500)).filter(Boolean);
+    const [expected, actual] = [text(g['expected']), text(g['actual'])];
+    if (result === 'pass' || result === 'could_not_check' || (result === 'fail' && steps.length && expected && actual)) {
+      read.push({ number, criterion, result, saw: text(g['saw']), steps, expected, actual, reason: text(g['reason']) });
+    } else invalid.add(number);
   }
-  // Of two results for one criterion the failure counts.
-  return criteria.map((c, i) => {
+  const tried = criteria.map((c, i) => {
     const own = read.filter((t) => t.number === i + 1);
-    return own.find((t) => t.result === 'fail') ?? own.at(-1) ?? untried(i + 1, c, 'the tester said nothing about it');
+    // Of several results for one criterion the failure counts, and no pass next to one that is not valid.
+    return own.find((t) => t.result === 'fail')
+      ?? (invalid.has(i + 1) ? untried(i + 1, c, 'what the tester said about it was not valid') : own.at(-1) ?? untried(i + 1, c, 'the tester said nothing about it'));
   });
+  return { tried, valid: !invalid.size || tried.some((t) => t.result === 'fail') };
 }
+
+/** What still counts when the app ended by itself while the tester used it: no pass, since something else
+ *  may have answered. */
+export const triedUntilItEnded = (tried: readonly Tried[], code: number): Tried[] => tried.map((t) =>
+  (t.result === 'pass' ? untried(t.number, t.criterion, `the app ended by itself while the tester used it (exit code ${code})`)
+    : t.result === 'fail' ? { ...t, actual: `${t.actual}\n(The app ended by itself meanwhile, with exit code ${code}.)` } : t));
 
 const having = (t: Trial, result: Result): Tried[] => t.tried.filter((x) => x.result === result);
 export type TrialResult = 'pass' | 'fail' | 'partly' | 'could_not_check';
@@ -93,13 +106,23 @@ export function trialLine(t: Trial): string {
 }
 
 // ---- as Markdown -----------------------------------------------------------------------
-const failure = (t: Tried): string => [`### Criterion ${t.number}`, quote(t.criterion), 'Steps to reproduce:', quote(t.steps.map((s, i) => `${i + 1}. ${s}`).join('\n')),
-  'Expected:', quote(t.expected), 'Actual:', quote(t.actual)].join('\n\n');
+// What others wrote is in code blocks: exact for who repeats a step, and without effect in a comment.
+const shown = (text: string): string => fence(text, 'text');
+const failure = (t: Tried): string => [`### Criterion ${t.number}`, shown(t.criterion), 'Steps to reproduce:', shown(t.steps.map((s, i) => `${i + 1}. ${s}`).join('\n')),
+  'Expected:', shown(t.expected), 'Actual:', shown(t.actual)].join('\n\n');
 
-/** What goes back to the agent. */
+/** The failures, whole ones, in at most about 20000 characters: they also go in a comment. */
+function failures(t: Trial): string[] {
+  const all = having(t, 'fail').map(failure);
+  let size = 0;
+  const some = all.filter((f, i) => (size += f.length) <= 20_000 || i === 0);
+  return ['These acceptance criteria failed:', ...some, ...(all.length > some.length ? [`... and ${all.length - some.length} more failed: see the report.`] : [])];
+}
+
+/** What goes back to the agent, and to the human when no round is left. */
 export const trialFeedback = (t: Trial, report: string): string => [
   `A tester used the running app at commit \`${t.sha.slice(0, 12)}\` as a person would. It judges by the approved input only, and did not see your account.`,
-  ...(t.problem ? [t.problem] : ['These acceptance criteria failed:', ...having(t, 'fail').map(failure)]),
+  ...(t.problem ? [t.problem] : failures(t)),
   `Its whole report is in \`${report}\`. What passed must keep working: it tries everything again.`,
 ].join('\n\n');
 
@@ -107,7 +130,7 @@ export const trialFeedback = (t: Trial, report: string): string => [
 export const trialMarkdown = (t: Trial): string => [
   `# What a tester saw at commit ${t.sha}`, `${trialLine(t)}.`, ...(t.problem ? [t.problem] : []),
   ...t.tried.map((x) => (x.result === 'fail' ? `${failure(x)}\n\nResult: fail`
-    : `### Criterion ${x.number}\n\n${quote(x.criterion)}\n\nResult: ${x.result}\n\n${quote(x.result === 'pass' ? x.saw : x.reason)}`)),
+    : `### Criterion ${x.number}\n\n${shown(x.criterion)}\n\nResult: ${x.result}\n\n${shown(x.result === 'pass' ? x.saw : x.reason)}`)),
 ].join('\n\n') + '\n';
 
 /** The section of the pull request. What agents wrote is one inert line each, about 20000 characters in all. */
@@ -116,10 +139,10 @@ export function trialForPr(t: Trial): string {
     const said = x.result === 'pass' ? x.saw : x.result === 'fail' ? x.actual : x.reason;
     return `- **${x.result.replaceAll('_', ' ')}**: ${inertLine(x.criterion, 300)}${said ? `<br>${x.result === 'could_not_check' ? 'Why' : 'Seen'}: ${inertLine(said, 300)}` : ''}`;
   };
-  const shown = t.tried.slice(0, 30);
+  const some = t.tried.slice(0, 30);
   return ['## Tried in the running app',
     `A fresh Claude session ${t.withApp ? 'used the running app' : 'used it'} at \`${t.sha.slice(0, 12)}\` as a person would, as the repository's \`verify\` skill says. ${trialLine(t)}.`,
-    [...shown.map(line), ...(t.tried.length > shown.length ? [`- ... and ${t.tried.length - shown.length} more in the run's logs`] : [])].join('\n'),
+    [...some.map(line), ...(t.tried.length > some.length ? [`- ... and ${t.tried.length - some.length} more in the run's logs`] : [])].join('\n'),
     ...(t.screenshots ? [`${plural(t.screenshots, 'screenshot')} in the run's folder on the machine that ran it.`] : []),
   ].join('\n\n');
 }

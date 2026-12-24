@@ -289,7 +289,8 @@ TESTER_TOOLS="Bash(curl:*) mcp__playwright"
 
 - **The runner starts the app** with the change in it, on a free port of its own (`PORT`, also
   `FACTORY_APP_PORT`), and always stops it with everything it started, also when the run is stopped
-  or killed. Runs side by side do not meet, as long as the app listens on `$PORT` and shares no other
+  or killed, except a process that made a session of its own (`setsid`, a daemon): end such a one
+  yourself. Runs side by side do not meet, as long as the app listens on `$PORT` and shares no other
   port or database. When it needs a second port or a database of its own, derive them from `$PORT`
   in a script that starts it.
 - **No start command** (a command-line tool, a library, serverless handlers): the tester only follows
@@ -300,6 +301,11 @@ TESTER_TOOLS="Bash(curl:*) mcp__playwright"
   session and tries everything again. `could_not_check` never blocks; neither does a tester that
   fails, or takes too long.
 - **An app that does not start** is a `fail` only when it does start on the base commit.
+- **When the app ends by itself while it is used**, no pass counts: another program may have answered. The
+  runner starts it again, once, for a fresh session. When it ends again, what passed counts as
+  `could_not_check`; a `fail` still counts.
+- **Each try starts with the same files**: afterwards the worktree is put back, a local database that git
+  ignores too ([what is not](security.md#the-tester)).
 - **It looks again when the code changed** after it, for example because the verifier rejected it. The
   verifier gets its report, and the PR has it as **Tried in the running app**. Screenshots stay in
   `runs/<run-id>/tester/<n>/`, with what the app printed.

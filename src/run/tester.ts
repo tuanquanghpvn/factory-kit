@@ -3,19 +3,21 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { startApp, appEnv, type App } from '../lib/app.ts';
 import { config } from '../lib/config.ts';
-import { isDir, names, readText, remove, writeJson } from '../lib/files.ts';
+import { names, readText, remove, writeJson } from '../lib/files.ts';
+import { keepIgnored } from '../lib/ignored.ts';
 import { log } from '../lib/io.ts';
-import { installDeps, kit } from '../lib/kit.ts';
+import { baseWorktree, dropBaseWorktree, installDeps, kit } from '../lib/kit.ts';
 import { overBudget } from '../lib/loop.ts';
 import { agentMcp } from '../lib/mcp.ts';
 import { principlesNote } from '../lib/principles.ts';
 import { git, gitOk, run, shieldPrograms, stopLimited } from '../lib/proc.ts';
-import { allUntried, readTried, TESTER_SKILL, testerRules, trialFeedback, trialLine, trialMarkdown, trialResult, type Trial, type Tried } from '../lib/tester.ts';
+import { allUntried, readTried, TESTER_SKILL, testerRules, trialFeedback, trialLine, trialMarkdown, trialResult, triedUntilItEnded, type Trial, type Tried } from '../lib/tester.ts';
+import { fence } from '../lib/text.ts';
 import { launch, prompt, readCall, stopForUsageLimit } from './agent.ts';
 import { answersPath, contextFile } from './inputs.ts';
 import { resetWorktree } from './review.ts';
 import { writeRole } from './rules.ts';
-import { answerCount, fence, headOf, inContext, inRun, inWorktree, record, sha12, stopPoint, tail, textOf, type Run } from './run.ts';
+import { answerCount, headOf, inContext, inRun, inWorktree, record, sha12, stopPoint, tail, textOf, type Run } from './run.ts';
 
 /** Turns it on when the base commit has its skill: that version counts, not one that this change brings. */
 export function prepareTester(r: Run): void {
@@ -60,19 +62,33 @@ export async function tryApp(r: Run): Promise<string> {
   fs.mkdirSync(dir, { recursive: true });
   resetWorktree(r, sha);
   const shots = inContext(r, 'screenshots');
-  remove(shots);
-  fs.mkdirSync(shots, { recursive: true });
+  const emptyShots = (): void => { remove(shots); fs.mkdirSync(shots, { recursive: true }); };
+  emptyShots();
+  // A local database, say: the next try must not start on what this one leaves in it.
+  const ignored = keepIgnored(r.worktree, config.CONTEXT_DIR);
+  const putBack = (): void => {
+    resetWorktree(r, sha);
+    const left = ignored.restore();
+    if (left.length) log(`  ignored files that this try changed, and that could not be put back: ${left.slice(0, 5).join(', ')}${left.length > 5 ? ` and ${left.length - 5} more` : ''}`);
+  };
+  const moved = (): boolean => headOf(r) !== sha || inWorktree(r, ['symbolic-ref', '-q', 'HEAD']) !== `refs/heads/${r.branch}`;
   const criteria = criteriaOf(r);
   const outs: string[] = [];   // the calls that failed
   const trial: Trial = { sha, withApp: config.APP_START_CMD !== '', problem: '', tried: [], screenshots: 0 };
   try {
-    await useApp(r, dir, criteria, trial, outs);
-    if (headOf(r) !== sha || inWorktree(r, ['symbolic-ref', '-q', 'HEAD']) !== `refs/heads/${r.branch}`) {
+    await useApp(r, dir, criteria, trial, outs, () => {
+      if (moved()) return false;
+      putBack();
+      emptyShots();
+      return true;
+    });
+    if (moved()) {
       Object.assign(trial, { problem: '', tried: allUntried(criteria, 'the tester moved the branch, so what it reported does not count') });
     }
   } finally {
     if (r.stop.code) shieldPrograms();   // a second signal must not cut this short
-    resetWorktree(r, sha);
+    putBack();
+    ignored.drop();
     trial.screenshots = keepScreenshots(shots, path.join(dir, 'screenshots'));
   }
   r.tester.trial = trial;
@@ -101,27 +117,36 @@ function keepScreenshots(from: string, to: string): number {
 }
 
 // ---- the app -----------------------------------------------------------------------------------
-async function useApp(r: Run, dir: string, criteria: string[], trial: Trial, outs: string[]): Promise<void> {
-  if (!trial.withApp) { trial.tried = await askTester(r, dir, criteria, null, outs); return; }
+/** CLEAN: puts back what a session left, or false when it moved the branch. */
+async function useApp(r: Run, dir: string, criteria: string[], trial: Trial, outs: string[], clean: () => boolean): Promise<void> {
+  if (!trial.withApp) { trial.tried = (await askTester(r, dir, criteria, null, outs, '')).tried; return; }
   const printed = inContext(r, 'app.log');   // the tester and the agent may read it
   let app = await start(r, r.worktree, printed);
-  if (app.ended() !== null) {   // once more: another program can have taken the port meanwhile
-    log(`  the app did not start: ${app.problem}; trying once more`);
-    await app.stop();
+  for (const again of [false, true]) {
+    if (app.ended() !== null) {   // once more: another program can have taken the port meanwhile
+      log(`  the app did not start: ${app.problem}; trying once more`);
+      await app.stop();
+      app = await start(r, r.worktree, printed);
+    }
+    try {
+      await stopPoint(r);
+      if (app.problem) break;
+      log(`  the app is ready on port ${app.port}`);
+      const { tried, answered } = await askTester(r, dir, criteria, app, outs, again ? '-again' : '');
+      const code = app.ended();
+      if (code === null || !answered) { trial.tried = tried; return; }
+      log(`  the app ended while the tester used it (exit ${code})`);
+      trial.tried = triedUntilItEnded(tried, code);
+    } finally {
+      await app.stop();
+      try { fs.copyFileSync(printed, path.join(dir, `app${again ? '-again' : ''}.log`)); } catch { /* it was never there */ }
+    }
+    if (again || overBudget(config.MAX_COST_PER_RUN, r.json.claude.cost_usd) || !clean()) return;
+    log('  no pass counts then: starting the app again, for a fresh session');
     app = await start(r, r.worktree, printed);
   }
-  try {
-    await stopPoint(r);
-    if (!app.problem) {
-      log(`  the app is ready on port ${app.port}`);
-      trial.tried = await askTester(r, dir, criteria, app, outs);
-      return;
-    }
-  } finally {
-    await app.stop();
-    try { fs.copyFileSync(printed, path.join(dir, 'app.log')); } catch { /* it was never there */ }
-  }
   log(`  the app does not start: ${app.problem}`);
+  if (trial.tried.length) return;   // it did before
   const said = `the app does not start (\`${config.APP_START_CMD}\`): ${app.problem}`;
   if (await startsOnBase(r, dir)) {
     trial.problem = `The app does not start with this change, and it does start on the base commit \`${sha12(r.baseSha)}\`. \`${config.APP_START_CMD}\`: ${app.problem}. The end of what it printed (\`${contextFile('app.log')}\`):\n\n${fence(tail(textOf(printed), 40))}`;
@@ -135,9 +160,7 @@ const start = (r: Run, cwd: string, file: string): Promise<App> => startApp({ cw
 async function startsOnBase(r: Run, dir: string): Promise<boolean> {
   if (r.tester.baseStarts !== null) return r.tester.baseStarts;
   log(`  does it start on the base commit ${sha12(r.baseSha)}?`);
-  const base = `${r.worktree}-base`;
-  const drop = (): void => { git(['worktree', 'remove', '--force', base], kit.repo); if (isDir(base)) { remove(base); git(['worktree', 'prune'], kit.repo); } };
-  drop();   // of a run that was killed
+  const base = baseWorktree(r.worktree);
   let starts = false;
   try {
     if (run('git', ['worktree', 'add', '-q', '--detach', base, r.baseSha], { cwd: kit.repo }).code === 0
@@ -150,7 +173,7 @@ async function startsOnBase(r: Run, dir: string): Promise<boolean> {
     await stopPoint(r);
   } finally {
     if (r.stop.code) shieldPrograms();
-    drop();
+    dropBaseWorktree(r.worktree);
   }
   log(`  ${starts ? 'yes: this change breaks it' : 'no: that is not this change\'s fault'}`);
   r.tester.baseStarts = starts;
@@ -158,8 +181,12 @@ async function startsOnBase(r: Run, dir: string): Promise<boolean> {
 }
 
 // ---- the session ------------------------------------------------------------------------------
-async function askTester(r: Run, dir: string, criteria: string[], app: App | null, outs: string[]): Promise<Tried[]> {
-  const number = r.tester.count;
+/** What a session says of each criterion; `answered` is false when there is no reply of it to read. AGAIN
+ *  is part of the names of its files, for a second session of this try. */
+async function askTester(r: Run, dir: string, criteria: string[], app: App | null, outs: string[], again: string): Promise<{ tried: Tried[]; answered: boolean }> {
+  const number = `${r.tester.count}${again}`;
+  const none = (reason: string): { tried: Tried[]; answered: boolean } => ({ tried: allUntried(criteria, reason), answered: false });
+  let tried: Tried[] | null = null;
   // The approved version of the skill, whatever the worktree has.
   fs.writeFileSync(inContext(r, 'verify-skill.md'), git(['show', `${r.baseSha}:${TESTER_SKILL}/SKILL.md`], r.worktree) ?? '');
   const file = prompt(r, 'try-app.md', `tester-${number}.prompt.md`, {
@@ -170,7 +197,7 @@ async function askTester(r: Run, dir: string, criteria: string[], app: App | nul
   });
   for (const attempt of [1, 2]) {
     const out = inRun(r, `tester-${number}-${attempt}.json`);
-    const status = path.join(dir, `claude-${attempt}.status`);
+    const status = path.join(dir, `claude${again}-${attempt}.status`);
     const session = launch(r, 'tester', file, out, { status, seconds: config.TESTER_TIMEOUT,
       env: { FACTORY_SCREENSHOTS: inContext(r, 'screenshots'), ...(app ? appEnv(app.port) : {}) } });
     try {
@@ -178,18 +205,16 @@ async function askTester(r: Run, dir: string, criteria: string[], app: App | nul
       await stopPoint(r);
     } finally { await stopLimited(session); }
     const call = readCall(r, 'tester', out);
-    if (readText(status)?.startsWith('124 ')) return allUntried(criteria, `the tester did not end within ${config.TESTER_TIMEOUT} s (TESTER_TIMEOUT)`);
-    if (!call.ok) { outs.push(out); return allUntried(criteria, 'the tester\'s Claude call failed'); }
-    const tried = readTried(call.result, criteria);
-    if (tried) {
-      const code = app?.ended() ?? null;
-      if (code !== null) log(`  the app ended while the tester used it (exit ${code})`);
-      return code === null ? tried : tried.map((t) => (t.result === 'fail' ? { ...t, actual: `${t.actual}\n(The app ended meanwhile, with exit code ${code}.)` } : t));
-    }
+    if (readText(status)?.startsWith('124 ')) return none(`the tester did not end within ${config.TESTER_TIMEOUT} s (TESTER_TIMEOUT)`);
+    if (!call.ok) { outs.push(out); return none('the tester\'s Claude call failed'); }
+    const read = readTried(call.result, criteria);
+    if (read) tried = read.tried;
+    if (tried && read?.valid) return { tried, answered: true };
     log(`  no valid result from the tester (attempt ${attempt})`);
     if (overBudget(config.MAX_COST_PER_RUN, r.json.claude.cost_usd)) break;
   }
-  return allUntried(criteria, 'the tester gave no valid result');
+  // What was valid in the last reply that had something counts.
+  return tried ? { tried, answered: true } : none('the tester gave no valid result');
 }
 
 const appNote = (app: App | null): string => (app

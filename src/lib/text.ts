@@ -156,5 +156,13 @@ export function replaceRegion(body: string, region: string): string | null {
 export const detailsBlock = (summary: string, body: string): string => `<details><summary>${summary}</summary>\n\n${body}\n\n</details>`;
 /** Text as a markdown quote, so that no line of it passes for one of the kit's own. */
 export const quote = (text: string): string => text.split('\n').map((l) => (l === '' ? '>' : `> ${l}`)).join('\n');
+/** A code block that TEXT cannot leave: its fence is longer than any in it. The middle of a long text is left
+ *  out, so that it fits in a prompt and in a comment on GitHub. */
+export function fence(text: string, language = '', max = 10_000): string {
+  const cut = text.length - max;
+  const shown = cut <= 0 ? text : `${text.slice(0, Math.floor(max / 3))}\n[... ${cut} characters left out ...]\n${text.slice(-Math.ceil(max * 2 / 3))}`;
+  const mark = '`'.repeat(Math.max(2, ...[...shown.matchAll(/`{3,}/g)].map((m) => m[0].length)) + 1);
+  return `${mark}${language}\n${shown}\n${mark}`;
+}
 /** Without the control characters that a terminal would obey; tab and newline stay. */
 export const cleanControls = (text: string): string => text.replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, '');

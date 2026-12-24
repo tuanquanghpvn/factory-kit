@@ -241,11 +241,21 @@ keeps the first rule, and is weaker on the other two. Know what you take on:
 - **It gets no production access:** neither the [read-only tools](configuration.md#read-only-tools)
   nor their environment. The app is started by the runner, with your rights and your environment, like
   a gate command: `APP_START_CMD` must never deploy or point to production.
+- **Neither it nor the app gets the runner's GitHub credentials** from the environment: `GH_TOKEN`,
+  `GITHUB_TOKEN`, `GH_ENTERPRISE_TOKEN` and `GITHUB_ENTERPRISE_TOKEN` are taken out. They inherit
+  everything else: your other variables, cloud credentials among them, and your home folder, with the
+  sign-in that `gh auth login` stored and your SSH keys. The app runs code that an agent wrote, as your
+  gates do: keep out of the environment of the factory what that code must not have.
 - **`APP_START_CMD` and the skill are the humans' text.** The runner reads the settings from your
   checkout and the skill from the base commit, and `.factory/**` and `.claude/**` are protected paths,
   so a change cannot rewrite how it is tried.
-- **What it leaves in the worktree is thrown away**, and when it moved the branch its result does not
-  count. In the PR, HTML, images, links and mentions in its report do not work.
+- **What a try leaves in the worktree is thrown away**, and when it moved the branch its result does not
+  count. Files that git ignores, such as a local database, are put back as they were too: what the app or
+  the tester created goes, what they changed or deleted comes back from a copy. Left alone are
+  dependencies that were installed before (`node_modules`, `.venv`, `venv`), an ignored folder with more
+  than 20,000 files, and what changed past 500 MB of copies, which the run's log names. After a run that
+  was killed (`SIGKILL`, a crash) they stay as the try left them. Data outside the worktree, such as a
+  database server, is not put back: let the start command or the skill reset it. In the PR, HTML, images, links and mentions in its report do not work.
 
 ## The loop
 

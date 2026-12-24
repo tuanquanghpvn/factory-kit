@@ -286,7 +286,6 @@ export const lastLine = (text: string, prefix: string): string => linesOf(text).
 export const tail = (text: string, count: number): string => linesOf(text).slice(-count).join('\n');
 export const head = (text: string, count: number): string => linesOf(text).slice(0, count).join('\n');
 export const textOf = (file: string): string => readText(file) ?? '';
-export const fence = (text: string, language = ''): string => `\`\`\`${language}\n${text}\n\`\`\``;
 
 /** gates.sh at LEVEL in the worktree: its verdict line. */
 export async function runGates(r: Run, level: string, logFile: string): Promise<string> {
