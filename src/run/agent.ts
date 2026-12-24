@@ -92,7 +92,7 @@ interface ResultEvent {
   type: 'result'; subtype?: string; is_error?: boolean; result?: string | null; session_id?: string; num_turns?: number; total_cost_usd?: number;
   errors?: string[]; permission_denials?: Denial[];
 }
-interface InitEvent { type: 'system'; subtype: 'init'; permissionMode?: string }
+interface InitEvent { type: 'system'; subtype: 'init'; permissionMode?: string; model?: string }
 /** early: why auto mode ended the turn before the agent was done, else ''; refused: the calls it refused last. */
 export interface Call { ok: boolean; result: string; session: string; early: string; refused: string[] }
 
@@ -139,7 +139,7 @@ export function readCall(r: Run, role: Role, out: string, resumed = ''): Call {
   // What the tester may use is a setting of its own (TESTER_TOOLS).
   if (role !== 'tester') r.missing.refused.push(...refusedAsMissing(e?.permission_denials ?? []));
   const { claude } = r.json;
-  claude.calls.push({ role, session: call.session, ok: call.ok, permission_mode: mode, model: modelOf(role) || 'default', cost_usd: cost, session_cost_usd: total,
+  claude.calls.push({ role, session: call.session, ok: call.ok, permission_mode: mode, model: modelOf(role) || 'default', ...(init?.model ? { model_id: init.model } : {}), cost_usd: cost, session_cost_usd: total,
     turns: e?.num_turns ?? 0, denied, transcript: `${path.basename(stream)}.gz` });
   claude.cost_usd += cost;
   claude.turns += e?.num_turns ?? 0;

@@ -14,6 +14,7 @@ import { handbackOn, notLocked, questionOn, questions, saidSince, savedStateOf, 
 import { dependencyState, runnableReadyIssues } from '../lib/queue.ts';
 import type { RunJson } from '../lib/run-json.ts';
 import { chomp, cleanControls } from '../lib/text.ts';
+import { projectStates, type ProjectState } from '../project/state.ts';
 import { proposalOf } from '../routines/marker.ts';
 import { pausedNow } from '../watch/control.ts';
 import { loopProblem } from '../watch/health.ts';
@@ -29,6 +30,7 @@ export interface RepoState {
   queued: number[];
   changes: number[];                               // review changes that the factory will address
   ready: number[];                                 // can start
+  projects: ProjectState[];                        // the open ones, each with its current milestone
   held: { issue: number | null; why: string }[];   // issue null: it holds the whole repository
   loop: { on: boolean; runner: { pid: number; folder: string } | null; last_check: { at: string | null; state: string } | null } | null;
 }
@@ -77,7 +79,7 @@ export function repoState(): RepoState {
     .filter((i) => ![LABEL.review, LABEL.fixReview, LABEL.progress].some((l) => hasLabel(i, l)) && waitsForApproval(i.number, i) !== null);
   const isUnapproved = (i: Listed): boolean => unapproved.some((u) => u.number === i.number);
 
-  for (const i of needsInfo.filter(settled)) {
+  for (const i of needsInfo.filter((x) => settled(x) && !hasLabel(x, LABEL.project))) {
     if (!isUnapproved(i)) { const at = labeled('question', i.number); add('question', i, batch('answer', i), { labeled: at, ...questionOf(i.number, asked, at) }); }
   }
   for (const i of fixReview.filter(settled)) add(hasLabel(i, LABEL.goal) ? 'measurement' : 'root_cause', i, batch('approve', i));
@@ -86,6 +88,8 @@ export function repoState(): RepoState {
     if (hasBlock('handoff', i.body ?? '')) add(kind, i, batch('approve', i));
     else if (kind === 'proposal') add(kind, i, '', { next: `/factory:new ${i.number}, in a session of ${repo}; to reject it, close it` });
   }
+  const projects = projectStates() ?? die(`could not read the projects of ${repo} on GitHub`);
+  for (const p of projects.filter((x) => x.stage !== 'running')) decisions.push(milestoneDecision(repo, p));
   for (const i of review.filter(settled)) add('review', i, batch('review', i));
 
   const canStart = kit.remote ? ready.map((i) => i.number).filter((n) => !waiting.some((w) => w.issue === n)) : runnableReadyIssues();
@@ -102,9 +106,19 @@ export function repoState(): RepoState {
     repo, checkout: kit.repo || null, decisions: inOrder(decisions), waiting: count, max_review: config.MAX_REVIEW, full,
     running, elsewhere: progress.filter((i) => !running.some((r) => r.issue === i.number)).map((i) => ({ issue: i.number, title: cleanControls(i.title) })),
     queued: here?.batch && here.batch.state !== 'done' && here.batch.state !== 'died' ? here.batch.queued : [],
-    changes: changes.map((i) => i.number), ready: runs,
+    changes: changes.map((i) => i.number), ready: runs, projects,
     held: [...heldRepo(full, count, runs.length + changes.length, here?.batch ?? null), ...ready.filter((i) => !canStart.includes(i.number)).map((i) => ({ issue: i.number, why: whyHeld(i.number, reasons.get(i.number)) }))],
     loop: kit.remote ? null : loopHere(),
+  };
+}
+
+/** What a project asks: to go on, to change the plan, or to be closed. */
+function milestoneDecision(repo: string, p: ProjectState): Decision {
+  const next = p.stage === 'finished' ? `gh issue close ${p.issue} --repo ${repo}, or /factory:new ${p.issue} to add a milestone` : `/factory:new ${p.issue}, in a session of ${repo}`;
+  return {
+    repo, kind: 'milestone', issue: p.issue, pr: null, title: p.title, url: p.url, risk: '', blocks: [], holds: 0, since: p.since,
+    labeled: `${p.stage} ${p.milestone} ${p.tasks.filter((t) => t.state === 'dropped' || t.state === 'none').map((t) => t.id).join(',')}`,
+    question: p.why, run_id: '', work: null, missing: [], next,
   };
 }
 

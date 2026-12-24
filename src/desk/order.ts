@@ -1,7 +1,7 @@
 // What needs the human first: what holds up the most work, then what carries the most risk, then the oldest.
 
-/** measurement: the new one of a goal; approval: an issue of the factory's own account; proposal: one of a routine. */
-export type DecisionKind = 'question' | 'root_cause' | 'measurement' | 'approval' | 'review' | 'proposal';
+/** milestone: a project asks how to go on; measurement: the new one of a goal; approval: an issue of the factory's own account; proposal: one of a routine. */
+export type DecisionKind = 'question' | 'root_cause' | 'measurement' | 'approval' | 'milestone' | 'review' | 'proposal';
 export interface Decision {
   repo: string; kind: DecisionKind;
   issue: number; pr: number | null; title: string; url: string;
@@ -9,7 +9,8 @@ export interface Decision {
   blocks: number[];          // the issues that wait for it
   holds: number;             // how much work waits: those, and the ready issues of a repository that is full
   since: string;
-  labeled: string;           // when the label that says it waits came on: the same issue that comes back is a new decision
+  labeled: string;           // when the label that says it waits came on: the same issue that comes back is a new decision.
+                             // Of a milestone: which one, and what it waits for
   question: string;          // what it asks; '' when only the issue says it
   run_id: string;            // the run that asked, else ''
   work: 'here' | 'elsewhere' | 'none' | null;   // where the saved work of a question is; null for the other kinds
@@ -18,7 +19,7 @@ export interface Decision {
 }
 
 const RISK: Record<string, number> = { high: 0, medium: 1, low: 3 };   // unknown comes between
-const KIND: Record<DecisionKind, number> = { question: 0, root_cause: 1, measurement: 1, approval: 2, review: 3, proposal: 4 };
+const KIND: Record<DecisionKind, number> = { question: 0, root_cause: 1, measurement: 1, approval: 2, milestone: 3, review: 4, proposal: 5 };
 const isIdea = (d: Decision): number => Number(d.kind === 'proposal');   // last: nobody waits for it
 export const inOrder = (all: readonly Decision[]): Decision[] => [...all].sort((a, b) =>
   b.holds - a.holds || isIdea(a) - isIdea(b) || (RISK[a.risk] ?? 2) - (RISK[b.risk] ?? 2) || KIND[a.kind] - KIND[b.kind]

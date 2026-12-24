@@ -1,14 +1,16 @@
 // Stopping: hands an issue back with its work saved, or refuses it before it is claimed.
 import fs from 'node:fs';
 import path from 'node:path';
+import { isTooHard, tooHardMark, writerIn } from '../history/too-hard.ts';
 import { allowed, writesForFactory } from '../lib/accounts.ts';
 import type { Distrust } from '../lib/approval.ts';
 import { config, readEnv } from '../lib/config.ts';
 import { isFile, parseJson, readText, remove, utc, writeAtomic } from '../lib/files.ts';
-import { commentOn, setLabel, type Comment } from '../lib/github.ts';
+import { commentOn, gh, setLabel, type Comment } from '../lib/github.ts';
 import { exit, log } from '../lib/io.ts';
 import { handbackHeadline, stripMarkerLines } from '../lib/issues.ts';
 import { fcmd, LABEL, PARK_MARK, REFUSED_MARK } from '../lib/kit.ts';
+import { ensureLabel } from '../lib/labels.ts';
 import { notify } from '../lib/news.ts';
 import { dropParked, questionRegion, saveEnv, savedStateOf, worktreePrint } from '../lib/parked.ts';
 import { git } from '../lib/proc.ts';
@@ -206,7 +208,10 @@ export function parkClaimed(r: Run, reason: string, category: string): void {
   if (saved) record(r, { question: r.agent.question });
   // An older state stays with the run before: who has seen that one must hear of this one.
   else writeRefused(r, scrubSecrets(`It went on, and stopped again:\n\n${reason}\n\nWhere it stopped could not be saved. The hand-back comment on the issue says how to go on.`));
-  comment(r, 'park.md', scrubSecrets(handbackComment(r, reason, asked, saved, investigation)));
+  // A review round has its pull request: that is no work that was given up.
+  const tooHard = isTooHard(category) && r.phase !== 'review';
+  comment(r, 'park.md', scrubSecrets(handbackComment(r, reason, asked, saved, investigation)) + (tooHard ? `\n${tooHardMark(category, writerIn(r.json.claude.calls))}\n` : ''));
+  if (tooHard && !(ensureLabel(LABEL.tooHard) && gh(['issue', 'edit', String(r.issue), '--add-label', LABEL.tooHard]) !== null)) log(`could not put ${LABEL.tooHard} on #${r.issue}`);
   notify(`Factory: #${r.issue} needs you`, r.title, { link: r.url });
 }
 /** The same, and the run ends. */
