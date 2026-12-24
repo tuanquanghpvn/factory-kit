@@ -186,7 +186,8 @@ checkout.
 
 When an agent needs a decision, or the runner stops a run (out of rounds, over a limit,
 stopped by you), the issue goes to `factory:needs-info` with a comment: why it stopped and
-what it needs from you. Where the work stopped is saved on this machine. You answer, and
+what it needs from you. Where the work stopped is saved on this machine ([or for every
+machine](#continuing-on-another-machine)). You answer, and
 **the same work continues**: same branch and worktree, what is committed, and for a feature
 or a fix the same Claude session when it still opens. An investigation continues in a fresh
 session with its report and your answers.
@@ -204,8 +205,34 @@ What `factory batch answer` does: it posts the question, quoted, and your words 
 they are, puts `factory:ready-to-implement` back, and runs the issue next, in the running
 batch or in a new one. When the running batch starts nothing more, it says so and the issue
 stays ready. It refuses, and posts nothing, when the issue is closed or not waiting, has no
-saved work on this machine, the text is empty or holds a factory marker or what looks like
+saved work on this machine (or, with `SAVED_WORK=remote`, on origin), the text is empty or holds a factory marker or what looks like
 a key or token, or your `gh` account is not in `ALLOWED_AUTHORS`.
+
+### Continuing on another machine
+
+By default only the machine that ran an issue can continue it. With `SAVED_WORK=remote` in the hub's
+`config.conf`, on each machine that takes part, a hand-back, a pause and a root cause that waits for
+your approval also go to origin, uncommitted files included. Any of these machines continues the
+issue once it is ready again: its loop picks it up, or `/factory:run 12`, or `factory batch answer 12`
+there. It gets the same commits and uncommitted files, your answers, and a fresh Claude session with
+the reason and the summary of the one before.
+
+- **One machine at a time.** A run claims the work on origin before it goes on. Of two that try at
+  once one gets it; the other stops with exit 4 and changes nothing.
+- **The machine that had it before** notices with its next check that the work went on elsewhere, and
+  removes its own copy (worktree, branch, saved state) when that is exactly what it had shared.
+  When you changed something there since, it is kept and the issue is left to the others; the log says
+  what to do.
+- **Work that may not leave the machine**, for example with a `.env` that git does not ignore, stays
+  there as before. The hand-back comment says why.
+- **A machine that is gone** can still hold the claim. `factory release 12 --claim` frees the work as it
+  was when it was saved; what that machine did after it is not in it.
+- It is removed from origin when the pull request opens, and by `factory release 12`.
+
+What is pushed, what is refused and what is checked: [saved work on
+origin](security.md#saved-work-on-origin).
+
+### What an answer changes
 
 **What counts as an answer:** comments by people in `ALLOWED_AUTHORS`, from the first
 hand-back on. For a bug's fix that is the first hand-back of its investigation, if there was
@@ -465,7 +492,8 @@ toward the daily budget; one in your session is part of that session's usage.
 Code reports one:
 
 - A **feature** goes back to the queue with its work kept (branch, worktree, Claude
-  session), and continues where it stopped after the reset. The work is on this machine.
+  session), and continues where it stopped after the reset. The work is on this machine
+  ([or on origin too](#continuing-on-another-machine)).
   Another one leaves the issue alone because its branch is on origin; `factory release N`
   frees it and starts over. With `REMOTE_CLAIM=false` the branch is only here, so a machine
   with the loop on takes the issue, which is ready again, and starts it from the beginning.

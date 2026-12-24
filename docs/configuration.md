@@ -47,6 +47,8 @@ for machine settings such as `WORKTREE_ROOT`, in `~/.factory-hub/config.conf`.
 | `CONTRACT_GLOBS` | `docs/plans/*.md` | The plans that hold [task contracts](running.md#issues-and-task-contracts) |
 | `STACKING` | `true` | A task whose dependency has an open PR builds on top of it ([stacked PRs](running.md#dependent-tasks-and-stacked-pull-requests)); `false`: it waits for the merge |
 | `SPEC_IN_PR` / `REMOTE_CLAIM` | `true` / `true` | See [what reaches GitHub](#what-reaches-github) |
+| `SAVED_WORK` | `local` | `remote`: handed-back and paused work, uncommitted files included, also goes to a ref of the factory's own on origin, and any machine with this setting can [continue it](running.md#continuing-on-another-machine). Only in the hub |
+| `ALLOW_SAVED_WORK_ON_PUBLIC_REPO` | `false` | Allow that on a public repository, where everyone can read it |
 | `ALLOW_TOOLS_ON_PUBLIC_REPO` | `false` | Allow read-only production tools on a public repository |
 | `FEATURE_BRANCH_PREFIX` / `BUG_BRANCH_PREFIX` | `factory/feat-` / `factory/fix-` | Branch names |
 | `IMPLEMENT_MODEL` / `VERIFY_MODEL` | empty | For example, the strongest model for the verifier |
@@ -324,6 +326,7 @@ it hides itself without any other ignore rule.
 | Approved improvement decisions | `decisions.md` |
 | Bug investigation state between the two phases, or handed back to resume | `bugs/N/` |
 | A feature or a fix that was handed back, or paused by a usage limit: where it stopped, its question, why, and the agent's summary. Gone when its PR opens or with `factory release` | `parked/N/` |
+| What this machine shared or took over with `SAVED_WORK=remote` | `saved/N.json` |
 | Background batches | `batch/` |
 | Specs, plans and bug reports, out of git | `docs/specs`, `docs/plans`, `docs/bugs` |
 | Prompt, permission and template overrides | `prompts/`, `settings/`, `templates/` |
@@ -335,6 +338,9 @@ it hides itself without any other ignore rule.
 |---|---|---|
 | `SPEC_IN_PR` | The feature's spec and plan are committed in the PR | They stay out of git; the agent reads them from `.factory-context/` |
 | `REMOTE_CLAIM` | An empty claim commit is pushed first, so two machines can't build one issue | Only the local branch locks; nothing is pushed until the draft PR |
+
+With `SAVED_WORK=remote`, work that stopped also goes to `refs/factory/saved/<branch>` until its pull
+request opens ([what it holds](security.md#saved-work-on-origin)).
 
 For bugs, the report and the root cause are **never committed**: they live on the issue
 and in the PR body.

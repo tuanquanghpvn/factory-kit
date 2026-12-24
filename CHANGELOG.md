@@ -8,6 +8,14 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 
 ### Added
 
+- **Saved work that any machine can continue**, off by default: with `SAVED_WORK=remote` in the hub, a
+  hand-back, a usage-limit pause and a root cause that waits for approval also go to
+  `refs/factory/saved/<branch>` on origin, uncommitted files included, and any machine with the setting
+  continues them in a fresh session, one at a time ([running](docs/running.md#continuing-on-another-machine)).
+  Work with a `.env` or what looks like a key stays on its machine, and so does everything on a public
+  repository unless `ALLOW_SAVED_WORK_ON_PUBLIC_REPO=true`. What comes from origin is used only when a comment
+  of the factory names its hash ([security](docs/security.md#saved-work-on-origin)).
+- `factory release N --claim` frees saved work that a machine which is gone has claimed.
 - **Auto mode for the agents that write code**, off by default: `IMPLEMENT_PERMISSION_MODE=auto` in the
   hub runs the investigator, the implementer and the fixer in Claude Code's auto mode. The deny list,
   the guard and the granted MCP tools still hold; the verifier and the reviewers keep `dontAsk`. Use it

@@ -77,11 +77,14 @@ comments why, keeps what was saved, and leaves the issue in `factory:needs-info`
 | `setup_failed` | The worktree was deleted, and installing its dependencies again failed. Fix the cause, then put the label back |
 | `approval_missing` | A bug's fix: the label was put back by someone who is not in `ALLOWED_AUTHORS`. One of them puts it back |
 | `branch_gone` | The local branch with the work was deleted. Only starting over is left (an investigation does that by itself) |
+| `saved_work_invalid` | `SAVED_WORK=remote`: the work on origin does not pass the [checks](security.md#saved-work-on-origin), for example because no comment of the factory names it. The machine that saved it can still continue it. When that machine uses another GitHub account, add it to `ALLOWED_AUTHORS` here |
 | `content_changed` | The issue has another approved content than the one this work was built from. Start over to build it |
 
 A worktree that was deleted is made again from the branch; what was not committed is lost
 then, and the agent is told. The work is saved on the machine that ran the issue, so
-another machine cannot continue it.
+another machine cannot continue it, unless both have
+[`SAVED_WORK=remote`](running.md#continuing-on-another-machine). Then the uncommitted changes come
+back too.
 
 **Start over.** This deletes the work and the saved state, and the next run starts without
 your earlier answers; the confirmation says how many commits are lost:
@@ -133,7 +136,7 @@ To skip this check, set `CLAUDE_PREFLIGHT=false`.
 | Setup left files behind (exit 5) | Commit the lockfile, ignore build output |
 | Preflight failed (exit 5) | A read-only tool's login expired, for example `aws sso login` |
 | `reviewer settings: ...` (exit 5) | A name in `REVIEWERS` has no script, is given twice or is not a valid name, or a number is wrong. Correct it in the hub's `config.conf`; `factory status --paths` shows where each reviewer comes from |
-| Already claimed (exit 4) | Another run or machine holds the issue. A lock left by a run that was killed is taken over by the next run that continues saved work, once that process and everything it started are gone. For an issue without saved work, or a lock that does not say whose it is (from an older version), `factory release N` removes it, with the work |
+| Already claimed (exit 4) | Another run or machine holds the issue. A lock left by a run that was killed is taken over by the next run that continues saved work, once that process and everything it started are gone. For an issue without saved work, or a lock that does not say whose it is (from an older version), `factory release N` removes it, with the work. With `SAVED_WORK=remote`, a claim of a machine that is gone: `factory release N --claim` |
 | Waits for the tasks it depends on (exit 8) | Its task contract depends on a task without a pull request yet, closed, or merged into another factory branch. Nothing was claimed; it runs once that PR opens ([stacked PRs](running.md#dependent-tasks-and-stacked-pull-requests)) |
 | The task contract is not valid | `factory plan validate` on the plan names the problem; fix it, then create the issue again |
 | Not set up for the factory | Run `/factory:init` in the repository ([below](#not-set-up-or-registered-at-another-checkout)) |
