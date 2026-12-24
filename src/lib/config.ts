@@ -7,7 +7,7 @@ import { inData, kit } from './kit.ts';
 
 const defaults = {
   BASE_BRANCH: '', MAX_REVIEW: 8, MAX_CHANGED_LINES: 400, MAX_ROUNDS: 3,
-  ALLOWED_AUTHORS: '',
+  ALLOWED_AUTHORS: '', FACTORY_ACCOUNT: '', AGENT_ANSWERS: 'off',
   PROTECTED_GLOBS: '.factory/** .claude/** .github/workflows/**',
   CHECK_GLOBS: '',   // defaults.conf has the list
   PRINCIPLES: 'product:docs/PRODUCT.md design:docs/DESIGN.md threats:docs/THREAT_MODEL.md',
@@ -102,6 +102,14 @@ export function loadConfig(): Config {
       warn(`${k} must be low, medium, high, xhigh or max, not '${config[k]}': using Claude Code's default`);
       config[k] = '';
     }
+  }
+  // These two are about trust: what is not understood is never taken for the wider meaning.
+  if (config.FACTORY_ACCOUNT && !/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(config.FACTORY_ACCOUNT)) {
+    die(`FACTORY_ACCOUNT must be one GitHub login of a user account (not a GitHub App), not '${config.FACTORY_ACCOUNT}'`);
+  }
+  if (config.AGENT_ANSWERS !== 'off' && config.AGENT_ANSWERS !== 'sourced') {
+    warn(`AGENT_ANSWERS must be off or sourced, not '${config.AGENT_ANSWERS}': using off`);
+    config.AGENT_ANSWERS = 'off';
   }
   if (!['dontAsk', 'auto'].includes(config.IMPLEMENT_PERMISSION_MODE)) {
     warn(`IMPLEMENT_PERMISSION_MODE must be dontAsk or auto, not '${config.IMPLEMENT_PERMISSION_MODE}': using dontAsk`);

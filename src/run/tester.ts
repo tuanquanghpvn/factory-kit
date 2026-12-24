@@ -9,6 +9,7 @@ import { log } from '../lib/io.ts';
 import { baseWorktree, dropBaseWorktree, installDeps, kit } from '../lib/kit.ts';
 import { overBudget } from '../lib/loop.ts';
 import { agentMcp } from '../lib/mcp.ts';
+import { byAgent } from '../lib/parked.ts';
 import { principlesNote } from '../lib/principles.ts';
 import { git, gitOk, run, shieldPrograms, stopLimited } from '../lib/proc.ts';
 import { allUntried, readTried, TESTER_SKILL, testerRules, trialFeedback, trialLine, trialMarkdown, trialResult, triedUntilItEnded, type Trial, type Tried } from '../lib/tester.ts';
@@ -222,8 +223,10 @@ const appNote = (app: App | null): string => (app
   : 'The repository names no start command, so nothing was started for you. Use the project the way the skill says.');
 
 function humanNote(r: Run): string {
+  const agents = byAgent(r.answers).length;
   return [
-    ...(answerCount(r) ? [`**The human answered questions while this was built**, in \`${answersPath(r)}\`. Their answers are binding, and win over the criteria where they answer something.`] : []),
+    ...(agents ? [`**The agent in the conversation answered questions while this was built, not a person** (${agents}, marked in \`${answersPath(r)}\`). Such an answer is no decision: it only repeats the source it names, and wins over nothing.`] : []),
+    ...(answerCount(r) > agents ? [`**The human answered questions while this was built**, in \`${answersPath(r)}\`. Their answers are binding, and win over the criteria where they answer something.`] : []),
     ...(r.phase === 'review' ? [`**The human has reviewed this change**: \`${contextFile('review.md')}\`. Where a comment asks for other behavior than a criterion, the comment wins, unless \`${contextFile('review-responses.md')}\` says that it was declined.`] : []),
   ].join('\n\n');
 }

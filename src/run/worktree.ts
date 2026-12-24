@@ -237,7 +237,8 @@ export async function claim(r: Run): Promise<void> {
   }
   // No stop between the push and the label: from the push on GitHub shows the claim.
   r.stage = 'claimed';
-  if (!setLabel(r.issue, r.phase === 'review' ? LABEL.changes : LABEL.ready, LABEL.progress)) exit(1);
+  // Ready next to a review round is the approval of an edit (approval.ts), or left over: not more work.
+  if (!setLabel(r.issue, r.phase === 'review' ? [LABEL.changes, LABEL.ready] : LABEL.ready, LABEL.progress)) exit(1);
   await stopPoint(r);
   const now = viewIssue(r.issue, ['labels'], { stderr: 'show' });
   if (!now || !hasLabel(now, LABEL.progress)) { log(`could not confirm ${LABEL.progress}`); exit(1); }

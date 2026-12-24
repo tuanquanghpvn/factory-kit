@@ -178,6 +178,12 @@ check "a review round: tried again, told of the review, and in the reply" 'accep
 tw; go good; next_second; add_review me comment "Why?"; request_changes; touch "$C/review-nocommit"; go good
 check "a review round that changed nothing: nothing to try" '[ "$RC" -eq 0 ] && [ "$(calls tester)" = 1 ]'
 
+tw AGENT_ANSWERS=sourced; run ask 1; next_second
+say_on 1 "$(printf '<!-- factory-agent-answer:v1 -->\n<!-- factory-source:begin -->\n**Source:** `spec`\n\n> Add mul\n<!-- factory-source:end -->\n\nHalf up.')" me; ready me 1; run good 1
+check "an answer of the agent is not told as one of the human" '[ "$RC" -eq 0 ] && grep -q "The agent in the conversation answered questions" "$C/tester-1.prompt" && ! grep -q "The human answered questions" "$C/tester-1.prompt"'
+tw; run ask 1; next_second; say_on 1 "Half up." me; ready me 1; run good 1
+check "one of the human is binding" '[ "$RC" -eq 0 ] && grep -q "The human answered questions while this was built" "$C/tester-1.prompt" && ! grep -q "The agent in the conversation" "$C/tester-1.prompt"'
+
 echo "== factory app"
 tw
 OUT="$("${B}factory-app" -- bash -c 'curl -s "http://localhost:$PORT"; exit 4' 2>&1)"; RC=$?

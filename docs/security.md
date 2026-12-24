@@ -73,7 +73,8 @@ text you approved. A run writes nothing there, and neither does `/factory:init` 
 
 `.factory/config.conf` is read as data, never run: plain `KEY=VALUE` lines, no expansion,
 and only keys that describe the repository (gates, test layout, limits). Trust settings
-(`ALLOWED_AUTHORS`, whose review comments count, tools, budgets, the permission mode) are refused there, and
+(`ALLOWED_AUTHORS`, `FACTORY_ACCOUNT`, `AGENT_ANSWERS`, whose review comments count, tools, budgets, the permission mode)
+are refused there, and
 its `PROTECTED_GLOBS` can only add paths. So a commit to the repository can change which
 commands the gates run, as `package.json` scripts always could, but not who may queue work
 or what is protected. Agents cannot edit `.factory/**`. One setting there does move protection:
@@ -120,6 +121,18 @@ affected: nothing is ever pushed to it.
 - **Only issues by `ALLOWED_AUTHORS` run.** The author and the last editor of the body must
   both be listed (default: your `gh` account). Otherwise the runner refuses and writes
   nothing back.
+- **The factory's own account decides nothing.** With `FACTORY_ACCOUNT` set
+  ([how](running.md#a-github-account-for-the-factory)), that account is never one of `ALLOWED_AUTHORS`,
+  also when the list names it: its label approves no root cause and asks for no changes, and its
+  comments answer nothing. An issue it wrote runs only when someone in `ALLOWED_AUTHORS` put
+  `factory:ready-to-implement` on it after its title and body were last edited, by GitHub's times; a label
+  from the same second as the edit does not count. The approval is of the text: who puts the label back
+  later does not matter while the text stays. It ends when someone in `ALLOWED_AUTHORS` takes the label
+  off again before a run claimed the issue (a removal within 10 seconds of `factory:in-progress` by the
+  same account is the claim). Where gh is signed in as a person, the factory looks at this before it puts the
+  label on itself. A request for changes stands the same way, from when the pull request was last handed
+  over. Without `FACTORY_ACCOUNT` the account that runs is one of
+  the people, and GitHub cannot tell the factory from you.
 - **What you approved is what runs.** The spec, plan and task contract, or the bug report,
   are pinned by a SHA-256 hash in the issue. Any later edit makes the hash mismatch and the issue is handed
   back.
@@ -147,6 +160,15 @@ affected: nothing is ever pushed to it.
   account, and refuses when that account is not in `ALLOWED_AUTHORS`. The skills may send
   only words you gave or confirmed; that is an instruction to the session, not a technical
   barrier. The comment is on the issue, where you can read it.
+- **An answer of the agent is marked, and decides nothing.** With `AGENT_ANSWERS=sourced` (only in the
+  hub, default `off`) the agent of your conversation may answer what is
+  [written already](running.md#answers-by-the-agent). The command checks that the quote is in the source, in text that people see and in one piece,
+  as people approved or merged it: the issue's approved text, a principles document on the base branch,
+  or a comment of someone in `ALLOWED_AUTHORS`. The runner takes the answer only with its marker, source and quote,
+  from someone in `ALLOWED_AUTHORS` or the factory's account. It never allows a test to change, and
+  approves no root cause and no issue, whichever account posts it. The runner does not look the quote up
+  again. A session with your `gh` account could still post unmarked words as yours: give it the factory's
+  account to make that impossible.
 - **Saved work continues only as it was left.** Before a run continues a hand-back it
   compares the branch, the commit and the uncommitted changes with what was saved, and
   refuses when one differs. For a feature and a fix it also compares the approved content
@@ -172,8 +194,8 @@ affected: nothing is ever pushed to it.
 anything. Running its tests means running its code on your machine, so:
 
 - **Only trusted PRs run.** A PR's dependencies are installed and its gates run only when
-  its author is in `ALLOWED_AUTHORS` and it comes from a branch of this repository, not a
-  fork (`CODE_REVIEW_RUN_CODE=allowed`; `never` turns this off).
+  its author is in `ALLOWED_AUTHORS` (or is `FACTORY_ACCOUNT`, on a branch of the factory) and it
+  comes from a branch of this repository, not a fork (`CODE_REVIEW_RUN_CODE=allowed`; `never` turns this off).
 - **Every other PR is only read.** Its files are copied into a folder that is not a git
   repository, so no repository settings, hooks or `.claude/` folder in the PR take effect.
   The reviewer has no shell at all (settings deny `Bash`, and the guard hook blocks it for
@@ -244,7 +266,7 @@ keeps the first rule, and is weaker on the other two. Know what you take on:
 - **Neither it nor the app gets the runner's GitHub credentials** from the environment: `GH_TOKEN`,
   `GITHUB_TOKEN`, `GH_ENTERPRISE_TOKEN` and `GITHUB_ENTERPRISE_TOKEN` are taken out. They inherit
   everything else: your other variables, cloud credentials among them, and your home folder, with the
-  sign-in that `gh auth login` stored and your SSH keys. The app runs code that an agent wrote, as your
+  sign-in that `gh auth login` stored (also the one that `GH_CONFIG_DIR` names) and your SSH keys. The app runs code that an agent wrote, as your
   gates do: keep out of the environment of the factory what that code must not have.
 - **`APP_START_CMD` and the skill are the humans' text.** The runner reads the settings from your
   checkout and the skill from the base commit, and `.factory/**` and `.claude/**` are protected paths,

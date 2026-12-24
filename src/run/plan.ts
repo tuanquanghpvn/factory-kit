@@ -2,16 +2,19 @@
 // where an earlier run stopped.
 import fs from 'node:fs';
 import path from 'node:path';
+import { allowed, isFactoryAccount } from '../lib/accounts.ts';
+import { parseAgentAnswer } from '../lib/agent-answers.ts';
+import { approvedBy, askedBy, rootCauseApproved } from '../lib/approval.ts';
 import { config, readEnv } from '../lib/config.ts';
 import { isFile, remove, writeJson } from '../lib/files.ts';
-import { commentOn, ghJson, lastLabeled, pages, repoName, repoVisibility, setLabel, type Comment, type PullRequest } from '../lib/github.ts';
+import { commentOn, ghJson, isLabeled, issueEvents, lastLabeled, pages, repoName, repoVisibility, setLabel, type Comment, type PullRequest } from '../lib/github.ts';
 import { exit, log } from '../lib/io.ts';
 import { branchExists, defaultBaseBranch, kit, LABEL, worktreeFor } from '../lib/kit.ts';
-import { answersFrom, handbackAt, issueAnswers, validAnswersRange } from '../lib/parked.ts';
+import { answersFrom, byAgent, handbackAt, issueAnswers, validAnswersRange } from '../lib/parked.ts';
 import { dependencyState, prMarkerField } from '../lib/queue.ts';
 import { sha256 } from '../lib/text.ts';
 import { refuseResume, signature, startOver } from './handback.ts';
-import { allowed, bugDir, endWith, inRun, INVESTIGATED_KEYS, isResumedBuild, isResumedInvestigation, outcome, PARKED_KEYS, parkedDir, record, type ReviewItem, type Run } from './run.ts';
+import { bugDir, endWith, inRun, INVESTIGATED_KEYS, isResumedBuild, isResumedInvestigation, outcome, PARKED_KEYS, parkedDir, record, type ReviewItem, type Run } from './run.ts';
 
 /** Sets the phase, the branch, the base and what is known from before; refuses what cannot go on. */
 export function plan(r: Run): void {
@@ -86,7 +89,9 @@ function checkSavedWork(r: Run): void {
     // GitHub's times, in whole seconds, put together with that question.
     const said = issueAnswers(r.source, p.PARKED_RUN, p.PARKED_AT);
     if (!said.slice(Math.max(0, said.findLastIndex((s) => s.kind === 'question'))).some((s) => s.kind === 'answer')) {
-      refuseResume(r, `The agent stopped with a question, and nobody in \`ALLOWED_AUTHORS\` has answered it since.${r.leftOut} Answer in a comment on this issue, then put \`${LABEL.ready}\` back. To start over: ${startOver(r)}.`, 'no_answer');
+      const agentOff = config.AGENT_ANSWERS === 'off' && (r.source.comments ?? []).some((c) => parseAgentAnswer(c.body ?? ''))
+        ? ' An answer of the agent in the conversation does not count on this machine (`AGENT_ANSWERS` is off).' : '';
+      refuseResume(r, `The agent stopped with a question, and nobody in \`ALLOWED_AUTHORS\` has answered it since.${r.leftOut}${agentOff} Answer in a comment on this issue, then put \`${LABEL.ready}\` back. To start over: ${startOver(r)}.`, 'no_answer');
     }
   }
   // The run before may have ended just after it opened the pull request. When that holds the commit the
@@ -153,9 +158,9 @@ function planFix(r: Run): void {
   if (r.bug.askedAt) addInvestigationAnswers(r);
 
   const last = lastLabeled(r.issue, LABEL.ready);
-  if (last && last.at > since && allowed(last.by)) {
+  if (last && last.at > since && (allowed(last.by) || agentContinues(r, last.by))) {
     // Putting back a fix that stopped answers it; who approved the root cause stays as it was.
-    r.bug.status = r.parked?.SAVED_ROOTCAUSE_STATUS || `approved by @${last.by}`;
+    r.bug.status = r.parked?.SAVED_ROOTCAUSE_STATUS || approvedBy(last.by);
     return;
   }
   const why = !last ? 'GitHub does not say who put it back'
@@ -167,6 +172,11 @@ function planFix(r: Run): void {
   log(`#${r.issue} was investigated at ${r.bug.at}, but ${LABEL.ready} was not put back by someone in ALLOWED_AUTHORS since: ${why}. Refusing.`);
   endWith(r, 6, 'refused', 'approval_missing', 'ready label not re-applied by an allowed user');
 }
+
+/** The factory's own account put the label back with an answer of the agent (AGENT_ANSWERS). That goes on
+ *  with a fix whose root cause was approved before; it approves none. */
+const agentContinues = (r: Run, by: string): boolean => r.parked !== null && isFactoryAccount(by) && rootCauseApproved(r.parked.SAVED_ROOTCAUSE_STATUS)
+  && byAgent(issueAnswers(r.source, r.parked.PARKED_RUN, r.parked.PARKED_AT)).length > 0;
 
 /** Answers count from the first hand-back of the bug's investigation. r.handedBackAt stays that of the
  *  fix, so they allow no test to change. */
@@ -181,9 +191,12 @@ type ReviewedPr = Pick<PullRequest, 'number' | 'url' | 'body' | 'createdAt' | 'b
 const shaIn = (text: string): string => /^[0-9a-f]*/.exec(text)?.[0] ?? '';
 
 function planReview(r: Run): void {
-  // Asking for changes is a decision: it counts only from someone in ALLOWED_AUTHORS.
-  const by = lastLabeled(r.issue, LABEL.changes)?.by;
-  if (by === undefined || !allowed(by)) {
+  // Asking for changes is a decision: it counts only from someone in ALLOWED_AUTHORS. The factory may have
+  // put the label back since (a usage limit): what a person asked after the last hand-over still stands.
+  const events = issueEvents(r.issue) ?? exit(1);
+  const last = events.findLast((e) => isLabeled(e, LABEL.changes))?.actor?.login ?? '';
+  const by = allowed(last) ? last : askedBy(events.slice(events.findLastIndex((e) => isLabeled(e, LABEL.review)) + 1), LABEL.changes).by || last;
+  if (!allowed(by)) {
     log(`#${r.issue}: ${LABEL.changes} was not applied by someone in ALLOWED_AUTHORS (by '${by || '?'}'). Refusing.`);
     endWith(r, 6, 'refused', 'untrusted_requester', by || 'unknown');
   }
@@ -196,7 +209,7 @@ function planReview(r: Run): void {
   r.pr = pr.url;
   const body = pr.body ?? '';
   readMarker(r, pr);
-  const since = lastLabeled(r.issue, LABEL.review)?.at || pr.createdAt;
+  const since = events.findLast((e) => isLabeled(e, LABEL.review))?.created_at || pr.createdAt;
   const { items, from } = gatherReview(pr, since);
   r.human = { items, from, prBody: body, head: '', markImplBase: shaIn(prMarkerField(body, 'impl_base')), markBaseSha: shaIn(prMarkerField(body, 'base_sha')), answers: new Map() };
   writeJson(inRun(r, 'review-items.json'), items);
@@ -256,8 +269,9 @@ function gatherReview(pr: ReviewedPr, since: string): { items: ReviewItem[]; fro
   ];
   // Bots ([bot] logins are GitHub Apps, which only repository admins install) count with REVIEW_BOTS=true
   // in any mode; people as REVIEW_COMMENTS_FROM says.
+  // The factory's own account reviews nothing.
   const counts = (i: Omit<ReviewItem, 'id'>): boolean => i.trusted
-    || (i.bot ? config.REVIEW_BOTS : from === 'everyone' || (from === 'collaborators' && ['OWNER', 'MEMBER', 'COLLABORATOR'].includes(i.assoc)));
+    || (isFactoryAccount(i.by) ? false : i.bot ? config.REVIEW_BOTS : from === 'everyone' || (from === 'collaborators' && ['OWNER', 'MEMBER', 'COLLABORATOR'].includes(i.assoc)));
   const items = found.map((i) => ({ ...i, bot: i.bot || i.by.endsWith('[bot]'), trusted: allowed(i.by) }))
     .filter((i) => i.at >= since && i.body.trim() !== '' && !i.body.includes('<!-- factory-') && counts(i))
     .sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0))

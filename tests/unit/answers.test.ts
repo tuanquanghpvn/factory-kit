@@ -3,17 +3,18 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { beforeEach, test } from 'node:test';
+import { setSignedIn } from '../../src/lib/accounts.ts';
 import { config } from '../../src/lib/config.ts';
 import type { Comment } from '../../src/lib/github.ts';
 import { PARK_MARK } from '../../src/lib/kit.ts';
 import {
-  answersForPr, answersMarkdown, answersTestChanges, dropEditedComments, handbackAt, issueAnswers, questionRegion, setFactoryAccount, validAnswersRange,
+  answersForPr, answersMarkdown, answersTestChanges, dropEditedComments, handbackAt, issueAnswers, questionRegion, validAnswersRange,
   worktreePrint, type Said,
 } from '../../src/lib/parked.ts';
 import { replyBlock, sha256, withoutBlock } from '../../src/lib/text.ts';
 
 const second = (n: number): string => `2026-01-01T00:00:0${n}Z`;
-beforeEach(() => { config.ALLOWED_AUTHORS = 'me'; config.TEST_FILE_REGEX = '\\.test\\.js$'; setFactoryAccount('me'); });
+beforeEach(() => { config.ALLOWED_AUTHORS = 'me'; config.TEST_FILE_REGEX = '\\.test\\.js$'; setSignedIn('me'); });
 
 test('the last complete question block wins, and is taken out of the reply', () => {
   const question = (text: string): string => `FACTORY_QUESTION: begin\n${text}\nFACTORY_QUESTION: end\n`;
@@ -53,7 +54,7 @@ test("answers in order, only the exact quoted question dropped, the human's word
 });
 test("the factory's own edit counts in its own comment, not in someone else's", () => {
   config.ALLOWED_AUTHORS = 'boss';
-  setFactoryAccount('robot');
+  setSignedIn('robot');
   const issue = { comments: [comment(1, `${PARK_MARK}\nrun R1\n${questionRegion('Which?')}\n`, 'robot'), comment(2, 'Half up.', 'boss')].map((c) => ({ ...c, includesCreatedEdit: true })) };
   heard(() => assert.notEqual(dropEditedComments(issue, () => 'robot'), null));
   assert.deepEqual(issue.comments.map((c) => c.id), ['1']);
