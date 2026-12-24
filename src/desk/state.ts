@@ -5,18 +5,18 @@ import { isActive } from '../batch/state.ts';
 import { waitsForApproval } from '../lib/approval.ts';
 import { config } from '../lib/config.ts';
 import { readJson } from '../lib/files.ts';
-import { ghJson, hasLabel, isFactoryBranch, issuesWithLabel, viewIssue, type Issue, type PullRequest } from '../lib/github.ts';
+import { ghJson, hasLabel, isFactoryBranch, issuesWithLabel, labeledAt, viewIssue, type Issue, type PullRequest } from '../lib/github.ts';
 import { die } from '../lib/io.ts';
 import { block, handoffField, hasBlock } from '../lib/issues.ts';
 import { fcmd, inData, kit, LABEL, repoOfKey } from '../lib/kit.ts';
 import { loopsIn, runnerOf } from '../lib/loop.ts';
-import { handbackOn, notLocked, questionOn, questions, savedStateOf, type Question } from '../lib/parked.ts';
+import { handbackOn, notLocked, questionOn, questions, saidSince, savedStateOf, type Question } from '../lib/parked.ts';
 import { dependencyState, runnableReadyIssues } from '../lib/queue.ts';
 import type { RunJson } from '../lib/run-json.ts';
 import { chomp, cleanControls } from '../lib/text.ts';
 import { proposalOf } from '../routines/marker.ts';
 import { pausedNow } from '../watch/control.ts';
-import { checksStopped } from '../watch/health.ts';
+import { loopProblem } from '../watch/health.ts';
 import { lastCheck } from '../watch/status.ts';
 import { blockedBy, inOrder, type Decision, type Waiting } from './order.ts';
 
@@ -36,6 +36,8 @@ export interface RepoState {
 type Listed = Pick<Issue, 'number' | 'title' | 'url' | 'body' | 'createdAt' | 'updatedAt' | 'author' | 'labels'>;
 const listed = (label: string): Listed[] => issuesWithLabel(label, ['title', 'url', 'body', 'createdAt', 'updatedAt', 'author', 'labels'])
   ?? die(`could not read the issues of ${repoOfKey(kit.key)} on GitHub`);
+/** The label of each kind that waits; an approval has none of its own. */
+const WAITS: Partial<Record<Decision['kind'], string>> = { question: LABEL.needsInfo, root_cause: LABEL.fixReview, review: LABEL.review };
 const riskOf = (body: string): string => /^[\s-]*risk:\s*["']?(low|medium|high)\b/m.exec(block('contract', body))?.[1] ?? '';
 
 export function repoState(): RepoState {
@@ -54,10 +56,13 @@ export function repoState(): RepoState {
   const waiting = waitingFor([...known.values()], ready, reasons);
   const here = kit.remote ? null : batchStatus();
   const decisions: Decision[] = [];
+  const labeled = (kind: Decision['kind'], n: number): string => labeledAt(repo, n, (l) => (WAITS[kind] ? l === WAITS[kind] : l.startsWith('factory:')))
+    ?? die(`could not read since when #${n} of ${repo} waits`);
   const add = (kind: Decision['kind'], i: Listed, next: string, more: Partial<Decision> = {}): void => {
+    const at = more.labeled ?? labeled(kind, i.number);
     decisions.push({
       repo, kind, issue: i.number, pr: prs.get(i.number) ?? null, title: cleanControls(i.title), url: cleanControls(i.url), risk: riskOf(i.body ?? ''),
-      blocks: blockedBy(i.number, waiting, (n) => prs.has(n), config.STACKING), holds: 0, since: i.updatedAt,
+      blocks: blockedBy(i.number, waiting, (n) => prs.has(n), config.STACKING), holds: 0, since: at || i.updatedAt, labeled: at,
       question: '', run_id: '', work: null, missing: [], next: `${next} --repo ${repo}`, ...more,
     });
   };
@@ -73,7 +78,7 @@ export function repoState(): RepoState {
   const isUnapproved = (i: Listed): boolean => unapproved.some((u) => u.number === i.number);
 
   for (const i of needsInfo.filter(settled)) {
-    if (!isUnapproved(i)) add('question', i, batch('answer', i), questionOf(i.number, asked));
+    if (!isUnapproved(i)) { const at = labeled('question', i.number); add('question', i, batch('answer', i), { labeled: at, ...questionOf(i.number, asked, at) }); }
   }
   for (const i of fixReview.filter(settled)) add('root_cause', i, batch('approve', i));
   for (const i of unapproved.filter(settled)) {
@@ -116,7 +121,8 @@ function waitingFor(known: readonly Listed[], ready: readonly Listed[], reasons:
   });
 }
 
-function questionOf(n: number, asked: readonly Question[]): Partial<Decision> {
+/** AT: when its label came on. */
+function questionOf(n: number, asked: readonly Question[], at: string): Partial<Decision> {
   const q = asked.find((x) => x.issue === n);
   if (q) {
     const missing = readJson<Partial<RunJson>>(inData('runs', q.run_id, 'run.json'))?.missing ?? [];
@@ -124,10 +130,11 @@ function questionOf(n: number, asked: readonly Question[]): Partial<Decision> {
       missing: missing.map(({ kind, what }) => ({ kind, what })) };
   }
   const issue = viewIssue(n, ['comments']);
-  const on = issue && questionOn(issue);
-  if (on) return { work: 'elsewhere', run_id: on.run, question: cleanControls(chomp(on.question)), since: on.at };
-  const at = issue && handbackOn(issue)?.createdAt;
-  return { work: 'none', next: `${fcmd('release')} ${n} --to ready --repo ${repoOfKey(kit.key)}`, ...(at ? { since: at } : {}) };
+  // Its run is still writing what it asks: the question before is not that.
+  if (!issue || (handbackOn(issue) && !saidSince(issue, at))) return { work: 'elsewhere' };
+  const on = questionOn(issue);
+  if (on) return { work: 'elsewhere', run_id: on.run, question: cleanControls(chomp(on.question)) };
+  return { work: 'none', next: `${fcmd('release')} ${n} --to ready --repo ${repoOfKey(kit.key)}` };
 }
 
 /** Why a ready issue does not start. */
@@ -143,7 +150,7 @@ function heldRepo(full: boolean, count: number, toRun: number, batch: { state: s
   if (!kit.remote && loopsIn(kit.key)) {
     const paused = pausedNow();
     if (paused) held.push(`the loop is paused: ${paused.reason}`);
-    const stopped = checksStopped({ key: kit.key, checkout: kit.repo, data: kit.data });
+    const stopped = loopProblem({ key: kit.key, checkout: kit.repo, data: kit.data });
     if (stopped) held.push(`the loop is on, but ${stopped}`);
     const state = lastCheck()?.repos.find((r) => r.key === kit.key)?.state ?? '';
     if (/^(cannot read|could not start|error)/.test(state)) held.push(`the last check of the loop: ${state}`);

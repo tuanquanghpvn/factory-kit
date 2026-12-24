@@ -9,6 +9,7 @@ export interface Decision {
   blocks: number[];          // the issues that wait for it
   holds: number;             // how much work waits: those, and the ready issues of a repository that is full
   since: string;
+  labeled: string;           // when the label that says it waits came on: the same issue that comes back is a new decision
   question: string;          // what it asks; '' when only the issue says it
   run_id: string;            // the run that asked, else ''
   work: 'here' | 'elsewhere' | 'none' | null;   // where the saved work of a question is; null for the other kinds

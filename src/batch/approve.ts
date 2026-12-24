@@ -1,12 +1,12 @@
 // factory-batch approve: shows what waits for a person's approval, a root cause or an issue, and approves
 // exactly that with the ready label. It never approves a pull request.
-import { waitsForApproval } from '../lib/approval.ts';
+import { distrusted } from '../lib/approval.ts';
 import { commentOn, hasLabel, setLabel, viewIssue, type Issue } from '../lib/github.ts';
 import { die, out, say } from '../lib/io.ts';
 import { block, contentHash, handoffField, hasBlock } from '../lib/issues.ts';
-import { fcmd, kit, LABEL, repoOfKey } from '../lib/kit.ts';
+import { BLOCK, fcmd, kit, LABEL, repoOfKey, ROOTCAUSE_MARK } from '../lib/kit.ts';
 import { dropEditedComments, lastRootcause } from '../lib/parked.ts';
-import { cleanControls, sha256 } from '../lib/text.ts';
+import { cleanControls, quote, sha256 } from '../lib/text.ts';
 import { proposalOf } from '../routines/marker.ts';
 import { bodyFile, refuseCredentials, requireCounted, requireCountedAuthor, textOption, unknownOption } from './words.ts';
 
@@ -58,6 +58,10 @@ export function approve(n: number, { seen, text }: Approval): void {
 function view(n: number): Shown {
   const issue = viewIssue(n, ['state', 'labels', 'comments', 'title', 'body', 'author', 'url'], { stderr: 'show' }) ?? die(`could not read #${n} on GitHub`);
   if (issue.state !== 'OPEN') die(`#${n} is not open on GitHub: nothing was changed`);
+  // Looked at before the edited comments are left out: an older root cause must not stand in for this one.
+  if (hasLabel(issue, LABEL.fixReview) && lastRootcause(issue)?.includesCreatedEdit !== false) {
+    die(`the root cause on #${n} was edited, or is not there, and the fix works from the one that the investigation wrote. Nothing was changed. To approve that one, write what should be different in a comment and put ${LABEL.ready} on the issue on GitHub`);
+  }
   if (dropEditedComments(issue) === null) die(`could not read who edited a comment on #${n}: nothing was changed. Try again`);
   return issue;
 }
@@ -67,12 +71,17 @@ const kindLabel = (issue: Shown): string => (hasLabel(issue, LABEL.bug) ? LABEL.
 function whatWaits(n: number, issue: Shown): Waits {
   const refuse = (why: string): never => die(`#${n} ${why}. Nothing was changed`);
   if (hasLabel(issue, LABEL.progress)) refuse('is being worked on');
+  // The run would refuse it whatever the label says.
+  const found = distrusted(n, issue);
+  if (found && found.category !== 'not_approved') die(`${found.why}: the factory would not act on it. Nothing was changed`);
+  const unseen = found !== null;
   if (hasLabel(issue, LABEL.fixReview)) {
     const report = lastRootcause(issue)?.body ?? refuse('has no root cause of the factory on it that counts: read the issue on GitHub');
-    return { kind: 'root cause', text: report, print: printOf('root cause', issue) };
+    // The label would approve what the issue says now as well.
+    const text = unseen ? `${report}\n\n---\nThe issue itself, which nobody has approved as it is now:\n\n${issue.body ?? ''}` : report;
+    return { kind: 'root cause', text, print: printOf('root cause', issue) };
   }
   if (hasLabel(issue, LABEL.review)) refuse(`has a draft pull request: review and merge it on GitHub, or ask for changes with ${fcmd('batch')} review ${n}`);
-  const unseen = waitsForApproval(n, issue);
   if (hasLabel(issue, LABEL.needsInfo) && !unseen) refuse(`waits for an answer: ${fcmd('batch')} answer ${n}`);
   if (hasLabel(issue, LABEL.changes) && !unseen) refuse('has review changes that run without another approval');
   if (hasLabel(issue, LABEL.ready) && !unseen) refuse('is approved already');
@@ -89,9 +98,17 @@ const printOf = (kind: Waits['kind'], issue: Shown): string => {
   return sha256(JSON.stringify([kind, issue.title, issue.body, cause?.id, cause?.body])).slice(0, 12);
 };
 
+const MARKERS: ReadonlySet<string> = new Set([...Object.values(BLOCK).flat(), ROOTCAUSE_MARK]);
+/** Every line of TEXT but the exact markers of its blocks, quoted, so that none can pass for a line of this
+ *  command. Characters that cannot be seen are written out. */
+export const shownText = (text: string): string => quote(cleanControls(text).split('\n').filter((l) => !MARKERS.has(l)).join('\n')
+  .replace(/\p{Cf}/gu, (c) => `\\u{${c.codePointAt(0)!.toString(16)}}`));
+
 /** Without --seen nothing changes. */
 function show(n: number, issue: Shown, { kind, text, print }: Waits): void {
   const at = process.env['FACTORY_REPO'] || kit.remote ? ` --repo ${repoOfKey(kit.key)}` : '';
-  out(cleanControls(`#${n}  ${issue.title}\n${issue.url}\nWritten by ${issue.author?.login ?? '?'}. What waits for approval, its ${kind}:\n\n${text.replace(/^<!-- factory-[^\n]*-->\n/gm, '')}\n\n`));
+  const shown = shownText(text);
+  out(cleanControls(`#${n}  ${issue.title}\n${issue.url}\nWritten by ${issue.author?.login ?? '?'}. What waits for approval, its ${kind}:\n\n`) + `${shown}\n\n`);
+  if (shown.includes('<!--')) say('It has HTML comments (<!-- ... -->), which GitHub does not show, and the agents read them.');
   say(`Nothing is approved yet. To approve exactly this: ${fcmd('batch')} approve ${n}${at} --seen ${print}${kind === 'root cause' ? ' ["guidance for the fix"]' : ''}`);
 }

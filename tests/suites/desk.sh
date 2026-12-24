@@ -5,19 +5,9 @@
 . "$(dirname "$0")/../lib.sh"
 
 # me/alpha and me/beta are set up in one hub. me/gamma is on another machine: a hub of its own, and here
-# only gh reaches it. at NAME : go on in the world of that repository.
+# only gh reaches it (world, at: tests/lib.sh).
 export FACTORY_BATCH_POLL=0.3
 FAKE_GH_ROOT="$(mktemp -d)"
-at() { local v="WORLD_$1"; W="${!v}"; ST="$FACTORY_HUB_DIR/repos/me__$1"; export FAKE_GH_DIR="$W/gh" FAKE_CLAUDE_DIR="$W/claude" FACTORY_WORKTREE_ROOT="$W/wt"; cd "$W/repo" || exit 1; }
-world() { FAKE_GH_REPO="me/$1"; export FAKE_GH_REPO; setup; ln -s "$W/gh" "$FAKE_GH_ROOT/me__$1"; printf -v "WORLD_$1" '%s' "$W"; }
-b() { OUT="$("${B}factory-batch" "$@" 2>&1)"; RC=$?; }                 # ARGS -> RC, OUT
-said() { [ "$RC" -eq 0 ] && grep -q -- "$1" <<<"$OUT"; }
-no() { [ "$RC" -ne 0 ] && grep -q -- "$1" <<<"$OUT"; }
-desk() { "${B}factory-status" --all --json 2>/dev/null; }
-wait_all() { "${B}factory-loop" wait --news --all "$@" 2>"$W/wait.err"; }
-comments_of() { jq --argjson n "$1" 'map(select(.number == $n))[0].comments | length' "$FAKE_GH_DIR/issues.json"; }
-last_of() { jq -r --argjson n "$1" 'map(select(.number == $n))[0].comments[-1].body' "$FAKE_GH_DIR/issues.json"; }
-
 HERE_HUB="$(mktemp -d)"; THERE_HUB="$(mktemp -d)"; export HUB_OVERRIDE
 HUB_OVERRIDE="$THERE_HUB"; world gamma; run ask 1; THERE_RUN="$(basename "$(last_run_dir)")"; make_bug
 HUB_OVERRIDE="$HERE_HUB"; world alpha; world beta

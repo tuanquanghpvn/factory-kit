@@ -10,7 +10,7 @@ import { takeRepo } from '../../src/lib/at-repo.ts';
 import { newDecisions, toldAfter } from '../../src/loop/wait-all.ts';
 
 const decision = (issue: number, more: Partial<Decision> = {}): Decision => ({
-  repo: 'me/a', kind: 'review', issue, pr: null, title: '', url: '', risk: '', blocks: [], holds: 0, since: '2026-01-02', question: '', run_id: '',
+  repo: 'me/a', kind: 'review', issue, pr: null, title: '', url: '', risk: '', blocks: [], holds: 0, since: '2026-01-02', labeled: 'T1', question: '', run_id: '',
   work: null, missing: [], next: '', ...more,
 });
 const order = (...all: Decision[]): number[] => inOrder(all).map((d) => d.issue);
@@ -42,6 +42,7 @@ test('a decision is told once, and again when it came back', () => {
   const told = toldAfter([], { decisions: [a, b], ...none });
   assert.deepEqual(newDecisions(told, [a, b]), []);
   assert.deepEqual(newDecisions(told, [{ ...b, run_id: 'R2' }]).length, 1, 'another run asks');
+  assert.deepEqual(newDecisions(told, [{ ...a, labeled: 'T2' }]).length, 1, 'it went on and came back, and nobody looked in between');
   assert.deepEqual(newDecisions(toldAfter(told, { decisions: [b], ...none }), [a, b]), [a], 'gone in between');
   assert.deepEqual(newDecisions(toldAfter(told, { decisions: [b], errors: [{ repo: 'me/a', why: '' }] }), [a, b]), [], 'not read in between');
 });

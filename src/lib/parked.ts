@@ -14,7 +14,7 @@ import { isDir, isFile, names, now, readJson, readText, remove, writeAtomic } fr
 import { commentEditor, issueNumbers, issuesWithLabel, type Comment, type Issue } from './github.ts';
 import { parseTestChanges, validTestChangePath, type TestChange } from './issues.ts';
 import { log } from './io.ts';
-import { fcmd, inData, kit, LABEL, PARK_MARK, ROOTCAUSE_MARK, worktreeFor } from './kit.ts';
+import { fcmd, inData, kit, LABEL, PARK_MARK, REFUSED_MARK, ROOTCAUSE_MARK, worktreeFor } from './kit.ts';
 import { git, run } from './proc.ts';
 import { chomp, cleanControls, linesOf, sha256 } from './text.ts';
 
@@ -245,6 +245,10 @@ export function questionOn(issue: Commented): { run: string; question: string; a
   const run = [...(c?.body ?? '').matchAll(/^- Logs: `[^`\n]*\/runs\/([0-9]{8}T[0-9]{6}Z-[0-9]+)`/gm)].at(-1)?.[1];
   return c && question !== null && run ? { run, question, at: c.createdAt } : null;
 }
+/** A run puts the label factory:needs-info on before it writes its hand-back: until that is there, the last
+ *  one on the issue is an earlier one. LABELED: when the label came on. */
+export const saidSince = (issue: Commented, labeled: string): boolean =>
+  (issue.comments ?? []).some((c) => fromOurs(c) && (isHandback(c) || (c.body ?? '').includes(REFUSED_MARK)) && c.createdAt >= labeled);
 /** Whether this machine made that run. */
 export const ranHere = (run: string): boolean =>
   isDir(inData('runs', run)) || (readText(inData('history', 'runs.jsonl')) ?? '').includes(`"run_id":"${run}"`);

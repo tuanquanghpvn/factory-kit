@@ -25,9 +25,10 @@
 //                                       you told the news up to that .cursor. --now: do not
 //                                       wait, print how things are
 //   factory loop wait --news --all [--after CURSOR] [--now] [--timeout S]
-//                                       the same for every repository of the hub, and for each
-//                                       decision that waits for you on GitHub, wherever its loop
-//                                       runs (/factory:desk listens with it)
+//                                       the same for every repository of the hub, for a loop
+//                                       whose checks stopped, and for each decision that waits
+//                                       for you on GitHub, wherever its loop runs
+//                                       (/factory:desk listens with it)
 //   factory loop pause [MINUTES]        start nothing new for a while (every repository)
 //   factory loop resume
 //
@@ -68,7 +69,10 @@ import { tick } from '../watch/tick.ts';
 
 export default function loop(all: string[]): number | void | Promise<void> {
   if (['-h', '--help', 'help'].includes(all[0] ?? '')) return out(usage(import.meta.filename));
-  if (all.includes('--all') && all.includes('--repo')) die('--all is every repository, --repo is one');
+  if (all.includes('--repo')) {
+    if (all.includes('--all')) die('--all is every repository, --repo is one');
+    if (['pause', 'resume', 'tick', 'health'].includes(all[0] ?? '')) die(`${all[0]} is for every repository of this machine: it takes no --repo. One alone: ${fcmd('loop')} stop --repo OWNER/NAME`);
+  }
   takeRepo(all);
   const [command = 'status', ...args] = all;
   loadConfig();

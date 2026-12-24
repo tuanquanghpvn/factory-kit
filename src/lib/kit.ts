@@ -41,6 +41,7 @@ export const BLOCK = {
 export type Block = readonly [begin: string, end: string];
 export const ROOTCAUSE_MARK = '<!-- factory-rootcause:v1 -->';
 export const PARK_MARK = '<!-- factory-park:v1 -->';   // the runner handed the issue back
+export const REFUSED_MARK = '<!-- factory-resume-refused:v1 -->';   // the saved work could not continue; the question before still holds
 
 export interface Kit {
   readonly dir: string;    // the kit

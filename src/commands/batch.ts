@@ -15,7 +15,8 @@
 //                                     factory:changes-requested and run them (in the
 //                                     running batch, or a new one)
 //   factory-batch review N TEXT | --file PATH | --file -
-//                                     the same for one PR, with your words on it first
+//                                     the same for one PR that awaits your review, with your
+//                                     words on it first
 //   factory-batch answer N [TEXT | --file PATH | --file -] [--test-change "PATH: REASON"]...
 //                                     issue N was handed back to you: posts your words on it
 //                                     as they are, puts its label back and runs it next (in
@@ -74,7 +75,7 @@ import { isFactoryAccount } from '../lib/accounts.ts';
 import { takeRepo } from '../lib/at-repo.ts';
 import { config, loadConfig } from '../lib/config.ts';
 import { isFile, names, readJson, readText } from '../lib/files.ts';
-import { gh, me, prOfBranch, resolveIssueNumber, setLabel } from '../lib/github.ts';
+import { gh, hasLabel, me, prOfBranch, resolveIssueNumber, setLabel, viewIssue } from '../lib/github.ts';
 import { die, numberOf, out, say, usage } from '../lib/io.ts';
 import { ensureDataDirs, enterRepo, fcmd, inData, kit, LABEL, requireSetup } from '../lib/kit.ts';
 import { questions, questionsText, questionWatch, type Question } from '../lib/parked.ts';
@@ -171,7 +172,12 @@ async function review(args: string[], folder: string): Promise<void> {
   }
   const issues = args.map((n) => {
     const issue = issueOf(n);
-    if (words) commentOnPr(issue, words);
+    if (words) {
+      // Nobody reads them for a run that works already, here or on another machine.
+      const found = viewIssue(issue, ['state', 'labels']) ?? die(`could not read #${issue} on GitHub: nothing was posted`);
+      if (found.state !== 'OPEN' || !hasLabel(found, LABEL.review)) die(`#${issue} is not labeled ${LABEL.review}, so your words could get lost: nothing was posted. Wait until its run has ended, then say it again`);
+      commentOnPr(issue, words);
+    }
     // The label is the request; it counts because you (this machine's gh account) apply it.
     if (!setLabel(issue, LABEL.review, LABEL.changes)) die(`could not label #${issue} ${LABEL.changes}`);
     say(`#${issue}: ${LABEL.changes}${issue === Number(n) ? '' : ` (PR #${n})`}`);
@@ -194,6 +200,7 @@ function reviewWords(args: string[], folder: string): string {
   requireCountedAuthor(false);
   const words = read();
   if (!/\S/.test(words)) die('the text is empty: nothing was changed');
+  if (/^[\s#\d,;]+$/.test(words)) die(`'${words.trim()}' is numbers, not a review: without the # and in words of their own they are pull requests (${fcmd('batch')} review 57 58). Nothing was changed`);
   requireCounted(words);
   refuseCredentials(words);
   return words;

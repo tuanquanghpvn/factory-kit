@@ -3,9 +3,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { names, parseJson, readText, tempDir } from '../lib/files.ts';
-import { inHub, inKit, repoOfKey } from '../lib/kit.ts';
+import { otherOrigin } from '../lib/at-repo.ts';
+import { inHub, inKit, repoKeyOfUrl, repoOfKey } from '../lib/kit.ts';
 import { hubRepos, type HubRepo } from '../lib/loop.ts';
-import { limitedCommand, start } from '../lib/proc.ts';
+import { git, limitedCommand, start } from '../lib/proc.ts';
 import { linesOf } from '../lib/text.ts';
 import { inOrder, type Decision } from './order.ts';
 import type { RepoState } from './state.ts';
@@ -32,8 +33,10 @@ export async function hubState(): Promise<HubState> {
   return { decisions: inOrder(states.flatMap((s) => s.decisions)), repos: byName(states), errors: byName(errors) };
 }
 /** What it is, or why it cannot be read. */
-async function stateApart({ checkout }: HubRepo, out: string): Promise<RepoState | string> {
+async function stateApart({ key, checkout }: HubRepo, out: string): Promise<RepoState | string> {
   try { fs.readdirSync(checkout); } catch { return `cannot read ${checkout}`; }
+  const now = repoKeyOfUrl(git(['remote', 'get-url', 'origin'], checkout) ?? '') ?? '';
+  if (now !== key) return otherOrigin({ key, checkout }, now);
   const [command, args] = limitedCommand(SECONDS, `${out}.status`, [inKit('bin', 'factory-status'), '--json']);
   const code = await start(command, args, { cwd: checkout, env: { FACTORY_REPO: checkout, GH_REPO: undefined }, stdout: out, stderr: `${out}.err` }).done;
   const state = code === 0 ? parseJson<RepoState>(readText(out)) : null;

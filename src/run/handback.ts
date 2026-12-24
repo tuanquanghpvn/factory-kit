@@ -8,7 +8,7 @@ import { isFile, parseJson, readText, remove, utc, writeAtomic } from '../lib/fi
 import { commentOn, setLabel, type Comment } from '../lib/github.ts';
 import { exit, log } from '../lib/io.ts';
 import { handbackHeadline, stripMarkerLines } from '../lib/issues.ts';
-import { fcmd, LABEL, PARK_MARK } from '../lib/kit.ts';
+import { fcmd, LABEL, PARK_MARK, REFUSED_MARK } from '../lib/kit.ts';
 import { notify } from '../lib/news.ts';
 import { dropParked, questionRegion, saveEnv, savedStateOf, worktreePrint } from '../lib/parked.ts';
 import { git } from '../lib/proc.ts';
@@ -82,7 +82,7 @@ export function refuseResume(r: Run, why: string, category: string): never {
   if (r.dry) exit(6);
   writeRefused(r, reason);
   backToHuman(r, LABEL.ready);
-  comment(r, 'refused.md', `<!-- factory-resume-refused:v1 -->\n**Factory could not continue this issue.**\n\n${reason}\n\n${signature(r)}`);
+  comment(r, 'refused.md', `${REFUSED_MARK}\n**Factory could not continue this issue.**\n\n${reason}\n\n${signature(r)}`);
   notify(`Factory: #${r.issue} could not continue`, r.title, { link: r.url });
   return exit(6);
 }

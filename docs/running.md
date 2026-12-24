@@ -220,7 +220,8 @@ a key or token, or your `gh` account is not in `ALLOWED_AUTHORS`.
 **When another machine has the work,** the command posts the answer and the label and starts nothing: that
 machine continues, with its loop or with `factory batch start N` there. `--by-agent` and `--test-change` are
 refused then, since what they check is on that machine. To allow a test to change, write
-[its line](#what-else-to-know) in the text.
+[its line](#what-else-to-know) in the text. When that machine is still writing what it asks, the command
+refuses: an answer to the question before would not count.
 
 **What counts as an answer:** comments by people in `ALLOWED_AUTHORS`, from the first
 hand-back on. For a bug's fix that is the first hand-back of its investigation, if there was
@@ -295,7 +296,9 @@ changes no product code in this phase. Then it waits for you:
 
 - **Approve:** put `factory:ready-to-implement` back. Someone in `ALLOWED_AUTHORS` must do it,
   after the cause was posted. Or `factory batch approve N`: it shows the cause and a code, and with
-  `--seen CODE` approves exactly that text. It refuses when the text changed since.
+  `--seen CODE` approves exactly that text. It shows hidden HTML comments too. It refuses when the text changed since, when
+  the root cause was edited (the fix gets the original), and when the issue was written or last edited by
+  someone who is not in `ALLOWED_AUTHORS`.
 - **Steer the fix:** comment on the issue first. Comments by `ALLOWED_AUTHORS` reach the fixer and
   rank above the report.
 - **Reject:** close the issue, or `factory release N --to info`.
@@ -308,7 +311,7 @@ to you with what was tried and what is missing.
 
 1. **Review on GitHub:** a review, inline comments or plain comments on the PR.
 2. **Start it:** "address the comments on 57" to `/factory:run`, `factory batch review 57` (with a text it
-   posts that on the PR first), or the
+   posts that on the PR first, unless a run works on it now), or the
    label `factory:changes-requested` on the issue. Only someone in `ALLOWED_AUTHORS` can.
 3. **The factory works on every comment** written since it last handed the PR over: it fixes it, or
    declines it with a reason. The checks, your [reviewers](configuration.md#independent-reviewers)
@@ -400,7 +403,7 @@ builds and makes no checks: each loop still has its own session, terminal or mac
   factory](#a-github-account-for-the-factory), name it there too, or its comments are not recognized.
 
 The same without Claude: `factory status --all` (`--json`), and `factory loop wait --news --all`, which returns
-when there is news on this machine or a new decision on GitHub. A repository that cannot be read is listed
+when there is news on this machine, a loop here stopped, or there is a new decision on GitHub. A repository that cannot be read is listed
 with the reason; the others still show.
 
 ## Routines: looking for work

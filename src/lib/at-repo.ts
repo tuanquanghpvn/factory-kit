@@ -4,8 +4,12 @@
 import os from 'node:os';
 import { ghJson } from './github.ts';
 import { die } from './io.ts';
-import { inHub, kit, repoKeyOfUrl, useRepo } from './kit.ts';
-import { hubRepos } from './loop.ts';
+import { inHub, kit, repoKeyOfUrl, repoOfKey, useRepo } from './kit.ts';
+import { hubRepos, type HubRepo } from './loop.ts';
+
+/** The checkout that is registered for a repository is one of KEY now ('' for none): nothing may act on that. */
+export const otherOrigin = ({ key, checkout }: Pick<HubRepo, 'key' | 'checkout'>, now: string): string =>
+  `${repoOfKey(key)} is registered at ${checkout}, whose origin is ${now ? repoOfKey(now) : 'no repository'} now: set its origin right, or run factory init in a checkout of ${repoOfKey(key)}`;
 
 /** Takes --repo out of ARGS and points the kit there. Before loadConfig, which reads that repository's
  *  settings. */
@@ -22,6 +26,7 @@ export function takeRepo(args: string[]): void {
     delete process.env['GH_REPO'];   // gh, too, goes by the checkout
     process.env['FACTORY_REPO'] = here.checkout;
     useRepo(here.checkout);
+    if (kit.key !== here.key) die(otherOrigin(here, kit.key));
     return;
   }
   const found = ghJson<{ nameWithOwner: string }>(['repo', 'view', name, '--json', 'nameWithOwner'])?.nameWithOwner

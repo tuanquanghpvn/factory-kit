@@ -6,11 +6,11 @@ import path from 'node:path';
 import { agentAnswerComment, type Source } from '../lib/agent-answers.ts';
 import { distrusted, notApproved, rootCauseApproved } from '../lib/approval.ts';
 import { config, readEnv } from '../lib/config.ts';
-import { commentOn, hasLabel, setLabel, viewIssue, type Issue } from '../lib/github.ts';
+import { commentOn, hasLabel, lastLabeled, setLabel, viewIssue, type Issue } from '../lib/github.ts';
 import { checkTestChange } from '../lib/issues.ts';
 import { die, err, say } from '../lib/io.ts';
 import { fcmd, inData, kit, LABEL } from '../lib/kit.ts';
-import { answersTestChanges, dropEditedComments, handbackAt, issueAnswers, questionOn, ranHere, savedStateOf } from '../lib/parked.ts';
+import { answersTestChanges, dropEditedComments, handbackAt, issueAnswers, questionOn, ranHere, saidSince, savedStateOf } from '../lib/parked.ts';
 import { sleep } from '../lib/proc.ts';
 import { linesOf, oneLine, scrubSecrets } from '../lib/text.ts';
 import { startBatch } from './control.ts';
@@ -113,6 +113,11 @@ function answerElsewhere(n: number, issue: Waiting, { text, testChanges, agent }
   const asked = questionOn(issue);
   if (!asked || ranHere(asked.run)) {
     die(`no saved work of #${n}${kit.remote ? '' : ' on this machine'}${asked ? '' : ', and no question of another machine on it'}, so an answer would not continue it: nothing was posted. To start over: ${fcmd('release')} ${n} --to ready`);
+  }
+  // Its run may still be writing: an answer under the question before would not count for the new one.
+  const labeled = lastLabeled(n, LABEL.needsInfo)?.at ?? '';
+  if (!saidSince(issue, labeled)) {
+    die(`#${n} was handed back at ${labeled}, and what it asks now is not on the issue yet: nothing was posted. Try again in a minute. Still the same: read the issue, and continue on the machine that has its work`);
   }
   // What the question was asked for, and the texts an agent may quote, are known only where the work is.
   if (agent) die(`--by-agent: the work of #${n} is on another machine, so what its question is about cannot be checked here: a person has to answer. Nothing was posted`);

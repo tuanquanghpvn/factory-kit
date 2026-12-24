@@ -102,6 +102,11 @@ export function pages<T>(args: readonly string[], options: RunOptions = {}): T[]
 }
 /** What happened to an issue or pull request, the first one first; null when GitHub cannot be asked. */
 export const issueEvents = (issue: number | string): IssueEvent[] | null => pages<IssueEvent>([`repos/${repoName()}/issues/${issue}/events`]);
+/** When a label that WHICH accepts last came on, '' when none did; null when GitHub cannot be asked. REPO: owner/name. */
+export function labeledAt(repo: string, issue: number, which: (label: string) => boolean): string | null {
+  const events = pages<IssueEvent>([`repos/${repo}/issues/${issue}/events`]);
+  return events && (events.findLast((e) => e.event === 'labeled' && which(e.label?.name ?? ''))?.created_at ?? '');
+}
 export const isLabeled = (e: IssueEvent, label: string): boolean => e.event === 'labeled' && e.label?.name === label;
 /** The latest time a label was added, and by whom; null when it never was. The command ends when GitHub
  *  cannot be asked: that is not the same as nobody. */

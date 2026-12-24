@@ -253,3 +253,15 @@ exec "$HERE/fake/gh" "\$@"
 SH
   chmod +x "$W/bin/gh"; PATH="$W/bin:$PATH"; run good; PATH="$P"
 }
+
+# ---- several repositories in one hub (FAKE_GH_ROOT, HUB_OVERRIDE) ------------------------------
+# world NAME : sets up me/NAME. at NAME : go on in the world of that repository.
+at() { local v="WORLD_$1"; W="${!v}"; ST="$FACTORY_HUB_DIR/repos/me__$1"; export FAKE_GH_DIR="$W/gh" FAKE_CLAUDE_DIR="$W/claude" FACTORY_WORKTREE_ROOT="$W/wt"; cd "$W/repo" || exit 1; }
+world() { FAKE_GH_REPO="me/$1"; export FAKE_GH_REPO; setup; ln -s "$W/gh" "$FAKE_GH_ROOT/me__$1"; printf -v "WORLD_$1" '%s' "$W"; }
+b() { OUT="$("${B}factory-batch" "$@" 2>&1)"; RC=$?; }                 # ARGS -> RC, OUT
+said() { [ "$RC" -eq 0 ] && grep -q -- "$1" <<<"$OUT"; }
+no() { [ "$RC" -ne 0 ] && grep -q -- "$1" <<<"$OUT"; }
+desk() { "${B}factory-status" --all --json 2>/dev/null; }
+wait_all() { "${B}factory-loop" wait --news --all "$@" 2>"$W/wait.err"; }
+comments_of() { jq --argjson n "$1" 'map(select(.number == $n))[0].comments | length' "$FAKE_GH_DIR/issues.json"; }
+last_of() { jq -r --argjson n "$1" 'map(select(.number == $n))[0].comments[-1].body' "$FAKE_GH_DIR/issues.json"; }
