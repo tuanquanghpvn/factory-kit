@@ -4,6 +4,27 @@ All notable changes, newest first. Versions follow [semver](https://semver.org/)
 version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 `factory--v<version>`.
 
+## Unreleased
+
+### Added
+
+- **Principles documents.** Write down in about a page each what the product is
+  (`docs/PRODUCT.md`), how it is built (`docs/DESIGN.md`) and what it defends against
+  (`docs/THREAT_MODEL.md`), and the agents, the independent reviewers and the verifier are pointed to the
+  ones they need, as they are on the base commit. The approved spec wins over them, the verifier
+  rejects only with the sentence that is broken, and a risk you accepted is no finding.
+  `/factory:init principles` drafts the missing ones with you, `/factory:new` points out a conflict
+  while planning, and `/factory:improve` proposes a sentence when you keep giving the same review
+  remark. `PRINCIPLES` names other files; the repository's shared config may set it.
+- `factory status --paths` lists them under `principles`.
+- Six more cases for the evals of the verifier, four of them right but easy to reject wrongly.
+
+### Changed
+
+- **`docs/PRODUCT.md`, `docs/DESIGN.md` and `docs/THREAT_MODEL.md` are now protected files:** work that
+  changes or adds one is handed back. If agents should keep changing them, set `PRINCIPLES=""` or
+  name other files. An override of a prompt needs the line `{{PRINCIPLES_NOTE}}` to point to them.
+
 ## 8.0.0 - 2026-12-24
 
 ### Breaking
