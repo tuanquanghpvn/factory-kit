@@ -29,7 +29,7 @@ prev=""; for a in "$@"; do
   if [ "$prev" = --mcp-config ]; then cp "$a" "$D/$role-$n.mcp"; ls -l "$a" | cut -c1-10 > "$D/$role-$n.mcp-mode"; fi
   prev="$a"
 done
-env | grep -E '^(AWS_PROFILE|FACTORY_ROLE|FACTORY_LOCKED_FILES|FACTORY_DENIED_COMMANDS|FACTORY_GRANTED_MCP|CLAUDE_CODE_DISABLE_UNCHECKED_ACTIONS_ERROR|CLAUDECODE|CLAUDE_CODE_ENTRYPOINT)=' > "$D/$role-$n.env" || true
+env | grep -E '^(AWS_PROFILE|FACTORY_ROLE|FACTORY_LOCKED_FILES|FACTORY_DENIED_COMMANDS|FACTORY_GRANTED_MCP|FACTORY_APP_PORT|FACTORY_SCREENSHOTS|PORT|GH_TOKEN|GITHUB_TOKEN|CLAUDE_CODE_DISABLE_UNCHECKED_ACTIONS_ERROR|CLAUDECODE|CLAUDE_CODE_ENTRYPOINT)=' > "$D/$role-$n.env" || true
 # guard-calls: tool calls, one JSON a line. Each goes through the hooks of the session's settings whose
 # matcher fits, with its environment, as the real CLI does it: "TOOL CODE" for each, 0 without a hook.
 MODE=default; SETTINGS=""; prev=""
@@ -78,7 +78,7 @@ fi
 DENIED='[]'; [ -n "${FAKE_DENY:-}" ] && DENIED="$(jq -n -c --arg t "$FAKE_DENY" '[{tool_name: $t, tool_use_id: "t9", tool_input: {}}]')"
 # Like the real CLI: the cost of a resumed session is all it has cost so far, not this call's.
 CALLS=1
-case "$role" in verifier|reviewer|reader) ;; *)
+case "$role" in verifier|reviewer|reader|tester) ;; *)
   case " $* " in *" --resume "*) CALLS=$(( $(cat "$D/session.calls" 2>/dev/null || echo 0) + 1 )) ;; esac
   echo "$CALLS" > "$D/session.calls" ;;
 esac
@@ -107,6 +107,23 @@ if [ "$role" = reviewer ] && head -n 1 "$D/$role-$n.prompt" | grep -q '^You are 
   [ "$SC" != review-limit ] || usage_limit sess-review
   if [ -e "$D/review-result-$n" ]; then result="$(cat "$D/review-result-$n")"; else result='{"findings":[]}'; fi
   reply_json "I read the change."$'\n\n```json\n'"$result"$'\n```' sess-review
+  exit 0
+fi
+
+# The tester (prompts/try-app.md): tester-N.app gets what the running app answers. With tester-do it runs
+# that first. The result is tester-result-N, else a pass for every criterion; tester-raw-N is the whole
+# reply. tester-limit: it reaches the usage limit; tester-error: its call fails.
+if [ "$role" = tester ]; then
+  [ -z "${PORT:-}" ] || curl -s "http://localhost:$PORT/" > "$D/tester-$n.app" || true
+  # shellcheck source=/dev/null
+  [ ! -e "$D/tester-do" ] || . "$D/tester-do"
+  [ "$SC" != tester-limit ] || usage_limit sess-tester
+  if [ "$SC" = tester-error ]; then emit '{"type":"result","subtype":"success","is_error":true,"result":"Overloaded","session_id":"s","num_turns":1}'; exit 1; fi
+  if [ -e "$D/tester-raw-$n" ]; then reply_json "$(cat "$D/tester-raw-$n")" sess-tester; exit 0; fi
+  if [ -e "$D/tester-result-$n" ]; then result="$(cat "$D/tester-result-$n")"
+  else result="$(sed -n '/^## The criteria$/,/^## How to test$/p' "$D/tester-$n.prompt" | grep -oE '^[0-9]+\. ' | tr -d '. ' \
+    | jq -s -c '{criteria: map({number: ., result: "pass", saw: "I did it and saw it."})}')"; fi
+  reply_json "I tried it."$'\n\n```json\n'"$result"$'\n```' sess-tester
   exit 0
 fi
 
@@ -381,6 +398,9 @@ FACTORY_IMPLEMENT: status=blocked reason=empty strings undecided" ;;
     esac ;;
   verifier)
     [ ! -f "$CTX/findings.md" ] || cp "$CTX/findings.md" "$D/verifier-$n.findings"
+    # The app of the tester (its processes are in APP_PIDS) must be gone by now.
+    [ ! -s "${APP_PIDS:-/dev/null}" ] || ! kill -0 "$(tail -n 1 "$APP_PIDS" | cut -d' ' -f1)" 2>/dev/null || : > "$D/app-still-runs"
+    [ ! -f "$CTX/tester.md" ] || cp "$CTX/tester.md" "$D/verifier-$n.tester"
     [ ! -f "$CTX/code-reviewer.md" ] || cp "$CTX/code-reviewer.md" "$D/verifier-$n.checklist"
     # An accepting verifier writes the PR summary (a draft first, then the final one),
     # except in the no-summary scenario.

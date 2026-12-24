@@ -124,7 +124,8 @@ for each issue, 3 worktree, 4 claim, 5 and 6 bug investigation and its checks, 7
 implementer or fixer, 8 deterministic checks, 9 fresh verifier, 10 draft PR. The number
 after the dot is the round (`8.2` = checks, round 2). With
 [independent reviewers](configuration.md#independent-reviewers), `8b.2 reviewers (pass 1/3)`
-comes between checks and verifier; `(the last fixes)` is the one more pass after those.
+comes between checks and verifier; `(the last fixes)` is the one more pass after those. With
+[the tester](configuration.md#the-tester), `8c.1 tester` is the last step before the verifier.
 
 ## From a terminal: `factory loop`, `factory batch` and `factory run`
 
@@ -511,6 +512,8 @@ toward the daily budget; one in your session is part of that session's usage.
 - **[Independent reviewers](configuration.md#independent-reviewers) make a run cost more**:
   each pass is one more call per reviewer, and answering findings one more turn of the agent.
   Claude's share counts in both budgets. What Codex uses does not: look at your OpenAI account.
+- **[The tester](configuration.md#the-tester)** is one more call each time it tries the app, and
+  counts in both budgets.
 
 **A Claude usage limit** is not a problem with the issue, and nothing is asked. When Claude
 Code reports one:

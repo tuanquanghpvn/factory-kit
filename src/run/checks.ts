@@ -6,8 +6,9 @@ import { config, globOf, isTestFile, protectedMatch } from '../lib/config.ts';
 import { log } from '../lib/io.ts';
 import { inKit } from '../lib/kit.ts';
 import { git, gitMust, gitOk } from '../lib/proc.ts';
+import { fence } from '../lib/text.ts';
 import { handBack } from './handback.ts';
-import { checkCommand, fence, head, headOf, inRun, lastLine, program, record, runGates, tail, textOf, uncommitted, type Checks, type Run } from './run.ts';
+import { checkCommand, head, headOf, inRun, lastLine, program, record, runGates, tail, textOf, uncommitted, type Checks, type Run } from './run.ts';
 import { testChangeOf } from './task.ts';
 
 export function fix(c: Checks, category: string, text: string): void {

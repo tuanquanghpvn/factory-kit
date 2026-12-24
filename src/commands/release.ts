@@ -24,7 +24,7 @@ import { config, loadConfig, readEnv } from '../lib/config.ts';
 import { isDir, isFile, remove } from '../lib/files.ts';
 import { gh, ghJson, ghMust } from '../lib/github.ts';
 import { die, exit, log, out, readLine, say, usage } from '../lib/io.ts';
-import { branchExists, defaultBaseBranch, enterRepo, fcmd, inData, kit, LABEL, requireSetup, worktreeFor } from '../lib/kit.ts';
+import { baseWorktree, branchExists, defaultBaseBranch, dropBaseWorktree, enterRepo, fcmd, inData, kit, LABEL, requireSetup, worktreeFor } from '../lib/kit.ts';
 import { dropParked } from '../lib/parked.ts';
 import { git, gitOk, requireCommands } from '../lib/proc.ts';
 import { releaseClaim, releaseSaved, savedOnOrigin } from '../lib/saved.ts';
@@ -97,7 +97,7 @@ function keepPullRequest({ issue, to, yes }: Options, places: readonly Place[], 
   sayParked(issue, 'It also removes:');
   requireApproved(issue, label);
   if (!yes) confirm();
-  for (const { worktree } of places) git(['worktree', 'remove', '--force', worktree]);
+  for (const { worktree } of places) removeLocal(worktree);
   remove(inData('bugs', `${issue}.lock`));
   dropParked(issue);
   releaseSaved(Number(issue));
@@ -110,7 +110,7 @@ function removeAll({ issue, to, yes }: Options, places: readonly Place[]): void 
   const bug = inData('bugs', issue);
   say('This will remove, where present:');
   for (const { branch, worktree } of places) {
-    if (fs.existsSync(worktree)) say(`  worktree  ${worktree}`);
+    for (const w of [worktree, baseWorktree(worktree)]) if (fs.existsSync(w)) say(`  worktree  ${w}`);
     if (branchExists(branch)) say(`  branch    ${branch} (local)${lostCommits(branch)}`);
     if (gitOk(['ls-remote', '--exit-code', '--heads', 'origin', branch])) say(`  branch    origin/${branch}`);
   }
@@ -124,7 +124,7 @@ function removeAll({ issue, to, yes }: Options, places: readonly Place[]): void 
   say(`and set #${issue} to ${label}.`);
   if (!yes) confirm();
   for (const { branch, worktree } of places) {
-    git(['worktree', 'remove', '--force', worktree]);
+    removeLocal(worktree);
     git(['branch', '-D', branch]);
     git(['push', '-q', 'origin', '--delete', branch]);
   }
@@ -136,6 +136,11 @@ function removeAll({ issue, to, yes }: Options, places: readonly Place[]): void 
   log(`#${issue} released -> ${label}`);
 }
 
+/** The worktree, and the one of the base commit that a killed run can leave. */
+function removeLocal(worktree: string): void {
+  git(['worktree', 'remove', '--force', worktree]);
+  dropBaseWorktree(worktree);
+}
 function lostCommits(branch: string): string {
   const base = defaultBaseBranch();
   const n = git(['rev-list', '--count', `refs/heads/${branch}`, '--not', `refs/remotes/origin/${base}`]);

@@ -12,7 +12,7 @@ import { notify } from '../lib/news.ts';
 import { saveEnv } from '../lib/parked.ts';
 import { gitMust } from '../lib/proc.ts';
 import { keptHere } from '../lib/saved-ref.ts';
-import { chomp, detailsBlock, linesOf, sanitizeAgentText, scrubSecrets } from '../lib/text.ts';
+import { chomp, detailsBlock, fence, linesOf, sanitizeAgentText, scrubSecrets } from '../lib/text.ts';
 import { agentTurn, investigationStopped, prompt, recordRound, statusOf, stopInvestigation } from './agent.ts';
 import { changes, checkCommitted, checkGates, checking, fatal, fix, passes, pathsOf, protectedOnes, stopWhenFatal } from './checks.ts';
 import { handBack, removeProbes } from './handback.ts';
@@ -20,7 +20,7 @@ import { allowAnsweredTests, contextFile, giveInvestigationGuidance } from './in
 import { addInvestigationAnswers, dropInvestigation } from './plan.ts';
 import { FINAL_INVESTIGATE } from './rules.ts';
 import { sharedMark, sharedNote, shareWork } from './shared.ts';
-import { bugDir, checkCommand, endWith, fence, head, headOf, inContext, inRun, inWorktree, lastLine, noChecks, record, step, stopPoint, tail, textOf, type Checks, type INVESTIGATED_KEYS, type Run } from './run.ts';
+import { bugDir, checkCommand, endWith, head, headOf, inContext, inRun, inWorktree, lastLine, noChecks, record, step, stopPoint, tail, textOf, type Checks, type INVESTIGATED_KEYS, type Run } from './run.ts';
 
 /** Ends the run when the human has to approve the root cause; with BUG_FIX_REVIEW=auto the fix follows in
  *  this run. */

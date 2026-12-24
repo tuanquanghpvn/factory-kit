@@ -51,7 +51,7 @@ What stays as it is:
 - **MCP tools: only the granted ones.** The guard blocks every other MCP tool. The commands you
   granted with `factory tools` are no limit here: the classifier may allow others of that program,
   so read-only credentials matter even more.
-- **The checks after every round, the verifier and the reviewers**, which keep `dontAsk`.
+- **The checks after every round, the verifier, the tester and the reviewers**, which keep `dontAsk`.
 
 Tools that run commands past the hook or act outside the worktree (`Monitor`, `PowerShell`, Code
 Mode, cloud tasks, publishing) are denied by name. Claude Code itself ignores broad allow rules in
@@ -297,6 +297,33 @@ keeps the first rule, and is weaker on the other two. Know what you take on:
   is told that it changes no rule, and the runner checks the result as strictly as ever. In the
   PR, HTML, images, links and mentions in it do not work.
 
+## The tester
+
+[The tester](configuration.md#the-tester) is off until the base branch has its skill, and:
+
+- **It may read files, and use what you grant in `TESTER_TOOLS`** in the hub: no edits, commits,
+  pushes or web search, whatever you grant. The repository's shared settings cannot give it tools, a
+  model or time. A browser tool can open any address, not only the app's: grant one that is limited to
+  `localhost` where it can be.
+- **It gets no production access:** neither the [read-only tools](configuration.md#read-only-tools)
+  nor their environment. The app is started by the runner, with your rights and your environment, like
+  a gate command: `APP_START_CMD` must never deploy or point to production.
+- **Neither it nor the app gets the runner's GitHub credentials** from the environment: `GH_TOKEN`,
+  `GITHUB_TOKEN`, `GH_ENTERPRISE_TOKEN` and `GITHUB_ENTERPRISE_TOKEN` are taken out. They inherit
+  everything else: your other variables, cloud credentials among them, and your home folder, with the
+  sign-in that `gh auth login` stored (also the one that `GH_CONFIG_DIR` names) and your SSH keys. The app runs code that an agent wrote, as your
+  gates do: keep out of the environment of the factory what that code must not have.
+- **`APP_START_CMD` and the skill are the humans' text.** The runner reads the settings from your
+  checkout and the skill from the base commit, and `.factory/**` and `.claude/**` are protected paths,
+  so a change cannot rewrite how it is tried.
+- **What a try leaves in the worktree is thrown away**, and when it moved the branch its result does not
+  count. Files that git ignores, such as a local database, are put back as they were too: what the app or
+  the tester created goes, what they changed or deleted comes back from a copy. Left alone are
+  dependencies that were installed before (`node_modules`, `.venv`, `venv`), an ignored folder with more
+  than 20,000 files, and what changed past 500 MB of copies, which the run's log names. After a run that
+  was killed (`SIGKILL`, a crash) they stay as the try left them. Data outside the worktree, such as a
+  database server, is not put back: let the start command or the skill reset it. In the PR, HTML, images, links and mentions in its report do not work.
+
 ## The loop
 
 The loop runs work without anyone at the machine, so it adds nothing that a run does not
@@ -341,6 +368,6 @@ user; `factory loop stop` stops it, `factory loop stop --all` (or
 - Text in issues, comments and logs is treated as data, and the prompts say so, but prompt
   instructions are not a security boundary. The author checks are.
 - Each bug takes at least three Claude sessions (investigate, fix, verify), all on your
-  Claude plan's usage. Reviewers add to that, and `MAX_COST_PER_RUN` does not see what Codex
+  Claude plan's usage. The tester and reviewers add to that, and `MAX_COST_PER_RUN` does not see what Codex
   uses, nor a Claude reviewer stopped at its time limit. Background sessions in parallel use
   the plan proportionally faster.

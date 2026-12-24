@@ -8,6 +8,7 @@
 //
 // Feature (created with factory-feature):
 //   implement the approved plan -> checks -> fresh verifier -> draft PR "feat: ..."
+//   (before the verifier: the reviewers and the tester, where they are on)
 //   Handed back to you, it keeps its worktree: answer on the issue, put
 //   factory:ready-to-implement back, and the next run continues where it stopped.
 // Bug (created with factory-bug), two phases:
@@ -47,6 +48,7 @@ import { writeNotes, writeSettings } from '../run/rules.ts';
 import { inRun, listenForStops, newRun, type Run } from '../run/run.ts';
 import { bringWork } from '../run/shared.ts';
 import { readTask } from '../run/task.ts';
+import { prepareTester } from '../run/tester.ts';
 import { claim, openWorktree } from '../run/worktree.ts';
 
 export default async function factoryRun(args: string[]): Promise<number> {
@@ -108,6 +110,7 @@ async function work(r: Run, issue: string): Promise<void> {
   writeInputs(r);
   writeSettings(r);
   writeNotes(r);
+  prepareTester(r);
   if (r.phase === 'investigate') await investigate(r);
   const built = await build(r);
   return r.phase === 'review' ? updatePr(r, built) : openPr(r, built);

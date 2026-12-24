@@ -1,6 +1,6 @@
 // guard.sh - PreToolUse guard for unattended factory runs: reads the tool call as JSON on standard
 // input. Exit 2 blocks it and shows the reason to the agent. Roles: implementer (feature),
-// investigator and fixer (bug), verifier and reviewer (read-only), reader (code review of a PR whose
+// investigator and fixer (bug), verifier, reviewer and tester (read-only), reader (code review of a PR whose
 // code must not run: reads files, runs nothing).
 //
 // This is defense in depth: the runner re-checks the finished diff deterministically, and GitHub
@@ -13,7 +13,7 @@ import { err, exit } from '../lib/io.ts';
 interface ToolCall { tool_name?: string; tool_input?: { command?: unknown; file_path?: unknown; notebook_path?: unknown } }
 
 const role = process.env['FACTORY_ROLE'] || 'implementer';
-const readOnly = role === 'verifier' || role === 'reviewer';
+const readOnly = role === 'verifier' || role === 'reviewer' || role === 'tester';
 
 function block(why: string): never {
   err(`BLOCKED by factory guard (${role}): ${why}\n`);
@@ -40,7 +40,7 @@ function checkCommand(command: string): void {
   if (denied) block(`'${denied}' is denied, also when it is run by its path, by another program or in a shell`);
   if (starts(command, 'rm\\s') && command.includes('..')) block("rm with '..' in the command");
   if (readOnly && starts(command, 'git\\s+(add|commit|reset|checkout|restore|stash|clean|rm|mv|apply|am|cherry-pick|revert|tag)')) {
-    block('the verifier reads and runs; it never changes the branch');
+    block(`the ${role === 'tester' ? 'tester' : 'verifier'} reads and runs; it never changes the branch`);
   }
 }
 
@@ -53,7 +53,7 @@ function inWorktree(file: string, worktree: string): string {
 }
 
 async function checkEdit(target: string): Promise<void> {
-  if (readOnly) block('the verifier does not edit files');
+  if (readOnly) block(`the ${role === 'tester' ? 'tester' : 'verifier'} does not edit files`);
   if (!target) return;
   const worktree = needed('FACTORY_WORKTREE');
   const base = needed('FACTORY_BASE_SHA');
