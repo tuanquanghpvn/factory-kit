@@ -122,6 +122,12 @@ export function start(command: string, args: readonly string[], options: StartOp
 export const limitedCommand = (seconds: number | string, statusFile: string, command: readonly string[]): [string, string[]] =>
   [process.execPath, [path.join(import.meta.dirname, '..', 'limited.cjs'), String(seconds), statusFile, ...command]];
 
+/** Ends what limitedCommand started, with its whole process group, and waits until it is gone. */
+export async function stopLimited(started: Started): Promise<void> {
+  if (started.child.exitCode === null && started.child.signalCode === null) started.child.kill('SIGTERM');
+  await started.done;
+}
+
 /** Alive and not a zombie (a finished child that waits to be reaped still answers a signal). */
 export function pidRunning(pid: number | string | null | undefined): boolean {
   if (!/^[1-9][0-9]*$/.test(String(pid ?? ''))) return false;

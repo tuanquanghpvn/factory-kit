@@ -6,6 +6,8 @@
 // While it runs its own pid is in STATUS_FILE.pid: TERM, INT or HUP to that pid stops the
 // command too. At the end STATUS_FILE holds "RC SECONDS_TAKEN": RC is the command's own
 // (128 + N when signal N ended it), 124 after the time limit, 143 when stopped.
+// With FACTORY_ENDS_WITH_CALLER=1 it also stops the command when the caller is gone, however that
+// ended: for what is of no use to anyone else, such as a running app.
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -13,6 +15,9 @@ const os = require('node:os');
 const [seconds, status, ...command] = process.argv.slice(2);
 if (!command.length) { process.stderr.write('usage: limited.cjs SECONDS STATUS_FILE COMMAND [ARG...]\n'); process.exit(2); }
 const writeFile = (file, text) => { fs.writeFileSync(file + '.tmp', text + '\n'); fs.renameSync(file + '.tmp', file); };
+
+const caller = process.env.FACTORY_ENDS_WITH_CALLER === '1' ? process.ppid : 0;
+delete process.env.FACTORY_ENDS_WITH_CALLER;   // for this process only
 
 // The first end counts.
 let rc = null;
@@ -26,6 +31,7 @@ const child = spawn(command[0], command.slice(1), { stdio: 'inherit', detached: 
 child.on('error', () => { rc ??= 127; finish(); });
 child.on('exit', (code, signal) => end(code ?? 128 + os.constants.signals[signal]));
 const timer = setTimeout(() => end(124), Number(seconds) * 1000);
+if (caller) setInterval(() => { if (process.ppid !== caller) end(143); }, 500);
 
 const alive = () => { try { process.kill(-child.pid, 0); return true; } catch { return false; } };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
