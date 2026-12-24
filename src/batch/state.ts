@@ -8,10 +8,10 @@
 // batch/current names the last one; batch/worker.lock/pid is the worker that runs.
 import fs from 'node:fs';
 import path from 'node:path';
+import { stillRuns } from '../lib/alive.ts';
 import { readJson, readText } from '../lib/files.ts';
 import { inData, kit } from '../lib/kit.ts';
 import { runningPid } from '../lib/loop.ts';
-import { pidRunning } from '../lib/proc.ts';
 
 export interface Batch { id: string; dir: string }
 export interface Meta {
@@ -34,5 +34,15 @@ export const textOf = (b: Batch, name: string): string => readText(fileOf(b, nam
 
 export const workerFolder = (data = kit.data): string => path.join(data, 'batch', 'worker.lock');
 export const workerPid = (data = kit.data): number | null => runningPid(path.join(workerFolder(data), 'pid'));
+/** <data>/active/N.json, which a run writes once it holds the lock of issue N: its process with who it is
+ *  (alive.ts), its group, and with `claim` the event on GitHub by which it took the issue. Older versions
+ *  wrote none of those three. */
+export interface Active {
+  issue: number; pid: number; who?: string; group?: number | null; run_id: string; run_dir: string; started_at: string; dry_run?: boolean;
+  claim?: number;
+}
 /** A run works on issue N, from a batch or started by hand. */
-export const isActive = (n: number): boolean => pidRunning(readJson<{ pid?: number }>(inData('active', `${n}.json`))?.pid);
+export function isActive(n: number): boolean {
+  const a = readJson<Partial<Active>>(inData('active', `${n}.json`));
+  return stillRuns(a?.pid, a?.who);
+}

@@ -42,7 +42,7 @@ echo "== bug: guidance written right after the report still counts"
 setup; make_bug; run bug-good 2
 printf 'Prefer parseFloat over Number.\n' > "$W/g.md"; gh issue comment 2 --body-file "$W/g.md"
 FAKE_GH_ACTOR=me gh issue edit 2 --remove-label factory:fix-review --add-label factory:ready-to-implement
-next_second; FAKE_GH_ACTOR=me gh issue edit 2 --add-label factory:ready-to-implement
+next_second; FAKE_GH_ACTOR=me gh issue edit 2 --remove-label factory:ready-to-implement --add-label factory:ready-to-implement
 run bug-good 2
 check "guidance included" '[ "$RC" -eq 0 ] && grep -q "parseFloat" "$(last_run_dir)/guidance.md"'
 

@@ -1,11 +1,14 @@
 // What the loop and batches look at: budgets, usage limits, who runs, whether Claude starts.
 import path from 'node:path';
 import fs from 'node:fs';
+import { runningPid, stillRuns, writePid } from './alive.ts';
 import { config, readEnv } from './config.ts';
 import { names, now, parseJson, readJson, readText, remove, tempDir, withLock } from './files.ts';
 import { kit } from './kit.ts';
 import { mcpManaged } from './mcp.ts';
-import { limitedCommand, pidRunning, run } from './proc.ts';
+import { limitedCommand, run } from './proc.ts';
+
+export { runningPid };
 
 /** AMOUNT (US dollars) is above LIMIT; an empty LIMIT is no limit. */
 export const overBudget = (limit: string, amount: number): boolean => limit !== '' && amount > (Number.parseFloat(limit) || 0);
@@ -26,15 +29,19 @@ export function pauseWatch(until: number, reason: string): void {
 }
 
 export interface HubRepo { key: string; checkout: string; data: string }
-/** The repositories set up on this machine. */
-export function hubRepos(): HubRepo[] {
+const registered = (): HubRepo[] => {
   const all = path.join(kit.hub, 'repos');
   return names(all).flatMap((key) => {
     const data = path.join(all, key);
     const checkout = readText(path.join(data, 'checkout'))?.trim();
-    return checkout && fs.existsSync(path.join(checkout, '.git')) ? [{ key, checkout, data }] : [];
+    return checkout ? [{ key, checkout, data }] : [];
   });
-}
+};
+const isThere = ({ checkout }: HubRepo): boolean => fs.existsSync(path.join(checkout, '.git'));
+/** The repositories set up on this machine. */
+export const hubRepos = (): HubRepo[] => registered().filter(isThere);
+/** Those whose checkout was moved or deleted, or cannot be read: nothing can work there. */
+export const goneRepos = (): HubRepo[] => registered().filter((r) => !isThere(r));
 /** Whether the loop is on in that repository, as its config says now. */
 export function loopsIn(key: string): boolean {
   const last = [path.join(kit.hub, 'repos', key, 'config.conf'), path.join(kit.hub, 'config.conf')]
@@ -42,11 +49,6 @@ export function loopsIn(key: string): boolean {
   return last === 'true';
 }
 
-/** The process id in a file, when that process runs. */
-export function runningPid(file: string): number | null {
-  const pid = readText(file)?.trim();
-  return pidRunning(pid) ? Number(pid) : null;
-}
 /** Takes the folder DIR for this process, whose id is then in DIR/pid, unless the process named there
  *  still runs. PREPARE fills it first: who finds the pid finds the rest too. */
 export function claimFolder(dir: string, prepare: () => void = () => {}): boolean {
@@ -55,19 +57,27 @@ export function claimFolder(dir: string, prepare: () => void = () => {}): boolea
     remove(dir);
     fs.mkdirSync(dir, { recursive: true });
     prepare();
-    fs.writeFileSync(path.join(dir, 'pid'), `${process.pid}\n`);
+    writePid(path.join(dir, 'pid'));
     return true;
   });
 }
 /** The session or terminal that runs the loop of a repository (factory loop run) is named in
  *  <data>/loop-runner/: pid, and info (since when, seconds between checks, its folder). */
 export const loopRunner = (data: string): number | null => runningPid(path.join(data, 'loop-runner', 'pid'));
+export interface Runner { pid: number; since: string; interval: number | null; folder: string }
+export function runnerOf(data: string): Runner | null {
+  const pid = loopRunner(data);
+  if (pid === null) return null;
+  const [since = '', interval, folder = ''] = (readText(path.join(data, 'loop-runner', 'info')) ?? '').split('\n');
+  return { pid, since, interval: interval ? Number(interval) : null, folder };
+}
 
-/** Whether a session waits for the news of a repository (<data>/listeners/PID). */
+/** Whether a session waits for the news of a repository (<data>/listeners/PID, which
+ *  holds who it is). */
 export function loopListening(data: string): boolean {
   const dir = path.join(data, 'listeners');
   return names(dir).some((pid) => {
-    if (pidRunning(pid)) return true;
+    if (stillRuns(pid, readText(path.join(dir, pid))?.trim())) return true;
     remove(path.join(dir, pid));
     return false;
   });

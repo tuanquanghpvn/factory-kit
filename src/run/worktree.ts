@@ -1,9 +1,11 @@
 // The lock of the issue, its worktree and branch, and the claim on GitHub.
 import fs from 'node:fs';
 import path from 'node:path';
+import type { Active } from '../batch/state.ts';
+import { groupOf, whoIs } from '../lib/alive.ts';
 import { config } from '../lib/config.ts';
-import { isDir, remove, withLock } from '../lib/files.ts';
-import { hasLabel, setLabel, viewIssue } from '../lib/github.ts';
+import { isDir, remove, withLock, writeJson } from '../lib/files.ts';
+import { hasLabel, lastLabelEvent, setLabel, viewIssue } from '../lib/github.ts';
 import { exit, log } from '../lib/io.ts';
 import { branchExists, dropBaseWorktree, fcmd, inData, installDeps, LABEL } from '../lib/kit.ts';
 import { newsStarted, notify } from '../lib/news.ts';
@@ -14,13 +16,25 @@ import { refuseResume, removeProbes, startOver } from './handback.ts';
 import { isCleanPrint } from './plan.ts';
 import { endWith, head, headOf, inRun, inWorktree, removeWorktree, show, runGates, sha12, step, stopPoint, tail, textOf, uncommitted, type Parked, type Run } from './run.ts';
 
-/** One run at a time works on an issue. Only a run that continues saved work takes over the lock of a run
- *  that was killed: it then checks that the worktree is as it was saved. */
-function takeLock(r: Run): void {
+/** One run at a time works on an issue. TAKEOVER, also from a run that was killed: for one that then checks
+ *  what is there, that the worktree is as it was saved or that there is none. */
+function takeLock(r: Run, takeOver = r.parked !== null): void {
   const lock = inData('bugs', `${r.issue}.lock`);
-  if (withLock(inData('bugs', '.take-lock'), () => claimIssueLock(lock, r.parked !== null))) { r.lock = lock; return; }
+  if (withLock(inData('bugs', '.take-lock'), () => claimIssueLock(lock, takeOver))) {
+    r.lock = lock;
+    // Visible to factory batch status and factory status while this run works on the issue. Only with the
+    // lock: a run that is refused must not write over the one that works.
+    r.active = inData('active', `${r.issue}.json`);
+    writeActive(r);
+    return;
+  }
   log(`another run is working on #${r.issue} (${lock} exists). If none is, ${fcmd('release')} ${r.issue} removes the lock, and says what else it removes`);
   endWith(r, 4, 'claimed_elsewhere', 'lock', lock);
+}
+
+function writeActive(r: Run, more: Partial<Active> = {}): void {
+  const mine: Active = { issue: r.issue, run_id: r.id, run_dir: r.dir, pid: process.pid, who: whoIs(), group: groupOf(), started_at: r.json.started_at, ...more };
+  writeJson(r.active, mine);
 }
 
 /** r.worktree on its branch, at the commit this phase starts from; r.baseSha and what is known of
@@ -117,7 +131,7 @@ async function makeWorktree(r: Run): Promise<void> {
     log(`origin already has ${r.branch}: another run owns #${r.issue}`);
     endWith(r, 4, 'claimed_elsewhere', 'remote_branch', r.branch);
   }
-  if (r.task.kind !== 'feature') takeLock(r);
+  takeLock(r, r.parked !== null || r.task.kind !== 'bug');
   if (fs.existsSync(r.worktree) || run('git', ['worktree', 'add', '-q', '-b', r.branch, r.worktree, r.baseSha]).code !== 0) {
     log(`a local worktree or branch for #${r.issue} already exists: another run owns it`);
     endWith(r, 4, 'claimed_elsewhere', 'local_worktree', r.worktree);
@@ -223,12 +237,21 @@ function parkedProblem(r: Run, p: Parked, there: boolean): string {
 const wrongCommit = (at: string, p: Parked): string => `it is at commit \`${sha12(at)}\`, the work stopped at \`${sha12(p.PARKED_SHA)}\``;
 
 // ---- the claim -------------------------------------------------------------------------
+export const claimSubject = (issue: number, run: string): string => `factory: claim #${issue} (run ${run})`;
 export async function claim(r: Run): Promise<void> {
   await step(r, '4. claim');
+  const from = r.phase === 'review' ? LABEL.changes : LABEL.ready;
+  // Getting here took minutes: another machine can have taken the issue, or you took the label away. Adding
+  // a label that is there leaves no event, so this run could not tell its claim from the other's.
+  const before = viewIssue(r.issue, ['labels'], { stderr: 'show' }) ?? exit(1);
+  if (!hasLabel(before, from)) {
+    log(`#${r.issue} is not labeled ${from} any more: another run has it, or you took it back`);
+    endWith(r, 4, 'claimed_elsewhere', 'label_gone', from);
+  }
   if (r.phase !== 'review' && !r.bug.sha && !r.parked) {
     if (config.REMOTE_CLAIM) {
       // The first non-forced push of this branch wins; a label alone is not a lock.
-      gitMust(['commit', '-q', '--allow-empty', '-m', `factory: claim #${r.issue} (run ${r.id})`], r.worktree);
+      gitMust(['commit', '-q', '--allow-empty', '-m', claimSubject(r.issue, r.id)], r.worktree);
       if (run('git', ['push', '-q', 'origin', `HEAD:refs/heads/${r.branch}`], { cwd: r.worktree }).code !== 0) {
         log(`lost the claim race for #${r.issue}`);
         endWith(r, 4, 'claimed_elsewhere', 'claim_race', r.branch);
@@ -242,6 +265,9 @@ export async function claim(r: Run): Promise<void> {
   await stopPoint(r);
   const now = viewIssue(r.issue, ['labels'], { stderr: 'show' });
   if (!now || !hasLabel(now, LABEL.progress)) { log(`could not confirm ${LABEL.progress}`); exit(1); }
+  // Proof that the claim on GitHub is this run's, for watch/interrupted.ts. Without it that changes nothing.
+  const event = lastLabelEvent(r.issue, LABEL.progress);
+  if (event) writeActive(r, { claim: event });
   log(`claimed: ${r.branch}, #${r.issue} -> ${LABEL.progress}`);
   newsStarted(`Factory: #${r.issue} started`, r.title, r.url);
 }

@@ -78,7 +78,7 @@ export function commentEditor(id: string): string | null {
   return node && typeof node === 'object' ? (node.editor?.login ?? '') : null;
 }
 
-export interface IssueEvent { event: string; label?: Named; actor: Login | null; created_at: string }
+export interface IssueEvent { id?: number; event: string; label?: Named; actor: Login | null; created_at: string }
 /** The JSON arrays that gh api --paginate prints one after the other, as one. */
 export function pages<T>(args: readonly string[], options: RunOptions = {}): T[] | null {
   const text = gh(['api', ...args, '--paginate'], options);
@@ -106,6 +106,13 @@ export const isLabeled = (e: IssueEvent, label: string): boolean => e.event === 
 export function lastLabeled(issue: number | string, label: string): { by: string; at: string } | null {
   const e = (issueEvents(issue) ?? exit(1)).findLast((x) => isLabeled(x, label));
   return e ? { by: e.actor?.login ?? '', at: e.created_at } : null;
+}
+
+/** The id of the latest event that added a label, null when there was none, undefined when GitHub
+ *  could not be asked. */
+export function lastLabelEvent(issue: number | string, label: string): number | null | undefined {
+  const events = pages<IssueEvent>([`repos/{owner}/{repo}/issues/${issue}/events`], quiet);
+  return events ? (events.findLast((x) => isLabeled(x, label))?.id ?? null) : undefined;
 }
 
 export const isFactoryBranch = (branch: string): boolean => kindOfBranch(branch) !== undefined;

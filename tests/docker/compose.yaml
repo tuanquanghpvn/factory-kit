@@ -1,0 +1,17 @@
+# On top of docker/compose.yaml, for tests/docker/run.sh: the fakes instead of GitHub and Claude.
+services:
+  factory:
+    environment:
+      PATH: /opt/factory-kit/tests/fake:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+      FAKE_GH_DIR: /data/repos/world/gh
+      FAKE_CLAUDE_DIR: /data/repos/world/claude
+      FAKE_SCENARIO: good
+      FAKE_SLEEP: "600"
+      FACTORY_BATCH_POLL: "1"
+      FACTORY_STOPPED_GRACE: "1"
+    healthcheck:
+      test: ["CMD", "factory", "loop", "health"]
+      interval: 5s
+      timeout: 30s
+      start_period: 1s
+      retries: 2

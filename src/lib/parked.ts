@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { allowed, writesForFactory } from './accounts.ts';
 import { parseAgentAnswer, type Source } from './agent-answers.ts';
+import { allGone, groupOf, stillRuns, whoIn, writePid } from './alive.ts';
 import { config, envText, readEnv } from './config.ts';
 import { isFile, names, now, readJson, readText, remove, writeAtomic } from './files.ts';
 import { commentEditor, issueNumbers, issuesWithLabel, type Comment, type Issue } from './github.ts';
@@ -15,7 +16,7 @@ import { parseTestChanges, validTestChangePath, type TestChange } from './issues
 import { log } from './io.ts';
 import { branchOf, folderOf, kindOfPhase, type Kind } from './kinds.ts';
 import { fcmd, inData, kit, LABEL, PARK_MARK, worktreeFor } from './kit.ts';
-import { capture, exists, git, pidRunning, run } from './proc.ts';
+import { git, run } from './proc.ts';
 import { chomp, cleanControls, linesOf, sha256 } from './text.ts';
 
 export const saveEnv = (file: string, values: Record<string, string | number>): void => writeAtomic(file, envText(values));
@@ -33,36 +34,32 @@ const savedWithLabel = (label: string): number[] => (savedIssues().length ? issu
 export const dropParked = (n: number | string): void => remove(inData('parked', String(n)));
 
 // ---- the lock of an issue ------------------------------------------------------------
-// The folder bugs/N.lock, with the process id of its run in `pid` and its process group in `pgid`
-// (they can differ). Older versions wrote no pgid, or neither.
+// The folder bugs/N.lock, with the process id of its run in `pid`, who that is in `pid.who` (alive.ts)
+// and its process group in `pgid` (they can differ). Older versions wrote only some of them, or none.
 const number = (text: string | null): number | null => (/^[1-9][0-9]*$/.test(text?.trim() ?? '') ? Number(text) : null);
 
 /** Its run is gone, and so is every process it started (the agent works on in the run's process
  *  group when only the run was killed). Not so without a readable pid, with a pgid that cannot be
- *  read, or when either number now belongs to another process: what is not known is in use. */
+ *  read, or when either number may still belong to them: what is not known is in use. */
 export function lockAbandoned(lock: string): boolean {
   const pid = number(readText(path.join(lock, 'pid')));
   if (pid === null) return false;
-  if (fs.existsSync(path.join(lock, 'pgid'))) {
-    const group = number(readText(path.join(lock, 'pgid')));
-    if (group === null || exists(-group)) return false;
-  }
-  return !pidRunning(pid) && !exists(pid) && !exists(-pid);
+  const group = fs.existsSync(path.join(lock, 'pgid')) ? number(readText(path.join(lock, 'pgid'))) : undefined;
+  return group !== null && allGone(pid, whoIn(path.join(lock, 'pid'), pid), group);
 }
 /** Takes the lock for this process; with TAKEOVER also an abandoned one. Only inside withLock: of
  *  several runs that find the same abandoned lock one gets it, and the others then see a live
- *  process in it. */
-export function claimIssueLock(lock: string, takeOver: boolean): boolean {
+ *  process in it. GROUP: null for a process that starts no agent on the issue. */
+export function claimIssueLock(lock: string, takeOver: boolean, group = groupOf()): boolean {
   try { fs.mkdirSync(lock); } catch {
     if (!takeOver || !lockAbandoned(lock)) return false;
     log(`taking over ${lock} from process ${readText(path.join(lock, 'pid'))?.trim()}, which is gone`);
   }
   try {
     // The group first: with the new pid the old one would be wrong.
-    const group = capture('ps', ['-o', 'pgid=', '-p', String(process.pid)], { stderr: 'drop' })?.trim();
     if (group) writeAtomic(path.join(lock, 'pgid'), group + '\n');
     else remove(path.join(lock, 'pgid'));
-    writeAtomic(path.join(lock, 'pid'), `${process.pid}\n`);
+    writePid(path.join(lock, 'pid'));
     return true;
   } catch {   // one that does not say whose it is would never be taken over
     remove(lock);
@@ -92,8 +89,8 @@ export function questionRun(n: number | string): string | null {
   const f = savedStateOf(n);
   if (!f) return null;
   const run = readText(path.join(path.dirname(f), 'refused'))?.split('\n')[0] || readEnv(f, ['PARKED_RUN'])?.PARKED_RUN || '';
-  const active = readJson<{ dry_run?: boolean; run_id?: string; pid?: number }>(inData('active', `${n}.json`));
-  return active && active.dry_run !== true && active.run_id !== run && pidRunning(active.pid) ? null : run;
+  const active = readJson<{ dry_run?: boolean; run_id?: string; pid?: number; who?: string }>(inData('active', `${n}.json`));
+  return active && active.dry_run !== true && active.run_id !== run && stillRuns(active.pid, active.who) ? null : run;
 }
 /** The questions whose run is not in SEEN. Local files only. */
 export const unseenQuestions = (seen: readonly string[]): { issue: number; run: string }[] =>
