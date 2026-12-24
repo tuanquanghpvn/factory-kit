@@ -9,6 +9,7 @@ import { byAgent } from '../lib/parked.ts';
 import { principlesAt, principlesNote } from '../lib/principles.ts';
 import { addNotes, findingsAsked, openFindings, reviewerNames } from '../lib/reviewers.ts';
 import { linesOf, sanitizeAgentText } from '../lib/text.ts';
+import { writeIn } from '../lib/worktree-files.ts';
 import { agentTurn, checkBudget, prompt, recordRound, statusOf, stopBuild } from './agent.ts';
 import { checkGoal, pursue } from './attempts.ts';
 import { checkBuild, fix, isFatal, passes, stopWhenFatal } from './checks.ts';
@@ -75,7 +76,7 @@ function planFeature(r: Run): Build {
 }
 
 function planFix(r: Run): Build {
-  fs.copyFileSync(path.join(bugDir(r), 'rootcause.md'), inContext(r, 'rootcause.md'));
+  writeIn(inContext(r, 'rootcause.md'), fs.readFileSync(path.join(bugDir(r), 'rootcause.md')));
   const guidance = `\`${contextFile('guidance.md')}\``;
   let inputs = `the bug report \`${contextFile('bug.md')}\`, the root cause report \`${contextFile('rootcause.md')}\``;
   if (isResumedBuild(r)) { /* the answers are the guidance: continueWork */ }
@@ -148,7 +149,7 @@ function continueWork(r: Run, b: Build): void {
   const { PARKED_RUN: run, PARKED_REASON: reason, PARKED_AT: at } = r.parked!;
   const guidance = contextFile('guidance.md');
   giveAnswers(r);
-  for (const to of [inContext(r, 'handback.md'), inRun(r, 'handback.md')]) fs.copyFileSync(path.join(parkedDir(r), 'reason.md'), to);
+  for (const to of [inContext(r, 'handback.md'), inRun(r, 'handback.md')]) writeIn(to, fs.readFileSync(path.join(parkedDir(r), 'reason.md')));
   b.inputs = b.reviewerInputs = `${b.inputs}; ${answersInput(r, guidance)}`;
   log(`answers on the issue since the first hand-back: ${answerCount(r)}`);
   const agents = byAgent(r.answers).length;
@@ -263,7 +264,7 @@ function checkReviewAnswers(r: Run, human: HumanReview, reply: string): void {
     if (m) human.answers.set(m[1]!, m[2]!);
   }
   if (human.answers.size) {
-    fs.writeFileSync(inContext(r, 'review-responses.md'), sanitizeAgentText([...human.answers].map(([id, text]) => `${id}: ${text}`).join('\n')) + '\n');
+    writeIn(inContext(r, 'review-responses.md'), sanitizeAgentText([...human.answers].map(([id, text]) => `${id}: ${text}`).join('\n')) + '\n');
   }
   const missing = human.items.filter((i) => !human.answers.has(i.id)).map((i) => i.id);
   if (missing.length && !isFatal(r.checks)) {

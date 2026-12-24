@@ -13,6 +13,7 @@ import { saveEnv } from '../lib/parked.ts';
 import { gitMust } from '../lib/proc.ts';
 import { investigatedMarker } from '../lib/saved-marks.ts';
 import { chomp, detailsBlock, fence, linesOf, sanitizeAgentText, scrubSecrets } from '../lib/text.ts';
+import { copyOut, isFileIn } from '../lib/worktree-files.ts';
 import { agentTurn, investigationStopped, prompt, recordRound, statusOf, stopInvestigation } from './agent.ts';
 import { changes, checkCommitted, checkGates, checking, fatal, fix, passes, pathsOf, protectedOnes, stopWhenFatal } from './checks.ts';
 import { handBack, removeProbes } from './handback.ts';
@@ -73,7 +74,7 @@ function previousNote(r: Run): string {
   if (!r.parked) return '';
   const { PARKED_AT: at, PARKED_RUN: run } = r.parked;
   const since = `${r.bug.investigateBase}..HEAD`;
-  const full = fs.existsSync(inContext(r, 'previous-rootcause.md')) ? ` (the full report: \`${contextFile('previous-rootcause.md')}\`)` : '';
+  const full = isFileIn(inContext(r, 'previous-rootcause.md')) ? ` (the full report: \`${contextFile('previous-rootcause.md')}\`)` : '';
   return `## A previous investigation
 
 This branch already holds an investigation of this bug that was handed back to the human
@@ -172,7 +173,7 @@ function saveInvestigated(r: Run): void {
   bug.at = utc();
   bug.baseSha = r.baseSha;
   fs.mkdirSync(bugDir(r), { recursive: true });
-  fs.copyFileSync(inContext(r, 'rootcause.md'), path.join(bugDir(r), 'rootcause.md'));
+  copyOut(inContext(r, 'rootcause.md'), path.join(bugDir(r), 'rootcause.md'));
   saveEnv(path.join(bugDir(r), 'state.env'), {
     INVESTIGATED_SHA: bug.sha, INVESTIGATED_AT: bug.at, INVESTIGATE_BASE: bug.investigateBase, SAVED_BASE_SHA: bug.baseSha,
     LOCKED_TESTS: bug.locked.join('\n'), REPRO_LINE: bug.repro, ASKED_RUN: bug.askedRun, ASKED_AT: bug.askedAt,   // ASKED_*: '' when it was never handed back

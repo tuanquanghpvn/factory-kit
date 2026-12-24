@@ -5,8 +5,9 @@
 // were granted (factory tools add-mcp), and none when none was.
 import fs from 'node:fs';
 import path from 'node:path';
-import { isFile, readJson, readText, remove } from './files.ts';
+import { parseJson, readJson, readText, remove } from './files.ts';
 import { extraArgs } from './tools.ts';
+import { isFileIn, readIn } from './worktree-files.ts';
 
 type Servers = Record<string, unknown>;
 interface Project { mcpServers?: Servers; disabledMcpServers?: string[] }
@@ -28,8 +29,8 @@ export function mcpDefinitions(granted: readonly string[], root: string, worktre
   const shared = new Set<string>();
   for (const d of [root, worktree]) {
     const f = path.join(d, '.mcp.json');
-    if (!d || !isFile(f)) continue;
-    const own = readJson<{ mcpServers?: Servers }>(f);
+    if (!d || !isFileIn(f)) continue;
+    const own = parseJson<{ mcpServers?: Servers }>(readIn(f));
     if (!own) return null;
     Object.keys(own.mcpServers ?? {}).forEach((k) => shared.add(k));
   }

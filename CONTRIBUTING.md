@@ -27,6 +27,7 @@ The repository is the plugin, and its own marketplace.
 | `src/commands/run.ts`, `src/run/` | **The core:** takes one issue from claim to draft pull request. Start at `work()` in `run.ts`: it calls the steps in order |
 | `src/batch/`, `src/loop/`, `src/watch/` | The queue and its worker; the loop in a session or terminal, and in the background |
 | `src/desk/` | What needs the human in every repository, in which order: `factory status --all`, for `/factory:desk` |
+| `src/container/` | A run in a container (`RUN_IN=container`): `container.ts` makes and uses it, `git.ts` brings its commits back, the `.cjs` files run in it or beside it |
 | `src/code-review/`, `src/restack/`, `src/history/` | The parts of those commands |
 | `src/steward/` | What the steward finds on an open pull request (`factory steward`). Its round is a review round: `src/run/steward.ts`, and `src/run/merge.ts` for the base merged in |
 | `src/routines/`, `routines/` | How a routine is read, run and turned into issues; the templates, one Markdown file each. A template's `collect` works in any repository, or says with `needs` what is missing |
@@ -72,7 +73,7 @@ Also run, before you open a pull request:
 
 ```bash
 npm install --no-save --no-package-lock typescript@5.9.3 @types/node@22 && npx tsc -p .   # types
-shellcheck -x -S warning bin/factory scripts/*.sh reviewers/*.sh hooks/guard.sh tests/*.sh tests/suites/*.sh tests/unit/ask tests/fake/* tests/evals/run.sh tests/evals/claude docker/*.sh tests/docker/*.sh
+shellcheck -x -S warning bin/factory scripts/*.sh reviewers/*.sh hooks/guard.sh tests/*.sh tests/suites/*.sh tests/unit/ask tests/fake/* tests/evals/run.sh tests/evals/claude docker/*.sh tests/docker/*.sh tests/docker/fkrun/claude tests/docker/fkrun/escape.sh
 claude plugin validate --strict .
 python3 tests/release/release.py check
 python3 tests/docs/check-links.py
@@ -90,6 +91,10 @@ never calls Claude. `--role tester` does the same for the tester, after a change
 
 **After a change to `docker/`, or to how a restart is noticed:** `bash tests/docker/run.sh`, with Docker
 running. It removes what it made.
+
+**After a change to `src/container/`, or to what the runner does with a worktree:** `bash tests/docker/container.sh`, and
+for the engine of its own `bash tests/docker/engine.sh`. A program or git command with its folder (`cwd`) in the worktree goes into
+the container by itself (`src/lib/proc.ts`). A file in the worktree does not: use `src/lib/worktree-files.ts`, never `fs`.
 
 **CI runs on Linux only.** Run the suites on a Mac as well when you change how processes, signals or
 locks work, above all before a release.

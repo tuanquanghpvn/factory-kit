@@ -247,7 +247,7 @@ the reason and the summary of the one before.
 - **The machine that had it before** notices with its next check that the work went on elsewhere, and
   removes its own copy (worktree, branch, saved state) when that is exactly what it had shared.
   When you changed something there since, it is kept and the issue is left to the others; the log says
-  what to do. When the work is only gone from origin, and no comment or pull request says why, the copy stays and
+  what to do. With `RUN_IN=container` its files are [put aside](linux-docker.md#what-is-different) instead. When the work is only gone from origin, and no comment or pull request says why, the copy stays and
   continues here.
 - **Files that only one machine's git ignores**, by its `core.excludesFile` or `.git/info/exclude` and not by a
   `.gitignore`, are not shared. The comment names them, and as long as one is there that machine keeps its copy.
@@ -808,7 +808,7 @@ public repository takes PRs from anyone. So:
 | The PR | What happens |
 |---|---|
 | By someone in `ALLOWED_AUTHORS`, from a branch of this repository | Checked out in a worktree (`review-pr-57`), dependencies installed, `gates.sh full` run; the session may run a test there. The worktree is removed when the review is posted or discarded |
-| Anyone else's, or from a fork, or `CODE_REVIEW_RUN_CODE=never` | **Read only:** the PR's files are copied into a folder that is not a repository, and nothing from the PR runs |
+| Anyone else's, or from a fork, or `CODE_REVIEW_RUN_CODE=never`, or `RUN_IN=container` | **Read only:** the PR's files are copied into a folder that is not a repository, and nothing from the PR runs |
 
 **What Codex gets.** In a private repository the whole repository at the PR's commit, so
 that it can find what a diff alone hides. For a fork, or in a public repository, it is

@@ -1,0 +1,6 @@
+# The factory's image with the docker command, for docker/compose.engine.yaml. Build factory-kit first.
+# To raise it: a tag of https://hub.docker.com/_/docker, here and in compose.engine.yaml.
+ARG BASE=factory-kit
+FROM docker:29-cli AS cli
+FROM ${BASE}
+COPY --from=cli /usr/local/bin/docker /usr/local/bin/docker

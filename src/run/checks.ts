@@ -6,6 +6,7 @@ import { config, globOf, isTestFile, protectedMatch } from '../lib/config.ts';
 import { log } from '../lib/io.ts';
 import { inKit } from '../lib/kit.ts';
 import { git, gitMust, gitOk } from '../lib/proc.ts';
+import { clashes } from '../lib/same-name.ts';
 import { fence } from '../lib/text.ts';
 import { handBack } from './handback.ts';
 import { checkMerge } from './merge.ts';
@@ -42,6 +43,16 @@ export function checkCommitted(r: Run, c: Checks, dirty: string, none: string): 
   const left = uncommitted(r);
   if (left) fix(c, 'dirty_tree', `Uncommitted changes remain. ${dirty}\n${fence(head(left, 20))}`);
   if (gitMust(['rev-list', '--count', `${r.implBase}..HEAD`], r.worktree) === '0') fix(c, 'no_commits', none);
+  checkNames(r, c);
+}
+/** No new file is another one on a file system that ignores case: it would take the place of a test, of a check, or
+ *  of what the factory put there. */
+function checkNames(r: Run, c: Checks): void {
+  const added = changes(r).flatMap((f) => (f.to ? [f.to] : f.status === 'A' ? [f.path] : []));
+  if (!added.length) return;
+  const files = (at: string): string[] => gitMust(['ls-tree', '-r', '-z', '--name-only', '--full-tree', at], r.worktree).split('\0').filter(Boolean);
+  const same = clashes(added, files(r.implBase), files('HEAD'), [config.CONTEXT_DIR, 'node_modules']);
+  if (same.length) fix(c, 'name_clash', `New files whose names are the same as others on macOS and Windows, where upper and lower case do not count: ${same.slice(0, 20).map(([file, other]) => `\`${file}\` (there is \`${other}\`)`).join(', ')}. Use the spelling that is there, or another name.`);
 }
 export interface Change { status: string; path: string; to?: string }   // to: a rename's new path
 export function changes(r: Run): Change[] {

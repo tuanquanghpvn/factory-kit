@@ -79,6 +79,10 @@ for machine settings such as `WORKTREE_ROOT`, in `~/.factory-hub/config.conf`.
 | `REVIEW_REMINDER_RUNS` | 10 | The dashboard suggests `/factory:improve` after this many runs since the last recorded decision |
 | `AUTO_SYNC` | `true` | After each run: fetch GitHub outcomes into the history |
 | `WORKTREE_ROOT` | `~/factory-worktrees` | Where worktrees go, as `<WORKTREE_ROOT>/<owner__repo>/feat-N`; a machine setting. `FACTORY_WORKTREE_ROOT` overrides it |
+| `RUN_IN` | `host` | Where the code of the repository and the agents run. `container`: [each run in a container of its own](linux-docker.md#each-run-in-a-container), without your GitHub token. Only in the hub, like the four rows below. Another word stops every command: it never falls back to `host` |
+| `RUN_IMAGE` | `factory-kit` | The image of these containers. It must be on the machine already: a run pulls none |
+| `RUN_CPUS` / `RUN_MEMORY` | `2` / `8g` | What one run may use at most, its app and tests included |
+| `NETWORK_ALLOW` | empty | More hosts that a run in a container may reach: `name`, `*.name` for everything under it, `name:port` for another port than 443. [Allowed already](linux-docker.md#its-network): Claude's API and the usual package registries |
 | `SYNC_SETTLE_DAYS` | 30 | A PR merged or closed longer ago is not fetched again |
 | `WATCH` | `false` | The loop works in this repository: it runs its ready issues and requested code reviews by itself. Set by `factory loop start` / `stop` ([the loop](running.md#the-loop-working-by-itself)) |
 | `WATCH_MAX_ACTIVE` | 1 | Batches and code reviews the loop lets run at once on this machine, every repository together; a machine setting |
@@ -121,7 +125,7 @@ machine:
 
 Any other key is ignored with a note: who may queue work (`ALLOWED_AUTHORS`),
 which account is the factory's and whether an agent may answer (`FACTORY_ACCOUNT`, `AGENT_ANSWERS`), whose review
-comments count, tools, reviewers, what the tester may do, budgets, models, the permission mode, the loop, the steward and which routines are on stay in
+comments count, tools, reviewers, what the tester may do, budgets, models, the permission mode, where a run works and what it may reach (`RUN_IN`, `NETWORK_ALLOW`), the loop, the steward and which routines are on stay in
 each person's hub, so a commit to the repository cannot widen what the factory trusts. `PROTECTED_GLOBS` there
 **adds** paths to the kit's protected list; it cannot remove one. The agents never change
 `.factory/**` (a protected path): a person does, in a normal pull request. The file is read

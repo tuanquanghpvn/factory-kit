@@ -2,6 +2,7 @@
 // checks, not from a person. Nobody asked for it, so it looks again at every point whether it still holds.
 import fs from 'node:fs';
 import path from 'node:path';
+import { moveFiles, wasContained } from '../container/own-git.ts';
 import { config } from '../lib/config.ts';
 import { isDir, tempDir } from '../lib/files.ts';
 import { gh, ghJson, issueEvents, repoName, unlabel, viewPr, type PullRequest } from '../lib/github.ts';
@@ -122,12 +123,19 @@ function keepWork(worktree: string, head: string, dir: string): boolean {
   if (work.stdout) fs.writeFileSync(path.join(dir, 'work.patch'), work.stdout);
   return true;
 }
+/** The same after a run in a container that is gone: git here must not look into files that an agent wrote (a
+ *  repository among them can name programs to run). So they move there as they are, and the patch has the commits. */
+function moveWork(worktree: string, head: string, dir: string): boolean {
+  const work = run('git', ['diff', '--binary', head, git(['rev-parse', 'HEAD'], worktree) ?? head], { cwd: kit.repo, stderr: 'drop' });
+  try { if (work.stdout) fs.writeFileSync(path.join(dir, 'work.patch'), work.stdout); } catch { return false; }
+  return moveFiles(worktree, path.join(dir, 'worktree'));
+}
 /** The same for a round that was killed, once nothing of it runs any more (watch/interrupted.ts). */
 export function dropKilledRound(branch: string, dir: string): void {
   const head = git(['rev-parse', `refs/remotes/origin/${branch}`], kit.repo);
   const worktree = worktreeFor(branch, '');
   // Without its work in the folder it stays where it is.
-  if (!head || !worktree || !keepWork(worktree, head, dir)) return;
+  if (!head || !worktree || !(wasContained(worktree) ? moveWork(worktree, head, dir) : keepWork(worktree, head, dir))) return;
   git(['worktree', 'remove', '--force', '--force', worktree], kit.repo);
   dropBaseWorktree(worktree);
   git(['branch', '-f', branch, head], kit.repo);

@@ -37,11 +37,12 @@ export function claimWork(r: Run): void {
   if (got === 'failed') { log(`could not claim the saved work of #${r.issue} on origin, so nothing was started. Run it again.`); exit(1); }
 }
 
-/** After the state was saved here: also on origin, when the setting says so. Never fails the hand-back. */
-export function shareWork(r: Run): void {
+/** After the state was saved here: also on origin, when the setting says so. Never fails the hand-back. HELD: why it
+ *  has to be looked at here first. */
+export function shareWork(r: Run, held = ''): void {
   if (!sharing()) { keepWork(r); return; }
   let done: ReturnType<typeof share>;
-  try { done = share(r.issue, r.branch, r.worktree, r.id); } catch (e) {
+  try { done = held ? { category: 'held', why: held } : share(r.issue, r.branch, r.worktree, r.id); } catch (e) {
     done = { category: 'error', why: e instanceof Error ? e.message : String(e) };
   }
   if ('commit' in done) {

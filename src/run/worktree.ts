@@ -3,6 +3,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Active } from '../batch/state.ts';
 import { groupOf, whoIs } from '../lib/alive.ts';
+import { giveCommits } from '../container/container.ts';
+import { enterContainer, withoutFiles } from '../container/for-run.ts';
+import { mendGitFile, wasContained } from '../container/own-git.ts';
+import { inContainers } from '../container/settings.ts';
 import { config } from '../lib/config.ts';
 import { isDir, remove, withLock, writeJson } from '../lib/files.ts';
 import { hasLabel, lastLabelEvent, setLabel, viewIssue } from '../lib/github.ts';
@@ -46,12 +50,27 @@ function writeActive(r: Run, more: Partial<Active> = {}): void {
  *  r.implBase. */
 export async function openWorktree(r: Run): Promise<void> {
   await step(r, '3. worktree');
+  checkContained(r);
   if (r.phase === 'review') await openReviewed(r);
   else if (r.parked) await openSaved(r, r.parked);
   else if (r.bug.sha) await openInvestigated(r);
   else await makeWorktree(r);
+  giveCommits([r.baseSha, r.implBase, r.bug.investigateBase, r.merge?.tip ?? '']);   // the prompts name them
   dropBaseWorktree(r.worktree);   // of a run that was killed; the issue is this run's by now
   await stopPoint(r);
+}
+
+export const TAMPERED = 'The `.git` file of the worktree was replaced while an agent worked there: git run by hand would have followed it to a repository of the agent, with its settings. The factory did not follow it, and the original is back.';
+/** A worktree that a container had: with its own .git file, and never worked in on this machine. */
+function checkContained(r: Run): void {
+  if (!wasContained(r.worktree)) return;
+  const refuse = (why: string, category: string): void => {
+    log(`${why}${r.parked ? '' : ` ${fcmd('release')} ${r.issue} removes the worktree.`}`);
+    if (r.parked) refuseResume(r, `${why} Then put \`${LABEL.ready}\` back, or start over: ${startOver(r)}.`, category);
+    endWith(r, 6, 'refused', category, r.worktree);
+  };
+  if (mendGitFile(r.worktree)) refuse(`${TAMPERED} Look at the other files in \`${r.worktree}\` first.`, 'worktree_tampered');
+  if (!inContainers() && isDir(r.worktree)) refuse(`An agent worked in \`${r.worktree}\` in a container, and with \`RUN_IN=host\` what it left there would run on this machine. Set \`RUN_IN=container\` again.`, 'worktree_of_container');
 }
 
 async function openReviewed(r: Run): Promise<void> {
@@ -64,6 +83,8 @@ async function openReviewed(r: Run): Promise<void> {
   if (r.steward && planned !== reviewed) callOff(r, 'someone pushed to it meanwhile');
   const onPr = (commit: string): boolean => gitOk(['merge-base', '--is-ancestor', commit, reviewed]);
   if (isDir(r.worktree)) {
+    await enterContainer(r, false);
+    giveCommits([reviewed]);
     if (uncommitted(r) || !onPr(headOf(r))) {
       log(`${r.worktree} has local changes or commits that are not on the PR. Clean it up, or release the issue (the PR is kept).`);
       endWith(r, 6, 'refused', 'worktree_changed', r.worktree);
@@ -74,7 +95,8 @@ async function openReviewed(r: Run): Promise<void> {
       log(`the local branch ${r.branch} has commits that are not on the PR. Push or delete them first.`);
       endWith(r, 6, 'refused', 'worktree_changed', r.branch);
     }
-    gitMust(['worktree', 'add', '-q', '-B', r.branch, r.worktree, reviewed]);
+    gitMust(['worktree', 'add', '-q', ...withoutFiles(), '-B', r.branch, r.worktree, reviewed]);
+    await enterContainer(r, true);
     await setUp(r);
   }
   // Where the change starts, from the PR marker; for a PR without one, its merge base.
@@ -119,9 +141,11 @@ async function openInvestigated(r: Run): Promise<void> {
     endWith(r, 6, 'refused', 'branch_gone', r.branch);
   }
   if (!isDir(r.worktree)) {
-    gitMust(['worktree', 'add', '-q', r.worktree, r.branch]);
+    gitMust(['worktree', 'add', '-q', ...withoutFiles(), r.worktree, r.branch]);
+    await enterContainer(r, true);
     await setUp(r);
   }
+  await enterContainer(r, false);
   if (headOf(r) !== r.bug.sha || uncommitted(r)) {
     log(`${r.worktree} is not at the approved commit ${sha12(r.bug.sha)}, or has local changes. Clean it up, or release and start again.`);
     endWith(r, 6, 'refused', 'worktree_changed', r.worktree);
@@ -134,7 +158,7 @@ async function openSaved(r: Run, p: Parked): Promise<void> {
   if (r.phase === 'investigate') {
     takeLock(r);
     r.baseSha = p.SAVED_BASE_SHA || r.bug.investigateBase;
-    if (isDir(r.worktree)) removeProbes(r);
+    if (isDir(r.worktree)) { await enterContainer(r, false); removeProbes(r); }
     await openParkedWorktree(r, p);
     log(`resuming the parked investigation in ${r.worktree} at ${sha12(p.PARKED_SHA)} (${commitsSince(r.bug.investigateBase, p.PARKED_SHA)} commit(s) so far)`);
     return;
@@ -146,7 +170,7 @@ async function openSaved(r: Run, p: Parked): Promise<void> {
   // Known before the claim: a run that stops at any point from there saves them again.
   r.baseSha = p.SAVED_BASE_SHA;
   r.implBase = p.SAVED_IMPL_BASE;
-  r.agent.session = p.PARKED_SESSION;
+  r.agent.session = inContainers() ? '' : p.PARKED_SESSION;   // it is not in there
   // A finished one goes away at the end: not with something in it that is not in the pull request.
   if (!r.finishOnly || isDir(r.worktree)) await openParkedWorktree(r, p);
   if (!r.finishOnly) {
@@ -162,12 +186,13 @@ async function makeWorktree(r: Run): Promise<void> {
     endWith(r, 4, 'claimed_elsewhere', 'remote_branch', r.branch);
   }
   takeLock(r, r.parked !== null || r.task.kind !== 'bug');
-  if (fs.existsSync(r.worktree) || run('git', ['worktree', 'add', '-q', '-b', r.branch, r.worktree, r.baseSha]).code !== 0) {
+  if (fs.existsSync(r.worktree) || run('git', ['worktree', 'add', '-q', ...withoutFiles(), '-b', r.branch, r.worktree, r.baseSha]).code !== 0) {
     log(`a local worktree or branch for #${r.issue} already exists: another run owns it`);
     endWith(r, 4, 'claimed_elsewhere', 'local_worktree', r.worktree);
   }
   r.stage = 'local';
   log(`worktree ${r.worktree} at ${r.base}@${sha12(r.baseSha)}`);
+  await enterContainer(r, true);
   await installDependencies(r);
   if (config.BASELINE_GATES !== 'none') await checkBaseline(r);
   refuseLeftovers(r);
@@ -223,6 +248,7 @@ function refuseRemade(r: Run, what: string, output: string, category: string, ad
  *  compared. Sets r.treeNote, for the agent. */
 async function openParkedWorktree(r: Run, p: Parked): Promise<void> {
   const there = isDir(r.worktree);
+  if (there) await enterContainer(r, false);
   const clean = isCleanPrint(p.PARKED_TREE);
   const problem = parkedProblem(r, p, there);
   if (problem) {
@@ -233,10 +259,11 @@ async function openParkedWorktree(r: Run, p: Parked): Promise<void> {
   if (!there) {
     removeWorktree(r);   // deleted by hand: git still lists it
     r.stage = 'remade';
-    const made = run('git', ['worktree', 'add', '-q', r.worktree, r.branch], { stderr: 'keep' });
+    const made = run('git', ['worktree', 'add', '-q', ...withoutFiles(), r.worktree, r.branch], { stderr: 'keep' });
     if (made.code !== 0) {
       refuseRemade(r, 'git refused', tail(made.stderr, 20), 'worktree_changed', 'If the branch is checked out somewhere else, switch that checkout to another branch.');
     }
+    await enterContainer(r, true);
     await setUp(r);
     r.treeNote = 'The worktree was deleted and has been made again from the branch; nothing was uncommitted.';
     const files = clean ? 'none' : restoreFiles(r.issue, r.worktree);

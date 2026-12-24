@@ -25,6 +25,8 @@ where the limits are.
    `curl`, `wget` or `sudo`, or use the web fetch and search tools. The verifier cannot edit
    or commit at all. [Auto mode](#auto-mode) replaces the allowlist for the agents that write
    code, when you turn it on.
+   With [each run in a container](#each-run-in-a-container) a border that does not depend on the agent's
+   tools comes on top.
 4. **A role-aware `PreToolUse` hook** (`hooks/guard.sh`): blocks protected paths, edits to
    existing tests, writes outside the worktree, and per role the investigator's writes to
    product code and the fixer's edits to the locked regression test. The hook is a second
@@ -39,7 +41,7 @@ allowlist does not name, and blocks what it finds risky. It is off by default, a
 shared config cannot turn it on.
 
 **Use it only inside a container or a virtual machine** that holds the checkout and no
-credentials that matter. The classifier is a model and can be wrong: any command it lets through
+credentials that matter: [each run in a container](#each-run-in-a-container) is made for it. The classifier is a model and can be wrong: any command it lets through
 runs with your rights, and can reach the network and what your user can reach.
 
 What stays as it is:
@@ -403,12 +405,55 @@ It runs without root and cannot gain rights, and the kit with its guard and chec
   container can read `GH_TOKEN` and Claude's token, agents included. Use a fine-grained token for only
   the repositories that it builds, and protect their main branch.
   For [auto mode](#auto-mode) these are credentials that matter: the container alone does not make it safe.
+  [Each run in a container](#each-run-in-a-container) of its own keeps the GitHub token away from agents.
 - **Claude's config and the hub can be written** by an agent, as on any machine: they are in volumes that
   the same user needs.
 - **The network is open,** so what an agent can read it could also send.
 - **All repositories share the container.** An agent of one can read the checkout of another. For
   repositories that must not see each other, start a second project (`docker compose -p other ...`) with
   tokens of its own.
+
+## Each run in a container
+
+[`RUN_IN=container`](linux-docker.md#each-run-in-a-container) is off by default, and only the hub can turn it on. What it holds:
+
+- **No GitHub token.** Only the part of the factory outside pushes, labels and opens the pull request. The token is not
+  passed on, and neither is anything else of its environment but what is named here.
+- **Two folders, and no more:** the worktree, and its `.git` file to read. Not the hub, your home folder, another
+  worktree, the checkout or an engine's socket. The settings and the kit inside are copies that belong to root.
+- **A repository of its own.** Git takes orders from hooks and settings in a repository, so one that an agent
+  can write must never be used by the part with the token. The container has a separate repository. Only commits come back (and,
+  to [share saved work](#saved-work-on-origin), a tree of the uncommitted files),
+  as a bundle that git checks, and only onto the branch of the run. Outside, the git of such a run runs no hook, and
+  looks at commits only; what needs the files (`status`, `add`, `reset`) runs inside. The runner opens no file of the
+  worktree itself: a link that an agent made leads nowhere outside.
+- **The worktree never says where its repository is.** Its `.git` file is closed in the container, under each spelling
+  that macOS takes for the same (`.GIT`). Git outside does not read it: it is told the folder that your repository lists for the
+  worktree, and it runs in your own checkout, so a program that your git settings name by a relative path is your file and not one of
+  that name in the worktree. When the file is another one, the run stops, and the original comes back before you or a later run gets the
+  worktree. A worktree that a container had is never worked in with `RUN_IN=host`. Another machine that continues
+  [shared work](#saved-work-on-origin) may use either: its worktree is new, made from what git checked.
+- **What was checked is what is pushed:** once the verifier has accepted, no later commit comes out.
+- **Few rights:** your user id and not root, no capabilities, no new privileges, limits for processors,
+  memory and processes.
+- **An internal network** without a way out, not even to the machine. Next to it a proxy, in a container of its own, opens
+  connections to the allowed hosts only, never to an address, and into a private network only for a name in `NETWORK_ALLOW`.
+
+**What it does not stop:**
+
+- **Claude's token is inside.** An agent needs it to work, and could read it. The same goes for a reviewer's key and for what
+  `factory tools set-env` passes.
+- **Data can leave through an allowed host.** The proxy sees names, not contents. Who can publish to a package registry
+  can send code there, and so can a request to Claude's API with another key. Several hosts of one
+  provider can share an address, and what is inside the encrypted connection may name another one than the
+  proxy was asked for. Each `NETWORK_ALLOW` entry, above all one with `*.`, makes this wider.
+- **Packages are code of strangers.** A bad one runs in the container, with all that is in there.
+- **The roles of one run share the container.** What an agent leaves running, or changes in installed
+  dependencies, the later checks of the same run can meet, as they can without a container.
+- **A container is not a virtual machine.** A hole in the kernel or the engine gets past it.
+- **What you do with the result.** After the run the worktree is a folder with files that an agent wrote. Opening it in an
+  editor, running its code or using git with submodules there happens on your machine, as you.
+- **Routines** run on the machine, as before.
 
 ## Routines
 
@@ -484,7 +529,7 @@ The document of a [project](running.md#projects-from-an-idea-to-milestones) deci
   `@ts-ignore` and `.skip`.
 - Agents can still run `node` and the package manager, which can reach the network (for
   example `npm install`). The allowlist limits what they are told they may do; it is not a
-  sandbox. Run the factory only on repositories and issues you trust.
+  sandbox, which [each run in a container](#each-run-in-a-container) is. Run the factory only on repositories and issues you trust.
 - Text in issues, comments and logs is treated as data, and the prompts say so, but prompt
   instructions are not a security boundary. The author checks are.
 - Each bug takes at least three Claude sessions (investigate, fix, verify), all on your

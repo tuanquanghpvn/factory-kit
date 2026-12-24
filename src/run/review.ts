@@ -11,6 +11,8 @@ import { git, limitedCommand, signal, sleep, start, type Started } from '../lib/
 import { cleanText, mergeFindings, readFindings, readPasses, reviewerNames, reviewerSource, type Severity } from '../lib/reviewers.ts';
 import { superpowersFile } from '../lib/superpowers.ts';
 import { chomp, linesOf, replyBlock, sanitizeAgentText, withoutBlock } from '../lib/text.ts';
+import { writeIn } from '../lib/worktree-files.ts';
+import { containerOf, settleCommit, unlockGit } from '../container/container.ts';
 import { callClaude, checkBudget, launch, prompt, readCall, stopForUsageLimit, type Call } from './agent.ts';
 import { committedSinceReview, giveFindings, passesFile, recordFindings } from './findings.ts';
 import { handBack } from './handback.ts';
@@ -27,8 +29,11 @@ const worktreeState = (r: Run): string => [['symbolic-ref', '-q', 'HEAD'], ['rev
  *  it: it removes the lock that a killed git leaves behind. The second f: a folder that is a git
  *  repository of its own goes too. Never ends the run. */
 export function resetWorktree(r: Run, sha: string): void {
-  const gitDir = git(['rev-parse', '--absolute-git-dir'], r.worktree);
-  if (gitDir) remove(path.join(gitDir, 'index.lock'));
+  if (containerOf(r.worktree)) unlockGit();
+  else {
+    const gitDir = git(['rev-parse', '--absolute-git-dir'], r.worktree);
+    if (gitDir) remove(path.join(gitDir, 'index.lock'));
+  }
   git(['symbolic-ref', 'HEAD', `refs/heads/${r.branch}`], r.worktree);
   git(['reset', '-q', '--hard', sha], r.worktree);
   git(['clean', '-q', '-ffd'], r.worktree);
@@ -123,7 +128,8 @@ export async function reviewPass(r: Run, inputs: string): Promise<void> {
 function startReviewer(r: Run, name: string, dir: string, promptFile: string, sha: string): Started {
   const codex = name === 'codex';
   const [node, args] = limitedCommand(config.REVIEWER_TIMEOUT, path.join(dir, `${name}.status`), ['bash', reviewerSource(name) ?? '']);
-  return start(node, args, { cwd: r.worktree, stdout: path.join(dir, `${name}.log`), env: {
+  return start(node, args, { cwd: r.worktree, stdout: path.join(dir, `${name}.log`),
+    container: { give: [promptFile, reviewerSource(name) ?? ''].filter(Boolean), take: [path.join(dir, `${name}.json`)], signIn: 'reviewer' }, env: {
     FACTORY_REVIEW_PROMPT: promptFile, FACTORY_REVIEW_SCHEMA: inKit('reviewers', 'findings.schema.json'), FACTORY_REVIEW_OUT: path.join(dir, `${name}.json`),
     FACTORY_REVIEW_BASE: r.implBase, FACTORY_REVIEW_HEAD: sha,
     FACTORY_REVIEW_MODEL: codex ? config.REVIEWER_CODEX_MODEL : '', FACTORY_REVIEW_EFFORT: codex ? config.REVIEWER_CODEX_EFFORT : '',
@@ -178,7 +184,7 @@ export async function stopReviewers(r: Run): Promise<void> {
 function reviewChecklist(r: Run): string {
   const text = readText(superpowersFile('requesting-code-review/code-reviewer.md'));
   if (text === null) return '';
-  fs.writeFileSync(inContext(r, 'code-reviewer.md'), text);
+  writeIn(inContext(r, 'code-reviewer.md'), text);
   log('  verifier also uses superpowers\' code-reviewer checklist');
   return `Also review against the checklist in \`${contextFile('code-reviewer.md')}\` (the code reviewer of \`superpowers:requesting-code-review\`). Use it as a checklist only: reply in the format below, and edit nothing.`;
 }
@@ -211,5 +217,7 @@ export async function verify(r: Run, template: string, values: Record<string, st
   // The summary for the PR description is kept apart from the findings.
   const summary = sanitizeAgentText(replyBlock('SUMMARY', reply));
   fs.writeFileSync(inRun(r, `summary-${r.round}.md`), summary + '\n');
+  // From here on this commit is what is pushed, whatever a process that is left in the container still does.
+  if (line.includes('verdict=accepted')) settleCommit();
   return { accepted: line.includes('verdict=accepted'), findings: chomp(sanitizeAgentText(withoutBlock('SUMMARY', reply))), summary };
 }

@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Active } from '../batch/state.ts';
+import { mendGitFile } from '../container/own-git.ts';
 import { allGone } from '../lib/alive.ts';
 import { isFile, names, readJson, readText, remove, tempDir, utc, withLock, writeAtomic, writeJson } from '../lib/files.ts';
 import { commentOn, hasLabel, lastLabelEvent, prOfBranch, setLabel, viewIssue } from '../lib/github.ts';
@@ -90,6 +91,8 @@ function handBack(k: Killed, issue: Told, from: string | string[]): boolean {
     if (head && run.pr_url) sayStopped(run.pr_url, n, run.steward.round, head);
     dropKilledRound(run.branch, a.run_dir);
   }
+  const left = run?.branch ? worktreeFor(run.branch, '') : '';
+  if (left && mendGitFile(left)) log(`#${n}: the .git file of ${left} had been replaced; it is the original again`);
   const saved = savedStateOf(n);
   // Who has seen the question before this run must hear of it.
   if (saved) writeAtomic(path.join(path.dirname(saved), 'refused'), `${a.run_id}\n${reason}\n`);

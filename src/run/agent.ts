@@ -1,6 +1,7 @@
 // The agents: their prompts, the calls of Claude Code, budgets and limits, and what an agent asks.
 import fs from 'node:fs';
 import path from 'node:path';
+import { pluginArgs } from '../container/container.ts';
 import { notApproved } from '../lib/approval.ts';
 import { config, protectedGlobs } from '../lib/config.ts';
 import { names, parseJson, readText, remove } from '../lib/files.ts';
@@ -84,10 +85,11 @@ export function launch(r: Run, role: Role, promptFile: string, out: string, { re
   if (modelOf(role)) args.push('--model', modelOf(role));
   if (effortOf(role)) args.push('--effort', effortOf(role));
   if (resume) args.push('--resume', resume);
-  args.push(...extraArgs());
+  args.push(...pluginArgs(), ...extraArgs());
   log(`claude (${role}${resume && ', resumed'}) ... this can take a while`);
   const [command, all] = status ? limitedCommand(seconds, status, [config.CLAUDE_BIN, ...args]) : [config.CLAUDE_BIN, args];
-  return start(command, all, { cwd: r.worktree, env: { ...agentEnv(r, role), ...env }, stdin: promptFile, stdout: streamOf(out), stderr: `${out}.err` });
+  return start(command, all, { cwd: r.worktree, env: { ...agentEnv(r, role), ...env }, stdin: promptFile, stdout: streamOf(out), stderr: `${out}.err`,
+    container: { give: args.filter((a) => a.startsWith(r.dir + path.sep)), signIn: 'claude' } });
 }
 
 interface ResultEvent {

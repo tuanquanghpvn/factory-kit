@@ -1,6 +1,7 @@
 // Starts and stops a batch.
 import fs from 'node:fs';
 import path from 'node:path';
+import { containerProblem, inContainers } from '../container/settings.ts';
 import { config } from '../lib/config.ts';
 import { names, readText, remove, tempDir, utc, writeJson } from '../lib/files.ts';
 import { say } from '../lib/io.ts';
@@ -15,13 +16,16 @@ export interface Order { all: boolean; parallel: number; issues: number[] }
 
 /** Starts a batch in the background. Returns why it did not, or null. */
 export async function startBatch(order: Order): Promise<string | null> {
-  const missing = ['gh', config.CLAUDE_BIN].find((c) => !which(c));
+  const missing = ['gh', inContainers() ? 'docker' : config.CLAUDE_BIN].find((c) => !which(c));
   if (missing) return `missing command: ${missing} (macOS: brew install ${missing})`;
   if (!succeeds('gh', ['auth', 'status'])) return 'gh is not authenticated (gh auth login)';
   const other = workerPid();
   if (other !== null) return `batch ${currentBatch()?.id ?? ''} is already running (pid ${other}). Add issues with: ${fcmd('batch')} add N; or stop it first.`;
   // Learn now, in this terminal or Claude session, whether Claude Code starts at all.
-  const why = config.CLAUDE_PREFLIGHT ? claudeProblem(path.join(tempDir('factory-claude-check'), 'answer')) : null;
+  // In a container each run asks it there.
+  const engine = inContainers() ? containerProblem() : '';
+  if (engine) return `no run in a container (RUN_IN=container): ${engine}\nnothing was started or claimed.`;
+  const why = config.CLAUDE_PREFLIGHT && !inContainers() ? claudeProblem(path.join(tempDir('factory-claude-check'), 'answer')) : null;
   if (why !== null) {
     return `Claude Code did not start: ${why}\nnothing was started or claimed. Check \`${config.CLAUDE_BIN}\` in a terminal (sign-in, usage limits), then try again.`;
   }

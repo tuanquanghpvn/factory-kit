@@ -1,9 +1,9 @@
 // The pictures that the tester took: which of them count, and how a pull request shows them.
-import fs from 'node:fs';
 import path from 'node:path';
 import { parseJson } from './files.ts';
 import { cleanText } from './reviewers.ts';
 import { inertLine, lastJsonBlock } from './text.ts';
+import { plainBytesIn } from './worktree-files.ts';
 
 /** What the tester says of a picture that shows what people see now: tester/<n>/screenshots/<file>, and the
  *  same view before the change in tester/<n>/before/<file> when `before` is true. */
@@ -53,11 +53,8 @@ function isWebp(b: Buffer): boolean {
 /** png, jpg or webp by what the file holds, not by its name; '' for anything else, a link, and a file that is too
  *  large or cannot be read. */
 export function pictureKind(file: string): string {
-  const s = fs.lstatSync(file, { throwIfNoEntry: false });
-  if (!s?.isFile() || s.size > MOST_BYTES) return '';
-  let data: Buffer;
-  try { data = fs.readFileSync(file); } catch { return ''; }
-  return KINDS.find(([, matches]) => matches(data))?.[0] ?? '';
+  const data = plainBytesIn(file, MOST_BYTES);
+  return data ? KINDS.find(([, matches]) => matches(data))?.[0] ?? '' : '';
 }
 
 /** The pictures named in the last json block of a tester's reply that are in DIR, one for each file. What is not

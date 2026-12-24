@@ -1,7 +1,8 @@
 // Settings: the config layers, the repository's shared file and the language presets.
 import path from 'node:path';
 import { die, log } from './io.ts';
-import { run } from './proc.ts';
+import { sameName } from './same-name.ts';
+import { distrustRepositories, run } from './proc.ts';
 import { isDir, isFile, readText, realDir } from './files.ts';
 import { inData, kit } from './kit.ts';
 
@@ -41,6 +42,7 @@ const defaults = {
   ROUTINES_MAX_WEEKLY: 5, ROUTINE_TIMEOUT: 1800,
   MAX_COST_PER_RUN: '', MAX_COST_PER_DAY: '', NOTIFY_WEBHOOK: '',   // empty: no limit, none
   CODE_REVIEW_RUN_CODE: 'allowed', CODE_REVIEW_MAX_LINES: 3000, CODE_REVIEW_CODEX: false, CODE_REVIEW_HOLD: 7200,
+  RUN_IN: 'host', RUN_IMAGE: 'factory-kit', RUN_CPUS: '2', RUN_MEMORY: '8g', NETWORK_ALLOW: '',   // checked by containerProblem
   WORKTREE_ROOT: path.join(process.env['HOME'] || '~', 'factory-worktrees'),
 };
 export type Config = typeof defaults;
@@ -106,10 +108,12 @@ export function loadConfig(): Config {
       config[k] = '';
     }
   }
-  // These two are about trust: what is not understood is never taken for the wider meaning.
+  // These are about trust: what is not understood is never taken for the wider meaning.
   if (config.FACTORY_ACCOUNT && !/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(config.FACTORY_ACCOUNT)) {
     die(`FACTORY_ACCOUNT must be one GitHub login of a user account (not a GitHub App), not '${config.FACTORY_ACCOUNT}'`);
   }
+  if (config.RUN_IN !== 'host' && config.RUN_IN !== 'container') die(`RUN_IN must be host or container, not '${config.RUN_IN}'`);
+  distrustRepositories(config.RUN_IN === 'container');
   if (config.AGENT_ANSWERS !== 'off' && config.AGENT_ANSWERS !== 'sourced') {
     warn(`AGENT_ANSWERS must be off or sourced, not '${config.AGENT_ANSWERS}': using off`);
     config.AGENT_ANSWERS = 'off';
@@ -257,9 +261,11 @@ function shellPattern(glob: string): RegExp {
 }
 /** The first of these globs that a path matches. */
 export const globOf = (file: string, globs: string): string | null => words(globs).find((g) => globMatch(file, g)) ?? null;
+/** The same, also when only a file system that ignores case takes the path for one of them: for what is forbidden. */
+export const globOfAny = (file: string, globs: string): string | null => globOf(file, globs) ?? words(globs).find((g) => globMatch(sameName(file), sameName(g))) ?? null;
 /** What no unattended run may change: PROTECTED_GLOBS and the principles documents, one that is missing too. */
 export const protectedGlobs = (): string => [...words(config.PROTECTED_GLOBS), ...principles().map((p) => p.path)].join(' ');
-export const protectedMatch = (file: string): string | null => globOf(file, protectedGlobs());
+export const protectedMatch = (file: string): string | null => globOfAny(file, protectedGlobs());
 
 // ---- the principles documents --------------------------------------------------------
 export const PRINCIPLE_ROLES = ['product', 'design', 'threats'] as const;

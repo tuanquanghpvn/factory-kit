@@ -389,6 +389,9 @@ FACTORY_IMPLEMENT: status=blocked reason=rounding mode undecided" ;;
       pow-ask:*) if [ ! -e "$D/pow-asked" ]; then pow_impl; touch "$D/pow-asked"; reply="$ASK"; fi ;;
       ask-then-broken:1) half_impl ;;
       ask-then-broken:*|ask-broken:1) half_impl; echo broken > "$(git rev-parse --git-dir)/index" ;;   # git cannot read the worktree any more
+      # A second file under the name of an existing test, but for a capital. Written past the file system, which may not tell them apart.
+      clash:1) good_impl; git update-index --add --cacheinfo "100644,$(echo '// nothing' | git hash-object -w --stdin),test/Add.test.js"; git commit -q -m "another test" ;;
+      clash:*) git rm -q --cached test/Add.test.js; git commit -q -m "without it"; git checkout -q -- . ;;
       protected:*) good_impl; mkdir -p .github/workflows; echo "on: push" > .github/workflows/x.yml; commit "ci" ;;
       big:*) good_impl; seq 1 600 | sed 's/^/\/\/ line /' >> src/math.js; commit "big" ;;
       test-heavy:*) good_impl; seq 1 300 | sed 's/^/\/\/ code /' >> src/math.js

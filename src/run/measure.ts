@@ -8,7 +8,7 @@ import { config } from '../lib/config.ts';
 import { readText, utc } from '../lib/files.ts';
 import { numberIn, showNumber, summarize, type Point } from '../lib/goal.ts';
 import { log } from '../lib/io.ts';
-import { baseWorktree, dropBaseWorktree, installDeps, kit } from '../lib/kit.ts';
+import { baseFrom, baseWorktree, dropBaseWorktree, installDeps } from '../lib/kit.ts';
 import { endMarked } from '../lib/marked.ts';
 import { git, NO_GITHUB, run, shieldPrograms } from '../lib/proc.ts';
 import { fence } from '../lib/text.ts';
@@ -44,9 +44,9 @@ async function measureIn(r: Run, place: string, sha: string, dir: string, locked
   const goal = goalOf(r);
   const problem = (what: Problem['what'], short: string, output = ''): Problem =>
     ({ what, short, report: `${short}.${output.trim() ? ` Last output:\n${fence(tail(output, 40), 'text')}` : ''}` });
-  const added = run('git', ['worktree', 'add', '-q', '--detach', place, locked], { cwd: kit.repo, stderr: 'keep' });
+  const added = run('git', ['worktree', 'add', '-q', '--detach', place, locked], { cwd: baseFrom(r.worktree), stderr: 'keep' });
   if (added.code !== 0) return problem('setup', 'the worktree for the measurement could not be made', added.stderr);
-  const approved = takeApproved(place, r.bug.locked);
+  const approved = takeApproved(place, r.bug.locked, locked);
   if (!approved) return problem('setup', `the locked files are not all in ${sha12(locked)}`);
   if (git(['checkout', '-q', '--detach', sha], place) === null) return problem('setup', `${sha12(sha)} could not be checked out`);
   if (!putBack(place, approved)) return problem('setup', NOT_BACK);

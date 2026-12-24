@@ -8,6 +8,16 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 
 ### Added
 
+- **Upper and lower case do not get past a check:** `.GitHub/workflows/x.yml` is protected like `.github/workflows/x.yml`, the same goes for
+  locked tests and for the files that decide the checks, and no new file may have the name of another one but for its case (`name_clash`):
+  on macOS and Windows it would take its place.
+- **Each run in a container of its own** (`RUN_IN=container`, in the hub; off by default). Agents, reviewers, the tester's app,
+  the setup, gates and tests work in a new container that has the worktree and no GitHub token, nothing else of the machine, limits
+  for processors and memory (`RUN_CPUS`, `RUN_MEMORY`), and a network that reaches Claude, the package registries and what
+  `NETWORK_ALLOW` names. The factory outside picks, claims, pushes and opens the pull request, and takes only checked
+  commits back: no hook, setting or link that an agent leaves is followed there. With the factory itself in a container,
+  `docker/compose.engine.yaml` gives it an engine of its own ([how](docs/linux-docker.md#each-run-in-a-container),
+  [what it does not stop](docs/security.md#each-run-in-a-container)).
 - **Saved work that any machine can continue**, off by default: with `SAVED_WORK=remote` in the hub, a
   hand-back, a usage-limit pause and a root cause that waits for approval also go to
   `refs/factory/saved/<branch>` on origin, uncommitted files included, and any machine with the setting

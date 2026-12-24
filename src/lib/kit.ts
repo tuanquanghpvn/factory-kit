@@ -9,10 +9,12 @@
 // Nothing is written inside the repository, its .git directory included.
 import fs from 'node:fs';
 import path from 'node:path';
+import { ownRepository } from '../container/own-git.ts';
 import { die, log } from './io.ts';
-import { git, gitOk } from './proc.ts';
+import { git, gitOk, placeOf } from './proc.ts';
 import { runLong } from './stop.ts';
-import { isDir, isFile, readJson, readText, realDir, remove, writeAtomic } from './files.ts';
+import { isFile, readJson, readText, realDir, writeAtomic } from './files.ts';
+import { isDirIn, isFileIn, removeIn, writeIn } from './worktree-files.ts';
 
 export const LABEL = {
   ready: 'factory:ready-to-implement',
@@ -96,12 +98,14 @@ export const pushUrls = (): string[] => (git(['remote', 'get-url', '--push', '--
 /** Finds the repository of a folder, and points the kit at it. */
 export function useRepo(dir: string): void {
   kit.repo = kit.key = kit.data = '';
+  ownRepository('', '');
   const common = git(['rev-parse', '--path-format=absolute', '--git-common-dir'], dir);
   if (!common) return;
   // A submodule or an unusual layout: the checkout's own top level.
   const top = path.basename(common) === '.git' ? path.dirname(common) : git(['rev-parse', '--show-toplevel'], dir);
   if (!top) return;
   kit.repo = realDir(top) ?? '';
+  ownRepository(common, kit.repo);
   const url = git(['remote', 'get-url', 'origin'], kit.repo);
   kit.key = (url && repoKeyOfUrl(url)) || '';
   if (kit.key) kit.data = path.join(kit.hub, 'repos', kit.key);
@@ -193,9 +197,8 @@ export function ensureDataDirs(): void {
 
 /** A .gitignore of "*" inside DIR hides it from git without touching any tracked file. */
 export function makeSelfIgnoring(dir: string): void {
-  fs.mkdirSync(dir, { recursive: true });
   const f = path.join(dir, '.gitignore');
-  if (!isFile(f)) fs.writeFileSync(f, '# created by the local factory: everything here stays out of git\n*\n');
+  if (!isFileIn(f)) writeIn(f, '# created by the local factory: everything here stays out of git\n*\n');
 }
 
 export const defaultBaseBranch = (): string =>
@@ -203,7 +206,7 @@ export const defaultBaseBranch = (): string =>
 
 /** Installs a worktree's dependencies (SETUP_CMD, else from the lockfile); its output goes to LOG. */
 export async function installDeps(worktree: string, logFile: string, setup: string, env: Record<string, string> = {}): Promise<{ command: string; ok: boolean }> {
-  const has = (f: string): boolean => isFile(path.join(worktree, f));
+  const has = (f: string): boolean => isFileIn(path.join(worktree, f));
   const command = setup
     || (has('pnpm-lock.yaml') ? 'pnpm install --frozen-lockfile'
       : has('yarn.lock') ? 'yarn install --immutable || yarn install --frozen-lockfile'
@@ -217,7 +220,10 @@ export async function installDeps(worktree: string, logFile: string, setup: stri
 export const baseWorktree = (worktree: string): string => `${worktree}-base`;
 export function dropBaseWorktree(worktree: string): void {
   const base = baseWorktree(worktree);
-  git(['worktree', 'remove', '--force', base], kit.repo);
-  if (isDir(base)) { remove(base); git(['worktree', 'prune'], kit.repo); }
+  const from = baseFrom(worktree);
+  git(['worktree', 'remove', '--force', base], from);
+  if (isDirIn(base)) { removeIn(base); git(['worktree', 'prune'], from); }
 }
+/** The repository that it belongs to: that of the container when the run works in one. */
+export const baseFrom = (worktree: string): string => (placeOf(worktree) ? worktree : kit.repo);
 export const branchExists = (branch: string): boolean => gitOk(['show-ref', '--verify', '--quiet', `refs/heads/${branch}`]);

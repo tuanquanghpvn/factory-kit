@@ -283,6 +283,10 @@ git rm -q --cached package-lock.json; rm package-lock.json; git commit -q -m "dr
 run good
 check "exit 5, explained, no claim" '[ "$RC" -eq 5 ] && grep -q "Commit the lockfile" <<<"$OUT" && ! remote_has factory/feat-1 && [ "$(labels_of 1)" = "factory:ready-to-implement" ]'
 
+echo "== a new file takes the name of an existing test, but for a capital"
+setup; run clash
+check "the agent has to take it out, and then it passes" '[ "$RC" -eq 0 ] && jq -c "[.rounds[].categories[]]" "$(last_run_dir)/run.json" | grep -q name_clash && grep -q "there is .test/add.test.js" "$(last_run_dir)"/checks-*.md && ! git ls-tree -r --name-only factory/feat-1 | grep -q Add'
+
 echo "== dry run"
 setup; run good --dry-run
 check "valid, nothing changed" '[ "$RC" -eq 0 ] && grep -q "dry run: issue is valid" <<<"$OUT" && [ "$(labels_of 1)" = "factory:ready-to-implement" ] && ! remote_has factory/feat-1'

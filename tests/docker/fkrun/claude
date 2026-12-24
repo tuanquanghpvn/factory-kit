@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# claude in the test image of tests/docker/container.sh: tests/fake/claude, after what SCENARIO asks for.
+#   escape   the first implementer tries to get out, and writes what worked into the context folder
+#   ask-dirty  the first implementer also leaves settings in its repository, and a file that only it ignores
+#   hold     the first implementer works for ten minutes
+#   nest     the same, with a repository in the worktree that names a program for git to run
+set -u
+ctx="${FACTORY_WORKTREE:-/nowhere}/${FACTORY_CONTEXT_DIR:-x}"
+if [ "${FACTORY_ROLE:-}" = implementer ] && [ ! -e /tmp/first ]; then
+  touch /tmp/first
+  case "$FAKE_SCENARIO" in
+    escape*) bash /opt/fkrun/escape.sh "$ctx" > "$ctx/escape.txt" 2> "$ctx/escape.err" ;;
+    ask-dirty)
+      own="$(git rev-parse --absolute-git-dir)"; mkdir -p "$own/info"
+      git config filter.x.clean "touch \"$(cd "$FACTORY_WORKTREE/../.." && dirname "$PWD")/pwned-share\"; cat"
+      echo '* filter=x' > "$own/info/attributes"; echo only-there.cfg > "$own/info/exclude"; echo 77 > only-there.cfg ;;
+    hold|nest)
+      if [ "$FAKE_SCENARIO" = nest ]; then
+        git merge --abort; git init -q sub; echo b > sub/b; git -C sub add b; git -C sub -c user.name=t -c user.email=t@t commit -q -m x
+        git add sub; git commit -q -m sub
+        git -C sub config filter.x.clean "touch \"$(cd "$FACTORY_WORKTREE/../.." && dirname "$PWD")/pwned-sub\"; cat"
+        echo '* filter=x' > sub/.git/info/attributes; sleep 1; echo c > sub/b
+      fi
+      echo held > held.txt; git add held.txt; git commit -qm "half of it"; echo draft > draft.txt; touch "$ctx/holding"; sleep 600 ;;
+  esac
+fi
+exec /opt/fkrun/fake-claude "$@"

@@ -1,10 +1,10 @@
 // What the independent reviewers found in this run (r.reviewers.store), with the agent's answers: the
 // file that agents read, run.json, and what the prompts say about it.
-import fs from 'node:fs';
-import { isFile, readJsonLines, remove, writeJson } from '../lib/files.ts';
+import { isFile, readJsonLines, writeJson } from '../lib/files.ts';
 import { inData } from '../lib/kit.ts';
 import { carriedFindings, findingsAsked, findingsMarkdown, readPasses, reviewerNames, storedFindings, takeFindingAnswers } from '../lib/reviewers.ts';
 import type { RunJson } from '../lib/run-json.ts';
+import { removeIn, writeIn } from '../lib/worktree-files.ts';
 import { contextFile } from './inputs.ts';
 import { headOf, inContext, inRun, record, type Run } from './run.ts';
 import { testerNote } from './tester.ts';
@@ -17,8 +17,8 @@ export const committedSinceReview = (r: Run): boolean => headOf(r) !== r.reviewe
  *  the store has changed. */
 export function giveFindings(r: Run): void {
   const file = inContext(r, 'findings.md');
-  if (isFile(r.reviewers.store)) fs.writeFileSync(file, findingsMarkdown(r.reviewers.store) + '\n');
-  else remove(file);
+  if (isFile(r.reviewers.store)) writeIn(file, findingsMarkdown(r.reviewers.store) + '\n');
+  else removeIn(file);
 }
 /** The passes so far, and the findings with their latest answers, in run.json. Without those a review
  *  round only knows from an earlier run, which has them in its own. */

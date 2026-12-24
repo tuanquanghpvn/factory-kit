@@ -23,6 +23,7 @@ import path from 'node:path';
 import { isActive } from '../batch/state.ts';
 import { notApproved } from '../lib/approval.ts';
 import { takeRepo } from '../lib/at-repo.ts';
+import { mendGitFile } from '../container/own-git.ts';
 import { loadConfig, readEnv } from '../lib/config.ts';
 import { isDir, isFile, remove } from '../lib/files.ts';
 import { gh, ghMust, prsOfBranch } from '../lib/github.ts';
@@ -162,6 +163,7 @@ function forgetKilled(issue: string): void {
 
 /** The worktree, and the one of the base commit that a killed run can leave. */
 function removeLocal(worktree: string): void {
+  mendGitFile(worktree);   // git removes only what it made
   git(['worktree', 'remove', '--force', worktree]);
   dropBaseWorktree(worktree);
 }
