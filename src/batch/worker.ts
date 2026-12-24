@@ -12,6 +12,7 @@ import { sleep, start, which } from '../lib/proc.ts';
 import { reviewRounds, runnableReadyIssues, wantsRound } from '../lib/queue.ts';
 import { continuable, hasSavedWork } from '../lib/saved.ts';
 import { cleanUpWhenStopped } from '../lib/stop.ts';
+import { signalRuns } from './control.ts';
 import { close, closeWhenEmpty, halt, haltUnlessAnswered, haltUnlessAnswerQueued, putBack, queued, queueFirst, queueLast, take, takeNext } from './queue.ts';
 import { batchNamed, fileOf, has, isActive, workerFolder, type Batch, type Finished, type Meta } from './state.ts';
 
@@ -82,6 +83,7 @@ async function launchRuns(w: Worker): Promise<void> {
   while (w.runs.size < w.parallel) {
     const n = nextIssue(w);
     if (n === null) return;
+    if (startsNothing(w.batch)) { putBack(w.batch, n); return; }   // a stop came while GitHub was asked
     launch(w, n);
     if (w.parallel > 1) await sleep(2000);   // staggered: claims and worktrees one after another
   }
@@ -142,6 +144,8 @@ function launch(w: Worker, n: number): void {
   w.runs.set(n, entry);
   void done.then((code) => { entry.code = code; });
   fs.writeFileSync(fileOf(w.batch, `running/${n}`), `${pid ?? ''}\n`);
+  // Who stops it now looks in running/ after writing stop-now, so one of the two sees the other.
+  if (has(w.batch, 'stop-now')) signalRuns(w.batch);
   remove(fileOf(w.batch, 'taken'));
   wlog(`start #${n} (pid ${pid ?? 'none'})`);
 }

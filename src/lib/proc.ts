@@ -155,6 +155,10 @@ export interface StartOptions {
 }
 export interface Started { child: ChildProcess; pid: number | undefined; done: Promise<number> }
 
+const inGroup = new Set<ChildProcess>();
+/** What start has started in this process group and still runs. */
+export const startedHere = (): ChildProcess[] => [...inGroup];
+
 /** Starts a program and does not wait: `done` gives its exit code. */
 export function start(command: string, args: readonly string[], options: StartOptions = {}): Started {
   const there = placeOf(options.cwd)?.turn(command, args, options);
@@ -174,8 +178,13 @@ function startHere(command: string, args: readonly string[], options: StartOptio
   const stdin = target(options.stdin, 'r');
   const stdout = target(options.stdout, write);
   const stderr = options.stderr === undefined ? stdout : target(options.stderr, write);
-  const child = spawn(command, args, { cwd: options.cwd, env: merged(options.env), stdio: [stdin, stdout, stderr], detached: options.detached ?? shielded });
+  const detached = options.detached ?? shielded;
+  const child = spawn(command, args, { cwd: options.cwd, env: merged(options.env), stdio: [stdin, stdout, stderr], detached });
   for (const fd of open) fs.closeSync(fd);
+  if (!detached) {
+    inGroup.add(child);
+    for (const end of ['error', 'exit']) child.on(end, () => { inGroup.delete(child); });
+  }
   const done = new Promise<number>((resolve) => {
     child.on('error', (e: NodeJS.ErrnoException) => resolve(e.code === 'ENOENT' ? 127 : 126));
     child.on('exit', (code, signal) => resolve(exitCode(code, signal)));

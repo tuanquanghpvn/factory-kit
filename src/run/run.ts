@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
+import type { Owed } from '../batch/state.ts';
 import { checkLimited } from '../lib/checks.ts';
 import { closeContainer, containerOf, mustHaveContainer } from '../container/container.ts';
 import { config } from '../lib/config.ts';
@@ -17,6 +18,7 @@ import type { Said } from '../lib/parked.ts';
 import { git, gitMust, run, sleep, start, type StartOptions, type Started } from '../lib/proc.ts';
 import type { Missing, RunJson } from '../lib/run-json.ts';
 import { sameName } from '../lib/same-name.ts';
+import { endStarted } from '../lib/stop.ts';
 import { superpowers } from '../lib/superpowers.ts';
 import type { Trial } from '../lib/tester.ts';
 import { linesOf, sha256 } from '../lib/text.ts';
@@ -92,6 +94,9 @@ export interface Run {
   stage: Stage;
   stop: { code: number; ending: boolean; readonly signal: Promise<void>; readonly raise: () => void };
   lock: string; active: string;   // what to remove at the end; '' until they are there
+  claim: number | null;           // the event on GitHub by which it took the issue; null: not claimed yet, or not known
+  alsoOn: string[];               // what a hand-back takes off too: the labels before a claim that may have failed, or the last one
+  owed: Owed | null;              // what GitHub did not take from it (labels.ts); stays in `active` for watch/owed.ts
 
   issue: number; title: string; url: string; body: string;
   source: Pick<Issue, 'comments'>;   // its comments, only those that count
@@ -228,7 +233,7 @@ export function newRun(dry: boolean): Run {
   const { promise, resolve } = Promise.withResolvers<void>();
   const r: Run = {
     id, dir, dry, json: newRunJson(id), tools: tools(), stage: 'none', stop: { code: 0, ending: false, signal: promise, raise: resolve },
-    lock: '', active: '',
+    lock: '', active: '', claim: null, alsoOn: [], owed: null,
     issue: 0, title: '', url: '', body: '', source: { comments: [] }, leftOut: '',
     task: { kind: 'feature', doneWhen: '', gateLevel: '', base: '', hash: '', spec: '', plan: '', execution: '-', skill: '', requiresTest: true, dependsOn: '', origin: '', contract: null, goal: null },
     phase: 'feature', testChanges: [], testChangesFrom: 'the approved issue',
@@ -278,7 +283,8 @@ export async function finalize(r: Run, code: number): Promise<void> {
 // ---- stops ---------------------------------------------------------------------------
 // Asked to stop (factory batch stop --now, Ctrl-C, terminal closed): the programs in this process
 // group got the signal too. Node runs a signal handler only while the run waits, so the handler just
-// notes the stop, and it takes effect at the next stopPoint, once the program at work has ended.
+// notes the stop, and it takes effect at the next stopPoint, once the program at work has ended. One that
+// was only just starting has missed the signal: endStarted ends it. Before an agent starts there is a stopPoint.
 
 const STOPS = { SIGTERM: 143, SIGINT: 130, SIGHUP: 129 } as const;
 export function listenForStops(r: Run): void {
@@ -289,6 +295,7 @@ export function listenForStops(r: Run): void {
       r.stop.code = code;
       log('stop requested');
       r.stop.raise();
+      endStarted(() => r.stop.ending);
     });
   }
 }

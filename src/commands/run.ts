@@ -63,6 +63,7 @@ import { bringWork } from '../run/shared.ts';
 import { readTask } from '../run/task.ts';
 import { prepareTester } from '../run/tester.ts';
 import { claim, openWorktree } from '../run/worktree.ts';
+import { settleOwed } from '../watch/owed.ts';
 
 export default async function factoryRun(args: string[]): Promise<number> {
   let issue = '';
@@ -111,6 +112,7 @@ async function work(r: Run, issue: string): Promise<void> {
     if (!isFactoryAccount(account)) log(`warning: gh is signed in as '${account}', not as FACTORY_ACCOUNT: what this run writes on GitHub is in that name`);
   }
 
+  if (!r.dry) settleOwed();   // what GitHub did not take from an earlier run: it can be this issue
   await pick(r, issue);
   readTask(r);
   bringWork(r);

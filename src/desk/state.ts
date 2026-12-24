@@ -20,6 +20,7 @@ import { memoryOf, stewardStop } from '../steward/memory.ts';
 import { proposalOf } from '../routines/marker.ts';
 import { pausedNow } from '../watch/control.ts';
 import { loopProblem } from '../watch/health.ts';
+import { unfinished, type Unfinished } from '../watch/owed.ts';
 import { lastCheck } from '../watch/status.ts';
 import { blockedBy, inOrder, type Decision, type Waiting } from './order.ts';
 
@@ -29,6 +30,7 @@ export interface RepoState {
   waiting: number; max_review: number; full: boolean;
   running: { issue: number; title: string; stage: string; elapsed_s: number; run_id: string }[];
   elsewhere: { issue: number; title: string }[];   // in progress, not on this machine
+  unfinished: Unfinished[];                        // their run here has ended, and GitHub did not take its last label or comment yet
   queued: number[];
   changes: number[];                               // review changes that the factory will address
   repairs: number[];                               // pull requests that the steward repairs next: not to be reviewed until then
@@ -114,9 +116,10 @@ export function repoState(): RepoState {
     d.holds = d.blocks.length + (full && counts(d) ? runs.length : 0);
   }
   const running = (here?.running ?? []).map(({ issue, title, stage, elapsed_s, run_id }) => ({ issue, title: cleanControls(title), stage, elapsed_s, run_id }));
+  const left = kit.remote ? [] : unfinished().map((u) => ({ ...u, title: cleanControls(u.title) }));
   return {
     repo, checkout: kit.repo || null, decisions: inOrder(decisions), waiting: count, max_review: config.MAX_REVIEW, full,
-    running, elsewhere: progress.filter((i) => !running.some((r) => r.issue === i.number)).map((i) => ({ issue: i.number, title: cleanControls(i.title) })),
+    running, unfinished: left, elsewhere: progress.filter((i) => ![...running, ...left].some((r) => r.issue === i.number)).map((i) => ({ issue: i.number, title: cleanControls(i.title) })),
     queued: here?.batch && here.batch.state !== 'done' && here.batch.state !== 'died' ? here.batch.queued : [],
     changes: changes.map((i) => i.number), repairs: repairs.map((i) => i.number), ready: runs, projects,
     held: [...heldRepo(full, count, runs.length + changes.length + repairs.length, here?.batch ?? null), ...ready.filter((i) => !canStart.includes(i.number)).map((i) => ({ issue: i.number, why: whyHeld(i.number, reasons.get(i.number)) }))],

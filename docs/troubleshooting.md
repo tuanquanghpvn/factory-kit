@@ -79,6 +79,12 @@ comment on the issue (where one is needed) and then `factory:ready-to-implement`
 | `push_failed` | The push of a steward round was refused though the PR had not moved: the comment has git's message. A token without the `workflow` scope cannot push a merge that brings workflow files |
 | `branch_moved` | Someone pushed to the PR while the factory revised it. Release (the PR is kept) and put `factory:changes-requested` back |
 
+**Still `factory:in-progress`, though its run has ended?** GitHub did not take the last label. `factory status` lists the issue
+under "Ended, and GitHub does not show it yet". The loop's next check puts the label on, and so does the next `factory run` or
+`factory batch start`. If it stays there, look at GitHub's status, and whether `gh auth status` is signed in with
+access to the repository. An entry that stays although GitHub answers has no proof that the issue is still that run's:
+look at the issue, then `factory release N`, which keeps no work, or change the label yourself.
+
 ## Run it again
 
 **Continue it.** What the hand-back saved is used by the next run:

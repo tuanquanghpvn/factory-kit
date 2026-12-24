@@ -135,7 +135,7 @@ function stopLoop(args: readonly string[]): void {
     stopEverything(now);
     return;
   }
-  turnOff();
+  turnOff(now);
   const batch = currentBatch();
   if (batch && workerPid() !== null) stopBatch(batch, now);
   stopRoutine(kit.data, kit.key, now);

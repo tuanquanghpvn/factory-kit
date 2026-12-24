@@ -8,18 +8,21 @@ import { enterRepo, inData, inKit, kit, requireSetup } from '../lib/kit.ts';
 import { activeIn, claimFolder, hubRepos, overBudget, pauseWatch, reviewLockHeld, spentLastDay, usageLimitReset, type HubRepo } from '../lib/loop.ts';
 import { notify, notifyFor } from '../lib/news.ts';
 import { decisionsWaiting } from '../lib/parked.ts';
-import { run, sleep, start } from '../lib/proc.ts';
+import { run, signal, sleep, start } from '../lib/proc.ts';
 import { reviewRounds, runnableReadyIssues } from '../lib/queue.ts';
 import { continuable } from '../lib/saved.ts';
 import { cleanUpWhenStopped } from '../lib/stop.ts';
 import { chomp, linesOf, oneLine } from '../lib/text.ts';
-import { workerPid } from '../batch/state.ts';
+import { stopBatch } from '../batch/control.ts';
+import { currentBatch, workerPid } from '../batch/state.ts';
 import { suggestTooHard } from '../history/too-hard.ts';
 import { dueRoutine, suggestRoutines } from '../routines/due.ts';
 import { activeRoutine } from '../routines/record.ts';
-import { inWatch, pausedNow, watchLog } from './control.ts';
+import { heldNow, inWatch, pausedNow, stopAsked, watchLog } from './control.ts';
 import { handBackKilled } from './interrupted.ts';
+import { settleOwed } from './owed.ts';
 import { lastCheck, type Check } from './status.ts';
+import { stopRoutine } from './stop.ts';
 
 /** What the check of one repository prints, as one line of JSON. due: a routine that could start. */
 interface RepoCheck extends Check { slots_left: number | null; due?: string | null }
@@ -38,7 +41,6 @@ export async function tick(only = ''): Promise<void> {
 
   const paused = pausedNow();
   if (paused) { record(`paused: ${paused.reason}`); return; }
-  remove(inWatch('paused-until'));
   const spent = spentLastDay();
   if (overBudget(config.MAX_COST_PER_DAY, spent)) { stopForBudget(spent); return; }
 
@@ -60,7 +62,9 @@ export async function tick(only = ''): Promise<void> {
   const waiting = checks.some((c) => c.state.includes('waiting for a free slot'));
   for (const { repo, check, routine } of waiting ? [] : due) {
     if (slots <= 0) break;
+    if (heldNow(repo.key)) continue;
     if (!await startRoutine(repo, routine)) continue;
+    if (stopAsked(repo) === 'now') stopRoutine(repo.data, repo.key, true);
     slots--;
     Object.assign(check, { state: 'routine started', started: [`routine ${routine}`] });
     watchLog(`${repo.key}: started routine ${routine}`);
@@ -126,8 +130,9 @@ export async function checkRepo(): Promise<void> {
   requireSetup();
   const c: Required<Omit<RepoCheck, 'at'>> = { key: kit.key, state: 'not watched', started: [], slots_left: Number(process.env['WATCH_SLOTS'] || 0), due: null };
   if (config.WATCH) {
+    settleOwed();
     handBackKilled();
-    startReviews(c);
+    await startReviews(c);
     c.state = await startWork(c);
     if (c.state === 'idle') {
       try { suggestTooHard(); } catch { /* the next check looks again */ }
@@ -156,15 +161,24 @@ function took(c: Slots, what: string): void {
 }
 const free = (c: Slots): boolean => (c.slots_left ?? 0) > 0;
 
+// A check takes a while, and you can pause or stop the loop meanwhile. So it looks again right before it starts something.
+// What it starts is waited for until factory stop can find it, and then it looks whether that came just before.
+
 /** The code reviews you asked for with the label. */
-function startReviews(c: Slots): void {
+async function startReviews(c: Slots): Promise<void> {
   fs.mkdirSync(inData('reviews', 'active'), { recursive: true });
   if (!free(c)) return;
   const command = inKit('bin', 'factory-code-review');
   for (const pr of linesOf(run(command, ['--pending'], { stderr: 'drop' }).stdout).filter(Boolean)) {
-    if (!free(c)) return;
-    if (reviewLockHeld(inData('reviews', 'active', pr))) continue;
-    start(command, [pr, '--post'], { stdout: inData('reviews', `watch-pr${pr}.log`), detached: true }).child.unref();
+    if (!free(c) || heldNow(kit.key)) return;
+    const held = (): boolean => reviewLockHeld(inData('reviews', 'active', pr));
+    if (held()) continue;
+    const { child, pid, done } = start(command, [pr, '--post'], { stdout: inData('reviews', `watch-pr${pr}.log`), detached: true });
+    let ended = false;
+    void done.then(() => { ended = true; });
+    for (let i = 0; i < 100 && !ended && !held(); i++) await sleep(100);
+    if (pid && !ended && stopAsked(kit) === 'now') signal(-pid, 'SIGTERM');
+    child.unref();
     took(c, `code review #${pr}`);
   }
 }
@@ -186,10 +200,14 @@ async function startWork(c: Slots): Promise<string> {
   if (!changes && !saved && pending >= config.MAX_REVIEW) return `waiting for you: ${pending} decisions (MAX_REVIEW=${config.MAX_REVIEW}), ${ready} ready`;
   if (!free(c)) return `${changes + ready} to run, waiting for a free slot (WATCH_MAX_ACTIVE=${config.WATCH_MAX_ACTIVE})`;
 
+  const why = heldNow(kit.key);
+  if (why) return why;
   const log = inData('batch', 'watch-start.log');
   fs.mkdirSync(path.dirname(log), { recursive: true });
   if (await start(inKit('bin', 'factory-batch'), ['start', '--all'], { stdout: log }).done === 0) {
     took(c, `batch: ${changes + ready} issue(s)`);
+    const [asked, batch] = [stopAsked(kit), currentBatch()];
+    if (asked && batch) { stopBatch(batch, asked === 'now'); return 'batch started, and stopped at once'; }
     return 'batch started';
   }
   const text = readText(log) ?? '';

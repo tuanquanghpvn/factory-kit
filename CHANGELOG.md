@@ -141,6 +141,13 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 - The guard no longer blocks `git merge-base`, which only reads and was allowed all along. `git merge` stays blocked.
 - A private key that was cut before its end is now removed from what the factory posts, and so is a token
   after an underscore. Long text of an agent is searched for secrets before it is cut.
+- **A stop no longer misses an agent that is just starting.** With `--now`, no agent, reviewer or tester starts once the stop was
+  asked, one that starts at that moment is ended, also with `RUN_IN=container`, and neither a batch nor a check of the loop
+  starts another run.
+- **An issue no longer stays in progress when GitHub does not take the last label of its run.** The run tries again, then keeps what is
+  left on this machine and tells you. The loop's next check or the next `factory run` or `factory batch` finishes it, unless another run has
+  claimed the issue or you have changed it. `factory status` lists it, in `--json` as `unfinished`
+  ([running](docs/running.md#the-loop-working-by-itself)).
 
 ## 8.0.0 - 2026-12-24
 

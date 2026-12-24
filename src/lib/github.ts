@@ -126,11 +126,14 @@ export function lastLabeled(issue: number | string, label: string): { by: string
   return e ? { by: e.actor?.login ?? '', at: e.created_at } : null;
 }
 
+/** When a label came on and went off, the first one first; null when GitHub cannot be asked. */
+export const labelEvents = (issue: number | string, label: string): IssueEvent[] | null =>
+  pages<IssueEvent>([`repos/{owner}/{repo}/issues/${issue}/events`], quiet)?.filter((e) => ['labeled', 'unlabeled'].includes(e.event) && e.label?.name === label) ?? null;
 /** The id of the latest event that added a label, null when there was none, undefined when GitHub
  *  could not be asked. */
 export function lastLabelEvent(issue: number | string, label: string): number | null | undefined {
-  const events = pages<IssueEvent>([`repos/{owner}/{repo}/issues/${issue}/events`], quiet);
-  return events ? (events.findLast((x) => isLabeled(x, label))?.id ?? null) : undefined;
+  const events = labelEvents(issue, label);
+  return events ? (events.findLast((x) => x.event === 'labeled')?.id ?? null) : undefined;
 }
 
 export const isFactoryBranch = (branch: string): boolean => kindOfBranch(branch) !== undefined;

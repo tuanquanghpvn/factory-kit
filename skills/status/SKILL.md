@@ -63,7 +63,10 @@ Answer in this order, leaving out what is empty:
    from the bottom of a stack up). A ready issue that never starts may wait for a task it
    depends on: `factory-batch log N` or its last run says which.
 
-Nothing runs here, and the issues are labeled `factory:in-progress`? They run on another
+`factory-status` lists an issue under "Ended, and GitHub does not show it yet"? Its run is over and GitHub did not take the
+last label or comment: say so, and that the loop's next check or the next `/factory:run` finishes it.
+
+Nothing runs here, and other issues are labeled `factory:in-progress`? They run on another
 machine: say so.
 
 ## One issue

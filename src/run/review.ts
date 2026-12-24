@@ -95,6 +95,7 @@ export async function reviewPass(r: Run, inputs: string): Promise<void> {
 
   const claudeOut = inRun(r, `reviewer-${pass}.json`);   // with the other calls of the run
   const all = reviewerNames();
+  await stopPoint(r);
   const started = all.map((name) => (name === 'claude'
     ? launch(r, 'reviewer', promptFile, claudeOut, { status: path.join(dir, 'claude.status') })
     : startReviewer(r, name, dir, promptFile, sha)));

@@ -9,7 +9,7 @@ import { mendGitFile, wasContained } from '../container/own-git.ts';
 import { inContainers } from '../container/settings.ts';
 import { config } from '../lib/config.ts';
 import { isDir, remove, withLock, writeJson } from '../lib/files.ts';
-import { hasLabel, lastLabelEvent, setLabel, viewIssue } from '../lib/github.ts';
+import { hasLabel, labelEvents, setLabel, viewIssue } from '../lib/github.ts';
 import { exit, log } from '../lib/io.ts';
 import { branchExists, dropBaseWorktree, fcmd, inData, installDeps, LABEL } from '../lib/kit.ts';
 import { changeStart } from '../lib/merges.ts';
@@ -19,6 +19,7 @@ import { git, gitMust, gitOk, run } from '../lib/proc.ts';
 import { restoreFiles } from '../lib/saved.ts';
 import { fence, linesOf, sanitizeAgentText } from '../lib/text.ts';
 import { refuseResume, removeProbes, startOver } from './handback.ts';
+import { patiently } from './labels.ts';
 import { conflictItem, planMerge } from './merge.ts';
 import { isCleanPrint } from './plan.ts';
 import { claimWork } from './shared.ts';
@@ -41,8 +42,10 @@ function takeLock(r: Run, takeOver = r.parked !== null): void {
   endWith(r, 4, 'claimed_elsewhere', 'lock', lock);
 }
 
-function writeActive(r: Run, more: Partial<Active> = {}): void {
-  const mine: Active = { issue: r.issue, run_id: r.id, run_dir: r.dir, pid: process.pid, who: whoIs(), group: groupOf(), started_at: r.json.started_at, ...more };
+/** With what the run has claimed, and what it still owes. */
+export function writeActive(r: Run): void {
+  const mine: Active = { issue: r.issue, run_id: r.id, run_dir: r.dir, pid: process.pid, who: whoIs(), group: groupOf(), started_at: r.json.started_at,
+    ...(r.claim ? { claim: r.claim } : {}), ...(r.owed ? { owed: r.owed } : {}) };
   writeJson(r.active, mine);
 }
 
@@ -327,14 +330,21 @@ export async function claim(r: Run): Promise<void> {
   // No stop between the push and the label: from the push on GitHub shows the claim.
   r.stage = 'claimed';
   // Ready next to a review round is the approval of an edit (approval.ts), or left over: not more work.
-  if (!setLabel(r.issue, r.phase === 'review' && !r.steward ? [from, LABEL.ready, ...r.leftLabels] : from, LABEL.progress)) exit(1);
+  r.alsoOn = r.phase === 'review' && !r.steward ? [from, LABEL.ready, ...r.leftLabels] : [from];
+  if (!patiently(() => setLabel(r.issue, r.alsoOn, LABEL.progress))) exit(1);
+  r.alsoOn = [];
   if (r.steward) roundStarted(r);
   await stopPoint(r);
   const now = viewIssue(r.issue, ['labels'], { stderr: 'show' });
   if (!now || !hasLabel(now, LABEL.progress)) { log(`could not confirm ${LABEL.progress}`); exit(1); }
-  // Proof that the claim on GitHub is this run's, for watch/interrupted.ts. Without it that changes nothing.
-  const event = lastLabelEvent(r.issue, LABEL.progress);
-  if (event) writeActive(r, { claim: event });
+  // Proof that the claim on GitHub is this run's, for labels.ts and watch/. Without it that changes nothing.
+  // GitHub can still show the events of before: one from before this run is the claim of another.
+  patiently(() => {
+    const event = labelEvents(r.issue, LABEL.progress)?.findLast((e) => e.event === 'labeled');
+    r.claim = event && event.created_at >= r.json.started_at ? event.id ?? null : null;
+    return r.claim !== null;
+  });
+  if (r.claim) writeActive(r);
   log(`claimed: ${r.branch}, #${r.issue} -> ${LABEL.progress}`);
   newsStarted(`Factory: #${r.issue} started`, r.title, r.url);
 }

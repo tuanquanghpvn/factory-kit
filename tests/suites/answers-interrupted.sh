@@ -11,11 +11,11 @@ with_gh() { local p="$PATH"; PATH="$W/bin:$PATH"; "$@"; PATH="$p"; }
 n_prs() { jq length "$FAKE_GH_DIR/prs.json"; }
 calls() { cat "$FAKE_CLAUDE_DIR"/*.count | paste -sd " " -; }
 parked_reason() { sed -n "s/^PARKED_REASON=//p" "$ST/parked/$1/state.env"; }
-# The label of the finished issue fails: once, and after that it works.
-label_fails() { setup; gh_first "\"issue edit \"*\"--add-label factory:awaiting-review\"*) [ -e '$W/failed' ] || { : > '$W/failed'; exit 1; } ;;"; }
+# The run is stopped when it sets the label of the finished issue: once, and after that it works.
+stopped_there() { setup; gh_first "\"issue edit \"*\"--add-label factory:awaiting-review\"*) [ -e '$W/stopped' ] || { : > '$W/stopped'; kill -TERM \"\$PPID\"; exit 0; } ;;"; }
 finished_only() { [ "$RC" -eq 0 ] && [ "$(labels_of "$1")" = "factory:awaiting-review" ] && [ "$(n_prs)" = 1 ] && [ "$(calls)" = "$C0" ] && [ ! -e "$(last_run_dir)/claude-check.json" ] && [ ! -e "$ST/parked/$1" ]; }
-label_fails; with_gh run good; C0="$(calls)"
-check "the label fails after the pull request opened: handed back, with its state" '[ "$RC" -ne 0 ] && [ "$(labels_of 1)" = "factory:needs-info" ] && [ "$(n_prs)" = 1 ] && [ "$(parked_reason 1)" = runner_crashed ]'
+stopped_there; with_gh run good; C0="$(calls)"
+check "stopped after the pull request opened: handed back, with its state" '[ "$RC" -eq 143 ] && [ "$(labels_of 1)" = "factory:needs-info" ] && [ "$(n_prs)" = 1 ] && [ "$(parked_reason 1)" = stopped_by_user ]'
 ready_again 1; gh_first '"pr list "*) exit 1 ;;'; with_gh run good
 check "whether one is open cannot be read: nothing claimed, no Claude call" '[ "$RC" -ne 0 ] && [ "$(labels_of 1)" = "factory:ready-to-implement" ] && [ "$(calls)" = "$C0" ] && [ -e "$ST/parked/1/state.env" ]'
 echo x > "$WTD/feat-1/stray.txt"; run good
@@ -23,23 +23,23 @@ check "changes in the worktree are not thrown away: refused" 'refused_ok 1 workt
 rm "$WTD/feat-1/stray.txt"; ready_again 1; run good
 check "continued: only what was left is done, without a Claude call" 'finished_only 1'
 check "the run records the pull request" 'jq -e ".outcome == \"pr_opened\" and .pr_url == \"https://github.com/me/demo/pull/100\" and .rounds_to_accept == 1 and (.head_sha | length) == 40" "$(last_run_dir)/run.json" >/dev/null && [ ! -d "$WTD/feat-1" ] && [ "$(tail -n 1 <<<"$OUT")" = "https://github.com/me/demo/pull/100" ]'
-setup; gh_first '"issue edit "*"--add-label factory:awaiting-review"*) kill -TERM "$PPID"; exit 0 ;;'; with_gh run good; C0="$(calls)"
-check "stopped there: handed back too" '[ "$RC" -eq 143 ] && [ "$(labels_of 1)" = "factory:needs-info" ] && [ "$(parked_reason 1)" = stopped_by_user ]'
+setup; gh_first '"issue edit "*"--add-label factory:awaiting-review"*) "'"$HERE"'/fake/gh" "$@"; kill -TERM "$PPID"; exit 0 ;;'; with_gh run good; C0="$(calls)"
+check "stopped when GitHub has the label already: handed back too, with one label" '[ "$RC" -eq 143 ] && [ "$(labels_of 1)" = "factory:needs-info" ] && [ "$(parked_reason 1)" = stopped_by_user ]'
 rm -rf "$WTD/feat-1"; ready_again 1; run good
 check "continued, also when the worktree was deleted" 'finished_only 1'
-label_fails; make_bug; run bug-good 2; approve 2; with_gh run bug-good 2; C0="$(calls)"; ready_again 2; run bug-good 2
+stopped_there; make_bug; run bug-good 2; approve 2; with_gh run bug-good 2; C0="$(calls)"; ready_again 2; run bug-good 2
 check "a fix too" 'finished_only 2 && [ ! -e "$ST/bugs/2" ]'
-label_fails; with_gh run good
+stopped_there; with_gh run good
 sed -i.bak "s/^PARKED_REASON=.*/PARKED_REASON=agent_blocked/" "$ST/parked/1/state.env"; say_on 1 "Half up."; ready_again 1; run good
 check "work that goes on after that updates the open pull request" '[ "$RC" -eq 0 ] && [ "$(labels_of 1)" = "factory:awaiting-review" ] && [ "$(n_prs)" = 1 ] && jq -r ".[0].body" "$FAKE_GH_DIR/prs.json" | grep -q "^Half up\." && grep -q -- "--title feat: " "$FAKE_GH_DIR/prs/edits.log"'
-label_fails; with_gh run good; H1="$(git rev-parse origin/factory/feat-1)"
+stopped_there; with_gh run good; H1="$(git rev-parse origin/factory/feat-1)"
 sed -i.bak "s/^PARKED_REASON=.*/PARKED_REASON=agent_blocked/" "$ST/parked/1/state.env"; git -C "$WTD/feat-1" commit -q --allow-empty -m "more"
 sed -i.bak "s/^PARKED_SHA=.*/PARKED_SHA=$(git rev-parse factory/feat-1)/" "$ST/parked/1/state.env"; say_on 1 "Half up."; ready_again 1
 gh_first '"pr edit "*--body-file*) exit 1 ;;'; with_gh run good; git fetch -q origin
 check "its description cannot be updated: nothing is pushed, so the next run does not take it for finished" '[ "$RC" -ne 0 ] && [ "$(labels_of 1)" = "factory:needs-info" ] && [ "$(git rev-parse origin/factory/feat-1)" = "$H1" ] && [ "$(parked_reason 1)" = runner_crashed ]'
 ready_again 1; run good
 check "which then updates both" '[ "$RC" -eq 0 ] && [ "$(n_prs)" = 1 ] && pr_body | grep -q "^Half up\." && git fetch -q origin && [ "$(git rev-parse origin/factory/feat-1)" = "$(git rev-parse factory/feat-1)" ]'
-label_fails; with_gh run good; "${B}factory-release" 1 --yes > "$W/rel.txt" 2>&1; RC=$?
+stopped_there; with_gh run good; "${B}factory-release" 1 --yes > "$W/rel.txt" 2>&1; RC=$?
 check "release with an open pull request and saved state: the pull request stays, the state goes" '[ "$RC" -eq 0 ] && [ "$(labels_of 1)" = "factory:awaiting-review" ] && [ "$(jq -r ".[0].state" "$FAKE_GH_DIR/prs.json")" = OPEN ] && remote_has factory/feat-1 && [ ! -e "$ST/parked/1" ] && [ ! -d "$WTD/feat-1" ]'
 setup; echo '[{"number": 100, "url": "https://github.com/me/demo/pull/100", "title": "x", "headRefName": "factory/feat-1", "state": "OPEN", "isCrossRepository": true, "body": "<!-- factory-pr:v1 -->", "reviews": [], "comments": [], "review_comments": [], "commits": []}]' > "$FAKE_GH_DIR/prs.json"; run good
 check "a fork's pull request from a branch of that name is not ours" '[ "$RC" -eq 0 ] && [ "$(n_prs)" = 2 ] && [ "$(jq -r ".[0].body" "$FAKE_GH_DIR/prs.json")" = "<!-- factory-pr:v1 -->" ]'

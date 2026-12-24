@@ -577,6 +577,12 @@ handed back. On its first start on a machine, `/factory:loop` offers
 - **Killed runs:** when the machine or its container is killed, the runs in it cannot hand back their
   issues. The next check does, with the reason `run_killed`, and goes on with other work. When another
   machine may have the issue by now, its label stays and you are only told.
+- **GitHub does not take the last label** of a run, or its comment: the run tries three times within a few seconds.
+  Then it notes on this machine what is left, tells you, and ends as it would have. The next check finishes it, and
+  so does the next `factory run`, or `factory batch` with `start`, `add`, `answer`, `approve` or `review`. Until then
+  `factory status` and `factory status --all` list the issue as ended, in `--json` under `unfinished`. When another run has
+  claimed the issue since, or you have changed its labels or closed it, nothing is changed. Taking `factory:in-progress` off
+  is such a change. When you have answered in a comment meanwhile, the question is not posted after it, and your answer counts.
 - **Do the checks go on?** `factory loop health` exits with 1 when they stopped somewhere, and tells
   it once through your [notifications](#notifications).
 - **Where to look:** `/factory:status` shows the loop, or `factory loop status`
@@ -902,7 +908,8 @@ or on the issue ([how](#when-an-issue-needs-you-answering)); the bot takes no an
   open their PRs, nothing new starts.
 - **`factory loop stop --now`**: running issues are stopped too. A claimed issue is handed
   back to `factory:needs-info` with the reason `stopped_by_user`, and its worktree is kept.
-  An issue not claimed yet stays ready and nothing changes on GitHub.
+  An issue not claimed yet stays ready and nothing changes on GitHub. No agent starts after that, and one that
+  is just starting is ended too.
 - **`factory loop stop --all [--now]`** (the same as `factory stop [--now]`): every
   repository's loop, batch and code review on this machine; the loop is paused until
   `factory loop start` or `factory loop resume`. Running reviews stop without posting with

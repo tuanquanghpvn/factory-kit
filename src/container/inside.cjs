@@ -31,8 +31,9 @@ function run(id, [command, ...args]) {
   process.umask(0o022);   // docker exec can start with none
   process.env.PATH = path.join(__dirname, '..', '..', 'bin') + ':' + process.env.PATH;
   const { pid, stop: asked } = files(id);
-  const child = spawn(command, args, { stdio: 'inherit', detached: true });
   const end = (code) => { for (const f of [pid, asked]) fs.rmSync(f, { force: true }); process.exit(code); };
+  if (fs.existsSync(asked)) end(143);
+  const child = spawn(command, args, { stdio: 'inherit', detached: true });
   child.on('error', (e) => { process.stderr.write(command + ': ' + e.message + '\n'); end(e.code === 'ENOENT' ? 127 : 126); });
   if (!child.pid) return;
   fs.writeFileSync(pid, String(child.pid));
