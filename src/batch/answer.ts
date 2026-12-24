@@ -55,7 +55,7 @@ export async function answer(n: number, { text, testChanges, agent }: Answer): P
     if (stillEnding(n)) die(`the run that handed #${n} back is still ending: nothing was posted. Try again in a moment`);
     issue = waitingIssue(n);
   }
-  const file = savedStateOf(n);
+  const file = kit.remote ? null : savedStateOf(n);
   const saved = file === null ? null : readEnv(file, ['PARKED_RUN', 'PARKED_AT', 'PARKED_PHASE', 'PARKED_REASON', 'SAVED_HANDED_BACK_AT', 'SAVED_IMPL_BASE', 'SAVED_TRUNK', 'SAVED_ROOTCAUSE_STATUS']);
   if (file === null || !saved) { answerElsewhere(n, issue, { text, testChanges, agent }); return; }
   requireCountedAuthor(agent !== null);

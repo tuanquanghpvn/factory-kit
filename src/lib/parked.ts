@@ -238,6 +238,8 @@ export function dropEditedComments(issue: Commented, editorOf: (id: string) => s
   return leftOut;
 }
 
+/** The factory's last hand-back, whether its work was saved or not. */
+export const handbackOn = lastHandback;
 /** The question that waits on an issue as its last hand-back asks it, and the run that asked: only a
  *  hand-back with saved work has one. Null without. */
 export function questionOn(issue: Commented): { run: string; question: string; at: string } | null {

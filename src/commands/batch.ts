@@ -200,7 +200,7 @@ function reviewWords(args: string[], folder: string): string {
 /** Before the label: whatever sees that finds the words. */
 function commentOnPr(issue: number, words: string): void {
   const pr = [config.FEATURE_BRANCH_PREFIX, config.BUG_BRANCH_PREFIX].map((p) => prOfBranch(`${p}${issue}`, ['state'])).find((p) => p?.state === 'OPEN');
-  if (!pr) die(`#${issue} has no open pull request of the factory: nothing was changed`);
+  if (!pr) die(`#${issue} has no open pull request of the factory, or GitHub could not say: nothing was changed`);
   if (gh(['pr', 'comment', String(pr.number), '--body-file', bodyFile(words)]) === null) die(`could not post your words on PR #${pr.number}; no label was changed`);
   say(`PR #${pr.number}: your words are on it`);
 }

@@ -13,6 +13,7 @@ import { notify } from '../lib/news.ts';
 import { dropParked, questionRegion, saveEnv, savedStateOf, worktreePrint } from '../lib/parked.ts';
 import { git } from '../lib/proc.ts';
 import { detailsBlock, linesOf, sanitizeAgentText, scrubSecrets, trimBlankLines } from '../lib/text.ts';
+import { allMissing } from './missing.ts';
 import { bugDir, inContext, inRun, inWorktree, outcome, parkedDir, record, textOf, type Run } from './run.ts';
 
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
@@ -195,6 +196,8 @@ export function parkClaimed(r: Run, reason: string, category: string): void {
   r.agent.reason = reason;
   const investigation = r.task.kind === 'bug' && r.phase === 'investigate';
   const saved = investigation ? saveInvestigation(r, category) : saveParked(r, category);
+  const missing = allMissing(r.missing.said, r.missing.refused);
+  if (missing.length) record(r, { missing });
   if (saved) record(r, { question: r.agent.question });
   // An older state stays with the run before: who has seen that one must hear of this one.
   else writeRefused(r, scrubSecrets(`It went on, and stopped again:\n\n${reason}\n\nWhere it stopped could not be saved. The hand-back comment on the issue says how to go on.`));

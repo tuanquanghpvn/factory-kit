@@ -238,6 +238,11 @@ Round half up or half down? ops@example.com asked too.
 - half down
 FACTORY_QUESTION: end
 FACTORY_IMPLEMENT: status=blocked reason=rounding mode undecided"
+# FAKE_MISSING: a line of what it did not have, in a block of its own.
+[ -z "${FAKE_MISSING:-}" ] || ASK="FACTORY_MISSING: begin
+- $FAKE_MISSING
+FACTORY_MISSING: end
+$ASK"
 half_impl() {
   printf 'function add(a, b) { return a + b; }\nfunction mul(a, b) { return a * b; }\nmodule.exports = { add, mul };\n' > src/math.js
   commit "feat: add mul, rounding open"; reply="$ASK"

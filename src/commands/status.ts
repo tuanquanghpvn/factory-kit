@@ -1,15 +1,25 @@
 // factory-status - the control room: what needs you first, then what is queued.
 //
 //   factory status            the state of this repository's factory
+//   factory status --json     the same for programs: what needs you (what holds up the most work
+//                             first, then by risk), what runs, what is held and why
+//   factory status --all [--json]
+//                             that of every repository of the hub, in one list
+//   factory status ... --repo OWNER/NAME
+//                             another repository; when it is not on this machine, what GitHub says
 //   factory status --paths    where everything is, as JSON (for skills: they never build paths themselves)
 //   factory status --check    exit 0 when this repository is set up, 3 with a one-line reason when not
 
 import path from 'node:path';
 import { batchStatus, statusLines } from '../batch/status.ts';
+import { hubState } from '../desk/all.ts';
+import { repoState } from '../desk/state.ts';
+import { hubText } from '../desk/text.ts';
+import { takeRepo } from '../lib/at-repo.ts';
 import { config, loadConfig, principles } from '../lib/config.ts';
 import { isFile } from '../lib/files.ts';
 import { ghJson, isFactoryBranch, type Issue, type PullRequest } from '../lib/github.ts';
-import { exit, log, out, say, usage } from '../lib/io.ts';
+import { die, exit, log, out, say, usage } from '../lib/io.ts';
 import { defaultBaseBranch, enterRepo, isSetUp, kit, kitVersion, LABEL, repoProblem, requireSetup } from '../lib/kit.ts';
 import { decisionsWaiting, questionLines, questions, type Question } from '../lib/parked.ts';
 import { principlesAt } from '../lib/principles.ts';
@@ -18,15 +28,31 @@ import { reviewerList } from '../lib/reviewers.ts';
 import { SUPERPOWERS, superpowers, superpowersInstalled } from '../lib/superpowers.ts';
 import { tools } from '../lib/tools.ts';
 
-export default function status([option = '']: string[]): number | void {
-  if (option === '-h' || option === '--help') return out(usage(import.meta.filename));
+export default function status(args: string[]): number | void | Promise<number> {
+  if (args[0] === '-h' || args[0] === '--help') return out(usage(import.meta.filename));
+  if (args.includes('--all') && args.includes('--repo')) die('--all is every repository, --repo is one');
+  takeRepo(args);
+  const [all, json] = ['--all', '--json'].map((o) => args.includes(o));
+  const [option = '', ...others] = args.filter((a) => a !== '--all' && a !== '--json');
+  if (others.length || !['', '--paths', '--check'].includes(option)) die(`unknown argument: ${others[0] ?? option} (see --help)`);
   loadConfig();
   if (option === '--paths') return say(JSON.stringify(paths(), null, 2));
   if (option === '--check') return check();
   requireCommands('gh');
-  enterRepo();
-  requireSetup();
-  return printStatus();
+  if (all) return printAll(json!);
+  if (!kit.remote) {
+    enterRepo();
+    requireSetup();
+  }
+  if (!json && !kit.remote) return printStatus();
+  const state = repoState();
+  return say(json ? JSON.stringify(state, null, 2) : hubText({ decisions: state.decisions, repos: [state], errors: [] }));
+}
+/** 1 when there are repositories and none could be read. */
+async function printAll(json: boolean): Promise<number> {
+  const all = await hubState();
+  say(json ? JSON.stringify(all, null, 2) : hubText(all));
+  return !all.repos.length && all.errors.length ? 1 : 0;
 }
 
 function paths() {
