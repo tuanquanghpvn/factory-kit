@@ -79,7 +79,8 @@ unless `--max-usd` says otherwise, so run it by hand: before and after a change 
 `prompts/verify-feature.md`, with `--trials 3` before you trust a difference. A case is a folder in
 `tests/evals/verifier/`; when the verifier misses something in real work, add it there in a small,
 made-up form, never with code or data of a private repository. CI checks the cases with a stand-in and
-never calls Claude.
+never calls Claude. `--role tester` does the same for the tester, after a change to
+`prompts/try-app.md`: 5 cases in `tests/evals/tester/`, 3 with a defect that only shows in use.
 
 **After a change to `docker/`, or to how a restart is noticed:** `bash tests/docker/run.sh`, with Docker
 running. It removes what it made.

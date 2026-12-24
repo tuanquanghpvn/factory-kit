@@ -7,11 +7,11 @@ import { config } from '../lib/config.ts';
 import { isDir, remove, withLock, writeJson } from '../lib/files.ts';
 import { hasLabel, lastLabelEvent, setLabel, viewIssue } from '../lib/github.ts';
 import { exit, log } from '../lib/io.ts';
-import { branchExists, fcmd, inData, installDeps, LABEL } from '../lib/kit.ts';
+import { branchExists, dropBaseWorktree, fcmd, inData, installDeps, LABEL } from '../lib/kit.ts';
 import { newsStarted, notify } from '../lib/news.ts';
 import { claimIssueLock, savedStateOf, worktreePrint } from '../lib/parked.ts';
 import { gitMust, gitOk, run } from '../lib/proc.ts';
-import { linesOf, sanitizeAgentText } from '../lib/text.ts';
+import { fence, linesOf, sanitizeAgentText } from '../lib/text.ts';
 import { refuseResume, removeProbes, startOver } from './handback.ts';
 import { isCleanPrint } from './plan.ts';
 import { endWith, head, headOf, inRun, inWorktree, removeWorktree, show, runGates, sha12, step, stopPoint, tail, textOf, uncommitted, type Parked, type Run } from './run.ts';
@@ -45,6 +45,7 @@ export async function openWorktree(r: Run): Promise<void> {
   else if (r.parked) await openSaved(r, r.parked);
   else if (r.phase === 'fix') await openInvestigated(r);
   else await makeWorktree(r);
+  dropBaseWorktree(r.worktree);   // of a run that was killed; the issue is this run's by now
   await stopPoint(r);
 }
 
@@ -182,7 +183,7 @@ function refuseLeftovers(r: Run): void {
 /** The worktree of saved work could not be made again. That can be due to this one issue's branch, so it
  *  must not halt a batch (exit 5). */
 function refuseRemade(r: Run, what: string, output: string, category: string, advice: string): never {
-  return refuseResume(r, `The worktree was deleted, and making it again from the branch \`${r.branch}\` did not work: ${what}.\n\n\`\`\`text\n${sanitizeAgentText(output)}\n\`\`\`\n\n`
+  return refuseResume(r, `The worktree was deleted, and making it again from the branch \`${r.branch}\` did not work: ${what}.\n\n${fence(sanitizeAgentText(output), 'text')}\n\n`
     + `${advice} Then put \`${LABEL.ready}\` back. Do not commit to the branch: only the commit the work stopped at continues. To start over: ${startOver(r)}.`, category);
 }
 

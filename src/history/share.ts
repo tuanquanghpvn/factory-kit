@@ -10,7 +10,7 @@ import { hubHistories, jsonLines, scrubTexts } from './records.ts';
 /** What people and agents wrote: not in a copy without texts. In a list, the texts of its items. */
 const TEXTS = ['title', 'reason', 'feedback', 'question'];
 const ITEM_TEXTS: Record<string, string[]> = {
-  tests_may_change: ['reason'], tests_changed: ['reason'], findings: ['title', 'reason'], reviewers: ['reason'],
+  tests_may_change: ['reason'], tests_changed: ['reason'], findings: ['title', 'reason'], reviewers: ['reason'], tester: ['reason'],
 };
 const without = (record: object, keys: readonly string[]): object => Object.fromEntries(Object.entries(record).filter(([k]) => !keys.includes(k)));
 const withoutTexts = (record: object): object => Object.fromEntries(Object.entries(without(record, TEXTS)).map(([k, v]: [string, unknown]) =>

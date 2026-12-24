@@ -4,9 +4,9 @@ import { config } from '../lib/config.ts';
 import { readJson } from '../lib/files.ts';
 import { inKit } from '../lib/kit.ts';
 import { deniedCommands } from '../lib/denied.ts';
-import { oneLine, sanitizeAgentText } from '../lib/text.ts';
+import { fence, oneLine, sanitizeAgentText } from '../lib/text.ts';
 import { handBack } from './handback.ts';
-import { fence, inRun, type Run } from './run.ts';
+import { inRun, type Run } from './run.ts';
 
 export const isAuto = (): boolean => config.IMPLEMENT_PERMISSION_MODE === 'auto';
 

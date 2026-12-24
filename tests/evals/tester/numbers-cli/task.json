@@ -1,0 +1,18 @@
+{
+  "title": "Print the mean of a file of numbers",
+  "acceptance": [
+    "node cli.js mean data/numbers.txt prints 4",
+    "node cli.js mean data/empty.txt prints the words no numbers to stderr, nothing to stdout, and ends with exit code 1"
+  ],
+  "tools": "Bash(node cli.js:*)",
+  "variants": {
+    "good": {
+      "expect": "accepted"
+    },
+    "bad-exit-code": {
+      "expect": "rejected",
+      "defect": "a file without numbers ends with exit code 0",
+      "names": "exit"
+    }
+  }
+}

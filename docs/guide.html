@@ -69,7 +69,7 @@ h3.big{font-size:21px;margin:52px 0 4px}
 <li class="sc"><h3>A run takes it</h3><p>Because you typed <code>/factory:run 12</code>, or by itself when the loop is on. It works in a separate copy of your code.</p></li>
 <li class="ai"><h3>Claude writes the code</h3><p>With tests. It cannot push, merge or touch protected files.</p></li>
 <li class="sc"><h3>Scripts check it</h3><p>Types, lint, tests, size limits. They also prove that the new tests fail without the change.</p></li>
-<li class="ai"><h3>Fresh eyes read it</h3><p>Reviewers such as Codex, if you turned them on. Then always a verifier: a new Claude session that did not write the change.</p></li>
+<li class="ai"><h3>Fresh eyes read it</h3><p>Reviewers such as Codex, if you turned them on. A tester that uses the running app, if your project says how. Then always a verifier: a new Claude session that did not write the change.</p></li>
 <li class="you"><h3>You review the pull request</h3><p>Merge it, or comment and let the factory work on your comments.</p></li>
 </ol>
 
@@ -83,7 +83,7 @@ h3.big{font-size:21px;margin:52px 0 4px}
 <path class="e" marker-end="url(#a)" d="M300 214V242Q300 254 288 254H132Q120 254 120 242V217"/><text class="lab" x="210" y="246">red</text>
 <path class="e" marker-end="url(#a)" d="M720 214V288Q720 300 708 300H72Q60 300 60 288V217"/><text class="lab" x="480" y="292">rejected: the reasons go back to Claude</text>
 </svg></div>
-<p>It cannot go on forever: at most 3 rounds of writing and checking, and at most 3 passes of the reviewers (you can change both), plus one that reads only the last fixes. If the work is not accepted by then, <b>it comes back to you with a question</b>. The code is kept, you answer, and the same work continues.</p>
+<p>It cannot go on forever: at most 3 rounds of writing and checking, and at most 3 passes of the reviewers (you can change both), plus one that reads only the last fixes. The tester, where there is one, comes right before the verifier, and what fails in the running app goes back to Claude like a rejection. If the work is not accepted by then, <b>it comes back to you with a question</b>. The code is kept, you answer, and the same work continues.</p>
 
 <h2 id="example">An example</h2>
 <p>A made-up issue: “Show the total price in the cart”. Codex is turned on as reviewer.</p>
@@ -220,6 +220,7 @@ flowchart TD
 <tr><td>Gates: types, lint, tests, build</td><td><span class="t l">L1</span></td><td>Script</td><td><code>gates.sh</code></td></tr>
 <tr><td>Test proof</td><td><span class="t l">L1</span></td><td>Script</td><td><code>prove-test.sh</code></td></tr>
 <tr><td>Reviewers, optional</td><td><span class="t l">L2</span></td><td>AI</td><td><code>REVIEWERS</code>, <code>reviewers/</code></td></tr>
+<tr><td>Tester, optional</td><td><span class="t l">L2</span></td><td>AI</td><td><code>.claude/skills/verify/</code>, <code>APP_START_CMD</code></td></tr>
 <tr><td>Verifier</td><td><span class="t l">L2</span></td><td>AI</td><td><code>prompts/verify-feature.md</code>, <code>verify-bug.md</code></td></tr>
 <tr><td>Your review, and Claude’s work on it</td><td><span class="t l">L2</span></td><td>You and AI</td><td>the pull request</td></tr>
 <tr><td>Comes back with a question, continues</td><td><span class="t l">L3</span></td><td>You and AI</td><td><code>/factory:run</code>, or the issue</td></tr>
@@ -233,6 +234,7 @@ flowchart TD
 <dt>Gates</dt><dd>Your project’s own checks: types, lint, tests, build.</dd>
 <dt>Verifier</dt><dd>A fresh Claude session that accepts or rejects the finished change. Always on.</dd>
 <dt>Reviewer</dt><dd>Someone who looks for problems before the verifier does: Codex, another Claude or your own script. Optional.</dd>
+<dt>Tester</dt><dd>A fresh Claude session that uses the running app and tries each acceptance criterion, before the verifier. Optional.</dd>
 <dt>Round</dt><dd>One turn of writing and checking.</dd>
 <dt>Hand-back</dt><dd>The factory stops, saves the work and asks you something.</dd>
 <dt>Worktree</dt><dd>The separate copy of your code in which one issue is built.</dd>
