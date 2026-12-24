@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Owed } from '../batch/state.ts';
+import { knowAccounts } from '../lib/accounts.ts';
 import { stillRuns } from '../lib/alive.ts';
 import { notApproved } from '../lib/approval.ts';
 import { readJson, readText, tempDir, writeJson } from '../lib/files.ts';
@@ -11,12 +12,13 @@ import { log } from '../lib/io.ts';
 import { branchOf, KINDS } from '../lib/kinds.ts';
 import { fcmd, kit, LABEL, PARK_MARK } from '../lib/kit.ts';
 import { notify } from '../lib/news.ts';
+import { dropEditedComments, issueAnswers } from '../lib/parked.ts';
 import { git } from '../lib/proc.ts';
 import type { RunJson } from '../lib/run-json.ts';
 import { change, claimedOnce, standing } from '../run/labels.ts';
 import { claimSubject } from '../run/worktree.ts';
 import { reviewingNow, talkOn, withdrawnMark } from '../steward/people.ts';
-import { lookAfter, records, type Left } from './records.ts';
+import { lookAfter, records, still, type Left } from './records.ts';
 
 type Owing = Left & { owed: Owed };
 const owing = (): Owing[] => records().flatMap((l) => (l.a.owed && !stillRuns(l.a.pid, l.a.who) ? [{ ...l, owed: l.a.owed }] : []));
@@ -35,7 +37,7 @@ export function settleOwed(): void {
 /** False: GitHub could not be asked or told, or nothing proves whose issue it is. */
 function settle(o: Owing): boolean {
   const { n, a, owed } = o;
-  let s = standing(n, a.claim, owed);
+  let s = standing(n, a, owed);
   if (s === 'unproven' || s === 'unclaimed') {
     const mine = claimedByBranch(o);
     if (mine === null || (!mine && s === 'unproven')) return false;
@@ -60,12 +62,22 @@ function settle(o: Owing): boolean {
   // As the run does it: a hand-back sets its label first (parkClaimed). Any other label comes last, since who finds it
   // goes on with what the comment says.
   const first = add === LABEL.needsInfo;
-  if (!first && !said(n, comment)) return false;
+  const told = (): boolean => {
+    // After your answer the question would stand there as a new one, without any.
+    const answered = comment === owed.comment && (readText(comment) ?? '').includes(PARK_MARK) && answeredSince(n, owed.since);
+    return answered !== null && (answered || said(n, comment));
+  };
+  if (!first && !told()) return false;
   if (s === 'ours') {
     if (add === LABEL.review && !keepWords(o)) return false;
-    if (!change(n, { remove: owed.remove, add })) return false;
+    const wanted = { ...owed, add };
+    if (!change(n, wanted, s)) {
+      // The next check has to know what this one did.
+      if (still(o)) writeJson(o.file, { ...a, owed: { ...wanted, add: owed.add } });
+      return false;
+    }
   }
-  if (first && !said(n, comment)) return false;
+  if (first && !told()) return false;
   const run = runOf(o);
   if (run && add === LABEL.needsInfo) writeJson(path.join(a.run_dir, 'run.json'), { ...run, back_to_human: true });
   log(`#${n}: ${add ? `-> ${add}` : 'finished'}, which GitHub had not taken from its run ${a.run_id}`);
@@ -83,6 +95,13 @@ function claimedByBranch({ n, a }: Left): boolean | null {
     const tip = line.split('\t')[0]!;
     return (git(['log', '--format=%s', '--max-count=200', tip], kit.repo) ?? '').split('\n').includes(claimSubject(n, a.run_id));
   });
+}
+/** Someone who decides has written on the issue since. Null when GitHub does not say. */
+function answeredSince(n: number, since: string): boolean | null {
+  knowAccounts();
+  const issue = viewIssue(n, ['comments']);
+  if (!issue || dropEditedComments(issue) === null) return null;
+  return issueAnswers(issue, '', since).some((s) => s.kind === 'answer');
 }
 /** The comment in FILE is on the issue, now or already. */
 function said(n: number, file: string): boolean {

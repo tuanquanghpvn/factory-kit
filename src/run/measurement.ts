@@ -20,7 +20,7 @@ import { changes, checkCommitted, checkGates, checking, fatal, fix, passes, path
 import { handBack } from './handback.ts';
 import { contextFile, giveAnswers } from './inputs.ts';
 import { goalOf, readJournal, saveJournal } from './journal.ts';
-import { endLabel } from './labels.ts';
+import { endLabel, sayMove } from './labels.ts';
 import { measureAt } from './measure.ts';
 import { FINAL_IMPLEMENT } from './rules.ts';
 import { sharedNote, shareWork } from './shared.ts';
@@ -37,10 +37,10 @@ export async function writeMeasurement(r: Run): Promise<never> {
   try { point = await untilAccepted(r); } finally { saveJournal(r); }
   save(r, point);
   await post(r, point);
-  endLabel(r, [LABEL.progress], LABEL.fixReview);
+  const ended = endLabel(r, [LABEL.progress], LABEL.fixReview);
   await stopPoint(r);
   r.stage = 'done';
-  log(`#${r.issue} -> ${LABEL.fixReview}. Your move: read the measurement, comment to steer the attempts, put ${LABEL.ready} back to approve.`);
+  sayMove(r, ended, LABEL.fixReview, `read the measurement, comment to steer the attempts, put ${LABEL.ready} back to approve.`);
   notify('Factory: measurement ready', `#${r.issue} ${r.title}`, { link: r.url });
   return endWith(r, 0, 'measurement_posted', 'none', 'waiting for approval');
 }

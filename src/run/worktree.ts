@@ -9,7 +9,7 @@ import { mendGitFile, wasContained } from '../container/own-git.ts';
 import { inContainers } from '../container/settings.ts';
 import { config } from '../lib/config.ts';
 import { isDir, remove, withLock, writeJson } from '../lib/files.ts';
-import { hasLabel, lastLabelEvent, setLabel, viewIssue } from '../lib/github.ts';
+import { hasLabel, labelEvents, setLabel, viewIssue } from '../lib/github.ts';
 import { exit, log } from '../lib/io.ts';
 import { branchExists, dropBaseWorktree, fcmd, inData, installDeps, LABEL } from '../lib/kit.ts';
 import { changeStart } from '../lib/merges.ts';
@@ -338,7 +338,12 @@ export async function claim(r: Run): Promise<void> {
   const now = viewIssue(r.issue, ['labels'], { stderr: 'show' });
   if (!now || !hasLabel(now, LABEL.progress)) { log(`could not confirm ${LABEL.progress}`); exit(1); }
   // Proof that the claim on GitHub is this run's, for labels.ts and watch/. Without it that changes nothing.
-  r.claim = lastLabelEvent(r.issue, LABEL.progress) ?? null;
+  // GitHub can still show the events of before: one from before this run is the claim of another.
+  patiently(() => {
+    const event = labelEvents(r.issue, LABEL.progress)?.findLast((e) => e.event === 'labeled');
+    r.claim = event && event.created_at >= r.json.started_at ? event.id ?? null : null;
+    return r.claim !== null;
+  });
   if (r.claim) writeActive(r);
   log(`claimed: ${r.branch}, #${r.issue} -> ${LABEL.progress}`);
   newsStarted(`Factory: #${r.issue} started`, r.title, r.url);

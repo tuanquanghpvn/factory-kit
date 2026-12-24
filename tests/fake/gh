@@ -86,8 +86,9 @@ add_label() { # issue label. Like GitHub: one that is there already leaves no ev
 }
 remove_label() { # issue label : an event only when it was there
   save --argjson n "$1" --arg l "$2" --arg a "$ACTOR" --arg t "$NOW" \
-    'map(if .number == $n and any(.labels[]; .name == $l) then .labels |= map(select(.name != $l))
-         | .events = ((.events // []) + [{event: "unlabeled", label: {name: $l}, actor: {login: $a}, created_at: $t}])
+    '(([.[] | (.events // []) | length] | add) // 0) as $before
+     | map(if .number == $n and any(.labels[]; .name == $l) then .labels |= map(select(.name != $l))
+         | .events = ((.events // []) + [{id: ($before + 1), event: "unlabeled", label: {name: $l}, actor: {login: $a}, created_at: $t}])
          else . end)'
 }
 

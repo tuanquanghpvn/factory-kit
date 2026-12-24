@@ -218,7 +218,7 @@ export function parkClaimed(r: Run, reason: string, category: string): void {
   outcome(r, 'parked', category, reason);
   // The label first: the queue reads it, and whatever ends this run early must not leave the issue in
   // progress.
-  const ours = endLabel(r, [LABEL.progress, ...(r.steward ? [LABEL.review] : []), ...r.alsoOn], LABEL.needsInfo);
+  const ours = endLabel(r, [LABEL.progress, ...(r.steward ? [LABEL.review] : []), ...r.alsoOn], LABEL.needsInfo) !== 'other';
   r.stage = 'parked';
   if (r.steward || r.merge) rememberAsked(r);
   if (r.steward && ours) sayStopped(r.pr, r.issue, r.steward.round, r.human!.head);

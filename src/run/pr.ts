@@ -21,7 +21,7 @@ import { passesFile } from './findings.ts';
 import { handBack } from './handback.ts';
 import { responseMark } from '../steward/people.ts';
 import { goalSection, measureLine, measuredHead, reviewedResult, roundLine } from './journal.ts';
-import { endLabel } from './labels.ts';
+import { endLabel, sayMove, type Ended } from './labels.ts';
 import { sharedPictures } from './pictures.ts';
 import { openPrs } from './plan.ts';
 import { notPushed, stewardReply, stillWanted } from './steward.ts';
@@ -34,13 +34,14 @@ const testerSection = (r: Run): string => (r.tester.trial ? trialForPr(r.tester.
 const markVerified = (r: Run): boolean => gh(['pr', 'edit', r.pr, '--add-label', LABEL.verified], { stderr: 'drop' }) !== null;
 /** GitHub shows that it is the human's turn. A stop that comes meanwhile hands the issue back, and the
  *  next run finishes. */
-async function toReview(r: Run): Promise<void> {
+async function toReview(r: Run): Promise<Ended> {
   await stopPoint(r);
   // After a round of the steward it waits for the same review as before: with the label put on again, what
   // people wrote meanwhile would count as dealt with.
-  endLabel(r, [LABEL.progress], r.steward ? null : LABEL.review);
+  const ended = endLabel(r, [LABEL.progress], r.steward ? null : LABEL.review);
   await stopPoint(r);
   r.stage = 'done';
+  return ended;
 }
 
 /** What goes to GitHub is the commit that was measured. */
@@ -156,7 +157,7 @@ ${r.checks.approved.map((a) => `| \`${a.path}\` | ${a.change} | ${a.reason.repla
  *  one that does only this (finishOpenPr). */
 async function finish(r: Run, head: string, rounds: number | null, diff: string): Promise<void> {
   if (!markVerified(r)) log(`  (could not add ${LABEL.verified} to the PR)`);
-  await toReview(r);
+  const ended = await toReview(r);
   dropParked(r.issue);
   finishSaved(r.issue, r.pr);
   record(r, { pr_url: r.pr, head_sha: head, rounds_to_accept: rounds, diff });
@@ -164,7 +165,7 @@ async function finish(r: Run, head: string, rounds: number | null, diff: string)
   if (config.REMOVE_WORKTREE_ON_SUCCESS) removeWorktree(r);
   if (r.task.kind !== 'feature') remove(bugDir(r));
   log(`draft PR: ${r.pr}`);
-  log(`issue #${r.issue} -> ${LABEL.review}. Your move: review, then merge, request changes, or close.`);
+  sayMove(r, ended, LABEL.review, 'review, then merge, request changes, or close.');
   notify('Factory: draft PR ready', `#${r.issue} ${r.title}`, { link: r.pr });
   say(r.pr);
 }
@@ -201,7 +202,7 @@ export async function updatePr(r: Run, b: Build): Promise<void> {
   if (gh(['pr', 'comment', r.pr, '--body-file', reply]) === null) log('  (could not comment on the PR)');
   markVerified(r);
   updateDescription(r, b);
-  await toReview(r);
+  const ended = await toReview(r);
   recordApprovedChanges(r);
   const count = (what: string): number => [...human.answers.values()].filter((t) => t.startsWith(what)).length;
   record(r, { head_sha: headOf(r), rounds_to_accept: r.round, diff: r.checks.diff,
@@ -209,7 +210,7 @@ export async function updatePr(r: Run, b: Build): Promise<void> {
   outcome(r, 'pr_updated', 'none', r.pr);
   if (config.REMOVE_WORKTREE_ON_SUCCESS) removeWorktree(r);
   log(`PR updated: ${r.pr}`);
-  log(`issue #${r.issue} -> ${LABEL.review}. Your move: read the answers on the PR, then merge, comment again, or close.`);
+  sayMove(r, ended, LABEL.review, 'read the answers on the PR, then merge, comment again, or close.');
   notify(r.steward ? 'Factory: a pull request was repaired' : 'Factory: review addressed', `#${r.issue} ${r.title}`, { link: r.pr });
   say(r.pr);
 }

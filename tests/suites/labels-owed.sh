@@ -60,7 +60,7 @@ looped; refuse "add-label factory:needs-info"; run ask; allow; gh issue close 1;
 check "closed: left as it is" 'settled factory:in-progress && [ "$(parks)" = 0 ]'
 taken() { swap_1 in-progress ready-to-implement; swap_1 ready-to-implement in-progress; }
 setup; mkdir "$W/bin"; printf '#!/usr/bin/env bash\ncase "$*" in "pr create"*) "%s" "$@"; "%s" issue edit 1 --remove-label factory:in-progress; "%s" issue edit 1 --add-label factory:in-progress ;; *) exec "%s" "$@" ;; esac\n' "$HERE/fake/gh" "$HERE/fake/gh" "$HERE/fake/gh" "$HERE/fake/gh" > "$W/bin/gh"; chmod +x "$W/bin/gh"; PATH="$W/bin:$PATH"; run good
-check "claimed by another run while this one worked: its end changes no label" 'settled factory:in-progress && grep -q "another run has claimed #1 since" <<<"$OUT"'
+check "claimed by another run while this one worked: its end changes no label, and says no other" 'settled factory:in-progress && ! grep -q -- "-> factory:awaiting-review" <<<"$OUT" && grep -q "another run has claimed #1 since" <<<"$OUT"'
 setup; export FAKE_SCENARIO=ask FAKE_SLEEP=60; "${B}factory-run" 1 > "$W/run.out" 2>&1 & P1=$!
 for _ in $(seq 1 100); do [ -e "$FAKE_CLAUDE_DIR/implementer.count" ] && break; sleep 0.2; done; taken; agents_go; wait "$P1"; unset FAKE_SLEEP
 check "nor does its hand-back, which says so only here" 'settled factory:in-progress && [ "$(parks)" = 0 ] && grep -q "Another run has claimed the issue since" "$ST/news.jsonl"'
@@ -68,9 +68,47 @@ setup; refuse "issues/1/events"; export FAKE_SCENARIO=ask FAKE_SLEEP=60; "${B}fa
 for _ in $(seq 1 100); do [ -e "$FAKE_CLAUDE_DIR/implementer.count" ] && break; sleep 0.2; done; taken; allow; agents_go; wait "$P1"; unset FAKE_SLEEP
 check "nor when it does not know which claim was its own, and there were two" 'owes factory:needs-info && [ "$(parks)" = 0 ]'
 
+echo "== labels: who took factory:in-progress off"
+gone() { gh issue edit 1 --remove-label factory:in-progress >/dev/null; }
+looped; refuse "add-label factory:ready-to-implement"; run usage-limit; allow; gone; rm -f "$FACTORY_HUB_DIR/watch/paused-until"; tick
+check "you did, while the way back to the queue was owed: it is not ready again" 'settled ""'
+looped; refuse "add-label factory:needs-info"; run ask; allow; gone; tick
+check "you did, while the hand-back was owed: nothing is changed or said" 'settled "" && [ "$(parks)" = 0 ]'
+looped; refuse "issues/1/events|add-label factory:needs-info"; run ask; allow; gone; tick
+check "nor when the claim is not known" 'settled "" && [ "$(parks)" = 0 ]'
+looped; FAKE_GH_FAIL_LABEL=factory:needs-info run ask
+check "GitHub took half of the change: owed" '[ -z "$(labels_of 1)" ] && [ "$(jq -r .owed.add "$(A)")" = factory:needs-info ]'
+FAKE_GH_FAIL_LABEL=factory:needs-info tick; check "still" '[ -z "$(labels_of 1)" ] && [ -e "$(A)" ]'
+tick; check "and the other half follows" 'settled factory:needs-info && [ "$(parks)" = 1 ]'
+# wrapped CASES : gh, with these cases before the fake one.
+wrapped() { mkdir "$W/bin"; printf '#!/usr/bin/env bash\nG="%s/fake/gh"; W="%s"; case "$*" in\n%s\nesac\nexec "$G" "$@"\n' "$HERE" "$W" "$1" > "$W/bin/gh"; chmod +x "$W/bin/gh"; PATH="$W/bin:$PATH"; }
+looped; wrapped '"issue edit "*"--add-label factory:needs-info"*) [ -e "$W/half" ] || { : > "$W/half"; "$G" issue edit 1 --remove-label factory:in-progress; echo events > "$FAKE_GH_DIR/refuse"; exit 1; } ;;'; run ask
+check "half of it, and then GitHub is away: owed" '[ "$(labels_of 1)" = "" ] && [ -e "$(A)" ]'
+allow; tick; check "its own change by the time of it" 'settled factory:needs-info && [ "$(parks)" = 1 ]'
+
+echo "== labels: you answer before GitHub has the question"
+goes_on() { [ "$RC" -eq 0 ] && settled factory:awaiting-review && [ "$(parks)" = 0 ] && grep -q "Half up\." "$(last_run_dir)/guidance.md"; }
+looped; refuse "^issue comment 1"; run ask; allow; next_second; say_on 1 "Half up."; next_second; ready_again 1; run ask 1
+check "the label was there: the question does not come after the answer, and the work goes on" goes_on
+looped; refuse "add-label factory:needs-info"; run ask; allow; next_second; say_on 1 "Half up."; next_second; tick
+check "the label was owed too: it comes, without the question" 'settled factory:needs-info && [ "$(parks)" = 0 ]'
+ready_again 1; run ask 1; check "and the answer counts" goes_on
+looped; refuse "add-label factory:needs-info"; run ask; allow; next_second; say_on 1 "Half up."; swap_1 in-progress ready-to-implement; run ask 1
+check "also when you put the issue back yourself" goes_on
+looped; refuse "^issue comment 1"; run ask; allow; next_second; say_on 1 "Me too." stranger; next_second; tick
+check "what somebody else writes is no answer: the question is posted" 'settled factory:needs-info && [ "$(parks)" = 1 ]'
+
+echo "== labels: GitHub shows old events right after the claim"
+stale='"issue edit "*"--add-label factory:in-progress"*) "$G" api repos/me/demo/issues/1/events > "$W/old"; echo "$STALE" > "$W/left" ;;
+"api repos/"*"/issues/1/events"*) n="$(cat "$W/left" 2>/dev/null || echo 0)"; [ "$n" = 0 ] || { echo $((n - 1)) > "$W/left"; cat "$W/old"; exit 0; } ;;'
+for STALE in 1 3; do
+  export STALE; setup; run ask; next_second; say_on 1 "Half up."; ready_again 1; next_second; wrapped "$stale"; run ask 1
+  check "$STALE time(s): the claim of the run before is not taken for its own" '[ "$RC" -eq 0 ] && settled factory:awaiting-review && grep -q "issue #1 -> factory:awaiting-review" <<<"$OUT"'
+done; unset STALE
+
 echo "== labels: the other ends of a run"
 looped; refuse "add-label factory:awaiting-review"; run good; C0="$(cat "$FAKE_CLAUDE_DIR"/*.count | paste -sd " " -)"
-check "the pull request is open: the run is good, and owes the label" '[ "$RC" -eq 0 ] && [ "$(jq -r .outcome "$(last_run_dir)/run.json")" = pr_opened ] && owes factory:awaiting-review && [ "$(jq length "$FAKE_GH_DIR/prs.json")" = 1 ]'
+check "the pull request is open: the run is good, owes the label, and does not say that it is there" '[ "$RC" -eq 0 ] && ! grep -q -- "-> factory:awaiting-review" <<<"$OUT" && [ "$(jq -r .outcome "$(last_run_dir)/run.json")" = pr_opened ] && owes factory:awaiting-review && [ "$(jq length "$FAKE_GH_DIR/prs.json")" = 1 ]'
 next_second; add_review me comment "Explain it."; next_second; allow; tick
 check "the loop puts it on, and starts nothing for it" 'settled factory:awaiting-review && [ "$(cat "$FAKE_CLAUDE_DIR"/*.count | paste -sd " " -)" = "$C0" ]'
 next_second; request_changes; run good
