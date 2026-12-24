@@ -6,6 +6,7 @@ import { config } from '../lib/config.ts';
 import { isDir, tempDir } from '../lib/files.ts';
 import { gh, ghJson, issueEvents, repoName, unlabel, viewPr, type PullRequest } from '../lib/github.ts';
 import { exit, log } from '../lib/io.ts';
+import { branchOf, KINDS } from '../lib/kinds.ts';
 import { dropBaseWorktree, fcmd, kit, LABEL, worktreeFor } from '../lib/kit.ts';
 import { notify } from '../lib/news.ts';
 import { git, gitOk, run } from '../lib/proc.ts';
@@ -15,6 +16,7 @@ import { atLimit, look, needs, pushedAt, watched, WATCHED_FIELDS, type Watched }
 import { HANDBACK_MARK, memoryOf, remember, stewardMark, tellOnce } from '../steward/memory.ts';
 import { changesRequested, heldBy, openSince, talkOn } from '../steward/people.ts';
 import { handBack } from './handback.ts';
+import { roundLine } from './journal.ts';
 import { endWith, headOf, outcome, record, removeWorktree, sha12, stopPoint, type ReviewItem, type Run, type StewardRound } from './run.ts';
 
 export const newSteward = (): StewardRound => ({ kind: 'ci', round: 0, baseRed: false, checks: [], logs: [] });
@@ -22,8 +24,8 @@ export const prNumber = (url: string): number => Number(/\/pull\/([0-9]+)/.exec(
 
 /** The open pull request of an issue; null without one. */
 function prOfIssue(issue: number): Watched | null {
-  for (const prefix of [config.FEATURE_BRANCH_PREFIX, config.BUG_BRANCH_PREFIX]) {
-    const list = ghJson<Pick<PullRequest, (typeof WATCHED_FIELDS)[number]>[]>(['pr', 'list', '--head', `${prefix}${issue}`, '--state', 'open', '--json', WATCHED_FIELDS.join(',')]) ?? exit(1);
+  for (const kind of KINDS) {
+    const list = ghJson<Pick<PullRequest, (typeof WATCHED_FIELDS)[number]>[]>(['pr', 'list', '--head', branchOf(kind, issue), '--state', 'open', '--json', WATCHED_FIELDS.join(',')]) ?? exit(1);
     const found = list.map(watched).find(Boolean);
     if (found) return found;
   }
@@ -172,7 +174,7 @@ export function stewardReply(r: Run): string {
   const evidence = `${r.checks.gates}\n${r.checks.proof}\nFACTORY_VERIFY: verdict=accepted (fresh session, round ${r.round} of ${r.roundLimit})`;
   return scrubSecrets(`${stewardMark(`round=${r.steward!.round} head=${headOf(r)} from=${human.head}`)}\n**The factory's steward ${what(r)}** (round ${r.steward!.round} of ${config.STEWARD_ROUNDS}).\n\n${items.join('\n')}\n\n`
     + `${r.merge ? `\`${r.base}\` (\`${sha12(r.merge.tip)}\`) is merged into the branch; nothing was rewritten.\n\n` : ''}**Evidence** (runner, not agent):\n\n${fence(evidence, 'text')}\n\n`
-    + `- Whole PR: ${r.checks.diff}\n- This round: \`${sha12(human.head)}..${sha12(headOf(r))}\`\n- Run \`${r.id}\`\n`);
+    + `${roundLine(r)}- Whole PR: ${r.checks.diff}\n- This round: \`${sha12(human.head)}..${sha12(headOf(r))}\`\n- Run \`${r.id}\`\n`);
 }
 
 /** The hand-back of a round, which goes on with the pull request and not with saved work. */

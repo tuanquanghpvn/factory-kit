@@ -6,10 +6,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Active } from '../batch/state.ts';
 import { allGone } from '../lib/alive.ts';
-import { config } from '../lib/config.ts';
 import { isFile, names, readJson, readText, remove, tempDir, utc, withLock, writeAtomic, writeJson } from '../lib/files.ts';
 import { commentOn, hasLabel, lastLabelEvent, prOfBranch, setLabel, viewIssue } from '../lib/github.ts';
 import { log } from '../lib/io.ts';
+import { branchOf, KINDS } from '../lib/kinds.ts';
 import { branchExists, fcmd, inData, kit, LABEL, PARK_MARK, worktreeFor } from '../lib/kit.ts';
 import { notify } from '../lib/news.ts';
 import { claimIssueLock, savedStateOf } from '../lib/parked.ts';
@@ -56,7 +56,7 @@ function lookAfter(k: Killed): boolean {
   // Still ready: it was killed before it set the label. Nothing of an earlier run is there when no work is
   // saved, so the branch and the worktree are its own.
   const step = (readText(path.join(a.run_dir ?? '', 'stage')) ?? '').split('\t')[1] ?? '';
-  const branch = [config.FEATURE_BRANCH_PREFIX, config.BUG_BRANCH_PREFIX].map((p) => `${p}${n}`).find(branchExists);
+  const branch = KINDS.map((kind) => branchOf(kind, n)).find(branchExists);
   if (!branch || !/^[34]\./.test(step) || !hasLabel(issue, LABEL.ready) || savedStateOf(n) || isFile(inData('bugs', String(n), 'state.env'))) return true;
   const heads = git(['ls-remote', '--heads', 'origin', `refs/heads/${branch}`], kit.repo);
   if (heads === null) return false;

@@ -4,7 +4,7 @@
 [![release](https://img.shields.io/github/v/release/tuanquanghpvn/factory-kit?label=release)](https://github.com/tuanquanghpvn/factory-kit/releases)
 [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-**You describe a feature or a bug. Claude builds it on your own machine, scripts and a second
+**You describe a feature, a bug or a goal. Claude builds it on your own machine, scripts and a second
 Claude check it, and you get a draft pull request to review.**
 
 factory-kit is a Claude Code plugin. It has no server of its own: the queue is your GitHub
@@ -25,6 +25,8 @@ new to you.
 
 Whatever fails goes back to Claude, at most 3 rounds. When Claude is stuck it asks you, and
 continues with your answer. For a bug it first finds the cause and waits for your approval.
+For a [goal](docs/running.md#goals), such as "make loading 10 times faster", it tries one change after the other, measures each, and
+keeps what helps.
 
 The [guide](https://tuanquanghpvn.github.io/factory-kit/guide.html) draws all of this: the graph, the loops and the harness.
 
@@ -73,7 +75,7 @@ history stay: they live in `~/.factory-hub`, not in the plugin.
 
 | Command | What it is for |
 |---|---|
-| **`/factory:new <sentence>`** | Start work: plan a feature or describe a bug, and end with an issue you approve |
+| **`/factory:new <sentence>`** | Start work: plan a feature, describe a bug or set a goal, and end with an issue you approve |
 | **`/factory:run <N...>`** | Build these issues now, or address your comments on a pull request |
 | **`/factory:loop start\|stop`** | Let it work by itself: the open session checks GitHub every few minutes, builds what is ready, and tells you what starts, what is ready and what needs you |
 | **`/factory:loop monitor`** | Get the same news in another session, with what you missed |
@@ -110,7 +112,7 @@ All settings: [Configuration](docs/configuration.md).
 
 - **Merge, approve a pull request, or push to your main branch.**
 - **Run an issue from a stranger:** only issues by people you list are built.
-- **Build something else than you approved:** the runner refuses a spec, plan or bug report
+- **Build something else than you approved:** the runner refuses a spec, plan, bug report or goal
   that was edited after your approval.
 - **Change protected files** (migrations, CI, `.env*`, `.claude/`, your principles documents): it hands such work back.
 - **Pile up work:** it starts nothing new while 8 decisions wait for you (`MAX_REVIEW`).

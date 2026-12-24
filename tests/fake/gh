@@ -130,7 +130,7 @@ case "$1 ${2:-}" in
   "repo view") jq -n --arg v "${FAKE_GH_VISIBILITY:-PRIVATE}" '{nameWithOwner: $r, visibility: $v}' --arg r "${FAKE_GH_REPO:-me/demo}" ;;
   "label list")
     jq -n '[ "factory:ready-to-implement","factory:in-progress","factory:awaiting-review","factory:needs-info",
-             "factory:verified","factory:rejected","factory:fix-review","factory:changes-requested","factory:feature","factory:bug",
+             "factory:verified","factory:rejected","factory:fix-review","factory:changes-requested","factory:feature","factory:bug","factory:goal",
              "factory:review-requested" ] + $made | map({name: .})' --argjson made "$(sed -n 's/^label //p' "$S/labels.log" 2>/dev/null | jq -R . | jq -s 'map(select(. == "factory:proposed")) | unique')" ;;
   "label create") echo "label $3" >> "$S/labels.log"; rm -f "$S/missing-label" ;;
   "issue list")
@@ -244,6 +244,6 @@ case "$1 ${2:-}" in
        | select($hd == "" or .headRefName == $hd)
        | select($lb == "" or ([(.labels // [])[].name] | index($lb) != null))
        | select($q == "" or ($q | startswith("Revert") | not) or (.title | startswith("Revert")))
-       | . + {body: (.body // ""), isCrossRepository: (.isCrossRepository // false), headRefOid: (.headRefOid // $heads[.headRefName] // "")}]' "$P" ;;
+       | . + {body: (.body // ""), isCrossRepository: (.isCrossRepository // false), headRefOid: (.headRefOid // $heads[.headRefName // ""] // "")}]' "$P" ;;
   *) echo "fake gh: unsupported: $*" >&2; exit 1 ;;
 esac

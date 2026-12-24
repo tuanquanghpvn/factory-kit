@@ -1,7 +1,7 @@
 // The deterministic checks: size, gates, proof and contract of a change; investigate.ts has those of an
 // investigation. A problem that the agent can fix goes back to it; a fatal one goes to the human.
 import fs from 'node:fs';
-import { checkChanges, suppressionsAdded, type CheckChange } from '../lib/checks.ts';
+import { checkChanges, installScriptsChanged, suppressionsAdded, type CheckChange } from '../lib/checks.ts';
 import { config, globOf, isTestFile, protectedMatch } from '../lib/config.ts';
 import { log } from '../lib/io.ts';
 import { inKit } from '../lib/kit.ts';
@@ -9,7 +9,7 @@ import { git, gitMust, gitOk } from '../lib/proc.ts';
 import { fence } from '../lib/text.ts';
 import { handBack } from './handback.ts';
 import { checkMerge } from './merge.ts';
-import { checkCommand, head, headOf, inRun, lastLine, program, record, runGates, tail, textOf, uncommitted, type Checks, type Run } from './run.ts';
+import { checkCommand, codeLimit, head, headOf, inRun, isLocked, lastLine, program, record, roundName, runGates, tail, textOf, uncommitted, type Checks, type Run } from './run.ts';
 import { testChangeOf } from './task.ts';
 
 export function fix(c: Checks, category: string, text: string): void {
@@ -30,7 +30,7 @@ export const isFatal = (c: Checks): boolean => c.result === 'fatal';
 export async function checking(r: Run, check: (c: Checks) => Promise<void>): Promise<void> {
   const c = r.checks = { ...r.checks, result: 'pass', categories: [], fatal: '', report: '' };
   await check(c);
-  fs.writeFileSync(inRun(r, `checks-${r.round}.md`), c.report && c.report + '\n');
+  fs.writeFileSync(inRun(r, `checks-${roundName(r)}.md`), c.report && c.report + '\n');
 }
 export function stopWhenFatal(r: Run): void {
   if (!isFatal(r.checks)) return;
@@ -61,7 +61,7 @@ export const pathsOf = (list: readonly Change[]): string[] => list.flatMap((c) =
 
 /** The gates; false when the round ends there. */
 export async function checkGates(r: Run, c: Checks, level: string): Promise<'green' | 'red' | 'misconfigured'> {
-  c.gates = await runGates(r, level, inRun(r, `gates-${r.round}.log`));
+  c.gates = await runGates(r, level, inRun(r, `gates-${roundName(r)}.log`));
   log(`  ${c.gates}`);
   return c.gates.includes('status=GREEN') ? 'green' : c.gates.includes('status=MISCONFIGURED') ? 'misconfigured' : 'red';
 }
@@ -84,13 +84,13 @@ export const checkBuild = (r: Run): Promise<void> => checking(r, async (c) => {
   checkSize(r, c, protectedOnes(pathsOf(list)));
   if (isFatal(c)) return;
 
-  checkRules(r, c, pathsOf(list).filter((f) => r.bug.locked.includes(f)), tests, badChecks);
+  checkRules(r, c, pathsOf(list).filter((f) => isLocked(r, f)), tests, badChecks);
   if (!passes(c)) return;
 
   const gates = await checkGates(r, c, r.task.gateLevel);
   if (gates === 'misconfigured') fatal(c, 'gates_misconfigured', `Gates are misconfigured in the worktree: \`${c.gates}\`. This is a setup problem, not the agent's.`);
   if (gates === 'red') {
-    fix(c, 'gates_red', `Gates are not green: \`${c.gates || 'no FACTORY_GATES line'}\`. Last output:\n${fence(tail(textOf(inRun(r, `gates-${r.round}.log`)), 60))}`);
+    fix(c, 'gates_red', `Gates are not green: \`${c.gates || 'no FACTORY_GATES line'}\`. Last output:\n${fence(tail(textOf(inRun(r, `gates-${roundName(r)}.log`)), 60))}`);
   }
   if (gates !== 'green') return;
   if (r.task.contract) await verifyContract(r, c, r.task.contract.content.verification);
@@ -133,7 +133,8 @@ function checkSize(r: Run, c: Checks, protectedPaths: string): void {
   c.diff = size.text;
   log(`  diff: ${c.diff}`);
   if (protectedPaths) fatal(c, 'protected_path', `The change touches protected paths:${protectedPaths}. Protected paths need a human, not an unattended run.`);
-  const { MAX_CHANGED_LINES: code, MAX_TEST_LINES: tests, MAX_DELETED_LINES: deleted } = config;
+  const code = codeLimit(r);
+  const { MAX_TEST_LINES: tests, MAX_DELETED_LINES: deleted } = config;
   if (size.code > code) {
     fatal(c, 'diff_too_large', `The change is ${size.code} changed lines of code (tests and files deleted whole not counted); the limit is ${code}. Too large for one unattended run: split it into smaller issues.`);
   }
@@ -145,8 +146,14 @@ function checkSize(r: Run, c: Checks, protectedPaths: string): void {
   }
 }
 function checkRules(r: Run, c: Checks, locked: readonly string[], tests: { added: string[]; bad: string[] }, badChecks: string): void {
+  const atInstall = r.task.goal ? installScriptsChanged(r.worktree, r.implBase, 'HEAD').filter((s) => !testChangeOf(r, s.path)) : [];
+  if (atInstall.length) {
+    fix(c, 'install_script', `New or changed scripts that run when dependencies are installed: ${atInstall.map((s) => `\`${s.script}\` in \`${s.path}\``).join(', ')}. Take them out: they run before the measurement, so they cannot be part of an attempt.`);
+  }
   const restore = `\`git checkout ${r.implBase} -- <file>\``;
-  if (locked.length) fix(c, 'locked_test_changed', `Locked regression tests were changed: ${locked.join(' ')}. Restore them (${restore}): they must pass unchanged.`);
+  if (locked.length) fix(c, 'locked_test_changed', r.task.goal
+    ? `What measures the goal or checks it was changed: ${locked.join(' ')}. Restore it (${restore}, and remove files you added there): only the approved files count.`
+    : `Locked regression tests were changed: ${locked.join(' ')}. Restore them (${restore}): they must pass unchanged.`);
   if (tests.bad.length) {
     fix(c, 'existing_test_changed', `Existing test files were modified, renamed or deleted: ${tests.bad.join(' ')}. ${r.testChanges.length
       ? `Only the tests that ${r.testChangesFrom} lists may change. Restore these` : 'Restore them'} (${restore}) and put new cases in new test files.`);

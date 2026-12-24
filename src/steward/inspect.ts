@@ -5,6 +5,7 @@ import { utc } from '../lib/files.ts';
 import { ghJson, issueEvents, type PullRequest } from '../lib/github.ts';
 import { mergeTree } from '../lib/merges.ts';
 import { git, gitMust, gitOk } from '../lib/proc.ts';
+import { branchOf, kindOfBranch } from '../lib/kinds.ts';
 import { prMarkerField } from '../lib/queue.ts';
 import { attemptsOf, checksOf, judgeCi, verdictOf, type Check, type Ci } from './checks.ts';
 import { memoryOf, roundSaidFor, roundsSaid } from './memory.ts';
@@ -14,10 +15,11 @@ export interface Watched { number: number; url: string; body: string; createdAt:
 export const WATCHED_FIELDS = ['number', 'url', 'body', 'createdAt', 'headRefName', 'baseRefName', 'isCrossRepository', 'autoMergeRequest'] as const;
 /** Null for one that the factory did not open. */
 export function watched(p: Pick<PullRequest, (typeof WATCHED_FIELDS)[number]>): Watched | null {
-  const prefix = [config.FEATURE_BRANCH_PREFIX, config.BUG_BRANCH_PREFIX].find((x) => p.headRefName.startsWith(x) && /^[0-9]+$/.test(p.headRefName.slice(x.length)));
+  const kind = kindOfBranch(p.headRefName);
+  const issue = kind && p.headRefName.slice(branchOf(kind, '').length);
   const body = p.body ?? '';
-  if (prefix === undefined || p.isCrossRepository || !body.includes('<!-- factory-pr:v1 ')) return null;
-  return { number: p.number, url: p.url, body, createdAt: p.createdAt, branch: p.headRefName, base: p.baseRefName, issue: Number(p.headRefName.slice(prefix.length)), autoMerge: !!p.autoMergeRequest };
+  if (!issue || !/^[0-9]+$/.test(issue) || p.isCrossRepository || !body.includes('<!-- factory-pr:v1 ')) return null;
+  return { number: p.number, url: p.url, body, createdAt: p.createdAt, branch: p.headRefName, base: p.baseRefName, issue: Number(issue), autoMerge: !!p.autoMergeRequest };
 }
 
 export interface Look {

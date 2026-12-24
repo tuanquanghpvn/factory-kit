@@ -31,6 +31,8 @@ const PLACEHOLDER = /\b(TODO|TBD|FIXME|XXX)\b|<[A-Z_ ]+>/;
 const REFUSED = [/\bsudo\b/, /(^|[\s;&|(])gh(\s|$)/, /\bgit\s+push\b/, /\bcurl\b/, /\bwget\b/,
   /\bterraform\s+(apply|destroy)\b/, /\bkubectl\b/, /\bdocker\s+push\b/, /\bssh\b/, /\bscp\b/];
 
+export const reachesOutside = (command: string): boolean => REFUSED.some((re) => re.test(command));
+
 // ---- reading the YAML ----------------------------------------------------------------
 class YamlError extends Error {
   constructor(line: number, message: string) { super(`line ${line}: ${message}`); }
@@ -226,7 +228,7 @@ function checkItem({ values }: Item, where: string): { errors: string[]; warning
     for (const text of [v].flat()) if (PLACEHOLDER.test(text)) wrong(`${k} has a placeholder: ${text}`);
   }
   for (const c of listOf(values.get('verification'))) {
-    if (REFUSED.some((re) => re.test(c))) wrong(`verification runs unattended in the worktree; this command reaches outside it, do it by hand: ${c}`);
+    if (reachesOutside(c)) wrong(`verification runs unattended in the worktree; this command reaches outside it, do it by hand: ${c}`);
   }
   const known = (k: string): boolean => k.startsWith('_') || KEYS.some((x) => x === k);
   return { errors, warnings: [...values.keys()].filter((k) => !known(k)).map((k) => `${where}: ${id}: unknown key ${k} (ignored)`) };

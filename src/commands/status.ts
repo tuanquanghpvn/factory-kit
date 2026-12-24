@@ -62,7 +62,7 @@ function paths() {
   const onBase = kit.repo ? principlesAt(base, kit.repo).map((p) => p.path) : [];
   return {
     kit: kit.dir, version: kitVersion(), repo: kit.repo, key: kit.key, hub: kit.hub, data: kit.data, worktrees: kit.worktrees,
-    docs: { specs: `${kit.data}/docs/specs`, plans: `${kit.data}/docs/plans`, bugs: `${kit.data}/docs/bugs` },
+    docs: { specs: `${kit.data}/docs/specs`, plans: `${kit.data}/docs/plans`, bugs: `${kit.data}/docs/bugs`, goals: `${kit.data}/docs/goals` },
     superpowers: {
       found: sp !== null, version: sp?.version ?? '', id: sp?.id ?? '', skills: sp?.skills ?? '',
       dependency: SUPERPOWERS, installed: superpowersInstalled(),
@@ -89,7 +89,7 @@ function printStatus(): void {
 
   proposals();
   issues(LABEL.review, 'Draft PRs waiting for your review');
-  issues(LABEL.fixReview, 'Bug root causes waiting for your approval (put ready-to-implement back to approve)');
+  issues(LABEL.fixReview, 'Bug root causes waiting for your approval, and measurements of goals (put ready-to-implement back to approve)');
   issues(LABEL.needsInfo, 'Handed back to you', openQuestions());
   issues(LABEL.changes, 'Review changes requested (the factory will address them, before new work)');
   if (config.STEWARD) issues(LABEL.steward, 'A conflict or a failed check to repair (the steward, before new work)');

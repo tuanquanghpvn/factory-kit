@@ -11,6 +11,7 @@ import { setSignedIn } from '../../src/lib/accounts.ts';
 import { config, loadConfig, type Config } from '../../src/lib/config.ts';
 import type { Issue } from '../../src/lib/github.ts';
 import { contentHash } from '../../src/lib/issues.ts';
+import { isKind } from '../../src/lib/kinds.ts';
 import { answersTestChanges, issueAnswers, openQuestions, worktreePrint } from '../../src/lib/parked.ts';
 import { runnableReadyIssues } from '../../src/lib/queue.ts';
 
@@ -25,7 +26,7 @@ switch (question) {
   case 'runnable': runnableReadyIssues().forEach((n) => console.log(n)); break;
   case 'open-questions': openQuestions().forEach((n) => console.log(n)); break;
   case 'setting': console.log(String(config[first as keyof Config])); break;
-  case 'content-hash': console.log(contentHash(first === 'bug' ? 'bug' : 'feature', fs.readFileSync(run, 'utf8'))); break;
+  case 'content-hash': console.log(contentHash(isKind(first) ? first : 'feature', fs.readFileSync(run, 'utf8'))); break;
   case 'worktree-print': {
     const print = worktreePrint(first);
     if (print === null) process.exitCode = 1; else console.log(print);

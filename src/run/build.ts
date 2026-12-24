@@ -1,4 +1,4 @@
-// Phase 2 of a bug, a feature and a review round: build, check, let the reviewers read it and the tester
+// Phase 2 of a bug, a feature, a goal and a review round: build, check, let the reviewers read it and the tester
 // try it, verify.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -10,10 +10,12 @@ import { principlesAt, principlesNote } from '../lib/principles.ts';
 import { addNotes, findingsAsked, openFindings, reviewerNames } from '../lib/reviewers.ts';
 import { linesOf, sanitizeAgentText } from '../lib/text.ts';
 import { agentTurn, checkBudget, prompt, recordRound, statusOf, stopBuild } from './agent.ts';
+import { checkGoal, pursue } from './attempts.ts';
 import { checkBuild, fix, isFatal, passes, stopWhenFatal } from './checks.ts';
 import { carryFindings, committedSinceReview, giveFindings, recordFindings, verifierNote } from './findings.ts';
 import { handBack } from './handback.ts';
 import { answersPath, contextFile, giveAnswers, giveGuidance } from './inputs.ts';
+import { measureLine } from './journal.ts';
 import { passTitle, reviewersDue, reviewPass, verify } from './review.ts';
 import { FINAL_IMPLEMENT } from './rules.ts';
 import { stewardNote } from './steward.ts';
@@ -37,7 +39,7 @@ const answersInput = (r: Run, file: string): string =>
 
 /** Ends the run when the change is not accepted within its rounds. */
 export async function build(r: Run): Promise<Build> {
-  const b = r.phase === 'review' ? planAnswers(r, r.human!) : r.phase === 'fix' ? planFix(r) : planFeature(r);
+  const b = r.phase === 'review' ? planAnswers(r, r.human!) : r.phase === 'fix' ? planFix(r) : r.phase === 'goal' ? planAttempts(r) : planFeature(r);
   r.agent.role = b.role;
   log(`principles on the base commit: ${principlesAt(r.baseSha, r.worktree).map((p) => `${p.role} (${p.path})`).join(', ') || 'none'}`);
   b.values['PRINCIPLES_NOTE'] = principlesNote(b.role, r.baseSha, r.worktree);
@@ -94,12 +96,36 @@ function planFix(r: Run): Build {
   };
 }
 
+const goalValues = (r: Run): Record<string, string> => ({
+  GOAL_PATH: contextFile('goal.md'), JOURNAL_PATH: contextFile('journal.md'), GUIDANCE_PATH: contextFile('guidance.md'),
+  LOCKED_FILES: lockedList(r) || 'no file was named', MEASURE_COMMAND: r.task.goal?.command ?? '', MEASUREMENT_STATUS: r.bug.sha ? r.bug.status : 'there before this work',
+});
+
+function planAttempts(r: Run): Build {
+  const values = goalValues(r);
+  const inputs = `the goal \`${values['GOAL_PATH']}\` and every attempt so far \`${values['JOURNAL_PATH']}\`; what measures it (${values['LOCKED_FILES']}) must stay as it is`;
+  let guidance = '';
+  if (r.bug.sha || isResumedBuild(r)) {
+    if (isResumedBuild(r) || answerCount(r)) giveAnswers(r);
+    else giveGuidance(r, r.bug.at);
+    guidance = `- What the human wrote on the issue, binding for what it answers: \`${contextFile('guidance.md')}\``;
+  }
+  if (isResumedBuild(r)) values['TEST_RULE'] = `Do not change what measures the goal: ${values['LOCKED_FILES']}. ${r.notes.testRule}`;
+  return {
+    role: 'implementer', firstPrompt: 'goal-attempt.md', verifyPrompt: 'verify-goal.md', inputs, reviewerInputs: inputs, notes: '', verdict: '',
+    values: { ...values, GUIDANCE_NOTE: guidance },
+    method: 'The attempts at the goal are over: try no new one. Deal with the findings that stopped the work, and keep the gain: the runner measures again.',
+  };
+}
+
 function planAnswers(r: Run, human: HumanReview): Build {
   const bug = r.task.kind === 'bug';
+  const goal = r.task.kind === 'goal';
   const review = contextFile('review.md');
   const locked = lockedList(r);
   let whatFor = bug
     ? `a fix for the bug in \`${contextFile('bug.md')}\` (root cause in the PR description: \`${contextFile('rootcause.md')}\`)${locked && `; the regression tests ${locked} stay locked`}`
+    : goal ? `the goal \`${contextFile('goal.md')}\` (every attempt is in the PR description: \`${contextFile('journal.md')}\`); what measures it (${locked || 'no file was named'}) stays locked, and the runner measures again before it pushes`
     : `the spec \`${r.task.spec}\` and the plan \`${r.task.plan}\``;
   if (answerCount(r)) whatFor += `; and ${answersInput(r, answersPath(r))}`;
   const points = r.steward ? 'what keeps the PR from being ready,' : 'the review comments';
@@ -110,10 +136,10 @@ function planAnswers(r: Run, human: HumanReview): Build {
     + 'Also check: every item marked fixed is actually fixed, correctly, with a test where behavior changed; every item declined has a sound technical reason, and a weak reason for not doing what the human asked is `[important]`; nothing changed beyond what the comments ask. '
     + `Review the whole PR (\`git diff ${r.implBase}..HEAD\`), not only this round (\`git diff ${human.head}..HEAD\`).`;
   return {
-    role: bug ? 'fixer' : 'implementer', firstPrompt: r.steward ? 'keep-ready.md' : 'address-review.md', verifyPrompt: bug ? 'verify-bug.md' : 'verify-feature.md', notes: '', verdict: '', method: '',
+    role: bug ? 'fixer' : 'implementer', firstPrompt: r.steward ? 'keep-ready.md' : 'address-review.md', verifyPrompt: bug ? 'verify-bug.md' : goal ? 'verify-goal.md' : 'verify-feature.md', notes: '', verdict: '', method: '',
     inputs: `${points} \`${review}\` (answer each as R<n>), and ${whatFor}`,
     reviewerInputs: `${points} \`${review}\`, and ${whatFor}`,   // not theirs to answer
-    values: { ...(bug ? bugValues(r) : featureValues(r)), WHAT_FOR: whatFor, REVIEW_PATH: review, PR_URL: r.pr, REVIEW_HEAD: human.head },
+    values: { ...(bug ? bugValues(r) : goal ? goalValues(r) : featureValues(r)), WHAT_FOR: whatFor, REVIEW_PATH: review, PR_URL: r.pr, REVIEW_HEAD: human.head },
   };
 }
 
@@ -142,6 +168,7 @@ function continueWork(r: Run, b: Build): void {
 function noteAnswers(r: Run): void {
   if (!answerCount(r)) return;
   const over = r.task.kind === 'bug' ? 'the bug report and the root cause report'
+    : r.task.kind === 'goal' ? 'the text of the goal (never over its target, measurement and limits)'
     : r.task.contract ? 'the spec, the plan and the task contract with its acceptance criteria' : 'the spec and the plan';
   const agents = byAgent(r.answers).length;
   if (agents) {
@@ -160,21 +187,24 @@ function noteAnswers(r: Run): void {
 async function oneRound(r: Run, b: Build): Promise<'accepted' | 'revise' | 'findings'> {
   const n = r.round;
   await step(r, `7.${n} ${b.role} (round ${n}/${r.roundLimit})`);
-  const call = await agentTurn(r, b.role, turnPrompt(r, b), inRun(r, `${b.role}-${n}.json`));
-  const line = lastLine(call.result, 'FACTORY_IMPLEMENT:');
-  log(`  ${line || 'no FACTORY_IMPLEMENT line'}`);
-  if (line.includes('status=blocked')) stopBuild(r, call, line);
+  // The attempts at a goal are many turns, each one judged by itself.
+  const pursued = r.phase === 'goal' && r.turn === 'first' ? await pursue(r, b) : '';
+  const call = pursued ? null : await agentTurn(r, b.role, turnPrompt(r, b), inRun(r, `${b.role}-${n}.json`));
+  const line = call ? lastLine(call.result, 'FACTORY_IMPLEMENT:') : `FACTORY_IMPLEMENT: status=${pursued}`;
+  if (call) log(`  ${line || 'no FACTORY_IMPLEMENT line'}`);
+  if (call && line.includes('status=blocked')) stopBuild(r, call, line);
   // With reviewers most changes take several turns, and a later reply is only about its own: the earlier
   // notes stay above it.
-  b.notes = b.notes && reviewerNames().length ? addNotes(b.notes, n, r.agent.summary) : r.agent.summary;
+  if (call) b.notes = b.notes && (reviewerNames().length || r.phase === 'goal') ? addNotes(b.notes, n, r.agent.summary) : r.agent.summary;
 
   await step(r, `8.${n} deterministic checks`);
   if (r.turn === 'findings' && !committedSinceReview(r) && !uncommitted(r)) {
     log('  nothing changed: the checks of this commit stand');
     r.checks = { ...r.checks, result: 'pass', categories: [], report: '' };
   } else await checkBuild(r);
+  await checkGoal(r);
   if (!isFatal(r.checks)) checkAnswers(r);
-  if (r.human) checkReviewAnswers(r, r.human, call.result);
+  if (r.human && call) checkReviewAnswers(r, r.human, call.result);
   recordRound(r, statusOf(line) || 'none');
   stopWhenFatal(r);
   if (!passes(r.checks)) {
@@ -201,7 +231,7 @@ async function oneRound(r: Run, b: Build): Promise<'accepted' | 'revise' | 'find
 
   await step(r, `9.${n} fresh verifier`);
   const verdict = await verify(r, b.verifyPrompt, { ...b.values, GATES_LINE: r.checks.gates, PROOF_LINE: r.checks.proof, DIFF_STATS: r.checks.diff,
-    REPRO_LINE: r.bug.repro, PRINCIPLES_NOTE: principlesNote('verifier', r.baseSha, r.worktree), REVIEW_NOTE: verifierNote(r), ACCOUNT_EXCEPT: findingsAsked(r.reviewers.store) ? ', except the answers to the reviewers\' findings' : '' });
+    REPRO_LINE: r.bug.repro, MEASURE_LINE: r.task.goal ? measureLine(r) : '', PRINCIPLES_NOTE: principlesNote('verifier', r.baseSha, r.worktree), REVIEW_NOTE: verifierNote(r), ACCOUNT_EXCEPT: findingsAsked(r.reviewers.store) ? ', except the answers to the reviewers\' findings' : '' });
   b.verdict = verdict.findings;
   r.json.rounds.at(-1)!.verdict = verdict.accepted ? 'accepted' : 'rejected';
   record(r);

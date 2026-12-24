@@ -18,6 +18,14 @@
 //                factory:ready-to-implement back (that is the approval).
 //   fix          fix at the root cause with the regression test locked -> checks ->
 //                fresh verifier -> draft PR "fix: ...". Handed back, it continues like a feature.
+// Goal (created with factory-goal), a number to reach:
+//   measure      only when the repository cannot measure it yet: an agent writes the
+//                measurement, the runner tries it, and the issue waits in
+//                factory:fix-review until you approve it, as a root cause
+//   goal         attempt after attempt, each a fresh session: the runner checks and measures
+//                it, and keeps it as one commit or takes it back. At the target, at the cost
+//                limit or without progress -> checks -> fresh verifier -> draft PR "perf: ..."
+//                with every attempt in a table
 // Review (an open draft PR whose issue you labeled factory:changes-requested):
 //   address your review comments on the same branch with
 //   superpowers:receiving-code-review -> checks -> fresh verifier -> push to the PR
@@ -27,7 +35,7 @@
 //   of the change (the factory:steward label, see factory steward), without your asking.
 // It never merges a pull request.
 //
-// Exit codes: 0 done (PR opened, root cause posted, or nothing to do), 1 error,
+// Exit codes: 0 done (PR opened, root cause or measurement posted, or nothing to do), 1 error,
 //             3 too many decisions waiting for you, 4 already claimed,
 //             5 setup, baseline or preflight failed, 6 handed back to a human,
 //             7 Claude usage limit reached (the watch pauses until it resets),
@@ -41,6 +49,7 @@ import { claudeDir, SUPERPOWERS, superpowersInstalled } from '../lib/superpowers
 import { build } from '../run/build.ts';
 import { end } from '../run/end.ts';
 import { writeInputs } from '../run/inputs.ts';
+import { writeMeasurement } from '../run/measurement.ts';
 import { investigate } from '../run/investigate.ts';
 import { mergeBase } from '../run/merge.ts';
 import { pick } from '../run/pick.ts';
@@ -112,6 +121,7 @@ async function work(r: Run, issue: string): Promise<void> {
   writeSettings(r);
   writeNotes(r);
   prepareTester(r);
+  if (r.phase === 'measure') return writeMeasurement(r);
   if (r.phase === 'investigate') await investigate(r);
   if (r.merge) await mergeBase(r);
   const built = await build(r);

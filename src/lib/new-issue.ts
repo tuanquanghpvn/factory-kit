@@ -1,29 +1,31 @@
-// What factory-feature and factory-bug share: their options, and the way from texts to an issue.
+// What factory-feature, factory-bug and factory-goal share: their options, and the way from texts to an issue.
 import path from 'node:path';
 import fs from 'node:fs';
 import { config } from './config.ts';
 import { tempDir, utc } from './files.ts';
 import { die, err, exit, out, say } from './io.ts';
-import { addTestChanges, checkTestChange, createIssue, existingFile, finishIssueBody, refuseMarkers, testChangesBlock, type Kind,
+import { addTestChanges, checkTestChange, createIssue, existingFile, finishIssueBody, refuseMarkers, testChangesBlock,
   type TestChange } from './issues.ts';
+import type { Kind } from './kinds.ts';
 import { BLOCK, defaultBaseBranch, enterRepo, kit, repoProblem, requireSetup } from './kit.ts';
 import { oneLine } from './text.ts';
 
-/** The options with a value and the switches that both commands have. */
+/** The options with a value and the switches that all of them have. */
 const SHARED = ['--title', '--done-when', '--overview', '--gate', '--base'] as const;
 const SWITCHES = ['--hold', '--dry-run'] as const;
 type Shared = (typeof SHARED)[number];
 
 export interface Options<Name extends string> {
-  /** '' when it was not given. */
+  /** '' when it was not given; the last one of several. */
   value(name: Name | Shared): string;
+  all(name: Name): string[];
   on(name: string): boolean;
   testChanges: string[];   // as given: PATH: REASON
 }
 /** Reads the command line. NAMES and FLAGS are those of this command alone. */
 export function readOptions<Name extends string>(args: readonly string[], names: readonly Name[], flags: readonly string[], help: string): Options<Name> {
   const rest = [...args];
-  const values = new Map<string, string>();
+  const values = new Map<string, string[]>();
   const on = new Set<string>();
   const testChanges: string[] = [];
   const known: readonly string[] = [...names, ...SHARED];
@@ -35,9 +37,9 @@ export function readOptions<Name extends string>(args: readonly string[], names:
     const value = rest.shift() || die(`${option} needs a value`);
     if (option === '--overview') refuseMarkers('overview', value);
     if (option === '--test-change') testChanges.push(oneLine(value));
-    else values.set(option, value);
+    else values.set(option, [...values.get(option) ?? [], value]);
   }
-  return { value: (name) => values.get(name) ?? '', on: (name) => on.has(name), testChanges };
+  return { value: (name) => values.get(name)?.at(-1) ?? '', all: (name) => values.get(name) ?? [], on: (name) => on.has(name), testChanges };
 }
 export function gateLevel(options: Options<never>): string {
   const gate = options.value('--gate') || 'full';

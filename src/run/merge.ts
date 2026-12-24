@@ -8,7 +8,7 @@ import { installDeps } from '../lib/kit.ts';
 import { changeStart, isAncestor, mergeTree } from '../lib/merges.ts';
 import { git, gitMust, gitOk, run } from '../lib/proc.ts';
 import { fatal, fix } from './checks.ts';
-import { inRun, sha12, stopPoint, type Checks, type Merge, type Run } from './run.ts';
+import { inRun, isLocked, sha12, stopPoint, type Checks, type Merge, type Run } from './run.ts';
 
 /** The merge that this round starts with, or null: a conflict with the base is resolved in it, and checks
  *  that fail are repaired on the base as it is now. Stacked pull requests are factory restack's. A text
@@ -22,7 +22,7 @@ export function planMerge(r: Run, head: string, tip: string, start: string, base
   const { conflicts } = merged;
   const there = (f: string): boolean => gitOk(['cat-file', '-e', `${tip}:${f}`]);
   // The agent may not write these, and a person decided what is in them.
-  const closed = conflicts.filter((f) => protectedMatch(f) !== null || r.bug.locked.includes(f) || (decidesChecks(f) && !isPlainManifest(f) && !testChangeOf(r, f)));
+  const closed = conflicts.filter((f) => protectedMatch(f) !== null || isLocked(r, f) || (decidesChecks(f) && !isPlainManifest(f) && !testChangeOf(r, f)));
   if (closed.length) return `the conflict is in files that no agent may change: ${closed.join(', ')}`;
   const from = changeStart(start, base, tip);
   if (!from) return `\`${r.base}\` changed what this work was built on (its spec, or a regression test)`;

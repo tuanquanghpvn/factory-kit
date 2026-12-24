@@ -1,4 +1,4 @@
-// What this run does with the issue: build it, investigate or fix a bug, answer a review, or go on
+// What this run does with the issue: build it, investigate or fix a bug, work on a goal, answer a review, or go on
 // where an earlier run stopped.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -8,7 +8,9 @@ import { approvedBy, askedBy, rootCauseApproved } from '../lib/approval.ts';
 import { config, readEnv } from '../lib/config.ts';
 import { isFile, remove, writeJson } from '../lib/files.ts';
 import { commentOn, gh, ghJson, isLabeled, issueEvents, lastLabeled, repoName, repoVisibility, setLabel, type Comment, type PullRequest } from '../lib/github.ts';
+import { lockedBy, type Goal } from '../lib/goal.ts';
 import { exit, log } from '../lib/io.ts';
+import { branchOf, folderOf } from '../lib/kinds.ts';
 import { branchExists, defaultBaseBranch, kit, LABEL, worktreeFor } from '../lib/kit.ts';
 import { answersFrom, byAgent, handbackAt, issueAnswers, validAnswersRange } from '../lib/parked.ts';
 import { dependencyState, prMarkerField } from '../lib/queue.ts';
@@ -22,13 +24,14 @@ import { bugDir, endWith, inRun, INVESTIGATED_KEYS, isResumedBuild, isResumedInv
 export function plan(r: Run): void {
   const { kind, doneWhen, gateLevel, execution, spec, plan: planPath } = r.task;
   r.base = r.trunk = r.task.base || config.BASE_BRANCH || defaultBaseBranch();
-  r.branch = `${kind === 'feature' ? config.FEATURE_BRANCH_PREFIX : config.BUG_BRANCH_PREFIX}${r.issue}`;
+  r.branch = branchOf(kind, r.issue);
   if (r.phase === 'review') planReview(r);
   else if (kind === 'feature') planFeature(r);
-  else planBug(r);
+  else if (kind === 'bug') planBug(r);
+  else planGoal(r, r.task.goal!);
 
   // An existing worktree stays where it is.
-  r.worktree = worktreeFor(r.branch, path.join(kit.worktrees, `${kind === 'feature' ? 'feat' : 'fix'}-${r.issue}`));
+  r.worktree = worktreeFor(r.branch, path.join(kit.worktrees, folderOf(kind, r.issue)));
   record(r, { kind, phases: [r.phase], branch: r.branch, base: r.base, worktree: r.worktree });
   log(`kind: ${kind} | phase: ${r.phase} | done_when: ${doneWhen}`);
   log(`gate: ${gateLevel} | execution: ${execution} | base: ${r.base} | branch: ${r.branch}`);
@@ -36,6 +39,7 @@ export function plan(r: Run): void {
   if (r.parked && isResumedInvestigation(r)) log(`resumes the investigation handed back at ${r.parked.PARKED_AT} (run ${r.parked.PARKED_RUN})`);
   if (r.parked && isResumedBuild(r)) log(`continues the work handed back at ${r.parked.PARKED_AT} (run ${r.parked.PARKED_RUN}, ${r.parked.PARKED_REASON})`);
   if (r.phase === 'fix') log(`root cause ${r.bug.status} | locked regression tests: ${r.bug.locked.join(' ')}`);
+  if (r.phase === 'goal') log(`${r.bug.sha ? `measurement ${r.bug.status}` : 'measurement: there already'} | locked: ${r.bug.locked.join(' ') || 'nothing'}`);
   if (r.human) record(r, { pr_url: r.pr, review: { items: r.human.items.length } });
   if (isResumedBuild(r)) checkSavedWork(r);
 }
@@ -57,7 +61,7 @@ function planFeature(r: Run): void {
   } else if (deps.state === 'merged') log(`the tasks it depends on are merged: builds on ${r.base}`);
 }
 
-/** The saved state of a handed-back feature or fix, to continue it on the base it was built on, whatever
+/** The saved state of a handed-back feature, fix or goal, to continue it on the base it was built on, whatever
  *  its dependencies and the configuration say now. Answers count from SINCE, or from its first
  *  hand-back. */
 function loadParked(r: Run, since?: string): void {
@@ -121,7 +125,7 @@ export const openPrs = (r: Run): OpenPr[] | null =>
 
 // ---- a bug -----------------------------------------------------------------------------
 function planBug(r: Run): void {
-  if (isFile(path.join(bugDir(r), 'state.env'))) { planFix(r); return; }
+  if (isFile(path.join(bugDir(r), 'state.env'))) { planApproved(r, 'fix'); return; }
   r.phase = 'investigate';
   const saved = path.join(bugDir(r), 'investigation.env');
   if (!isFile(saved)) return;
@@ -140,10 +144,11 @@ export function dropInvestigation(r: Run, ...more: string[]): void {
   for (const f of ['investigation.env', 'question.md', 'reason.md', 'summary.md', ...more]) remove(path.join(bugDir(r), f));
 }
 
-/** The fix of an investigated bug: only after the root cause was approved, which is the ready label that
- *  someone in ALLOWED_AUTHORS put back after the investigation. */
-function planFix(r: Run): void {
-  r.phase = 'fix';
+/** The fix of an investigated bug, or the attempts at a goal whose measurement had to be written: only after
+ *  the root cause or the measurement was approved, which is the ready label that someone in
+ *  ALLOWED_AUTHORS put back after that phase. */
+function planApproved(r: Run, phase: 'fix' | 'goal'): void {
+  r.phase = phase;
   const saved = readEnv(path.join(bugDir(r), 'state.env'), INVESTIGATED_KEYS) ?? exit(1);
   r.bug = {
     investigateBase: saved.INVESTIGATE_BASE, baseSha: saved.SAVED_BASE_SHA, sha: saved.INVESTIGATED_SHA, at: saved.INVESTIGATED_AT,
@@ -158,6 +163,11 @@ function planFix(r: Run): void {
   }
   // Only now: an answer in the investigation is no approval of the root cause it led to.
   if (r.bug.askedAt) addInvestigationAnswers(r);
+  // A usage limit put the label back itself. Nobody has to approve the same measurement twice.
+  if (phase === 'goal' && r.parked?.PARKED_REASON === 'usage_limit' && rootCauseApproved(r.parked.SAVED_ROOTCAUSE_STATUS)) {
+    r.bug.status = r.parked.SAVED_ROOTCAUSE_STATUS;
+    return;
+  }
 
   const last = lastLabeled(r.issue, LABEL.ready);
   if (last && last.at > since && (allowed(last.by) || agentContinues(r, last.by))) {
@@ -169,9 +179,9 @@ function planFix(r: Run): void {
     : !allowed(last.by) ? `it was put back by \`${last.by}\`, who is not in \`ALLOWED_AUTHORS\`, at ${last.at}`
       : `it was put back by \`${last.by}\` at ${last.at}, before the factory stopped for you (${since})`;
   if (r.parked) {
-    refuseResume(r, `A fix continues only after someone in \`ALLOWED_AUTHORS\` has put \`${LABEL.ready}\` back, and ${why}. To continue, someone in \`ALLOWED_AUTHORS\` puts it back.`, 'approval_missing');
+    refuseResume(r, `This work continues only after someone in \`ALLOWED_AUTHORS\` has put \`${LABEL.ready}\` back, and ${why}. To continue, someone in \`ALLOWED_AUTHORS\` puts it back.`, 'approval_missing');
   }
-  log(`#${r.issue} was investigated at ${r.bug.at}, but ${LABEL.ready} was not put back by someone in ALLOWED_AUTHORS since: ${why}. Refusing.`);
+  log(`#${r.issue} was ${phase === 'fix' ? 'investigated' : 'given its measurement'} at ${r.bug.at}, but ${LABEL.ready} was not put back by someone in ALLOWED_AUTHORS since: ${why}. Refusing.`);
   endWith(r, 6, 'refused', 'approval_missing', 'ready label not re-applied by an allowed user');
 }
 
@@ -186,6 +196,14 @@ export function addInvestigationAnswers(r: Run): void {
   const from = answersFrom(r.source, r.bug.askedRun, r.bug.askedAt);
   if (!r.answersFrom || from < r.answersFrom) r.answersFrom = from;
   r.answers = issueAnswers(r.source, '', r.answersFrom);
+}
+
+// ---- a goal ----------------------------------------------------------------------------
+function planGoal(r: Run, goal: Goal): void {
+  if (isFile(path.join(bugDir(r), 'state.env'))) { planApproved(r, 'goal'); return; }
+  r.phase = goal.toWrite ? 'measure' : 'goal';
+  if (!goal.toWrite) r.bug.locked = lockedBy(goal);
+  if (isFile(path.join(parkedDir(r), 'state.env'))) loadParked(r);
 }
 
 // ---- a review of the open pull request ---------------------------------------------------
