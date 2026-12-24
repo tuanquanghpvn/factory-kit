@@ -26,6 +26,8 @@ const defaults = {
   // Checked by checkReviewers, so they stay as written.
   REVIEWERS: '', REVIEWER_ROUNDS: '3', REVIEWER_TIMEOUT: '1800',
   REVIEWER_CODEX_MODEL: '', REVIEWER_CODEX_EFFORT: 'high', REVIEWER_CLAUDE_MODEL: '',
+  APP_START_CMD: '', APP_READY_CMD: '', APP_READY_TIMEOUT: 120,
+  TESTER: 'auto', TESTER_MODEL: '', TESTER_EFFORT: '', TESTER_TIMEOUT: 1800, TESTER_TOOLS: '',   // checked by testerProblem
   USE_CAFFEINATE: true, NOTIFY: true,
   RUN_RETENTION_DAYS: 90,
   MAX_TEST_LINES: 800, MAX_DELETED_LINES: 2000, GENERATED_GLOBS: '**/__snapshots__/** **/*.snap',
@@ -95,7 +97,7 @@ export function loadConfig(): Config {
   if (!values) die(`could not read the settings: ${configFiles.join(', ')}`);
   keys.forEach((k, i) => setValue(k, values[i] ?? ''));
 
-  for (const k of ['IMPLEMENT_EFFORT', 'VERIFY_EFFORT'] as const) {
+  for (const k of ['IMPLEMENT_EFFORT', 'VERIFY_EFFORT', 'TESTER_EFFORT'] as const) {
     if (!['', 'low', 'medium', 'high', 'xhigh', 'max'].includes(config[k])) {
       warn(`${k} must be low, medium, high, xhigh or max, not '${config[k]}': using Claude Code's default`);
       config[k] = '';
@@ -133,10 +135,11 @@ function setValue(key: Key, text: string): void {
   const fallback = defaults[key];
   if (typeof fallback === 'boolean') store[key] = text === 'true';
   else if (typeof fallback === 'number') {
-    const least = key === 'CHECK_TIMEOUT' ? 1 : 0;
+    const seconds = key === 'CHECK_TIMEOUT' || key === 'APP_READY_TIMEOUT' || key === 'TESTER_TIMEOUT';
+    const least = seconds ? 1 : 0;
     if (/^(0|[1-9][0-9]*)$/.test(text) && Number(text) >= least) store[key] = Number(text);
     else {
-      warn(`${key} must be a whole number of at least ${least}${key === 'CHECK_TIMEOUT' ? ' (seconds)' : ''}, not '${text}': using ${fallback}`);
+      warn(`${key} must be a whole number of at least ${least}${seconds ? ' (seconds)' : ''}, not '${text}': using ${fallback}`);
       store[key] = fallback;
     }
   } else store[key] = text;
@@ -151,7 +154,7 @@ export const SHARED_CONFIG_REL = '.factory/config.conf';
 export const SHARED_KEYS = ['LANGUAGE', 'BASE_BRANCH', 'MAX_REVIEW', 'MAX_CHANGED_LINES', 'MAX_TEST_LINES', 'MAX_DELETED_LINES',
   'GENERATED_GLOBS', 'MAX_ROUNDS', 'PROTECTED_GLOBS', 'CHECK_GLOBS', 'TEST_FILE_REGEX', 'TEST_FILES_CMD', 'REQUIRED_FAST',
   'REQUIRED_FULL', 'GATE_CMD_TYPES', 'GATE_CMD_LINT', 'GATE_CMD_TEST', 'GATE_CMD_BUILD', 'BASELINE_GATES', 'SETUP_CMD',
-  'CHECK_TIMEOUT', 'SPEC_IN_PR', 'CONTRACT_GLOBS', 'STACKING', 'PRINCIPLES'] as const satisfies readonly Key[];
+  'CHECK_TIMEOUT', 'SPEC_IN_PR', 'CONTRACT_GLOBS', 'STACKING', 'PRINCIPLES', 'APP_START_CMD', 'APP_READY_CMD'] as const satisfies readonly Key[];
 type Shared = Partial<Record<(typeof SHARED_KEYS)[number], string>>;
 
 export function sharedConfigFile(): string | null {

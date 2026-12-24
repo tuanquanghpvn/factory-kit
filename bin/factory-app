@@ -1,0 +1,3 @@
+#!/usr/bin/env node
+// factory-app - start your app as the tester does, see that it gets ready, and stop it.
+require('../src/boot.cjs')('app');

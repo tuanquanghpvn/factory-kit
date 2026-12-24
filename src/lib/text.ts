@@ -10,6 +10,13 @@ export const chomp = (text: string): string => text.replace(/\n+$/, '');
 /** The lines of a text; the newline at its end does not start another one. */
 export const linesOf = (text: string): string[] => (text === '' ? [] : text.replace(/\n$/, '').split('\n'));
 export const oneLine = (text: string): string => text.replace(/[\r\n]/g, ' ').replace(/ {2,}/g, ' ').replace(/^ | $/g, '');
+/** What an agent or a reviewer wrote, on one line of at most MAX characters, for a pull request: without
+ *  HTML, images or links, and it mentions nobody and no issue ("fixes #12" would close it). */
+export function inertLine(text: string, max: number): string {
+  const s = [...oneLine(text.replace(/\s+/g, ' '))];
+  return (s.length > max ? s.slice(0, max - 3).join('') + '...' : s.join('')).replaceAll('&', '&amp;').replaceAll('<', '&lt;')
+    .replace(/([@#]|gh-|:\/\/)(?=[\p{L}\p{N}_])|(!)(?=\[)|(\])(?=\()|(www)(?=\.)/giu, '$&\u200b');
+}
 export const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
 
 /** A template with each line `{{> NAME}}` replaced by prompts/partials/NAME.md (an override in the
@@ -149,5 +156,13 @@ export function replaceRegion(body: string, region: string): string | null {
 export const detailsBlock = (summary: string, body: string): string => `<details><summary>${summary}</summary>\n\n${body}\n\n</details>`;
 /** Text as a markdown quote, so that no line of it passes for one of the kit's own. */
 export const quote = (text: string): string => text.split('\n').map((l) => (l === '' ? '>' : `> ${l}`)).join('\n');
+/** A code block that TEXT cannot leave: its fence is longer than any in it. The middle of a long text is left
+ *  out, so that it fits in a prompt and in a comment on GitHub. */
+export function fence(text: string, language = '', max = 10_000): string {
+  const cut = text.length - max;
+  const shown = cut <= 0 ? text : `${text.slice(0, Math.floor(max / 3))}\n[... ${cut} characters left out ...]\n${text.slice(-Math.ceil(max * 2 / 3))}`;
+  const mark = '`'.repeat(Math.max(2, ...[...shown.matchAll(/`{3,}/g)].map((m) => m[0].length)) + 1);
+  return `${mark}${language}\n${shown}\n${mark}`;
+}
 /** Without the control characters that a terminal would obey; tab and newline stay. */
 export const cleanControls = (text: string): string => text.replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, '');

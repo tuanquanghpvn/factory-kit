@@ -7,6 +7,7 @@ import { carriedFindings, findingsAsked, findingsMarkdown, readPasses, reviewerN
 import type { RunJson } from '../lib/run-json.ts';
 import { contextFile } from './inputs.ts';
 import { headOf, inContext, inRun, record, type Run } from './run.ts';
+import { testerNote } from './tester.ts';
 
 export const passesFile = (r: Run): string => inRun(r, 'reviewer-passes.jsonl');
 /** HEAD is not what the reviewers read last. */
@@ -56,10 +57,11 @@ export const findingsNote = (r: Run): string => (findingsAsked(r.reviewers.store
 - A finding without an answer (\`Answer so far: none\`) must be answered in this reply, on a line of its own: \`F1: fixed — <what changed, and where>\` or \`F2: declined — <the technical reason, with the evidence>\`. "fixed" needs a commit.
 - A new line for a finding you have answered replaces that answer. Write one when your answer is no longer true.` : '');
 
-/** For the verifier: r.notes.review, and what it has to know about the findings. */
+/** For the verifier: r.notes.review, and what it has to know about the findings and the tester. */
 export const verifierNote = (r: Run): string => [
   ...(r.notes.review ? [r.notes.review] : []),
   ...(findingsAsked(r.reviewers.store) ? [`**An independent reviewer read this change.** Its findings, and the author's latest answer to each, are in \`${contextFile('findings.md')}\`. `
     + 'They are claims, not facts: check them. Every finding marked fixed is actually fixed, with a test where behavior changed. Every declined one has a sound technical reason; '
     + 'a weak reason for declining a critical or important finding is `[important]`. The other findings there never block on their own.'] : []),
+  ...[testerNote(r)].filter(Boolean),
 ].join('\n\n');

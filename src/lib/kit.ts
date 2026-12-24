@@ -12,7 +12,7 @@ import path from 'node:path';
 import { die, log } from './io.ts';
 import { git, gitOk } from './proc.ts';
 import { runLong } from './stop.ts';
-import { isFile, readJson, readText, realDir, writeAtomic } from './files.ts';
+import { isDir, isFile, readJson, readText, realDir, remove, writeAtomic } from './files.ts';
 
 export const LABEL = {
   ready: 'factory:ready-to-implement',
@@ -183,5 +183,13 @@ export async function installDeps(worktree: string, logFile: string, setup: stri
           : has('package-lock.json') ? 'npm ci'
             : has('package.json') ? 'npm install' : '');
   return { command, ok: !command || await runLong('bash', ['-c', command], { cwd: worktree, stdout: logFile }) === 0 };
+}
+/** Next to the worktree of an issue: the base commit, for the moment in which a run asks whether the app
+ *  starts without the change. */
+export const baseWorktree = (worktree: string): string => `${worktree}-base`;
+export function dropBaseWorktree(worktree: string): void {
+  const base = baseWorktree(worktree);
+  git(['worktree', 'remove', '--force', base], kit.repo);
+  if (isDir(base)) { remove(base); git(['worktree', 'prune'], kit.repo); }
 }
 export const branchExists = (branch: string): boolean => gitOk(['show-ref', '--verify', '--quiet', `refs/heads/${branch}`]);

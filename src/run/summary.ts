@@ -4,6 +4,7 @@
 import path from 'node:path';
 import { readText } from '../lib/files.ts';
 import { findingsAsked } from '../lib/reviewers.ts';
+import { trialLine } from '../lib/tester.ts';
 import { bullets, linesOf, PR_REGION, summarySection, summaryTitle } from '../lib/text.ts';
 import type { Build } from './build.ts';
 import { inRun, inWorktree, textOf, type Run } from './run.ts';
@@ -67,6 +68,7 @@ function howChecked(r: Run): string {
     `Gates, run by the runner (not the agent): \`${c.gates}\``,
     ...(c.contract ? [`The task contract's verification commands, run by the runner: \`${c.contract}\``] : []),
     `The new tests fail without the change: \`${c.proof}\``,
+    ...(r.tester.trial ? [`A tester, a fresh session, used ${r.tester.trial.withApp ? 'the running app' : 'it'} as a person would: ${trialLine(r.tester.trial)}`] : []),
     `A separate verifier, which ${saw}, accepted it: fresh session, round ${r.round} of ${r.roundLimit}`,
     ...(contract ? [`Task contract \`${contract.id}\` (risk: ${contract.content.risk}): the verifier checked each of its ${contract.content.acceptance.length} acceptance criteria`] : []),
     `Done when: ${doneWhen}`,
