@@ -8,6 +8,13 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 
 ### Added
 
+- **Routines:** the factory looks for work on a schedule and proposes it as issues that wait for you
+  (`factory:proposed`, never ready). 17 come with the kit, such as `broken-tests`, `dead-code` and
+  `stale-docs`; a repository changes them or adds its own in `.factory/routines/`. All are off until you turn one on,
+  after a preview that creates nothing. The loop runs what is due when nothing else waits; without
+  evidence Claude is not called. Rejected proposals do not come back, a changed text stops its routine,
+  `ROUTINES_MAX_WEEKLY` (5) limits all of them together, and a security finding never becomes an issue that
+  others can read. `/factory:routines`, `factory routines` ([running](docs/running.md#routines-looking-for-work)).
 - **Auto mode for the agents that write code**, off by default: `IMPLEMENT_PERMISSION_MODE=auto` in the
   hub runs the investigator, the implementer and the fixer in Claude Code's auto mode. The deny list,
   the guard and the granted MCP tools still hold; the verifier and the reviewers keep `dontAsk`. Use it
