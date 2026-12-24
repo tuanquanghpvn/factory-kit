@@ -7,6 +7,14 @@ the same work continues: same branch, same worktree.
 they gave you. A recommended option in the question is the agent's opinion, not an answer.
 The one exception is step 2, and only when it is turned on.
 
+## Contents
+
+- 1. Get the questions
+- 2. Written already
+- 3. Ask the human
+- 4. Send their words
+- 5. Wait again
+
 ## 1. Get the questions
 
 Run `factory-batch questions --json`. Each entry has `issue`, `title`, `url`, `run_id`,
