@@ -7,8 +7,8 @@
 //   factory-release 42 --repo me/x  # of another repository that is set up on this machine
 //
 // Removes the local worktree, the local branch and the remote branch
-// (factory/feat-42, factory/fix-42 or factory/goal-42), and what a hand-back, an
-// investigation or the attempts at a goal saved, here and on origin (SAVED_WORK=remote).
+// (factory/feat-42 or factory/fix-42), and what a hand-back or an
+// investigation saved, here and on origin (SAVED_WORK=remote).
 // Commits on that branch are lost unless a PR or another ref holds them.
 //
 // If the branch has an open pull request (for example after a review run was
@@ -127,8 +127,7 @@ function removeAll({ issue, to, yes }: Options, places: readonly Place[]): void 
   if (isFile(path.join(bug, 'investigation.env'))) {
     say(`  bug state ${bug}, with a handed-back investigation (investigation.env).`);
     say(`            To continue it with your answers instead: put ${LABEL.ready} back, then ${fcmd('run')} ${issue}`);
-  } else if (isFile(path.join(bug, 'journal.json'))) say(`  goal state ${bug} (the measurement, and the journal of every attempt)`);
-  else if (isDir(bug)) say(`  bug state ${bug} (regression test commit and root cause report)`);
+  } else if (isDir(bug)) say(`  bug state ${bug} (regression test commit and root cause report)`);
   sayParked(issue);
   requireApproved(issue, label);
   say(`and set #${issue} to ${label}.`);

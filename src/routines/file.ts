@@ -7,7 +7,7 @@ import { chomp, linesOf, sha256, shorten } from '../lib/text.ts';
 import { parseSchedule, type Schedule } from './schedule.ts';
 
 export const REPO_DIR = '.factory/routines';
-export const KINDS = ['bug', 'feature', 'goal'] as const;
+export const KINDS = ['bug', 'feature'] as const;
 export type ProposalKind = (typeof KINDS)[number];
 export type Source = 'kit' | 'repository';
 export interface Need { word: string; why: string }

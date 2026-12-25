@@ -1,8 +1,8 @@
 # A machine that builds
 
 The factory can work on a machine of its own while yours is closed: a Mac mini or a Linux VM that is
-always on, or a container on either. You label issues and review pull requests from anywhere, as
-with [several machines](running.md#several-machines).
+always on, or a container on either. You plan, answer and review from your own Mac or from GitHub on a
+phone: [what you do where](running.md#several-machines).
 
 ## Contents
 
@@ -152,8 +152,8 @@ container. Let CI run those.
 
 With `RUN_IN=container` the factory splits in two. The part that decides (it picks, claims, checks, pushes and
 opens the pull request) stays where it is, with the GitHub token. All that runs code of the repository
-goes into a new container for each run: the agents, the reviewers, the tester with its app, the setup, the gates,
-the tests and the measurements. The container has the worktree and no other folder of the machine
+goes into a new container for each run: the agents, the reviewers, the tester with its app, the setup, the gates
+and the tests. The container has the worktree and no other folder of the machine
 ([Security](security.md#each-run-in-a-container)).
 
 1. Docker Engine 28 or later (Docker Desktop, OrbStack or Linux), and the image, from a clone of the kit:

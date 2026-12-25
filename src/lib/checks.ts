@@ -56,17 +56,6 @@ export async function checkLimited(command: readonly string[], options: StartOpt
   return code;
 }
 
-const AT_INSTALL = ['preinstall', 'install', 'postinstall', 'prepublish', 'preprepare', 'prepare', 'postprepare', 'pnpm:devPreinstall'];
-/** "path: script" for each script that runs when dependencies are installed and is new or another one, in any
- *  package.json: such a script runs before the checks, and could prepare them. */
-export function installScriptsChanged(dir: string, base: string, head: string): { path: string; script: string }[] {
-  const scripts = (at: string, file: string): Json => ((parseJson<Json | null>(run('git', ['show', `${at}:${file}`], { cwd: dir, stderr: 'drop' }).stdout)?.['scripts'] ?? {}) as Json);
-  return changedFiles(dir, base, head).filter(([status, file]) => status !== 'D' && sameName(path.basename(file)) === 'package.json').flatMap(([, file]) => {
-    const [before, after] = [scripts(base, file), scripts(head, file)];
-    return AT_INSTALL.filter((s) => after[s] !== undefined && after[s] !== before[s]).map((script) => ({ path: file, script }));
-  });
-}
-
 export interface CheckChange {
   kind: 'refused' | 'noted';   // noted: it came or went with its whole folder, so it rules over no code that was there before
   status: string;              // as git diff --name-status gives it

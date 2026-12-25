@@ -58,7 +58,7 @@ export const releasedSince = (marks: readonly Mark[], commit: string): boolean =
   return named >= 0 && marks.slice(named + 1).some((m) => m.what === 'released');
 };
 
-/** Goes into the comment with a root cause, or a measurement of a goal: which one a person sees and approves there. */
+/** Goes into the comment with a root cause: which one a person sees and approves there. */
 export const investigatedMarker = (sha: string): string => `<!-- factory-investigated:v1 ${sha} -->`;
 /** Which one the comment showed, and when; sha: '' from a version that did not say it. */
 export const shownIn = (c: Comment | undefined): { sha: string; at: string } | null =>

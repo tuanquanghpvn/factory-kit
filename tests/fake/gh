@@ -125,6 +125,8 @@ case "$1 ${2:-}" in
       */commits/*/check-runs|*/commits/*/status)   # checks.json, statuses.json: {SHA: [...]}
         sha="$(printf '%s' "$R" | sed -E 's|.*/commits/([^/]+)/.*|\1|')"; f=checks.json; [ "${R##*/}" != status ] || f=statuses.json
         if [ -e "$S/$f" ]; then jq --arg s "$sha" '.[$s] // []' "$S/$f"; else echo '[]'; fi ;;
+      */issues)   # when one of them last changed: created, labeled or commented
+        jq -r '[.[] | .updatedAt, .createdAt, ((.events // [])[] | .created_at), ((.comments // [])[] | .createdAt) | select(. != null)] | "etag: W/\"\(max // "")\""' "$I" ;;
       */activity) cat "$S/activity.json" 2>/dev/null || echo '[]' ;;   # the pushes to a branch, the last one first
       */actions/runs/*) cat "$S/attempt-${R##*/}" 2>/dev/null || echo 1 ;;
       */pulls/*/comments)   # inline review comments
@@ -152,8 +154,8 @@ case "$1 ${2:-}" in
   "repo view") jq -n --arg v "${FAKE_GH_VISIBILITY:-PRIVATE}" '{nameWithOwner: $r, visibility: $v, url: "https://github.com/\($r)"}' --arg r "${FAKE_GH_REPO:-me/demo}" ;;
   "label list")
     jq -n '[ "factory:ready-to-implement","factory:in-progress","factory:awaiting-review","factory:needs-info",
-             "factory:verified","factory:rejected","factory:fix-review","factory:changes-requested","factory:feature","factory:bug","factory:goal",
-             "factory:review-requested" ] + $made | map({name: .})' --argjson made "$(sed -n 's/^label //p' "$S/labels.log" 2>/dev/null | jq -R . | jq -s 'map(select(IN("factory:proposed", "factory:project", "factory:too-hard"))) | unique')" ;;
+             "factory:verified","factory:rejected","factory:fix-review","factory:changes-requested","factory:feature","factory:bug",
+             "factory:review-requested" ] + $made | map({name: .})' --argjson made "$(sed -n 's/^label //p' "$S/labels.log" 2>/dev/null | jq -R . | jq -s 'map(select(IN("factory:proposed", "factory:too-hard"))) | unique')" ;;
   "label create")
     [ "${FAKE_GH_FAIL_LABEL:-}" != "$3" ] || { echo "gh: HTTP 403" >&2; exit 1; }
     echo "label $3" >> "$S/labels.log"; rm -f "$S/missing-label" ;;

@@ -82,7 +82,7 @@ function show(r: Routine): void {
   const indented = (text: string): string => text.split('\n').map((l) => `    ${l}`).join('\n');
   say(cleanControls([
     `${r.name}, ${r.source === 'kit' ? 'as the kit has it' : `from ${path.relative(kit.repo, r.file)}`}`,
-    `  ${r.when} · proposes ${r.kind === 'goal' ? 'goals' : `${r.kind}s`} · at most ${r.maxOpen} open · at most $${r.maxCost} each time${
+    `  ${r.when} · proposes ${r.kind}s · at most ${r.maxOpen} open · at most $${r.maxCost} each time${
       r.setup ? ' · installs the dependencies' : ''}${r.tools ? ' · reads with your granted tools' : ''}${r.security ? ' · security: never in a public issue' : ''}`,
     '  collects its evidence with:', indented(r.collect), '  looks for:', indented(r.goal), '',
   ].join('\n')));

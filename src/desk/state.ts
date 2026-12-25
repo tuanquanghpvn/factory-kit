@@ -15,7 +15,6 @@ import { dependencyState, runnableReadyIssues } from '../lib/queue.ts';
 import type { RunJson } from '../lib/run-json.ts';
 import { goneElsewhere, sharedElsewhere } from '../lib/saved.ts';
 import { chomp, cleanControls } from '../lib/text.ts';
-import { projectStates, type ProjectState } from '../project/state.ts';
 import { memoryOf, stewardStop } from '../steward/memory.ts';
 import { proposalOf } from '../routines/marker.ts';
 import { pausedNow } from '../watch/control.ts';
@@ -35,7 +34,6 @@ export interface RepoState {
   changes: number[];                               // review changes that the factory will address
   repairs: number[];                               // pull requests that the steward repairs next: not to be reviewed until then
   ready: number[];                                 // can start
-  projects: ProjectState[];                        // the open ones, each with its current milestone
   held: { issue: number | null; why: string }[];   // issue null: it holds the whole repository
   loop: { on: boolean; runner: { pid: number; folder: string } | null; last_check: { at: string | null; state: string } | null } | null;
 }
@@ -44,7 +42,7 @@ type Listed = Pick<Issue, 'number' | 'title' | 'url' | 'body' | 'createdAt' | 'u
 const listed = (label: string): Listed[] => issuesWithLabel(label, ['title', 'url', 'body', 'createdAt', 'updatedAt', 'author', 'labels'])
   ?? die(`could not read the issues of ${repoOfKey(kit.key)} on GitHub`);
 /** The label of each kind that waits; an approval has none of its own. */
-const WAITS: Partial<Record<Decision['kind'], string>> = { question: LABEL.needsInfo, root_cause: LABEL.fixReview, measurement: LABEL.fixReview, review: LABEL.review };
+const WAITS: Partial<Record<Decision['kind'], string>> = { question: LABEL.needsInfo, root_cause: LABEL.fixReview, review: LABEL.review };
 const riskOf = (body: string): string => /^[\s-]*risk:\s*["']?(low|medium|high)\b/m.exec(block('contract', body))?.[1] ?? '';
 
 export function repoState(): RepoState {
@@ -81,22 +79,20 @@ export function repoState(): RepoState {
   const asked = (kit.remote ? [] : questions([])?.filter((q) => !goneElsewhere(q.issue))) ?? die(`could not read the open questions of ${repo} on GitHub`);
   // What a routine or the factory's own account wrote waits for a person. An issue of that account can have no
   // label but its kind.
-  const written = [...known.values(), ...listed(LABEL.proposed), ...(config.FACTORY_ACCOUNT ? [...listed(LABEL.feature), ...listed(LABEL.bug), ...listed(LABEL.goal)] : [])];
+  const written = [...known.values(), ...listed(LABEL.proposed), ...(config.FACTORY_ACCOUNT ? [...listed(LABEL.feature), ...listed(LABEL.bug)] : [])];
   const unapproved = [...new Map(written.map((i) => [i.number, i])).values()]
     .filter((i) => ![LABEL.review, LABEL.fixReview, LABEL.progress].some((l) => hasLabel(i, l)) && waitsForApproval(i.number, i) !== null);
   const isUnapproved = (i: Listed): boolean => unapproved.some((u) => u.number === i.number);
 
-  for (const i of needsInfo.filter((x) => settled(x) && !hasLabel(x, LABEL.project))) {
+  for (const i of needsInfo.filter(settled)) {
     if (!isUnapproved(i)) { const at = labeled('question', i.number); add('question', i, batch('answer', i), { labeled: at, ...questionOf(i.number, asked, at) }); }
   }
-  for (const i of fixReview.filter(settled)) add(hasLabel(i, LABEL.goal) ? 'measurement' : 'root_cause', i, batch('approve', i));
+  for (const i of fixReview.filter(settled)) add('root_cause', i, batch('approve', i));
   for (const i of unapproved.filter(settled)) {
     const kind = proposalOf(i.body ?? '') ? 'proposal' : 'approval';
     if (hasBlock('handoff', i.body ?? '')) add(kind, i, batch('approve', i));
     else if (kind === 'proposal') add(kind, i, '', { next: `/factory:new ${i.number}, in a session of ${repo}; to reject it, close it` });
   }
-  const projects = projectStates() ?? die(`could not read the projects of ${repo} on GitHub`);
-  for (const p of projects.filter((x) => x.stage !== 'running')) decisions.push(milestoneDecision(repo, p));
   // A round of the steward leaves its issue waiting for the review: until it ends there is nothing to review.
   const repairs = review.filter((i) => hasLabel(i, LABEL.steward) && (kit.remote || config.STEWARD) && !hasLabel(i, LABEL.progress));
   const inRepair = (i: Listed): boolean => repairs.includes(i) || hasLabel(i, LABEL.progress);
@@ -109,7 +105,7 @@ export function repoState(): RepoState {
   const canStart = kit.remote ? ready.map((i) => i.number).filter((n) => !waiting.some((w) => w.issue === n)) : runnableReadyIssues();
   const runs = ready.filter((i) => canStart.includes(i.number) && !isUnapproved(i)).map((i) => i.number);
   // What MAX_REVIEW limits: a question counts where its work is saved.
-  const counts = (d: Decision): boolean => d.kind === 'review' || d.kind === 'root_cause' || d.kind === 'measurement' || d.work === 'here';
+  const counts = (d: Decision): boolean => d.kind === 'review' || d.kind === 'root_cause' || d.work === 'here';
   const count = decisions.filter(counts).length + review.filter(inRepair).length;
   const full = count >= config.MAX_REVIEW;
   for (const d of decisions) {
@@ -121,19 +117,9 @@ export function repoState(): RepoState {
     repo, checkout: kit.repo || null, decisions: inOrder(decisions), waiting: count, max_review: config.MAX_REVIEW, full,
     running, unfinished: left, elsewhere: progress.filter((i) => ![...running, ...left].some((r) => r.issue === i.number)).map((i) => ({ issue: i.number, title: cleanControls(i.title) })),
     queued: here?.batch && here.batch.state !== 'done' && here.batch.state !== 'died' ? here.batch.queued : [],
-    changes: changes.map((i) => i.number), repairs: repairs.map((i) => i.number), ready: runs, projects,
+    changes: changes.map((i) => i.number), repairs: repairs.map((i) => i.number), ready: runs,
     held: [...heldRepo(full, count, runs.length + changes.length + repairs.length, here?.batch ?? null), ...ready.filter((i) => !canStart.includes(i.number)).map((i) => ({ issue: i.number, why: whyHeld(i.number, reasons.get(i.number)) }))],
     loop: kit.remote ? null : loopHere(),
-  };
-}
-
-/** What a project asks: to go on, to change the plan, or to be closed. */
-function milestoneDecision(repo: string, p: ProjectState): Decision {
-  const next = p.stage === 'finished' ? `gh issue close ${p.issue} --repo ${repo}, or /factory:new ${p.issue} to add a milestone` : `/factory:new ${p.issue}, in a session of ${repo}`;
-  return {
-    repo, kind: 'milestone', issue: p.issue, pr: null, title: p.title, url: p.url, risk: '', blocks: [], holds: 0, since: p.since,
-    labeled: `${p.stage} ${p.milestone} ${p.tasks.filter((t) => t.state === 'dropped' || t.state === 'none').map((t) => t.id).join(',')}`,
-    question: p.why, run_id: '', work: null, missing: [], next,
   };
 }
 

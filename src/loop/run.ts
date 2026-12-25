@@ -1,12 +1,13 @@
 // factory-loop run: makes the checks of this repository until the loop is off.
 import path from 'node:path';
 import fs from 'node:fs';
+import { config } from '../lib/config.ts';
 import { now, onEnd, remove, utc } from '../lib/files.ts';
 import { die, say } from '../lib/io.ts';
 import { fcmd, inData, inKit, installHubCommand, kit } from '../lib/kit.ts';
 import { claimFolder, loopListening, loopsIn, runnerOf } from '../lib/loop.ts';
 import { newsCount, newsTold } from '../lib/news.ts';
-import { sleep, start, which } from '../lib/proc.ts';
+import { run, sleep, start, which } from '../lib/proc.ts';
 import { cleanUpWhenStopped } from '../lib/stop.ts';
 import { inWatch } from '../watch/control.ts';
 import { beat } from '../watch/health.ts';
@@ -17,6 +18,14 @@ export function runnerText(): string {
   const r = runnerOf(kit.data);
   return `pid ${r?.pid ?? ''}, in ${r?.folder ?? ''}`;
 }
+
+/** GitHub's mark (ETag) of the issue or pull request here that changed last: one short call, so that the loop can ask
+ *  often and need not wait for its interval to see new work. Asked with the MARK of the look before, GitHub answers
+ *  "not modified" while nothing changed, and that does not count against the rate limit. MARK again when GitHub
+ *  cannot be asked. */
+const lookAtGitHub = (mark: string): string =>
+  /^etag:\s*(.+)$/mi.exec(run('gh', ['api', 'repos/{owner}/{repo}/issues?state=all&sort=updated&per_page=1', '-i',
+    ...(mark ? ['-H', `If-None-Match: ${mark}`] : [])], { cwd: kit.repo, stderr: 'drop' }).stdout)?.[1]?.trim() || mark;
 
 /** INTERVAL: seconds between checks. SESSION: end when news waits and no session listens. */
 export async function runLoop(interval: number, session: boolean): Promise<void> {
@@ -32,11 +41,15 @@ export async function runLoop(interval: number, session: boolean): Promise<void>
   say(`loop: checks ${kit.key} every ${interval} s, until this ends (log: ${inWatch('watch.log')})`);
 
   const grace = Number(process.env['FACTORY_LISTEN_GRACE'] || 120);
-  let next = 0;
+  let [next, nextLook, seen] = [0, 0, ''];
   let unheardSince: number | null = null;
   while (loopsIn(kit.key)) {
-    if (now() >= next) {
+    // Between two checks, a look every WATCH_LOOK seconds: something new on GitHub is checked at once.
+    let mark = seen;
+    if (config.WATCH_LOOK && now() >= nextLook) { nextLook = now() + config.WATCH_LOOK; mark = lookAtGitHub(seen); }
+    if (now() >= next || mark !== seen) {
       next = now() + interval;
+      seen = mark;
       if (await check()) beat(interval);
     }
     // A session reads this output only when the command ends. So when nobody told the news for a while,
@@ -49,7 +62,7 @@ export async function runLoop(interval: number, session: boolean): Promise<void>
         return;
       }
     }
-    await sleep(pollMs());
+    await sleep(config.WATCH_LOOK ? Math.min(pollMs(), config.WATCH_LOOK * 1000) : pollMs());
   }
   say(`loop: off in ${kit.key}`);
 }

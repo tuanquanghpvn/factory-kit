@@ -67,7 +67,6 @@ check "a commit of its own is undone" 'accepted && ! git log --format=%s "origin
 
 tw BEFORE_PICTURES=true; shoot list.png; says_in before-do ': > "$D/before-runs"; sleep 60'
 FAKE_SCENARIO=good "${B}factory-run" > "$W/out" 2>&1 & RUN=$!
-until_so() { local i; for i in $(seq 1 300); do eval "$1" && return 0; sleep 0.2; done; return 1; }
 until_so '[ -e "$C/before-runs" ]'; kill -TERM "$RUN"; wait "$RUN"; RC=$?
 check "stopped while it works: the app and the worktree of the base commit go too" '[ "$RC" -ne 0 ] && app_gone && ! git worktree list | grep -q -- "-base" && [ "$(calls verifier)" = 0 ]'
 

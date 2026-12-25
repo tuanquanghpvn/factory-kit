@@ -30,7 +30,7 @@ interface BatchStatus {
   batch?: { queued?: number[]; state?: string } | null;
 }
 
-const WORKED = ['pr_opened', 'pr_updated', 'root_cause_posted', 'measurement_posted', 'parked'];
+const WORKED = ['pr_opened', 'pr_updated', 'root_cause_posted', 'parked'];
 
 /** What these runs did, and what became of it on GitHub. */
 function summary({ runs: all, outcomes }: History, { since, until }: Period) {

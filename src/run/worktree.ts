@@ -8,16 +8,16 @@ import { enterContainer, withoutFiles } from '../container/for-run.ts';
 import { mendGitFile, wasContained } from '../container/own-git.ts';
 import { inContainers } from '../container/settings.ts';
 import { config } from '../lib/config.ts';
-import { isDir, remove, withLock, writeJson } from '../lib/files.ts';
+import { isDir, now, readJson, remove, withLock, writeJson } from '../lib/files.ts';
 import { hasLabel, labelEvents, setLabel, viewIssue } from '../lib/github.ts';
 import { exit, log } from '../lib/io.ts';
-import { branchExists, dropBaseWorktree, fcmd, inData, installDeps, LABEL } from '../lib/kit.ts';
+import { branchExists, dropBaseWorktree, fcmd, inData, installDeps, kitVersion, LABEL } from '../lib/kit.ts';
 import { changeStart } from '../lib/merges.ts';
 import { newsStarted, notify } from '../lib/news.ts';
 import { claimIssueLock, savedStateOf, worktreePrint } from '../lib/parked.ts';
 import { git, gitMust, gitOk, run } from '../lib/proc.ts';
 import { restoreFiles } from '../lib/saved.ts';
-import { fence, linesOf, sanitizeAgentText } from '../lib/text.ts';
+import { fence, linesOf, sanitizeAgentText, sha256 } from '../lib/text.ts';
 import { refuseResume, removeProbes, startOver } from './handback.ts';
 import { patiently } from './labels.ts';
 import { conflictItem, planMerge } from './merge.ts';
@@ -135,7 +135,7 @@ function mergeFor(r: Run, tip: string, start: string, base: string): Merge | nul
   return m;
 }
 
-/** The fix starts where the investigation ended, and the attempts at a goal at the approved measurement. */
+/** The fix starts where the investigation ended. */
 async function openInvestigated(r: Run): Promise<void> {
   takeLock(r);
   r.baseSha = r.bug.baseSha;
@@ -200,10 +200,21 @@ async function makeWorktree(r: Run): Promise<void> {
   if (config.BASELINE_GATES !== 'none') await checkBaseline(r);
   refuseLeftovers(r);
 }
+/** The base commit and all that decides what its gates run: the same key gives the same verdict. */
+const baselineKey = (r: Run): string => sha256([r.baseSha, kitVersion(), ...(['BASELINE_GATES', 'LANGUAGE', 'SETUP_CMD', 'REQUIRED_FAST', 'REQUIRED_FULL',
+  'GATE_CMD_TYPES', 'GATE_CMD_LINT', 'GATE_CMD_TEST', 'GATE_CMD_BUILD', 'GATES_PARALLEL', 'CHECK_TIMEOUT', 'RUN_IN', 'RUN_IMAGE'] as const).map((k) => String(config[k]))].join('\0'));
+/** The last green baseline is remembered: the runs of a batch start from the same commit, and check it once. */
 async function checkBaseline(r: Run): Promise<void> {
+  const file = inData('baseline.json');
+  const key = baselineKey(r);
+  const green = readJson<{ key: string; at: number; run: string }>(file);
+  if (green?.key === key && now() - green.at < config.BASELINE_REUSE) {
+    log(`baseline: green in run ${green.run}, at this commit and with these checks: not checked again (BASELINE_REUSE)`);
+    return;
+  }
   const verdict = await runGates(r, config.BASELINE_GATES, inRun(r, 'baseline.log'));
   log(`baseline: ${verdict}`);
-  if (verdict.includes('status=GREEN')) return;
+  if (verdict.includes('status=GREEN')) { writeJson(file, { key, at: now(), run: r.id }); return; }
   show(tail(textOf(inRun(r, 'baseline.log')), 30));
   log(`${r.base} is not green before any change. Fix the base branch first: every verdict would be measured against a broken baseline.`);
   notify('Factory stopped', `Baseline gates not green on ${r.base}`);

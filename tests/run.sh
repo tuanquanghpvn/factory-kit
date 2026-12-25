@@ -4,7 +4,7 @@
 #   bash tests/run.sh bugs watch        only these
 #   bash tests/run.sh --jobs 1          one at a time, shown while it runs (default: one for
 #                                       every two cores)
-#   bash tests/run.sh --shard 2/4       the second of four parts of about the same length, as in CI
+#   bash tests/run.sh --shard 2/4       the second of four parts of about the same length
 #   bash tests/run.sh --list            the names only (also with --shard)
 # Each suite starts with "# weight: N", about the seconds it takes; CI's parts
 # and the order come from it.

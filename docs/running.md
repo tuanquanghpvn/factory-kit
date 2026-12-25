@@ -11,10 +11,9 @@ session: keep working, or close it. `/factory:status` shows what runs and what n
 - [From a Claude session: `/factory:run`](#from-a-claude-session-factoryrun)
 - [From a terminal: `factory loop`, `factory batch` and `factory run`](#from-a-terminal-factory-loop-factory-batch-and-factory-run)
 - [How a batch behaves](#how-a-batch-behaves)
+- [What takes the time in a run](#what-takes-the-time-in-a-run)
 - [When an issue needs you: answering](#when-an-issue-needs-you-answering)
 - [Approving the cause of a bug](#approving-the-cause-of-a-bug)
-- [Goals](#goals)
-- [Projects: from an idea to milestones](#projects-from-an-idea-to-milestones)
 - [Asking for changes on a pull request](#asking-for-changes-on-a-pull-request)
 - [The steward: a pull request stays ready](#the-steward-a-pull-request-stays-ready)
 - [The loop: working by itself](#the-loop-working-by-itself)
@@ -33,8 +32,8 @@ session: keep working, or close it. `/factory:status` shows what runs and what n
 
 ## Labels
 
-An issue has one state label at a time (a round of the steward goes beside `factory:awaiting-review`), plus `factory:feature`,
-`factory:bug` or `factory:goal`. You can
+An issue has one state label at a time (a round of the steward goes beside `factory:awaiting-review`), plus `factory:feature` or
+`factory:bug`. You can
 steer the factory with them from GitHub, even on a phone: with the [loop](#the-loop-working-by-itself)
 on, the machine that builds picks them up by itself.
 
@@ -42,18 +41,17 @@ on, the machine that builds picks them up by itself.
 |---|---|---|
 | `factory:ready-to-implement` | Allowed to run: its next phase, or on from where it stopped. On an issue of [the factory's account](#a-github-account-for-the-factory), your approval | `/factory:new`, you, `factory batch answer`, or the runner at a usage limit |
 | `factory:in-progress` | A run holds this issue | the runner |
-| `factory:fix-review` | Bug: root cause posted, waiting for your approval. [Goal](#goals): the same for its new measurement | the runner, after that phase |
+| `factory:fix-review` | Bug: root cause posted, waiting for your approval | the runner, after that phase |
 | `factory:awaiting-review` | Draft PR open, your turn | the runner, on success |
 | `factory:changes-requested` | You reviewed the PR; the factory addresses your comments | you (or `/factory:run`, when you ask) |
 | `factory:steward` | Beside `factory:awaiting-review`: the PR conflicts with its base, or a check fails because of it, and the factory [repairs it next](#the-steward-a-pull-request-stays-ready). Only with `STEWARD=true` | `factory steward` |
 | `factory:needs-info` | Handed back to you, with a comment saying why and what it needs from you. [Answer](#when-an-issue-needs-you-answering), and the same work continues | the runner, when it stops or cannot continue |
-| `factory:proposed` | A [routine](#routines-looking-for-work) proposes this and waits for you. A bug: put `factory:ready-to-implement` on. A feature or a goal: `/factory:new N`. Or close it, and it is not proposed again. It stays on beside the state label | the runner |
-| `factory:project` | The document of a [project](#projects-from-an-idea-to-milestones), with its milestones. Never built itself | `/factory:new` |
+| `factory:proposed` | A [routine](#routines-looking-for-work) proposes this and waits for you. A bug: put `factory:ready-to-implement` on. A feature: `/factory:new N`. Or close it, and it is not proposed again. It stays on beside the state label | the runner |
 | `factory:too-hard` | The factory gave this up once ([what was too hard](#what-was-too-hard)). It stays on beside the state label and changes nothing | the runner |
 | `factory:verified` (on the PR) | Passed the deterministic checks and the verifier | the runner |
 | `factory:review-requested` (on any PR) | Review this PR ([code review](#code-review-factorycode-review)); removed once the review is posted | you, or anyone in `ALLOWED_AUTHORS` |
 
-- **What waits for you holds back new work.** Draft PRs, root causes, measurements and open questions count; at
+- **What waits for you holds back new work.** Draft PRs, root causes and open questions count; at
   `MAX_REVIEW` (8) nothing new starts. Changes you asked for and issues you answered still run.
 - **An answer continues the work, a release starts over** ([answering](#when-an-issue-needs-you-answering)).
 - **The issue closes when you merge**, because the PR says `Closes #N`.
@@ -105,9 +103,9 @@ script, or lint, type and test configuration ([`CHECK_GLOBS`](configuration.md#s
 such as ``- `package.json`: the test script also runs the e2e folder`` allows it. Adding a dependency
 needs no permission.
 
-**The templates** (`templates/issue-feature.md`, `issue-bug.md`, `issue-goal.md`, `bug-report.md`) decide the layout,
+**The templates** (`templates/issue-feature.md`, `issue-bug.md`, `bug-report.md`) decide the layout,
 and a repository can [override](configuration.md#per-repository-overrides) them. `{{HANDOFF}}`,
-`{{SPEC}}` and `{{PLAN}}`, `{{BUG_REPORT}}`, or `{{GOAL}}`, must each stay once on a line of their own.
+`{{SPEC}}` and `{{PLAN}}`, or `{{BUG_REPORT}}`, must each stay once on a line of their own.
 `{{OVERVIEW}}` and `{{AT_A_GLANCE}}` are optional: the scripts fill them in, and they are outside
 the hash. A new issue has two parts: the top is for people (the overview given with `--overview`,
 an "At a glance" summary, and what happens next), and under "For the factory" the marked blocks the
@@ -131,8 +129,8 @@ in any later session, or `/factory:run` to answer.
 | "Address the comments on 57" | `factory-batch review 57`: 57 may be the PR or the issue; labels the issue `factory:changes-requested` and runs it |
 
 Progress is `/factory:status` ("how is it going?", "what is 12 doing?"): the runner's step
-for each issue, 3 worktree, 4 claim, 5 and 6 bug investigation or the measurement of a goal, and its checks, 7
-implementer or fixer, or the attempts at a goal, 8 deterministic checks, 9 fresh verifier, 10 draft PR. The number
+for each issue, 3 worktree, 4 claim, 5 and 6 bug investigation and its checks, 7
+implementer or fixer, 8 deterministic checks, 9 fresh verifier, 10 draft PR. The number
 after the dot is the round (`8.2` = checks, round 2). With
 [independent reviewers](configuration.md#independent-reviewers), `8b.2 reviewers (pass 1/3)`
 comes between checks and verifier; `(the last fixes)` is the one more pass after those. With
@@ -156,7 +154,7 @@ factory batch answer 12 "semicolon"   # answer issue 12: its work continues, nex
 factory batch log 12
 factory batch review 57               # you reviewed PR 57 (or issue 57): address the comments
 factory batch review 57 "Name it product."   # the same, with your words on the PR first
-factory batch approve 12              # show the root cause or measurement that waits; with --seen CODE: approve it
+factory batch approve 12              # show the root cause or the issue that waits; with --seen CODE: approve it
 factory stop [--now]                  # = factory loop stop --all [--now]
 
 factory run                           # one issue, in the foreground: the oldest ready one
@@ -200,6 +198,20 @@ checkout.
   [stacked](#dependent-tasks-and-stacked-pull-requests) on it). `factory run N` on such an
   issue exits 8 and claims nothing.
 - **One batch at a time per repository.** State lives in `batch/` in the repository's data folder. A batch keeps the plugin version it started with, even if the plugin updates while it runs.
+
+## What takes the time in a run
+
+A run takes minutes, not seconds, and most of them are not the factory's own: the agents think, and your
+project's checks run. The log of a run (`factory batch log N`) shows each step as it starts.
+
+| Part | When | To make it shorter |
+|---|---|---|
+| **The agents** | Writing the change, each round of fixes, the reviewers, the tester, the verifier | Smaller issues. `IMPLEMENT_EFFORT` and `VERIFY_EFFORT`; fewer `REVIEWER_ROUNDS` |
+| **Your checks on the base branch** | Before a run starts, once for a commit: the next runs from the same commit with the same checks reuse a green result for a day (`BASELINE_REUSE`) | Nothing to do. `BASELINE_GATES=fast` checks less |
+| **Your checks on the change** | After each round: types, lint, tests, then the new tests without the change | `GATES_PARALLEL=true` runs types, lint and tests at the same time. A faster test suite helps every round |
+| **A `pre-push` hook that repeats the checks** | At each push of the factory: the claim and the pull request | `PUSH_HOOKS=false` in the hub: the gates checked that very commit already. Not when the hook does something the push needs, such as Git LFS |
+| **Waiting for the loop** | A ready issue is seen within `WATCH_LOOK` seconds (3), on whichever machine it was approved. It was up to `WATCH_INTERVAL` (300) | Nothing to do |
+| **Several issues** | One after the other by default | `--parallel K`, and `WATCH_MAX_ACTIVE` for the loop, when your tests can run side by side |
 
 ## When an issue needs you: answering
 
@@ -255,7 +267,7 @@ the reason and the summary of the one before.
   been the release. If it was not, someone in `ALLOWED_AUTHORS` writes the comment that the refusal shows, and the machine
   that has the work continues it.
 - **Work that may not leave the machine**, for example with a `.env` that git does not ignore, stays
-  there as before, and so does every [goal](#goals), whose numbers are those of its machine. The comment on the issue
+  there as before. The comment on the issue
   says why.
 - **A machine that is gone** can still hold the claim. `factory release 12 --claim` frees the work as it
   was when it was saved; what that machine did after it is not in it.
@@ -272,7 +284,7 @@ origin](security.md#saved-work-on-origin).
 **What counts as an answer:** comments by people in `ALLOWED_AUTHORS`, from the first
 hand-back on. For a bug's fix that is the first hand-back of its investigation, if there was
 one, else the root cause. They are binding for the agent and for the verifier where they
-answer something, over the spec, the plan, the task contract, the bug report or the goal. Stopped a
+answer something, over the spec, the plan, the task contract or the bug report. Stopped a
 second time, the work still has your earlier answers. The draft PR lists them under
 "Answered during the run". A comment that someone outside `ALLOWED_AUTHORS` edited
 [does not count](security.md#who-can-make-the-factory-work).
@@ -286,14 +298,14 @@ question by itself, but only when the answer is written already:
 factory batch answer 12 --by-agent --source "docs/PRODUCT.md: Amounts are rounded half up." "Half up."
 ```
 
-- **The source** is `WHERE: QUOTE`. WHERE is `spec`, `plan`, `contract`, `bug` or `goal` (the approved text of this
+- **The source** is `WHERE: QUOTE`. WHERE is `spec`, `plan`, `contract` or `bug` (the approved text of this
   issue), a [principles document](configuration.md#principles-documents) as it is on the base branch, or `#N` (what someone in `ALLOWED_AUTHORS` wrote
   on issue N, without what they quoted). The command refuses when the quote is not there. Whether the
   answer follows from the quote is a judgment: the verifier looks at it, and so can you.
 - **It is marked as the agent's** in the comment on the issue, and the draft PR lists it apart, under
   "Answered by the agent, not by a person", with the source and the quote.
 - **It decides nothing.** It wins over nothing, allows no test to change, and approves neither a root
-  cause, a measurement nor an issue. It is refused where there is no question of an agent (a budget, a limit, three
+  cause nor an issue. It is refused where there is no question of an agent (a budget, a limit, three
   failed fixes), for a fix whose root cause no person approved, and for an issue of
   [the factory's account](#a-github-account-for-the-factory) that is not approved.
 - The machine that builds reads the setting too: where it is `off`, such an answer does not count.
@@ -316,7 +328,7 @@ semicolon"` writes that line and checks it. It counts only in a comment after th
 hand-back of the feature or the fix (not of a bug's investigation), and not inside a code
 fence or a quote; the log of the run says when one
 in an allowed person's comment is ignored because it is too early or in a fence. A bug's
-locked regression test, what measures a goal, protected paths and size limits cannot be allowed by an answer:
+locked regression test, protected paths and size limits cannot be allowed by an answer:
 change the setting, narrow the work, or write a new issue.
 
 **When it cannot continue** (the worktree changed, the approved text was edited, the branch
@@ -354,107 +366,6 @@ The fix then runs with the regression test locked. `BUG_FIX_REVIEW=auto` skips t
 bug; the PR then says that no human reviewed the cause. A bug that cannot be reproduced comes back
 to you with what was tried and what is missing.
 
-## Goals
-
-A goal is a number that should get better, by whatever way works: "make loading 10 times faster without users
-noticing". `/factory:new` settles with you, in one issue (`factory:goal`) that you approve once and a hash pins:
-
-| In the issue | |
-|---|---|
-| The number | What it is, the command that prints it alone on its last line, and the files that measure, with the data they read |
-| Target | A number, or a factor such as `10x` of the first measurement; lower or higher is better |
-| Noise | How many samples (5, their median counts) and which difference counts as none (5%, or how far the samples lie apart, when that is more) |
-| What must not get worse | Commands that must pass for every attempt that stays, beside the gates |
-| Locked | What measures, and the files that these commands name. What those files call in turn is not found: name it with `--check-file`. `--unlock` frees a file that a command names and that is the product itself |
-| Limits | US dollars, attempts one after the other without progress (5), and changed lines of code of the whole pull request (instead of `MAX_CHANGED_LINES`) |
-
-**The runner measures, never the agent.** It checks each commit out in a place of its own, sets it up, runs
-what must not get worse, and takes the samples. No agent may change the locked files, and they are put back as you
-approved them before each command and each sample, since these run code of the attempt. A locked folder then holds
-what you approved and nothing else: let the setup write elsewhere, or lock the files instead of the folder. An attempt
-may not add or change a script that a `package.json` runs at the install. The commands run as the gates do: on this
-machine, without a GitHub sign-in and with `CHECK_TIMEOUT` each.
-
-**The attempts.** Where the number stands is measured first. Then a fresh session makes one change, and gets
-one more turn when the usual checks find something it can correct. When the change is better beyond the noise, what
-stood before is measured again, so that a machine that was busy a moment ago is not taken for a gain. If it is
-still better, it stays, as one commit with its numbers. Otherwise it is taken back, its patch stays in the folder of the run, and the
-journal that the next session reads says what it was and why it went.
-
-**Before it ends**, the state before any attempt and what stands are measured once more, one right after the other. The
-numbers of the pull request come from this pair, and a factor such as `10x` is one of its first number. When the target is
-not reached after all, the attempts go on.
-
-**It ends** at the target, at the cost limit, or after so many attempts without progress. You get one draft pull
-request that says what was reached, what more would take, and every attempt with its effect; to leave one out, revert its
-commit. When nothing helped there is no pull request: the issue comes back to you with that table, and the label
-`factory:ready-to-implement` asks for as many attempts again.
-
-**Your repository cannot measure it yet?** Then writing the measurement is the first phase. The factory may only add
-new files for it, tries it, and posts it with the first number (`factory:fix-review`). Read it, comment to steer the
-attempts, and approve by putting `factory:ready-to-implement` back, or with `factory batch approve N`. No setting skips this: a number is worth as much
-as what measures it.
-
-- **Cost.** The goal's limit counts all its runs and only keeps the next attempt from starting: the one under way,
-  the reviewers, the tester and the verifier come on top. `MAX_COST_PER_RUN` holds for each run as always. An attempt that
-  goes over it is judged first; then the issue is handed back, and continues where it stands when you put the label back.
-- **Interrupted** (a usage limit, a stop, a question): what stands is kept. The attempt that was not judged is taken
-  back, and the next session gets it as a patch. A usage limit asks nothing of you, and no second approval.
-- **Tests.** No new test is asked for, since behavior should stay as it is. Existing tests stay locked, as everywhere.
-- **After the attempts** come the reviewers, the tester and the verifier as always. The verifier looks above all for a gain
-  that is none: code that recognises the measurement, or work moved to where nobody measures. The number is measured again
-  after every later change; one that costs all of the gain goes back to the agent.
-- **A chart** of the attempts stands above their table when at least 3 of them gave a number ([pictures](configuration.md#pictures)).
-- **When you ask for changes**, the number is measured before and after them, and the answer on the pull request
-  shows both. The description gets the new number too, and both say when the target is missed now. A worse number does
-  not stop your change, a command that must pass does.
-- **[The steward](#the-steward-a-pull-request-stays-ready)** keeps the PR of a goal ready too, and its rounds measure as a review does, against
-  the base as it is now. A round that leaves nothing of the gain is not pushed. What the base branch changed in the
-  files that measure counts from the merge on; a conflict in one of them goes to you.
-- **What this cannot stop.** The runner makes sure that the approved files measured the commit you get. It cannot know why
-  that commit is faster: an attempt that recognises the measurement, or does less while it runs, gives a real
-  number that means nothing. Only the verifier and you can find that, so read the change, not only the table.
-- **Several machines.** Attempts are compared on one machine only, the one that began.
-
-## Projects: from an idea to milestones
-
-For something too large for one issue: an idea, a new product, a whole system. `/factory:new` asks what is unclear and
-writes one document with the product, the architecture and milestones of [task
-contracts](#issues-and-task-contracts). You approve it once, and it becomes a tracking issue (`factory:project`), pinned by a
-hash. Nothing is built from that issue itself.
-
-- **Milestone 0 is a skeleton** that runs from end to end with green gates. Every later one ends with something a person can use.
-- **One milestone at a time.** When the one before is merged, the desk and `factory status` ask whether to go on or to
-  adjust the plan. `/factory:new N`, with the number of the tracking issue, then plans the milestone against the code as it
-  is, shows the list of its issues, and creates them on your yes. They are ordinary features: built, checked, stacked and
-  reviewed as any other.
-- **The last task of a milestone tries the whole.** It depends on all the others, and its acceptance criteria say what a person
-  does from start to end; [the tester](configuration.md#the-tester) tries them in the running app.
-- **When reality differs from the plan** (an issue was closed without a merge, or its work was merged into another branch), the project is stuck and asks. The session
-  proposes another plan for the rest, and `factory project revise` puts the one you approve in place, with the reason as a
-  comment. What is merged or being built keeps its contract, and a milestone that is merged gets no new tasks.
-- **What counts as merged:** the pull request of the issue is on the issue's base branch, directly or through a stack. Work
-  that you merged from a branch of your own counts when its pull request closes the issue ("Closes #14", into the default branch: GitHub links the two only there). **A revert after the
-  merge is not noticed:** the task still counts as merged, so put the repair into a new task with `revise`.
-- **No repository yet?** `/factory:new` plans first, and asks before it creates one. You make the first commit
-  together with the session, with gates that run; from there on the factory builds.
-
-```bash
-factory project                       # where every open project stands
-factory project 12 --json             # one, with the issue and the state of each task
-factory project check shop.md         # is this document valid?
-factory project create --document shop.md --title "Shop"
-factory feature --project 12 --contract shop-t02 --spec SPEC --plan PLAN --title "Orders"
-factory project revise 12 --document shop.md --why "Payment needs its own service."
-```
-
-**Where it stands is read from GitHub only**: the tracking issue, the issues that name it, and their pull requests. So any
-machine shows the same, also with `--repo OWNER/NAME`. Creating is safe to repeat: a task that has its issue prints that one. Two
-machines that create the same milestone at the same moment can still make two issues for a task; the project then says which, and
-you close one. A document that was edited by hand, or by someone who is not in `ALLOWED_AUTHORS`, counts for nothing until someone who is in it
-puts an approved one back with `revise`. [The factory's own account](#a-github-account-for-the-factory) can revise only a
-project that it created.
-
 ## Asking for changes on a pull request
 
 1. **Review on GitHub:** a review, inline comments or plain comments on the PR.
@@ -482,7 +393,7 @@ them stay. When the change alters a flow, it shows the flow before and after
 ### A page that explains a pull request
 
 "Explain PR 57", or `/factory:explain 57`, makes one page about it: what is different and why, the flow before and
-after, the tester's pictures side by side, the attempts at a goal, the code that matters and what to look at before you
+after, the tester's pictures side by side, the code that matters and what to look at before you
 merge. Only what helps for that change. It works for any pull request, also one that the factory did not make.
 
 **The page stays on your machine**, as one file in `~/.factory-hub/pages/` that only your user can read. It has the pictures
@@ -544,7 +455,8 @@ handed back. On its first start on a machine, `/factory:loop` offers
 - **The session must stay open.** Closing it, or the machine sleeping, ends or delays the
   checks; issues that run finish and open their PRs. `/factory:loop start` there starts it
   again. No check needs Claude: a script in the session's background makes them, every
-  `WATCH_INTERVAL` seconds (300), and one without work takes a few seconds.
+  `WATCH_INTERVAL` seconds (300), and one without work takes a few seconds. Between two checks it asks
+  GitHub every `WATCH_LOOK` seconds (3) whether anything changed, and checks at once when it did.
 - **Without Claude Code open:** `factory loop start`, then `factory loop run` in a terminal that
   stays open, in each repository. Questions then wait on their issues.
 - **On macOS** the session reads what its app may read. For a checkout in Documents, Desktop or
@@ -597,7 +509,7 @@ builds and makes no checks: each loop still has its own session, terminal or mac
 
 - **What comes first:** what holds up the most work (issues that depend on it; in a repository that reached
   `MAX_REVIEW`, every ready issue), then the risk in the task contract, then questions before
-  causes before [projects](#projects-from-an-idea-to-milestones) before pull requests, then the oldest. Proposals of [routines](#routines-looking-for-work) come last.
+  causes before pull requests, then the oldest. Proposals of [routines](#routines-looking-for-work) come last.
 - **What it does for you:** answer, approve a cause, ask for changes, start, release, turn a loop on or off. It names what
   it wrote and where. By itself it answers only what [is written already](#answers-by-the-agent), when
   that repository's settings allow it. It never merges and never approves a pull request.
@@ -644,7 +556,7 @@ In Claude Code: `/factory:routines`. The loop runs those that are on:
 | | To approve | What happens |
 |---|---|---|
 | A bug | Put `factory:ready-to-implement` on, or `factory batch approve N` | It runs as any bug, up to the root cause that you approve |
-| A feature or a goal | `/factory:new N` | It has no approved spec, or no target and measurement: you settle that, and it makes the issue that is built |
+| A feature | `/factory:new N` | It has no approved spec: you plan it, and that makes the issue that is built |
 | Any | Close it, to reject it | It is not proposed again, unless it is a bug whose pull request by the factory was merged. Take the label off as well, and it is forgotten |
 
 - **It waits for everything else.** A routine runs only when no issue, review or answer waits, in any
@@ -687,8 +599,7 @@ In Claude Code: `/factory:routines`. The loop runs those that are on:
 | `bundle-size`, `slower` | What users download, and benchmarks, that got worse | your command |
 | `improve-factory` | What hands work back here again and again | 10 runs |
 
-"Your command" means that the kit cannot know it: make a copy for this repository, below. Goals
-(`ci-speed`, `bundle-size`, `slower`) name a number and what must not get worse; `/factory:new N` makes a [goal](#goals) of them.
+"Your command" means that the kit cannot know it: make a copy for this repository, below.
 
 ### A routine of your own
 
@@ -703,7 +614,7 @@ collect: |
   npm run --silent build && du -k dist/*.js | sort -rn
 max_open_issues: 1
 max_cost: 1
-kind: goal
+kind: feature
 setup: true
 ---
 What users download has grown.
@@ -715,7 +626,7 @@ Say in plain words what is worth proposing, and what is not.
 |---|---|
 | `schedule` | `hourly`, `daily [HOUR]`, `weekly [WEEKDAY] [HOUR]` or `monthly [WEEKDAY] [HOUR]` (the first such day of the month), in local time; Monday and 6:00 when left out |
 | `collect` | A shell command that prints the evidence. No output, or exit 3: nothing to look at. Exit 4: something is missing, and its last line on stderr says what. Any other code: it failed |
-| `kind` | `bug`, `feature` or `goal` |
+| `kind` | `bug` or `feature` |
 | `max_open_issues`, `max_cost` | At most this many proposals open (3), and US dollars for one look (1) |
 | `setup` | `true`: install the dependencies before `collect` |
 | `needs` | A list of `WORD: what it is for`. Until it is there the routine cannot be turned on. Words: `tests`, `ci`, `history`, `tools`, and `collect`, which says that the command is still to be written: remove that line when it is |
@@ -862,7 +773,7 @@ toward the daily budget; one in your session is part of that session's usage.
 **A Claude usage limit** is not a problem with the issue, and nothing is asked. When Claude
 Code reports one:
 
-- A **feature** or a **goal** goes back to the queue with its work kept (branch, worktree, Claude
+- A **feature** goes back to the queue with its work kept (branch, worktree, Claude
   session), and continues where it stopped after the reset. The work is on this machine
   (that of a feature [or on origin too](#continuing-on-another-machine)).
   Another one leaves the issue alone because its branch is on origin; `factory release N`
@@ -879,7 +790,7 @@ gives none).
 ## Notifications
 
 On macOS a notification appears when a draft PR opens, an issue is handed back, a root
-cause or a measurement is ready or a code review is posted (`NOTIFY=true`). For a phone, set
+cause is ready or a code review is posted (`NOTIFY=true`). For a phone, set
 `NOTIFY_WEBHOOK` in the hub's `config.conf`: an [ntfy](https://ntfy.sh) topic URL (pick a
 hard-to-guess topic: anyone who knows it can read it) or a Slack incoming webhook. It
 gets the same events, plus the loop pausing, reaching its budget or having stopped
@@ -971,8 +882,7 @@ same for the kit itself, from what several repositories have in common.
 
 ## What was too hard
 
-When the factory gives an issue up because its rounds ran out (`rounds_exhausted`) or no attempt at a goal helped
-(`goal_no_gain`), the issue gets the label `factory:too-hard`, and the hand-back says which model wrote the code. Another
+When the factory gives an issue up because its rounds ran out (`rounds_exhausted`), the issue gets the label `factory:too-hard`, and the hand-back says which model wrote the code. Another
 model may manage it:
 
 ```bash
@@ -1021,9 +931,19 @@ What changes then:
 ## Several machines
 
 Plan on one machine and build on another: GitHub is the only link, since the issue carries the
-whole spec and plan. Install the plugin and run `/factory:init` on both. The one that builds can be a
-Mac mini, a Linux VM or a container that works without anyone there:
-[A machine that builds](linux-docker.md).
+whole spec and plan. The one that builds can be a Mac mini, a Linux VM or a container that works
+without anyone there: [A machine that builds](linux-docker.md).
+
+| | Where you decide (your Mac) | Where it builds |
+|---|---|---|
+| Install the plugin, `/factory:init` in each repository | Yes | Yes (in the container: `factory init --labels`) |
+| The loop | Off | On: `factory loop start` in each repository |
+| What you type there | `/factory:new` for new work, `/factory:desk` for news, answers and approvals | Nothing from day to day |
+| May sleep or be closed | Yes | No |
+
+An issue that you approve on your Mac is ready on GitHub; the machine that builds sees it within
+seconds (`WATCH_LOOK`, 3) and starts when it is free. Its questions, root causes and draft pull requests come back to
+`/factory:desk` on your Mac, and to GitHub, where you can answer from a phone.
 
 - With different GitHub accounts, list both in `ALLOWED_AUTHORS` on the machine that builds.
 - Each machine has its own hub, so grant read-only tools where the factory runs. Gates and limits in

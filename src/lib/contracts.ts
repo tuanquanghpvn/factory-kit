@@ -261,9 +261,6 @@ function readItems(document: string, name: string): Read {
   }
   return { items, errors };
 }
-/** The valid contracts in the text of a document, in their order. */
-export const contractsIn = (document: string): Contract[] => readItems(document, '').items.flatMap((i) => checked(i, '').contract ?? []);
-
 /** One contract of a plan, whose other contracts are not checked. */
 export function readContract(file: string, id: string): Checked {
   const { items, errors } = readPlan(file);
@@ -289,8 +286,6 @@ export const problemLines = ({ errors, warnings }: { errors: readonly string[]; 
 export interface Plans { contracts: { fields: Fields; plan: string }[]; errors: string[]; warnings: string[] }
 /** Every contract in these plans, each by itself and with those it depends on. */
 export const checkPlans = (files: readonly string[]): Plans => checkAll([...new Set(files)].map((plan) => ({ plan, read: readPlan(plan) })));
-/** The same for the text of one document. */
-export const checkPlanText = (document: string, name: string): Plans => checkAll([{ plan: name, read: readItems(document, name) }]);
 function checkAll(plans: readonly { plan: string; read: Read }[]): Plans {
   const errors: string[] = [];
   const warnings: string[] = [];

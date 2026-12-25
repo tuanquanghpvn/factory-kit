@@ -7,7 +7,6 @@ import { checkLimited } from '../lib/checks.ts';
 import { closeContainer, containerOf, mustHaveContainer } from '../container/container.ts';
 import { config } from '../lib/config.ts';
 import type { Contract } from '../lib/contracts.ts';
-import type { Goal, Journal, Point } from '../lib/goal.ts';
 import { isDir, isFile, names, now, remove, utc, writeAtomic, writeJson } from '../lib/files.ts';
 import type { Issue } from '../lib/github.ts';
 import type { TestChange } from '../lib/issues.ts';
@@ -30,8 +29,7 @@ import { readIn } from '../lib/worktree-files.ts';
  *    remade   a saved branch got its worktree back: only the worktree is removed
  *    claimed  GitHub shows the claim: the issue is handed back */
 export type Stage = 'none' | 'local' | 'remade' | 'claimed' | 'parked' | 'requeued' | 'done';
-/** measure: the first phase of a goal that the repository cannot measure yet; goal: its attempts. */
-export type Phase = 'feature' | 'investigate' | 'fix' | 'measure' | 'goal' | 'review';
+export type Phase = 'feature' | 'investigate' | 'fix' | 'review';
 
 /** What the approved issue asks for. */
 export interface Task {
@@ -39,7 +37,6 @@ export interface Task {
   spec: string; plan: string; execution: string; skill: string; requiresTest: boolean;
   dependsOn: string; origin: string;
   contract: { id: string; path: string; yaml: string; content: Contract } | null;
-  goal: Goal | null;
 }
 
 /** What a hand-back saved: the keys of parked/N/state.env and bugs/N/investigation.env. An older
@@ -48,7 +45,7 @@ export const PARKED_KEYS = ['PARKED_PHASE', 'PARKED_RUN', 'PARKED_AT', 'FIRST_RU
   'PARKED_SESSION', 'SAVED_BASE', 'SAVED_BASE_SHA', 'SAVED_IMPL_BASE', 'SAVED_TRUNK', 'SAVED_STACKED_ON', 'SAVED_STACKED_PR', 'SAVED_HASH',
   'SAVED_SPEC_IN_PR', 'SAVED_ROOTCAUSE_STATUS', 'SAVED_HANDED_BACK_AT', 'SAVED_REVIEWED_SHA', 'INVESTIGATE_BASE'] as const;
 export type Parked = Record<(typeof PARKED_KEYS)[number], string>;
-/** An accepted investigation, or measurement of a goal: the keys of bugs/N/state.env. */
+/** An accepted investigation: the keys of bugs/N/state.env. */
 export const INVESTIGATED_KEYS = ['INVESTIGATED_SHA', 'INVESTIGATED_AT', 'INVESTIGATE_BASE', 'SAVED_BASE_SHA', 'LOCKED_TESTS', 'REPRO_LINE',
   'ASKED_RUN', 'ASKED_AT'] as const;
 
@@ -118,15 +115,7 @@ export interface Run {
   bug: {
     investigateBase: string; baseSha: string; sha: string; at: string;   // the commits and the time of the investigation
     locked: string[]; repro: string; status: string;                     // its regression tests, and who approved the root cause
-                                                                         // (of a goal: what measures, and who approved the measurement)
     askedRun: string; askedAt: string;                                   // its first hand-back: its answers count for the fix too
-  };
-  goal: {
-    journal: Journal | null;
-    trying: number;                                // the attempt that is made now, 0 for none
-    /** What a review round changed in the number. baseline and target: from this round, or as the pull request has
-     *  them. */
-    review: { baseline: number; target: number | null; before: Point | null; after: Point } | null;
   };
   human: HumanReview | null;
   steward: StewardRound | null; merge: Merge | null;
@@ -159,11 +148,11 @@ export interface Run {
   mcpArgs: string[];
 }
 
-/** The part of the file names of a round's checks: an attempt at a goal has its own. */
-export const roundName = (r: Run): string => (r.goal.trying ? `attempt-${r.goal.trying}` : String(r.round));
+/** The part of the file names of a round's checks. */
+export const roundName = (r: Run): string => String(r.round);
 /** The changed lines of code that this change may have. */
-export const codeLimit = (r: Run): number => r.task.goal?.maxLines ?? config.MAX_CHANGED_LINES;
-/** A locked regression test, or a file that measures a goal: these can also be named by their folder. */
+export const codeLimit = (_r: Run): number => config.MAX_CHANGED_LINES;
+/** A locked regression test: these can also be named by their folder. */
 export const isLocked = (r: Run, file: string): boolean => r.bug.locked.map(sameName).some((l) => sameName(file) === l || sameName(file).startsWith(`${l}/`));
 
 export const isResumedBuild = (r: Run): boolean => r.parked !== null && r.phase !== 'investigate';
@@ -235,12 +224,11 @@ export function newRun(dry: boolean): Run {
     id, dir, dry, json: newRunJson(id), tools: tools(), stage: 'none', stop: { code: 0, ending: false, signal: promise, raise: resolve },
     lock: '', active: '', claim: null, alsoOn: [], owed: null,
     issue: 0, title: '', url: '', body: '', source: { comments: [] }, leftOut: '',
-    task: { kind: 'feature', doneWhen: '', gateLevel: '', base: '', hash: '', spec: '', plan: '', execution: '-', skill: '', requiresTest: true, dependsOn: '', origin: '', contract: null, goal: null },
+    task: { kind: 'feature', doneWhen: '', gateLevel: '', base: '', hash: '', spec: '', plan: '', execution: '-', skill: '', requiresTest: true, dependsOn: '', origin: '', contract: null },
     phase: 'feature', testChanges: [], testChangesFrom: 'the approved issue',
     branch: '', worktree: '', base: '', trunk: '', stackedOn: '', stackedPr: '', baseSha: '', implBase: '', treeNote: '', shared: null, savedMark: '',
     parked: null, finishOnly: false, answers: [], answersFrom: '', handedBackAt: '',
     bug: { investigateBase: '', baseSha: '', sha: '', at: '', locked: [], repro: '', status: '', askedRun: '', askedAt: '' },
-    goal: { journal: null, trying: 0, review: null },
     human: null, steward: null, merge: null, leftLabels: [], pr: '',
     agent: { role: 'implementer', session: '', lastSession: '', question: '', feedback: '', summary: '', reason: '' },
     missing: { said: [], refused: [] },

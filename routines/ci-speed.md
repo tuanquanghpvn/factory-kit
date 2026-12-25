@@ -12,13 +12,13 @@ collect: |
   done
 max_open_issues: 1
 max_cost: 1
-kind: goal
+kind: feature
 needs:
   - ci: GitHub Actions workflows
 ---
 Checks on GitHub Actions that make people wait.
 
 Read the workflow files with the evidence, and find what the time goes to: work done twice, a cache that is
-missing, jobs that wait for each other for no reason, tests that could run in parts. The goal is the middle
-duration of the slowest workflow on the base branch. What must not get worse: which checks run, and what they
-check.
+missing, jobs that wait for each other for no reason, tests that could run in parts. Propose the one change that
+takes the most off the slowest workflow on the base branch, with its duration now. It must not change which checks
+run, or what they check.

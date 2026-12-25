@@ -38,7 +38,7 @@ check "nor does a text of the repository run that nobody looked at" '[ "$RC" -eq
 rt on sums
 check "without a terminal it is the preview, and stays off" '[ "$RC" -eq 0 ] && grep -q "Not turned on: this was the preview" <<<"$OUT" && grep -q "would be a new bug issue" <<<"$OUT" && grep -q "Returns 23." <<<"$OUT"'
 check "the preview shows the command before it runs, and creates nothing" 'grep -q "cat \"\$EVIDENCE\"" <<<"$OUT" && [ "$(issues_of)" = 0 ] && ! jq -e .routines.sums.on "$ST/routines/state.json" >/dev/null'
-check "what it cost counts for the day" '"${B}factory-watch" status --json | jq -e ".budget.spent_last_24h == 0.25" >/dev/null'
+check "what it cost counts for the day" '"${B}factory-loop" status --json | jq -e ".budget.spent_last_24h == 0.25" >/dev/null'
 echo "# more" >> .factory/routines/sums.md; rt on sums --yes
 check "another text needs another preview" '[ "$RC" -eq 1 ] && grep -q "not previewed yet" <<<"$OUT"'
 routine sums; rt on sums --yes

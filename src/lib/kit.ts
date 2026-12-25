@@ -23,14 +23,12 @@ export const LABEL = {
   needsInfo: 'factory:needs-info',
   verified: 'factory:verified',
   rejected: 'factory:rejected',
-  fixReview: 'factory:fix-review',        // a bug's root cause or a goal's measurement is posted: waiting for your approval
+  fixReview: 'factory:fix-review',        // a bug's root cause is posted: waiting for your approval
   changes: 'factory:changes-requested',   // you reviewed the draft PR: the factory addresses your comments
   steward: 'factory:steward',             // STEWARD: a conflict or a failed check of the draft PR is worked on next
   feature: 'factory:feature',
   bug: 'factory:bug',
-  goal: 'factory:goal',
   proposed: 'factory:proposed',           // a routine made this issue; it waits for your approval
-  project: 'factory:project',             // the tracking issue of a project; it is never built itself
   tooHard: 'factory:too-hard',            // given up as too hard; another model may do it (lib/too-hard.ts)
   codeReview: 'factory:review-requested', // on any PR: the factory reviews it (/factory:code-review)
 } as const;
@@ -41,14 +39,10 @@ export const BLOCK = {
   spec: ['<!-- factory-spec:begin -->', '<!-- factory-spec:end -->'],
   plan: ['<!-- factory-plan:begin -->', '<!-- factory-plan:end -->'],
   bug: ['<!-- factory-bug:begin -->', '<!-- factory-bug:end -->'],
-  goal: ['<!-- factory-goal:begin -->', '<!-- factory-goal:end -->'],
-  project: ['<!-- factory-project:begin -->', '<!-- factory-project:end -->'],    // the document of a project
   contract: ['<!-- factory-contract:begin -->', '<!-- factory-contract:end -->'], // the task contract, as approved
   tests: ['<!-- factory-tests:begin -->', '<!-- factory-tests:end -->'],          // existing tests the human allows to change
 } as const;
-export type Block = readonly [begin: string, end: string];
 export const ROOTCAUSE_MARK = '<!-- factory-rootcause:v1 -->';
-export const MEASUREMENT_MARK = '<!-- factory-measurement:v1 -->';
 export const PARK_MARK = '<!-- factory-park:v1 -->';   // the runner handed the issue back
 export const REFUSED_MARK = '<!-- factory-resume-refused:v1 -->';   // the saved work could not continue; the question before still holds
 
@@ -185,7 +179,7 @@ export function kitFile(rel: string): string {
 /** Creates this repository's data folders and registers this checkout. */
 export function ensureDataDirs(): void {
   if (!kit.data) die('no repository to keep data for');
-  for (const d of ['runs', 'bugs', 'history', 'docs/specs', 'docs/plans', 'docs/bugs', 'docs/goals', 'docs/projects', 'prompts', 'settings', 'templates']) {
+  for (const d of ['runs', 'bugs', 'history', 'docs/specs', 'docs/plans', 'docs/bugs', 'prompts', 'settings', 'templates']) {
     fs.mkdirSync(inData(d), { recursive: true });
   }
   if (kit.worktrees) fs.mkdirSync(kit.worktrees, { recursive: true });

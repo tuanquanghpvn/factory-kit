@@ -51,8 +51,6 @@ export function testerDue(r: Run): boolean {
 function criteriaOf(r: Run): string[] {
   const { contract, kind, doneWhen } = r.task;
   if (contract?.content.acceptance.length) return [...contract.content.acceptance];
-  // Nobody can see the number in the app: the runner measures it.
-  if (kind === 'goal') return ['What the goal says must not change for users, or get worse for them, is as it was. The number itself is measured elsewhere.'];
   return kind === 'bug' ? ['With the steps of the bug report the expected behavior shows, not the actual one.', doneWhen] : [doneWhen];
 }
 
@@ -262,8 +260,7 @@ async function askTester(r: Run, dir: string, criteria: string[], app: App | nul
   let pictures: Picture[] = [];
   writeSkill(r);
   const file = prompt(r, 'try-app.md', `tester-${number}.prompt.md`, {
-    APPROVED: r.task.kind === 'bug' ? `the bug report \`${contextFile('bug.md')}\`: its expected behavior defines what is right`
-      : r.task.kind === 'goal' ? `the goal \`${contextFile('goal.md')}\`` : `the spec \`${r.task.spec}\``,
+    APPROVED: r.task.kind === 'bug' ? `the bug report \`${contextFile('bug.md')}\`: its expected behavior defines what is right` : `the spec \`${r.task.spec}\``,
     SKILL_PATH: contextFile('verify-skill.md'), SKILL_DIR: TESTER_SKILL, APP_NOTE: appNote(app), HUMAN_NOTE: humanNote(r), PRINCIPLES_NOTE: principlesNote('tester', r.baseSha, r.worktree), SCREENSHOTS: contextFile('screenshots'),
     // Last: nothing is filled in inside a criterion.
     CRITERIA: criteria.map((c, i) => `${i + 1}. ${c}`).join('\n'),

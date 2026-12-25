@@ -108,7 +108,6 @@ export async function makeWorkplace(s: Subject): Promise<Review> {
   const note = (what: string): string => `Approved ${what} (pinned by the issue's hash).`;
   const specNote = !s.specIssue ? 'No approved spec: the PR does not close a factory issue. Judge it against its description.'
     : s.specFiles.includes('bug.md') ? note(`bug report of issue #${s.specIssue}, binding: \`${at.rel}bug.md\``)
-    : s.specFiles.includes('goal.md') ? note(`goal of issue #${s.specIssue}, binding: \`${at.rel}goal.md\``)
       : note(`spec of issue #${s.specIssue}, binding: \`${at.rel}spec.md\`, and its plan \`${at.rel}plan.md\``);
   return { ...s, ...at, specNote, codexScope: 'diff' };
 }

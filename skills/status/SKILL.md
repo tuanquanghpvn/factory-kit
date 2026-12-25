@@ -28,8 +28,8 @@ reason, tell the human to run `/factory:init` here, and stop.
 Run `factory-status`, `factory-batch status --json` and `factory-loop status --json`.
 Answer in this order, leaving out what is empty:
 
-1. **What needs the human**, from `factory-status`: draft PRs to review; root causes of bugs and
-   measurements of goals to approve (`factory:fix-review`: comment to steer, put `factory:ready-to-implement`
+1. **What needs the human**, from `factory-status`: draft PRs to review; root causes of bugs
+   to approve (`factory:fix-review`: comment to steer, put `factory:ready-to-implement`
    back to approve); issues handed back (`factory:needs-info`). Those whose work
    is saved here show what they ask (`factory-batch questions --json` has the whole
    question, what is built so far, and `refused`: why it did not continue; the question is
@@ -37,15 +37,14 @@ Answer in this order, leaving out what is empty:
    question and say that `/factory:run` takes the answer, or a comment on the issue with
    `factory:ready-to-implement` put back after it; the work then continues, no release.
    For the others, the reason from the latest factory comment. If the decisions waiting
-   (draft PRs, root causes, measurements, open questions) have reached `MAX_REVIEW`, say plainly that
+   (draft PRs, root causes, open questions) have reached `MAX_REVIEW`, say plainly that
    nothing new starts until the human decides.
-   Projects: which milestone each is in; one that can go on, or is stuck, continues with `/factory:new N`.
    Proposals of routines (`factory:proposed`) come last: say how many and their titles, and that a bug is approved
-   with `factory:ready-to-implement`, a feature or a goal with `/factory:new N`, and that closing one rejects it. They
+   with `factory:ready-to-implement`, a feature with `/factory:new N`, and that closing one rejects it. They
    hold nothing back.
 2. **What runs on this machine:** each running issue with its number, title, current step
    and time on it, then the queue. The steps: 3 worktree, 4 claim, 5 and 6 bug
-   investigation, or the measurement of a goal, and its checks, 7 implementer or fixer, or the attempts at a goal, 8 deterministic checks, 9 fresh
+   investigation and its checks, 7 implementer or fixer, 8 deterministic checks, 9 fresh
    verifier, 10 draft PR; the number after the dot is the round (`8.2` = checks, round 2).
    `8b` is the independent reviewers, when the repository has some, and `8c` the tester, which
    uses the running app.

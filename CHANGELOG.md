@@ -4,6 +4,44 @@ All notable changes, newest first. Versions follow [semver](https://semver.org/)
 version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 `factory--v<version>`.
 
+## 9.0.0 - 2026-12-25
+
+### Breaking
+
+- **Goals** (a number to reach, attempt by attempt: `factory goal`, the label `factory:goal`, `GOAL_BRANCH_PREFIX`, the chart of
+  attempts). Describe such work as a feature whose done-when names the number. An open goal issue is refused with `kind must be
+  feature or bug`; close it, or plan it again as a feature. The routines `ci-speed`, `bundle-size` and `slower` propose features now.
+- **Projects** (a document with milestones, `factory project`, `factory feature --project N`, the label `factory:project`). Plan a
+  large idea as several features with [task contracts](docs/running.md#issues-and-task-contracts) that depend on each other. An open
+  tracking issue stays as it is on GitHub; the factory no longer reads it.
+- `factory labels`: `factory init --labels` creates the labels.
+- `factory watch on`, `off`, `status`, `pause` and `resume`: they were `factory loop start`, `stop`, `status`, `pause` and
+  `resume` under a second name. `factory watch tick` stays; the loop calls it.
+
+### Changed
+
+- **Runs of the same commit check the base branch once.** A green baseline counts for the next runs that start from the same commit with
+  the same checks, for a day (`BASELINE_REUSE`, in seconds; 0: before every run). A batch of five issues made the project's whole
+  checks five times before any work started.
+- **The loop sees new work within seconds.** Between two checks it asks GitHub every `WATCH_LOOK` seconds (3), with one short
+  call that GitHub does not count against the rate limit while nothing changed, whether an issue or a pull request changed, and checks at once when one did. An issue that you approve, on this machine or
+  on another, waited up to `WATCH_INTERVAL` (300 seconds) before. 0 turns it off.
+- **Every command starts faster:** what Node compiled is kept in the hub (`cache/node`), where no agent writes.
+
+### Added
+
+- `GATES_PARALLEL=true`: types, lint and tests run at the same time, and the build after them.
+- `PUSH_HOOKS=false`, in the hub: a push of the factory runs no git hook of the repository. For a `pre-push` hook that makes the
+  checks again, which the gates made on that very commit; it ran at every claim and every pull request.
+- The README says how to work in two ways: everything on your Mac, or you decide there and another computer builds.
+  [What takes the time in a run](docs/running.md#what-takes-the-time-in-a-run) says where the minutes go.
+
+### Removed
+
+- **The GitHub Actions workflows of this repository** (`test`, `secrets`, `release`). Tests run on your machine, and a release is
+  tagged and created by hand ([CONTRIBUTING](CONTRIBUTING.md#releasing)).
+- The removal of the loop's schedule from before 5.0.0 (a LaunchAgent or a cron line) when the loop is turned on or off.
+
 ## 8.1.0 - 2026-12-24
 
 ### Added
@@ -37,7 +75,7 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
   document with the product, the architecture and milestones, and then the issues of each milestone once the one before is
   merged. The desk asks whether to go on or to change the plan, and says when reality differs from it. Everything is read from
   GitHub, and creating is safe to repeat (`factory:project`, `factory project`, `factory feature --project N`;
-  [running](docs/running.md#projects-from-an-idea-to-milestones)).
+  removed in the next release).
 - **What was too hard is kept:** issues given up with `rounds_exhausted` or `goal_no_gain` get the label `factory:too-hard`.
   `factory status --too-hard` lists them with the model that gave up, and the loop suggests them once after the model changed
   ([running](docs/running.md#what-was-too-hard)).
@@ -54,7 +92,7 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
   get worse, and the limits for cost, attempts and size (`factory:goal`, `factory-goal`). The runner measures every
   attempt itself, with the files that measure and those its commands name locked: what is better beyond the noise stays as one commit, the rest is taken back and noted. One pull request
   with every attempt and its effect. When the repository cannot measure it yet, the factory writes the measurement first
-  and you approve it ([running](docs/running.md#goals)).
+  and you approve it (removed in the next release).
 - **Routines:** the factory looks for work on a schedule and proposes it as issues that wait for you
   (`factory:proposed`, never ready). 17 come with the kit, such as `broken-tests`, `dead-code` and
   `stale-docs`; a repository changes them or adds its own in `.factory/routines/`. All are off until you turn one on,

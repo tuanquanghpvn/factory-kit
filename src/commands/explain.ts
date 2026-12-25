@@ -1,7 +1,7 @@
 // factory-explain - what is known here of a pull request, and a page about it that stays on this machine.
 //
 //   factory explain N                 as JSON: the runs on that pull request, what the tester saw, its
-//                                     pictures by name, the attempts at a goal, and where the page goes
+//                                     pictures by name, and where the page goes
 //   factory explain N --page FILE     make the page: FILE holds its body as HTML. <img src="picture:NAME">
 //                                     becomes the picture of that name. Prints the path of the page
 //   ... --repo OWNER/NAME             a pull request of that repository
@@ -102,15 +102,12 @@ export default function explain(args: string[]): void {
     say(file);
     return;
   }
-  const last = runs.at(-1);
   say(JSON.stringify({
     ...pr, page: file,
     runs: runs.map((r) => ({ run: r.run_id, outcome: r.outcome, folder: inData('runs', path.basename(r.run_id)) })),
     // sha: the commit it used; another one than headRefOid: the code has changed since.
     tester: tried ? { sha: tried.trial.sha, report: path.join(tried.dir, 'report.json') } : null,
     pictures,
-    goal: last?.goal ? { metric: last.goal.metric, better: last.goal.better, baseline: last.goal.baseline?.median ?? null, now: last.goal.now?.median ?? null,
-      target: last.goal.target, attempts: last.goal.attempts.map((a) => ({ number: a.number, what: a.what, result: a.result, why: a.why, from: a.from, to: a.to })) } : null,
     page_exists: isFile(file),
   }, null, 2));
 }

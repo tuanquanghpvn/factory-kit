@@ -19,7 +19,8 @@
 // Idea and verdict format from github.com/addyosmani/factory.
 import { checkLimited } from '../lib/checks.ts';
 import { config, loadConfig, words } from '../lib/config.ts';
-import { isFile, readJson } from '../lib/files.ts';
+import path from 'node:path';
+import { isFile, readJson, readText, remove, tempDir } from '../lib/files.ts';
 import { die, err, out, say, usage } from '../lib/io.ts';
 import { git, which } from '../lib/proc.ts';
 
@@ -55,9 +56,12 @@ function gatesOf(level: string, pm: string): Gate[] {
   ];
 }
 
-async function passes({ name, command }: Gate): Promise<boolean> {
-  say(`\n=== gate: ${name}  (${command}) ===`);
-  const code = await checkLimited(['bash', '-c', command]);
+/** LOG: a file that takes what it says, shown when it ends, for gates that run at the same time. */
+async function passes({ name, command }: Gate, log?: string): Promise<boolean> {
+  const title = `\n=== gate: ${name}  (${command}) ===`;
+  if (!log) say(title);
+  const code = await checkLimited(['bash', '-c', command], log ? { stdout: log, stderr: log, append: true } : {});
+  if (log) say(`${title}\n${readText(log) ?? ''}`.trimEnd());
   if (code === 124) say(`${name} did not end: stopped after ${config.CHECK_TIMEOUT} s (CHECK_TIMEOUT)`);
   say(`${code === 0 ? 'PASS' : 'FAIL'}  ${name}`);
   return code === 0;
@@ -81,16 +85,25 @@ export default async function gates(args: string[]): Promise<number> {
   const pm = packageManager();
   say(`factory gates | level=${level} pm=${pm}`);
   const required = words(level === 'full' ? config.REQUIRED_FULL : config.REQUIRED_FAST);
-  let passed = 0;
-  const failing: string[] = [];
+  const all = gatesOf(level, pm);
+  const result = new Map<string, boolean>();
   const skipped: string[] = [];
-  for (const gate of gatesOf(level, pm)) {
-    if (!gate.command) {
+  const one = async (gate: Gate, log?: string): Promise<void> => {
+    if (gate.command) result.set(gate.name, await passes(gate, log));
+    else {
       say(`\n=== gate: ${gate.name} ===\nSKIP  ${gate.name}: ${gate.missing}`);
       skipped.push(gate.name);
-    } else if (await passes(gate)) passed++;
-    else failing.push(gate.name);
-  }
+    }
+  };
+  // GATES_PARALLEL: types, lint and tests at the same time. The build comes after them, alone: it writes files.
+  const together = config.GATES_PARALLEL ? all.filter((g) => g.name !== 'build') : [];
+  const dir = tempDir();
+  await Promise.all(together.map((g) => one(g, path.join(dir, g.name))));
+  remove(dir);
+  for (const gate of all.filter((g) => !together.includes(g))) await one(gate);
+  const passed = all.filter((g) => result.get(g.name) === true).length;
+  const failing = all.filter((g) => result.get(g.name) === false).map((g) => g.name);
+  skipped.sort((a, b) => all.findIndex((g) => g.name === a) - all.findIndex((g) => g.name === b));
 
   const misconfigured = skipped.filter((g) => required.includes(g));
   const [status, code] = misconfigured.length ? ['MISCONFIGURED', 2] as const : failing.length ? ['RED', 1] as const : ['GREEN', 0] as const;

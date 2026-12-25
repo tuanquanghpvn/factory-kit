@@ -61,7 +61,7 @@ h3.big{font-size:21px;margin:52px 0 4px}
 <h1>You describe the work. You review the result.</h1>
 <p class="lead">In between, factory-kit has Claude write the code on your own machine, checks it with scripts and a second Claude, and opens a draft pull request. It never merges.</p>
 <ul class="key" aria-label="Who does what: the colors on this page"><li class="you">You</li><li class="ai">AI</li><li class="sc">A script: the same answer every time</li></ul>
-<nav aria-label="On this page"><a href="#path">The path of an issue</a><a href="#build">Build and check</a><a href="#example">An example</a><a href="#bug">Bugs</a><a href="#goal">Goals</a><a href="#more">Do more</a><a href="#yours">Your decisions</a><a href="#fit">Fit it to a project</a><a href="#graph">Graph</a><a href="#loops">Loop</a><a href="#harness">Harness</a><a href="#words">Words</a><a href="#try">Try it</a></nav>
+<nav aria-label="On this page"><a href="#path">The path of an issue</a><a href="#build">Build and check</a><a href="#example">An example</a><a href="#bug">Bugs</a><a href="#more">Do more</a><a href="#yours">Your decisions</a><a href="#fit">Fit it to a project</a><a href="#graph">Graph</a><a href="#loops">Loop</a><a href="#harness">Harness</a><a href="#words">Words</a><a href="#try">Try it</a></nav>
 
 <h2 id="path">The path of one issue</h2>
 <ol class="path">
@@ -106,19 +106,9 @@ h3.big{font-size:21px;margin:52px 0 4px}
 <li class="ai"><h3>Claude fixes it</h3><p>The test from step 1 is locked. From here it is the same as for a feature.</p></li>
 </ol>
 
-<h2 id="goal">A goal is measured</h2>
-<p>Sometimes you know the number you want, not the way there: “make loading 10 times faster without users noticing”.</p>
-<ol class="path">
-<li class="you"><h3>You approve the number</h3><p>What it is and how it is measured, the target, what must not get worse, and what it may cost. When your project cannot measure it yet, Claude writes that first, and you approve it.</p></li>
-<li class="ai"><h3>Claude tries one change at a time</h3><p>Each attempt knows what was tried before.</p></li>
-<li class="sc"><h3>Scripts measure it</h3><p>Better by more than chance, and nothing else broken: it stays. Otherwise it is taken back and noted.</p></li>
-<li class="you"><h3>You get one draft pull request</h3><p>With every attempt and its effect, and an honest word on what was reached.</p></li>
-</ol>
-
 <h2 id="more">When you want it to do more</h2>
 <p>Start with one feature. Turn these on later, one at a time: none of them works before you use it or turn it on.</p>
 <div class="scroll"><table class="wide"><tr><th>You want</th><th>What it does</th><th>How</th></tr>
-<tr><td>A whole product from one idea</td><td>A <a href="https://github.com/tuanquanghpvn/factory-kit/blob/main/docs/running.md#projects-from-an-idea-to-milestones">project</a>: you approve a document, then the issues of one milestone at a time</td><td><code>/factory:new</code> and your idea</td></tr>
 <tr><td>It to build by itself</td><td>The <a href="https://github.com/tuanquanghpvn/factory-kit/blob/main/docs/running.md#the-loop-working-by-itself">loop</a> checks GitHub every few minutes and builds what you marked ready</td><td><code>/factory:loop start</code></td></tr>
 <tr><td>One conversation for every repository</td><td>The <a href="https://github.com/tuanquanghpvn/factory-kit/blob/main/docs/running.md#the-desk-every-repository-in-one-conversation">desk</a> tells the news, shows what needs you first and puts your answers on the right issue</td><td><code>/factory:desk</code></td></tr>
 <tr><td>It to find work</td><td><a href="https://github.com/tuanquanghpvn/factory-kit/blob/main/docs/running.md#routines-looking-for-work">Routines</a> look for failing checks, dead code, old documentation and more, and propose issues</td><td><code>/factory:routines</code></td></tr>
@@ -129,7 +119,7 @@ h3.big{font-size:21px;margin:52px 0 4px}
 <h2 id="yours">What stays your decision</h2>
 <div class="scroll"><table><tr><th>You decide</th><th>Where</th></tr>
 <tr><td>What gets built</td><td>In <code>/factory:new</code>. If the approved text is edited afterwards, the factory refuses the issue</td></tr>
-<tr><td>Whether a bug’s cause, or a goal’s measurement, is right</td><td>On the GitHub issue</td></tr>
+<tr><td>Whether a bug’s cause is right</td><td>On the GitHub issue</td></tr>
 <tr><td>What to do when Claude is stuck</td><td>In Claude Code, in a terminal or on GitHub</td></tr>
 <tr><td>Whether the result is good enough</td><td>On the pull request. Only you merge</td></tr></table></div>
 <p>When 8 of these decisions wait for you, the factory starts nothing new. You can change that number.</p>

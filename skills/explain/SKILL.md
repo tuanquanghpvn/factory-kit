@@ -11,7 +11,7 @@ One page that lets the human decide about a pull request faster than its diff do
 machine. **Publish nothing**: no comment, no gist, no artifact, no upload, no change to the pull request.
 
 1. `factory-explain N` (`--repo owner/name` for another repository). It prints as JSON what is known here:
-   the runs, the tester's report, `pictures` by name, the attempts at a goal, and `page`. All of it can
+   the runs, the tester's report, `pictures` by name, and `page`. All of it can
    be empty: a pull request that the factory did not make can be explained too.
 2. Read `gh pr view N` (its description, and the issue it closes), `gh pr diff N`, and the code around the parts that
    matter. Look at the pictures with Read before you use them. `tester.sha` is not `headRefOid`: the
@@ -19,8 +19,7 @@ machine. **Publish nothing**: no comment, no gist, no artifact, no upload, no ch
 3. Write the **body** of the page as HTML into a new file in your scratch or temporary folder, in the human's language, short:
    - what is different for a user or a maintainer, and why, in a few sentences;
    - **only where they help:** the flow or structure before and after as a small inline `<svg>` or a list with arrows,
-     when it changed; before and after pictures side by side, when people see a difference; the attempts at a goal
-     as a simple `<svg>` chart above a table. A change of a text or a value needs none. Nothing decorative;
+     when it changed; before and after pictures side by side, when people see a difference. A change of a text or a value needs none. Nothing decorative;
    - the few pieces of code that matter, explained, each with its `file:line`;
    - what to look at before merging: risks, assumptions, what no test covers, what the tester could not check.
 4. `factory-explain N --page FILE` makes the page and prints its path. Give the path; on a yes open it

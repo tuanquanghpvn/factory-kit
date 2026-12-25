@@ -12,7 +12,7 @@ import type { ClaudeCall } from '../lib/run-json.ts';
 import { cleanControls, plural } from '../lib/text.ts';
 import { readHistory } from './records.ts';
 
-const REASONS = ['rounds_exhausted', 'goal_no_gain'];
+const REASONS = ['rounds_exhausted'];
 export const isTooHard = (category: string): boolean => REASONS.includes(category);
 
 /** asked: as the settings name it, or "default"; ran: the id that Claude Code reported, '' when it is not known. */

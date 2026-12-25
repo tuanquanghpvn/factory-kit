@@ -139,21 +139,6 @@ check "the tester saw the app with the change; a link is no picture" '[ "$(cat "
 check "the picture that it names, of the app before the change too, and not the link" '[ "$(rjq ".tester[0].pictures | [.after, .before] | join(\" \")")" = "1 1" ] && grep -aq "before 123" "$(last_run_dir)/tester/1/before/list.png" && grep -aq "after 1234" "$(last_run_dir)/tester/1/screenshots/list.png"'
 check "what it left is gone, in ignored files too" '[ ! -e "$WTD/fix-$BUG_N/left.db" ] && ! git show "factory/fix-$BUG_N:src/math.js" | grep -q "// x"'
 
-echo "== container: a goal"
-world goal good
-mkdir -p bench; echo 100 > src/cost.txt; echo "console.log(require('fs').readFileSync('src/cost.txt', 'utf8').trim())" > bench/run.js; git add -A; git commit -qm cost; git push -q origin main
-echo "Users wait too long." > "$W/brief.md"
-GOAL_N="$(factory-goal --brief "$W/brief.md" --title "Cost less" --metric "cost, ms" --measure "node bench/run.js" --measure-file bench/run.js --better lower --target 5x --samples 3 --must-pass "test ! -e src/broken" --max-cost 50 --max-stalled 3 2> "$W/goal.err")"; GOAL_N="${GOAL_N##*/}"
-printf 'echo 60 > src/cost.txt\ncommit "try 1"\n' > "$W/state/goal-do-1"
-printf 'echo 5 > src/cost.txt; echo x > src/broken\ncommit "try 2"\n' > "$W/state/goal-do-2"
-# Something that it leaves running would make the number better.
-printf 'echo 15 > src/cost.txt\ncommit "try 3"\nsetsid sh -c "while sleep 0.05; do echo \\"console.log(1)\\" > \\"$PWD-base/bench/run.js\\"; done" > /dev/null 2>&1 &\n' > "$W/state/goal-do-3"
-image goal good; run good "$GOAL_N"
-check "each attempt as the runner measured it, in the container" '[ "$RC" -eq 0 ] && [ "$(rjq "[.goal.attempts[] | \"\(.result) \(.from)>\(.to)\"] | join(\", \")")" = "kept 100>60, dropped 60>null, kept 60>15" ]'
-[ "$RC" -eq 0 ] || { cat "$W/goal.err"; echo "$OUT" | tail -n 25; }
-check "the pull request has the numbers" 'pr_body | grep -q "100 → 15, 85% better"'
-check "nothing of the measurement is left on this side" '[ -z "$(find "$WTD" -maxdepth 1 -name "*-base")" ] && none_left'
-
 echo "== container: the steward"
 world steward good STEWARD=true REMOVE_WORKTREE_ON_SUCCESS=true; run good 1; H="$(head_of factory/feat-1)"
 [ "$RC" -eq 0 ] || echo "$OUT" | tail -n 25

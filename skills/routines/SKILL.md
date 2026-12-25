@@ -56,8 +56,7 @@ refuses, give its reason; there is no way around it.
 2. Fill it in with the human. `collect` prints evidence and **nothing when all is well**, so that a quiet day costs
    nothing; use what the repository already has (its scripts, CI, gates). It changes nothing outside the
    worktree. When it works, remove the line `- collect: ...` under `needs`. The goal says in plain words what
-   is worth a proposal and what is not. `kind` is `bug` for wrong behavior, `feature` for other work,
-   `goal` for a number to improve.
+   is worth a proposal and what is not. `kind` is `bug` for wrong behavior, `feature` for other work.
 3. Show the file, then go on with Turn on. Suggest committing it in a pull request; never commit yourself.
 
 The keys are described in the comment at the top of a template and in
@@ -71,7 +70,7 @@ human, one at a time, with your own look at the code when they ask:
 - **a bug** they approve: they put `factory:ready-to-implement` on, or you do after their yes, with
   `gh issue edit N --add-label factory:ready-to-implement`; never you when `factory_account` in
   `factory-status --paths` is set, since the label counts only from a person;
-- **a feature or a goal** they want: `/factory:new N`;
+- **a feature** they want: `/factory:new N`;
 - **no**: `gh issue close N --reason "not planned"` after their yes. It is then not proposed again.
 
 A security finding in the digest is there because others can read this repository: never put it in an issue, a pull

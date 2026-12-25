@@ -31,7 +31,6 @@ The repository is the plugin, and its own marketplace.
 | `src/code-review/`, `src/restack/`, `src/history/` | The parts of those commands |
 | `src/steward/` | What the steward finds on an open pull request (`factory steward`). Its round is a review round: `src/run/steward.ts`, and `src/run/merge.ts` for the base merged in |
 | `src/routines/`, `routines/` | How a routine is read, run and turned into issues; the templates, one Markdown file each. A template's `collect` works in any repository, or says with `needs` what is missing |
-| `src/project/` | A project: its document, and where it stands as GitHub tells it |
 | `src/lib/` | Shared by all, one file per subject; line 1 of each says which |
 | `src/boot.cjs`, `src/limited.cjs` | Checks the Node version and starts a command; runs a program with a time limit |
 | `scripts/gates.sh`, `scripts/prove-test.sh`, `hooks/guard.sh` | The project's checks, the proof that new tests fail without the change, and what an agent may do. Each only starts its file in `src/commands/`: settings and overrides call them by these paths |
@@ -65,7 +64,7 @@ The suites need `jq`. They use real git, node and worktrees in a throwaway repos
 - Its last line is `finish`. Without its totals `tests/run.sh` fails.
 - `setup` makes a new world, and no suite depends on another: what two need goes into `tests/lib.sh`.
 - A lock is a file that the shell makes with `set -C` (see `tests/fake/gh`), not a folder: the `mkdir` of
-  Ubuntu 26.04, where CI runs, can tell two callers at once that it made it.
+  Ubuntu 26.04 can tell two callers at once that it made it.
 - Do not wait a fixed time. `next_second` waits until GitHub's times differ. To act while an agent
   works, start the run with `FAKE_SLEEP=60` (at most that long), then call `agents_go`.
 
@@ -96,7 +95,8 @@ running. It removes what it made.
 for the engine of its own `bash tests/docker/engine.sh`. A program or git command with its folder (`cwd`) in the worktree goes into
 the container by itself (`src/lib/proc.ts`). A file in the worktree does not: use `src/lib/worktree-files.ts`, never `fs`.
 
-**CI runs on Linux only.** Run the suites on a Mac as well when you change how processes, signals or
+**There is no CI: nothing runs on GitHub.** Run `npx tsc -p .`, `bash tests/run.sh` and `python3 tests/docs/check-links.py`
+yourself before you ask for a review, and on Linux as well as on a Mac when you change how processes, signals or
 locks work, above all before a release.
 
 ## Conventions
@@ -131,22 +131,16 @@ under `## Unreleased` in `CHANGELOG.md`.
      major version, and are listed under `### Breaking`);
    - set `"version": "X.Y.Z"` in `.claude-plugin/plugin.json`.
 
-   `python3 tests/release/release.py check` (also in CI) refuses a version without a dated
+   `python3 tests/release/release.py check` refuses a version without a dated
    section, versions out of order, or a version older than the last tag.
-3. When `test` passes on `main`, the `release` workflow:
-   - runs `claude plugin tag --push`, which validates the plugin and the marketplace entry
+3. When the tests pass on that commit of `main`, on your machine:
+   - `claude plugin tag --push` from the repository root validates the plugin and the marketplace entry
      and pushes the tag `factory--vX.Y.Z`;
-   - creates the GitHub Release `factory X.Y.Z` with that CHANGELOG section as its notes.
-
-   Pushes that do not change the version do nothing. If the tag was pushed but the release
-   failed, the next run (or running the workflow by hand) creates it.
+   - `gh release create factory--vX.Y.Z --title "factory X.Y.Z" --notes "$(python3 tests/release/release.py notes X.Y.Z)"`
+     creates the GitHub Release with that CHANGELOG section as its notes.
 4. Users update with `claude plugin update factory@factory-kit`, or automatically if
    they turned on auto-update for the marketplace. `/factory:run` and batches keep the
    version they started with.
-
-To tag by hand instead (for example while Actions is unavailable), run `claude plugin tag
---push` from the repository root on the release commit; the workflow then only creates the
-GitHub Release.
 
 ## Security
 

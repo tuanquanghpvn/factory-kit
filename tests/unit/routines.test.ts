@@ -51,10 +51,10 @@ test('the last and the next time, around the time itself, a week, a month and a 
   assert.deepEqual(both('monthly monday 6', '2026-12-24T12:00'), ['2026-12-07 06:00', '2027-01-04 06:00']);
 });
 
-test('a routine: values, a block, needs, and the goal', () => {
-  const r = parsed('---\n# a comment\nschedule: weekly\ncollect: |\n  if true; then\n    echo a\n\n  fi\nkind: goal\nmax_open_issues: 4\nmax_cost: 0.5\nneeds:\n  - ci: the workflows\n  - tests\nsecurity: true\n---\n\nFind it.\nAll of it.\n\nMore.\n');
+test('a routine: values, a block, needs, and what to look for', () => {
+  const r = parsed('---\n# a comment\nschedule: weekly\ncollect: |\n  if true; then\n    echo a\n\n  fi\nkind: feature\nmax_open_issues: 4\nmax_cost: 0.5\nneeds:\n  - ci: the workflows\n  - tests\nsecurity: true\n---\n\nFind it.\nAll of it.\n\nMore.\n');
   assert.equal(r.collect, 'if true; then\n  echo a\n\nfi');
-  assert.deepEqual([r.kind, r.maxOpen, r.maxCost, r.security, r.tools, r.setup], ['goal', 4, 0.5, true, false, false]);
+  assert.deepEqual([r.kind, r.maxOpen, r.maxCost, r.security, r.tools, r.setup], ['feature', 4, 0.5, true, false, false]);
   assert.deepEqual(r.needs, [{ word: 'ci', why: 'the workflows' }, { word: 'tests', why: '' }]);
   assert.equal(r.goal, 'Find it.\nAll of it.\n\nMore.');
   assert.equal(r.summary, 'Find it. All of it.');

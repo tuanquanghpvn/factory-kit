@@ -9,7 +9,6 @@ import { isDir, isFile, now, remove, tempDir, withLock } from './files.ts';
 import { commentOn, issueNumbers, prsOfBranch, viewIssue } from './github.ts';
 import { block, handoffField } from './issues.ts';
 import { log } from './io.ts';
-import { kindOfBranch } from './kinds.ts';
 import { branchExists, defaultBaseBranch, fcmd, inData, kit, LABEL, worktreeFor } from './kit.ts';
 import { dropParked, notLocked, resumableReady, saveEnv, savedStateOf, worktreePrint } from './parked.ts';
 import { git, gitOk } from './proc.ts';
@@ -41,7 +40,6 @@ export function share(n: number, branch: string, worktree: string, runId: string
 /** left: files that only this machine's own git ignores leave out, so nobody else knows of them. */
 type Shared = { commit: string; left: string[] };
 function tryShare(n: number, branch: string, worktree: string, runId: string): Shared | Refused {
-  if (kindOfBranch(branch) === 'goal') return { category: 'goal', why: 'an attempt at a goal is judged by numbers measured here, and those of another machine do not compare with them' };
   const repo = hostedRepo();
   const visibility = repo?.visibility ?? 'UNKNOWN';
   if (!['PRIVATE', 'INTERNAL'].includes(visibility) && !config.ALLOW_SAVED_WORK_ON_PUBLIC_REPO) {
