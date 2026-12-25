@@ -4,7 +4,19 @@ All notable changes, newest first. Versions follow [semver](https://semver.org/)
 version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 `factory--v<version>`.
 
-## Unreleased
+## 9.0.0 - 2026-12-25
+
+### Breaking
+
+- **Goals** (a number to reach, attempt by attempt: `factory goal`, the label `factory:goal`, `GOAL_BRANCH_PREFIX`, the chart of
+  attempts). Describe such work as a feature whose done-when names the number. An open goal issue is refused with `kind must be
+  feature or bug`; close it, or plan it again as a feature. The routines `ci-speed`, `bundle-size` and `slower` propose features now.
+- **Projects** (a document with milestones, `factory project`, `factory feature --project N`, the label `factory:project`). Plan a
+  large idea as several features with [task contracts](docs/running.md#issues-and-task-contracts) that depend on each other. An open
+  tracking issue stays as it is on GitHub; the factory no longer reads it.
+- `factory labels`: `factory init --labels` creates the labels.
+- `factory watch on`, `off`, `status`, `pause` and `resume`: they were `factory loop start`, `stop`, `status`, `pause` and
+  `resume` under a second name. `factory watch tick` stays; the loop calls it.
 
 ### Changed
 
@@ -28,15 +40,6 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 
 - **The GitHub Actions workflows of this repository** (`test`, `secrets`, `release`). Tests run on your machine, and a release is
   tagged and created by hand ([CONTRIBUTING](CONTRIBUTING.md#releasing)).
-- **Goals** (a number to reach, attempt by attempt: `factory goal`, the label `factory:goal`, `GOAL_BRANCH_PREFIX`, the chart of
-  attempts). Describe such work as a feature whose done-when names the number. An open goal issue is refused with `kind must be
-  feature or bug`; close it, or plan it again as a feature. The routines `ci-speed`, `bundle-size` and `slower` propose features now.
-- **Projects** (a document with milestones, `factory project`, `factory feature --project N`, the label `factory:project`). Plan a
-  large idea as several features with [task contracts](docs/running.md#issues-and-task-contracts) that depend on each other. An open
-  tracking issue stays as it is on GitHub; the factory no longer reads it.
-- `factory labels`: `factory init --labels` creates the labels.
-- `factory watch on`, `off`, `status`, `pause` and `resume`: they were `factory loop start`, `stop`, `status`, `pause` and
-  `resume` under a second name. `factory watch tick` stays; the loop calls it.
 - The removal of the loop's schedule from before 5.0.0 (a LaunchAgent or a cron line) when the loop is turned on or off.
 
 ## 8.1.0 - 2026-12-24
