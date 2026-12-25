@@ -1,6 +1,5 @@
 # factory-kit
 
-[![test](https://github.com/tuanquanghpvn/factory-kit/actions/workflows/test.yml/badge.svg)](https://github.com/tuanquanghpvn/factory-kit/actions/workflows/test.yml)
 [![release](https://img.shields.io/github/v/release/tuanquanghpvn/factory-kit?label=release)](https://github.com/tuanquanghpvn/factory-kit/releases)
 [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 

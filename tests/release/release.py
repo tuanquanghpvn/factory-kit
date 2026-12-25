@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Release checks for the factory plugin. Standard library only.
 
-  release.py check            CI, every push: the version and CHANGELOG.md agree
+  release.py check            before a release: the version and CHANGELOG.md agree
   release.py version          print the plugin version
   release.py notes VERSION    print the CHANGELOG.md section of VERSION (release notes)
   release.py tagged VERSION   exit 0 if the tag factory--vVERSION exists locally
@@ -100,7 +100,7 @@ def check():
             errors.append(f"plugin.json {v} is older than the last release tag {TAG_PREFIX}{last}")
     if errors:
         die("\n  ".join(["CHANGELOG.md and plugin.json disagree:"] + errors))
-    state = "released" if v in released else "not tagged yet (the release workflow tags it on main)"
+    state = "released" if v in released else "not tagged yet (claude plugin tag --push, on main)"
     print(f"release: version {v}, {state}")
 
 

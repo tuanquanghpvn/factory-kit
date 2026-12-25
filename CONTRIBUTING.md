@@ -64,7 +64,7 @@ The suites need `jq`. They use real git, node and worktrees in a throwaway repos
 - Its last line is `finish`. Without its totals `tests/run.sh` fails.
 - `setup` makes a new world, and no suite depends on another: what two need goes into `tests/lib.sh`.
 - A lock is a file that the shell makes with `set -C` (see `tests/fake/gh`), not a folder: the `mkdir` of
-  Ubuntu 26.04, where CI runs, can tell two callers at once that it made it.
+  Ubuntu 26.04 can tell two callers at once that it made it.
 - Do not wait a fixed time. `next_second` waits until GitHub's times differ. To act while an agent
   works, start the run with `FAKE_SLEEP=60` (at most that long), then call `agents_go`.
 
@@ -95,7 +95,8 @@ running. It removes what it made.
 for the engine of its own `bash tests/docker/engine.sh`. A program or git command with its folder (`cwd`) in the worktree goes into
 the container by itself (`src/lib/proc.ts`). A file in the worktree does not: use `src/lib/worktree-files.ts`, never `fs`.
 
-**CI runs on Linux only.** Run the suites on a Mac as well when you change how processes, signals or
+**There is no CI: nothing runs on GitHub.** Run `npx tsc -p .`, `bash tests/run.sh` and `python3 tests/docs/check-links.py`
+yourself before you ask for a review, and on Linux as well as on a Mac when you change how processes, signals or
 locks work, above all before a release.
 
 ## Conventions
@@ -130,22 +131,16 @@ under `## Unreleased` in `CHANGELOG.md`.
      major version, and are listed under `### Breaking`);
    - set `"version": "X.Y.Z"` in `.claude-plugin/plugin.json`.
 
-   `python3 tests/release/release.py check` (also in CI) refuses a version without a dated
+   `python3 tests/release/release.py check` refuses a version without a dated
    section, versions out of order, or a version older than the last tag.
-3. When `test` passes on `main`, the `release` workflow:
-   - runs `claude plugin tag --push`, which validates the plugin and the marketplace entry
+3. When the tests pass on that commit of `main`, on your machine:
+   - `claude plugin tag --push` from the repository root validates the plugin and the marketplace entry
      and pushes the tag `factory--vX.Y.Z`;
-   - creates the GitHub Release `factory X.Y.Z` with that CHANGELOG section as its notes.
-
-   Pushes that do not change the version do nothing. If the tag was pushed but the release
-   failed, the next run (or running the workflow by hand) creates it.
+   - `gh release create factory--vX.Y.Z --title "factory X.Y.Z" --notes "$(python3 tests/release/release.py notes X.Y.Z)"`
+     creates the GitHub Release with that CHANGELOG section as its notes.
 4. Users update with `claude plugin update factory@factory-kit`, or automatically if
    they turned on auto-update for the marketplace. `/factory:run` and batches keep the
    version they started with.
-
-To tag by hand instead (for example while Actions is unavailable), run `claude plugin tag
---push` from the repository root on the release commit; the workflow then only creates the
-GitHub Release.
 
 ## Security
 

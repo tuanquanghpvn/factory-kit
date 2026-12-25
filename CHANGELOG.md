@@ -26,6 +26,8 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 
 ### Removed
 
+- **The GitHub Actions workflows of this repository** (`test`, `secrets`, `release`). Tests run on your machine, and a release is
+  tagged and created by hand ([CONTRIBUTING](CONTRIBUTING.md#releasing)).
 - **Goals** (a number to reach, attempt by attempt: `factory goal`, the label `factory:goal`, `GOAL_BRANCH_PREFIX`, the chart of
   attempts). Describe such work as a feature whose done-when names the number. An open goal issue is refused with `kind must be
   feature or bug`; close it, or plan it again as a feature. The routines `ci-speed`, `bundle-size` and `slower` propose features now.
