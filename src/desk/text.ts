@@ -5,7 +5,7 @@ import { UNFINISHED, unfinishedLine } from '../watch/owed.ts';
 import type { HubState } from './all.ts';
 import type { Decision, DecisionKind } from './order.ts';
 
-const KIND: Record<DecisionKind, string> = { question: 'question', root_cause: 'root cause', measurement: 'measurement of a goal', approval: 'issue to approve', review: 'draft PR', proposal: 'proposal' };
+const KIND: Record<DecisionKind, string> = { question: 'question', root_cause: 'root cause', approval: 'issue to approve', review: 'draft PR', proposal: 'proposal' };
 const QUESTION_LINES = 12;
 const numbers = (list: readonly number[]): string => list.map((n) => `#${n}`).join(' ');
 

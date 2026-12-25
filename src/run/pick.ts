@@ -21,7 +21,7 @@ export async function pick(r: Run, asked: string): Promise<void> {
   await step(r, '1. back-pressure');
   if (!r.dry) settleSaved();
   const waiting = decisionsWaiting();
-  log(`decisions waiting for you (PRs, root causes, measurements, open questions): ${waiting} (limit ${config.MAX_REVIEW})`);
+  log(`decisions waiting for you (PRs, root causes, open questions): ${waiting} (limit ${config.MAX_REVIEW})`);
   // Review changes you asked for, then saved work that is ready again, finish work already in flight:
   // they go first, and the limit does not hold them back.
   const inFlight = named || reviewRounds()[0] || continuable()[0] || 0;

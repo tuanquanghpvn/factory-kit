@@ -4,7 +4,7 @@
 [![release](https://img.shields.io/github/v/release/tuanquanghpvn/factory-kit?label=release)](https://github.com/tuanquanghpvn/factory-kit/releases)
 [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-**You describe a feature, a bug or a goal. Claude builds it on your own machine, scripts and a second
+**You describe a feature or a bug. Claude builds it on your own machine, scripts and a second
 Claude check it, and you get a draft pull request to review.**
 
 factory-kit is a Claude Code plugin. It has no server of its own: the queue is your GitHub
@@ -25,8 +25,6 @@ new to you.
 
 Whatever fails goes back to Claude, at most 3 rounds. When Claude is stuck it asks you, and
 continues with your answer. For a bug it first finds the cause and waits for your approval.
-For a [goal](docs/running.md#goals), such as "make loading 10 times faster", it tries one change after the other, measures each, and
-keeps what helps.
 
 The [guide](https://tuanquanghpvn.github.io/factory-kit/guide.html) draws all of this: the graph, the loops and the harness.
 
@@ -134,15 +132,14 @@ Everything here is off, or changes nothing, until you use it or turn it on, exce
 `/factory:init` offers most of it while it sets a project up. "The hub" is `config.conf` in
 `~/.factory-hub/repos/<owner__repo>/`, which only you can change.
 
-### Four kinds of work
+### Two kinds of work
 
-You start all of them with `/factory:new` and a sentence. It says which kind it understood, so you can correct it.
+You start both with `/factory:new` and a sentence. It says which kind it understood, so you can correct it.
 
 | Kind | You say | What happens |
 |---|---|---|
 | **Feature** | "add export to CSV" | You plan it together and approve the issue. The factory builds it and opens a draft pull request |
 | **Bug** | "checkout fails with an empty cart" | It first writes a test that shows the bug and finds the cause. You approve the cause, then it fixes it |
-| **[Goal](docs/running.md#goals)** | "make loading 10 times faster without users noticing" | You approve how the number is measured, the target, what must not get worse and what it may cost. It tries one change after the other and measures each itself. What helps stays, and one pull request shows every attempt |
 
 ### Let it work by itself
 
@@ -161,7 +158,7 @@ You start all of them with `/factory:new` and a sentence. It says which kind it 
 | **[The tester](docs/configuration.md#the-tester)** | A fresh Claude session uses your running app like a person and tries every acceptance criterion | Commit the skill `.claude/skills/verify/SKILL.md`, which says how to use your app; `/factory:init` drafts it |
 | **[Principles documents](docs/configuration.md#principles-documents)** | Your product, design and security rules, read by the agents they matter to | Commit `docs/PRODUCT.md`, `docs/DESIGN.md` or `docs/THREAT_MODEL.md`; `/factory:init principles` drafts them |
 | **[Independent reviewers](docs/configuration.md#independent-reviewers)** | Another model, such as Codex, or a second Claude reads each change | `REVIEWERS="codex"` in the hub |
-| **[Pictures](docs/configuration.md#pictures)** | A diagram when a change alters a flow, and a chart for a goal. These two are on. Screenshots of the tester stay on your machine | `PR_PICTURES=true` in the hub shows the screenshots in pull requests of a private repository |
+| **[Pictures](docs/configuration.md#pictures)** | A diagram when a change alters a flow. It is on. Screenshots of the tester stay on your machine | `PR_PICTURES=true` in the hub shows the screenshots in pull requests of a private repository |
 | **[Explain a pull request](docs/running.md#a-page-that-explains-a-pull-request)** | One page about a pull request, only on your machine | "explain PR 57" |
 
 ### Run it on another machine
@@ -179,7 +176,7 @@ You start all of them with `/factory:new` and a sentence. It says which kind it 
 
 | Command | What it is for |
 |---|---|
-| **`/factory:new <sentence>`** | Start work: plan a feature, describe a bug or set a goal, and end with an issue you approve. |
+| **`/factory:new <sentence>`** | Start work: plan a feature or describe a bug, and end with an issue you approve. |
 | **`/factory:run <N...>`** | Build these issues now, or address your comments on a pull request |
 | **`/factory:loop start\|stop`** | Let it work by itself: the open session checks GitHub every few minutes, builds what is ready, and tells you what starts, what is ready and what needs you |
 | **`/factory:loop monitor`** | Get the same news in another session, with what you missed |
@@ -217,7 +214,7 @@ All settings: [Configuration](docs/configuration.md).
 
 - **Merge, approve a pull request, or push to your main branch.**
 - **Run an issue from a stranger:** only issues by people you list are built.
-- **Build something else than you approved:** the runner refuses a spec, plan, bug report or goal
+- **Build something else than you approved:** the runner refuses a spec, plan or bug report
   that was edited after your approval.
 - **Change protected files** (migrations, CI, `.env*`, `.claude/`, your principles documents): it hands such work back.
 - **Pile up work:** it starts nothing new while 8 decisions wait for you (`MAX_REVIEW`).

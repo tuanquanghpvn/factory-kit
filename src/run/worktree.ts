@@ -135,7 +135,7 @@ function mergeFor(r: Run, tip: string, start: string, base: string): Merge | nul
   return m;
 }
 
-/** The fix starts where the investigation ended, and the attempts at a goal at the approved measurement. */
+/** The fix starts where the investigation ended. */
 async function openInvestigated(r: Run): Promise<void> {
   takeLock(r);
   r.baseSha = r.bug.baseSha;

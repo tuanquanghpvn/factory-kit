@@ -5,7 +5,6 @@ import { config, protectedMatch } from '../lib/config.ts';
 import { parseContract } from '../lib/contracts.ts';
 import { block, contentHash, handoffField, hasBlock, parseTestChanges, validTestChangePath, type TestChange } from '../lib/issues.ts';
 import { log } from '../lib/io.ts';
-import { parseGoal } from '../lib/goal.ts';
 import { isKind } from '../lib/kinds.ts';
 import { fcmd } from '../lib/kit.ts';
 import { linesOf } from '../lib/text.ts';
@@ -20,19 +19,18 @@ export function readTask(r: Run): void {
   if (!hasBlock('handoff', r.body)) {
     const proposal = proposalOf(r.body);
     if (proposal) {
-      refuseIssue(r, `This is a proposal of the \`${proposal.routine}\` routine, a ${proposal.kind} without ${proposal.kind === 'goal' ? 'an approved target and measurement' : 'an approved spec'}, so the ready label does not start it. `
-        + `${proposal.kind === 'goal' ? 'Settle' : 'Plan'} it with \`/factory:new ${r.issue}\` in Claude Code: that makes the issue that is built.`, 'proposal_without_spec');
+      refuseIssue(r, `This is a proposal of the \`${proposal.routine}\` routine, a ${proposal.kind} without an approved spec, so the ready label does not start it. `
+        + `Plan it with \`/factory:new ${r.issue}\` in Claude Code: that makes the issue that is built.`, 'proposal_without_spec');
     }
-    refuseIssue(r, `No \`factory-handoff:v1\` block. Create issues with \`${fcmd('feature')}\`, \`${fcmd('bug')}\` or \`${fcmd('goal')}\`.`, 'missing_handoff');
+    refuseIssue(r, `No \`factory-handoff:v1\` block. Create issues with \`${fcmd('feature')}\` or \`${fcmd('bug')}\`.`, 'missing_handoff');
   }
   const handoff = block('handoff', r.body);
   const field: Field = (key) => handoffField(key, handoff);
   const kind = field('kind') || 'feature';
-  if (!isKind(kind)) return refuseIssue(r, 'kind must be feature, bug or goal.');
+  if (!isKind(kind)) return refuseIssue(r, 'kind must be feature or bug.');
   r.task = { ...r.task, kind, doneWhen: field('done_when'), gateLevel: field('gate_level'), base: field('base_branch'), hash: field('content_sha256') };
   if (kind === 'feature') readFeature(r, field);
-  else if (kind === 'bug') readBug(r, field);
-  else readGoal(r);
+  else readBug(r, field);
   if (!r.task.hash || contentHash(kind, r.body) !== r.task.hash) {
     refuseIssue(r, 'The approved content changed after the issue was created (content hash mismatch). Re-approve it and recreate the issue.', 'hash_mismatch');
   }
@@ -78,17 +76,6 @@ function readBug(r: Run, field: Field): void {
   r.task.origin = field('origin_issue');
   if (!/^[0-9]*$/.test(r.task.origin)) refuseIssue(r, 'origin_issue must be an issue number.');
   r.task.skill = 'systematic-debugging';
-}
-
-function readGoal(r: Run): void {
-  if (!hasBlock('goal', r.body)) refuseIssue(r, 'The goal block is missing or broken.');
-  const goal = parseGoal(block('goal', r.body));
-  if ('problem' in goal) return refuseIssue(r, `The goal is not valid: ${goal.problem}.`, 'invalid_goal');
-  r.task.goal = goal;
-  r.task.skill = 'systematic-debugging';
-  // Work on a number often changes no behavior that a new test could show: the checks of the goal, the
-  // existing tests and the measurement itself judge it.
-  r.task.requiresTest = false;
 }
 
 /** The existing tests that the human allowed this issue to change. */

@@ -17,7 +17,6 @@ import { atLimit, look, needs, pushedAt, watched, WATCHED_FIELDS, type Watched }
 import { HANDBACK_MARK, memoryOf, remember, stewardMark, tellOnce } from '../steward/memory.ts';
 import { changesRequested, heldBy, openSince, talkOn } from '../steward/people.ts';
 import { handBack } from './handback.ts';
-import { roundLine } from './journal.ts';
 import { endLabel } from './labels.ts';
 import { endWith, headOf, outcome, record, removeWorktree, sha12, stopPoint, type ReviewItem, type Run, type StewardRound } from './run.ts';
 
@@ -184,7 +183,7 @@ export function stewardReply(r: Run): string {
   const evidence = `${r.checks.gates}\n${r.checks.proof}\nFACTORY_VERIFY: verdict=accepted (fresh session, round ${r.round} of ${r.roundLimit})`;
   return scrubSecrets(`${stewardMark(`round=${r.steward!.round} head=${headOf(r)} from=${human.head}`)}\n**The factory's steward ${what(r)}** (round ${r.steward!.round} of ${config.STEWARD_ROUNDS}).\n\n${items.join('\n')}\n\n`
     + `${r.merge ? `\`${r.base}\` (\`${sha12(r.merge.tip)}\`) is merged into the branch; nothing was rewritten.\n\n` : ''}**Evidence** (runner, not agent):\n\n${fence(evidence, 'text')}\n\n`
-    + `${roundLine(r)}- Whole PR: ${r.checks.diff}\n- This round: \`${sha12(human.head)}..${sha12(headOf(r))}\`\n- Run \`${r.id}\`\n`);
+    + `- Whole PR: ${r.checks.diff}\n- This round: \`${sha12(human.head)}..${sha12(headOf(r))}\`\n- Run \`${r.id}\`\n`);
 }
 
 /** The hand-back of a round, which goes on with the pull request and not with saved work. */

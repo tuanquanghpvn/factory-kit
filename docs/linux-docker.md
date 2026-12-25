@@ -152,8 +152,8 @@ container. Let CI run those.
 
 With `RUN_IN=container` the factory splits in two. The part that decides (it picks, claims, checks, pushes and
 opens the pull request) stays where it is, with the GitHub token. All that runs code of the repository
-goes into a new container for each run: the agents, the reviewers, the tester with its app, the setup, the gates,
-the tests and the measurements. The container has the worktree and no other folder of the machine
+goes into a new container for each run: the agents, the reviewers, the tester with its app, the setup, the gates
+and the tests. The container has the worktree and no other folder of the machine
 ([Security](security.md#each-run-in-a-container)).
 
 1. Docker Engine 28 or later (Docker Desktop, OrbStack or Linux), and the image, from a clone of the kit:

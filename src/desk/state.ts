@@ -42,7 +42,7 @@ type Listed = Pick<Issue, 'number' | 'title' | 'url' | 'body' | 'createdAt' | 'u
 const listed = (label: string): Listed[] => issuesWithLabel(label, ['title', 'url', 'body', 'createdAt', 'updatedAt', 'author', 'labels'])
   ?? die(`could not read the issues of ${repoOfKey(kit.key)} on GitHub`);
 /** The label of each kind that waits; an approval has none of its own. */
-const WAITS: Partial<Record<Decision['kind'], string>> = { question: LABEL.needsInfo, root_cause: LABEL.fixReview, measurement: LABEL.fixReview, review: LABEL.review };
+const WAITS: Partial<Record<Decision['kind'], string>> = { question: LABEL.needsInfo, root_cause: LABEL.fixReview, review: LABEL.review };
 const riskOf = (body: string): string => /^[\s-]*risk:\s*["']?(low|medium|high)\b/m.exec(block('contract', body))?.[1] ?? '';
 
 export function repoState(): RepoState {
@@ -79,7 +79,7 @@ export function repoState(): RepoState {
   const asked = (kit.remote ? [] : questions([])?.filter((q) => !goneElsewhere(q.issue))) ?? die(`could not read the open questions of ${repo} on GitHub`);
   // What a routine or the factory's own account wrote waits for a person. An issue of that account can have no
   // label but its kind.
-  const written = [...known.values(), ...listed(LABEL.proposed), ...(config.FACTORY_ACCOUNT ? [...listed(LABEL.feature), ...listed(LABEL.bug), ...listed(LABEL.goal)] : [])];
+  const written = [...known.values(), ...listed(LABEL.proposed), ...(config.FACTORY_ACCOUNT ? [...listed(LABEL.feature), ...listed(LABEL.bug)] : [])];
   const unapproved = [...new Map(written.map((i) => [i.number, i])).values()]
     .filter((i) => ![LABEL.review, LABEL.fixReview, LABEL.progress].some((l) => hasLabel(i, l)) && waitsForApproval(i.number, i) !== null);
   const isUnapproved = (i: Listed): boolean => unapproved.some((u) => u.number === i.number);
@@ -87,7 +87,7 @@ export function repoState(): RepoState {
   for (const i of needsInfo.filter(settled)) {
     if (!isUnapproved(i)) { const at = labeled('question', i.number); add('question', i, batch('answer', i), { labeled: at, ...questionOf(i.number, asked, at) }); }
   }
-  for (const i of fixReview.filter(settled)) add(hasLabel(i, LABEL.goal) ? 'measurement' : 'root_cause', i, batch('approve', i));
+  for (const i of fixReview.filter(settled)) add('root_cause', i, batch('approve', i));
   for (const i of unapproved.filter(settled)) {
     const kind = proposalOf(i.body ?? '') ? 'proposal' : 'approval';
     if (hasBlock('handoff', i.body ?? '')) add(kind, i, batch('approve', i));
@@ -105,7 +105,7 @@ export function repoState(): RepoState {
   const canStart = kit.remote ? ready.map((i) => i.number).filter((n) => !waiting.some((w) => w.issue === n)) : runnableReadyIssues();
   const runs = ready.filter((i) => canStart.includes(i.number) && !isUnapproved(i)).map((i) => i.number);
   // What MAX_REVIEW limits: a question counts where its work is saved.
-  const counts = (d: Decision): boolean => d.kind === 'review' || d.kind === 'root_cause' || d.kind === 'measurement' || d.work === 'here';
+  const counts = (d: Decision): boolean => d.kind === 'review' || d.kind === 'root_cause' || d.work === 'here';
   const count = decisions.filter(counts).length + review.filter(inRepair).length;
   const full = count >= config.MAX_REVIEW;
   for (const d of decisions) {

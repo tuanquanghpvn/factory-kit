@@ -28,8 +28,7 @@ function blockLines(name: BlockName, body: string, whole: boolean): string[] | n
 export const block = (name: BlockName, body: string): string => (blockLines(name, body, false) ?? []).join('\n');
 export const hasBlock = (name: BlockName, body: string): boolean => blockLines(name, body, true) !== null;
 
-/** Pins what the human approved: spec + plan for a feature, the bug report for a bug, the goal with its
- *  measurement and limits, the task contract, and the list of existing tests that may change. Any later edit to those blocks in the
+/** Pins what the human approved: spec + plan for a feature, the bug report for a bug, the task contract, and the list of existing tests that may change. Any later edit to those blocks in the
  *  issue body changes it, and the runner refuses the issue. (An issue without a contract or a tests
  *  block hashes exactly as before those existed.) */
 export function contentHash(kind: Kind, body: string): string {

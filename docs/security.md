@@ -133,8 +133,6 @@ pushed at all:
 - a file such as `.env`, `prod.env`, `.npmrc`, `*.pem` or `credentials.json` (not `.env.example` or `env.ts`),
   or something in the files, the commits or their messages that looks like a private key, a token, a
   password with a value, or a URL with a password in it, when origin does not have it yet. It works by patterns: a safety net, not a guarantee;
-- [goals](running.md#goals), also between their two phases: attempts are judged by numbers measured on that
-  machine, and those of another one do not compare;
 - a change of a protected path, a link that leaves the repository, a git repository inside it;
 - anything on a public repository, or when GitHub does not say that it is private, unless
   `ALLOW_SAVED_WORK_ON_PUBLIC_REPO=true`;
@@ -162,7 +160,7 @@ pushed at all:
 Nothing of it runs while it is checked. After that the run is like any other: it installs the
 dependencies and runs the gates on that code. The approvals stay as they are: a fix still needs the
 label from someone in `ALLOWED_AUTHORS`, put on after the root cause. It counts only for the investigation that the
-factory's last root cause comment names, and not when that comment was deleted, or edited by someone else. The same holds for the measurement of a goal, whatever `SAVED_WORK` says.
+factory's last root cause comment names, and not when that comment was deleted, or edited by someone else.
 
 Whoever can push can still delete the ref, or put a claim on it. That stops other machines, but the one
 that saved the work keeps it. With `SAVED_WORK=local` origin is not asked for any of this, except about work
@@ -200,24 +198,16 @@ that this machine shared before the setting changed, and by `factory release --c
   label on itself. A request for changes stands the same way, from when the pull request was last handed
   over. Without `FACTORY_ACCOUNT` the account that runs is one of
   the people, and GitHub cannot tell the factory from you.
-- **What you approved is what runs.** The spec, plan and task contract, the bug report, or
-  the goal with its measurement and limits, are pinned by a SHA-256 hash in the issue. Any later edit makes the hash mismatch and the issue is handed
+- **What you approved is what runs.** The spec, plan and task contract, or the bug report, are pinned by a SHA-256 hash in the issue. Any later edit makes the hash mismatch and the issue is handed
   back.
 - **Approvals are checked.** A root cause counts as approved only if someone in
   `ALLOWED_AUTHORS` put `factory:ready-to-implement` back after the investigation. Only
-  their comments reach the fixer. The measurement that the factory writes for a goal needs the same, whatever
-  `BUG_FIX_REVIEW` says.
-- **A goal's number is the runner's.** It measures each attempt in a checkout that no agent works in, with the
-  locked files put back as you approved them before every command, and never uses a number that an agent reports. What
-  a session left running is ended first, as far as it can be found, and the pull request gets exactly the commit that was
-  measured. The limits: only files that the goal names or that its commands name are locked (`--check-file` for
-  more), and the measured code itself runs on this machine, like your tests, with your rights. An attempt that recognises
-  the measurement is not found by any of this: that is for the verifier, and you.
+  their comments reach the fixer.
 - **Only `ALLOWED_AUTHORS` can answer.** When the factory hands an issue back with a
   question, only their comments on it count as answers, for the agent and for the verifier.
   An answer is binding on what it answers, also over the approved spec, so it has the same
   weight as writing the issue. What it **cannot** change: protected paths, size limits, a
-  bug's locked regression tests, what measures a goal, the allowlist and the hook, or who is allowed. The one
+  bug's locked regression tests, the allowlist and the hook, or who is allowed. The one
   permission it can give is to change an existing test file named on a line of its own,
   after the first hand-back and outside a code fence, for the implementer and the fixer
   only. What was answered during a bug's investigation also reaches the fixer, the verifier
@@ -381,7 +371,7 @@ A picture of an app can show names, addresses, a token in a corner. No filter ca
   ([before you make it public](configuration.md#pictures)). Let the `verify` skill use test data only.
 - **`BEFORE_PICTURES=true` runs the app of the base commit** once more, as the check of an app that does not start does, with the tester's
   rights and in the same way. It comes after the result, and changes none.
-- **Diagrams and charts are written by the runner.** An agent gives names and arrows only: no Mermaid, link or HTML of
+- **Diagrams are written by the runner.** An agent gives names and arrows only: no Mermaid, link or HTML of
   its own reaches the pull request through them. What the names say is as true as the verifier's summary.
 - **The page of `/factory:explain`** loads nothing from outside and runs no script, since text and code of others are in it.
 
@@ -468,7 +458,7 @@ alerts) and proposes work. Every one is off until you turn it on.
 - **`--auto` is your choice, per routine and on your machine.** No file in the repository can ask for it. It
   stands for the ready label only for the text that the routine wrote, as this machine noted it, and until someone in
   `ALLOWED_AUTHORS` takes the label off. It is
-  refused for features and goals, for `vulnerable-dependencies` and `production-errors`, and for every routine
+  refused for features, for `vulnerable-dependencies` and `production-errors`, and for every routine
   with `security` or `tools`. A bug it makes ready still waits for you with its root cause, unless
   you set `BUG_FIX_REVIEW=auto`, and the pull request always does.
 - **The session is read-only:** `dontAsk` with almost nothing allowed, so it reads files and runs commands that
@@ -521,6 +511,6 @@ alerts) and proposes work. Every one is off until you turn it on.
 - Text in issues, comments and logs is treated as data, and the prompts say so, but prompt
   instructions are not a security boundary. The author checks are.
 - Each bug takes at least three Claude sessions (investigate, fix, verify), all on your
-  Claude plan's usage. A goal takes one for each attempt, up to the cost limit in its issue, and a few more. The tester and reviewers add to that, and `MAX_COST_PER_RUN` does not see what Codex
+  Claude plan's usage. The tester and reviewers add to that, and `MAX_COST_PER_RUN` does not see what Codex
   uses, nor a Claude reviewer stopped at its time limit. Background sessions in parallel use
   the plan proportionally faster.

@@ -25,11 +25,11 @@ until_so() { local i; for i in $(seq 1 300); do eval "$1" && return 0; sleep 0.2
 # agents_go : the fake agents that FAKE_SLEEP keeps working finish now.
 agents_go() { : > "$FAKE_CLAUDE_DIR/go"; }
 
-# The issue's state labels (kind labels factory:feature / factory:bug / factory:goal, and factory:too-hard, left out).
+# The issue's state labels (kind labels factory:feature / factory:bug, and factory:too-hard, left out).
 labels_of() { jq -r --argjson n "$1" 'map(select(.number == $n))[0].labels | map(.name)
-  | map(select(. != "factory:feature" and . != "factory:bug" and . != "factory:goal" and . != "factory:too-hard")) | join(",")' "$FAKE_GH_DIR/issues.json"; }
+  | map(select(. != "factory:feature" and . != "factory:bug" and . != "factory:too-hard")) | join(",")' "$FAKE_GH_DIR/issues.json"; }
 kind_of() { jq -r --argjson n "$1" 'map(select(.number == $n))[0].labels | map(.name)
-  | map(select(. == "factory:feature" or . == "factory:bug" or . == "factory:goal")) | join(",")' "$FAKE_GH_DIR/issues.json"; }
+  | map(select(. == "factory:feature" or . == "factory:bug")) | join(",")' "$FAKE_GH_DIR/issues.json"; }
 
 # setup : fresh world in $W, cwd = repo, $B = how to call commands, $ST data, $WTD worktrees.
 # A run does not check that main is green first (that takes a fifth of it), unless BASELINE=full.

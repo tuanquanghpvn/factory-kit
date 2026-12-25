@@ -26,6 +26,9 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 
 ### Removed
 
+- **Goals** (a number to reach, attempt by attempt: `factory goal`, the label `factory:goal`, `GOAL_BRANCH_PREFIX`, the chart of
+  attempts). Describe such work as a feature whose done-when names the number. An open goal issue is refused with `kind must be
+  feature or bug`; close it, or plan it again as a feature. The routines `ci-speed`, `bundle-size` and `slower` propose features now.
 - **Projects** (a document with milestones, `factory project`, `factory feature --project N`, the label `factory:project`). Plan a
   large idea as several features with [task contracts](docs/running.md#issues-and-task-contracts) that depend on each other. An open
   tracking issue stays as it is on GitHub; the factory no longer reads it.
@@ -84,7 +87,7 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
   get worse, and the limits for cost, attempts and size (`factory:goal`, `factory-goal`). The runner measures every
   attempt itself, with the files that measure and those its commands name locked: what is better beyond the noise stays as one commit, the rest is taken back and noted. One pull request
   with every attempt and its effect. When the repository cannot measure it yet, the factory writes the measurement first
-  and you approve it ([running](docs/running.md#goals)).
+  and you approve it (removed in the next release).
 - **Routines:** the factory looks for work on a schedule and proposes it as issues that wait for you
   (`factory:proposed`, never ready). 17 come with the kit, such as `broken-tests`, `dead-code` and
   `stale-docs`; a repository changes them or adds its own in `.factory/routines/`. All are off until you turn one on,

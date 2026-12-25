@@ -51,10 +51,6 @@ const FORMAT: Record<ProposalKind, Record<string, string>> = {
     problem: 'What is wrong today, and who notices.', proposal: 'What to change, as small as it can be, and what stays.',
     evidence: 'Files with lines, counts, output.', value: 'What it saves or prevents. May be left out.',
   },
-  goal: {
-    metric: 'The one number to move.', measure: 'The command that prints it.', target: 'The number now, and the one to reach.',
-    limits: 'What must not get worse on the way.', evidence: 'The measurements.',
-  },
 };
 /** What was proposed before, as data for the session: it need not find it again. */
 const earlierList = ({ earlier }: Known): string => (earlier.length

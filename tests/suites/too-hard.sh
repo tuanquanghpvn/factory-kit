@@ -20,7 +20,7 @@ check "the run keeps the model that answered" 'jq -e "[.claude.calls[].model_id]
 check "listed, with the model and how to offer it again" '[ "$(list | jq -r ".[] | \"\(.issue) \(.kind) \(.reason) \(.model) \(.other_model)\"")" = "1 feature rounds_exhausted claude-old-1 false" ] && list | jq -r ".[0].next" | grep -q "release 1 --to ready --repo me/demo$"'
 
 echo "== too hard: another model"
-gh issue comment 1 --body "<!-- factory-too-hard:v1 reason=goal_no_gain asked=x ran=y -->"
+gh issue comment 1 --body "<!-- factory-too-hard:v1 reason=rounds_exhausted asked=x ran=y -->"
 check "a person's comment is no hand-back" '[ "$(list | jq -r ".[0].model")" = claude-old-1 ]'
 export FAKE_SCENARIO=good; "${B}factory-loop" start >/dev/null 2>&1; : > "$FAKE_GH_DIR/calls.log"; tick; tick
 check "the first look only notes the model" '[ "$(jq -r .ran "$ST/model-seen.json")" = claude-old-1 ] && [ "$(told || true)" = 0 ] && ! grep -q "factory:too-hard" "$FAKE_GH_DIR/calls.log"'

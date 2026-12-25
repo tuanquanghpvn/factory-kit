@@ -1,6 +1,6 @@
 // What a hand-back leaves behind so the same work can continue: the agent's question and the saved
 // state.
-//   <data>/parked/N/state.env            a feature, a bug's fix, or a goal
+//   <data>/parked/N/state.env            a feature, or a bug's fix
 //   <data>/bugs/N/investigation.env      a bug's investigation
 // with question.md, reason.md and summary.md next to either.
 import fs from 'node:fs';
@@ -16,7 +16,7 @@ import { commentEditor, issueNumbers, issuesWithLabel, type Comment, type Issue 
 import { parseTestChanges, validTestChangePath, type TestChange } from './issues.ts';
 import { log } from './io.ts';
 import { branchOf, folderOf, kindOfPhase, type Kind } from './kinds.ts';
-import { fcmd, inData, kit, LABEL, MEASUREMENT_MARK, PARK_MARK, REFUSED_MARK, ROOTCAUSE_MARK, worktreeFor } from './kit.ts';
+import { fcmd, inData, kit, LABEL, PARK_MARK, REFUSED_MARK, ROOTCAUSE_MARK, worktreeFor } from './kit.ts';
 import { git, placeOf, run } from './proc.ts';
 import { chomp, cleanControls, linesOf, sha256 } from './text.ts';
 
@@ -77,8 +77,8 @@ export function notLocked(n: number | string): boolean {
 export const resumableReady = (): number[] => savedWithLabel(LABEL.ready).filter(notLocked);
 /** The issues with saved work that wait for the human first. */
 export const openQuestions = (): number[] => savedWithLabel(LABEL.needsInfo);
-/** How many decisions wait for the human, the number MAX_REVIEW limits: draft PRs, root causes,
- *  measurements and open questions. */
+/** How many decisions wait for the human, the number MAX_REVIEW limits: draft PRs, root causes
+ *  and open questions. */
 export const decisionsWaiting = (): number =>
   issueNumbers(LABEL.review).length + issueNumbers(LABEL.fixReview).length + openQuestions().length;
 
@@ -212,9 +212,9 @@ const fromFactory = (c: Comment): boolean => isHandback(c) && fromOurs(c);
 export const lastHandback = (issue: Commented): Comment | undefined =>
   (issue.comments ?? []).filter(fromFactory).sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0)).at(-1);
 
-/** The factory's last root cause, or measurement of a goal, on an issue. */
-export const lastPosted = (issue: Commented, what: 'root cause' | 'measurement'): Comment | undefined =>
-  (issue.comments ?? []).filter((c) => (c.body ?? '').includes(what === 'measurement' ? MEASUREMENT_MARK : ROOTCAUSE_MARK) && fromOurs(c)).sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0)).at(-1);
+/** The factory's last root cause on an issue. */
+export const lastPosted = (issue: Commented): Comment | undefined =>
+  (issue.comments ?? []).filter((c) => (c.body ?? '').includes(ROOTCAUSE_MARK) && fromOurs(c)).sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0)).at(-1);
 
 /** Takes the comments out of ISSUE that count by their author (someone in ALLOWED_AUTHORS, or the
  *  factory's own account) but were last edited by someone else: those are not the author's words. The

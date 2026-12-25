@@ -1,4 +1,4 @@
-// What factory-feature, factory-bug and factory-goal share: their options, and the way from texts to an issue.
+// What factory-feature and factory-bug share: their options, and the way from texts to an issue.
 import path from 'node:path';
 import fs from 'node:fs';
 import { config } from './config.ts';

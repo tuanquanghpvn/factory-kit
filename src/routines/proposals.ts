@@ -22,10 +22,6 @@ export const PARTS: Record<ProposalKind, readonly Part[]> = {
     { field: 'problem', heading: 'Problem' }, { field: 'proposal', heading: 'Proposal' }, { field: 'evidence', heading: 'Evidence' },
     { field: 'value', heading: 'What it is worth', optional: true },
   ],
-  goal: [
-    { field: 'metric', heading: 'What is measured' }, { field: 'measure', heading: 'How it is measured' }, { field: 'target', heading: 'Now, and the target' },
-    { field: 'limits', heading: 'What must not get worse' }, { field: 'evidence', heading: 'Evidence' },
-  ],
 };
 
 export interface Proposal {
@@ -128,7 +124,6 @@ const REJECT = 'Close it to reject it: a proposal that was closed without being 
 const HOW: Record<ProposalKind, string> = {
   bug: `**To approve it**, check that the expected behavior is right, then put the \`${LABEL.ready}\` label on. ${REJECT}`,
   feature: `It has no approved spec, so the \`${LABEL.ready}\` label does not start it. **To approve it**, plan it with \`/factory:new N\` in Claude Code (N is the number of this issue): that makes the issue that is built. ${REJECT}`,
-  goal: `Its target, its measurement and its limits are not approved yet, so the \`${LABEL.ready}\` label does not start it. **To approve it**, settle them with \`/factory:new N\` in Claude Code (N is the number of this issue): that makes the issue that the factory works on. ${REJECT}`,
 };
 /** The body of the issue. AUTO: it is made ready at once. */
 export function proposalBody(p: Proposal, r: Pick<Routine, 'name' | 'kind'>, base: string, auto: boolean): string {

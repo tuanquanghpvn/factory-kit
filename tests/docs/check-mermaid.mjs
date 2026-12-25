@@ -40,15 +40,11 @@ async function wrong(m, block) {
     return lost === undefined ? '' : `it does not show ${JSON.stringify(lost)}`;
   } catch (e) { return String(e.message || e).split('\n').slice(0, 3).join(' | '); }
 }
-// Drawn by the factory, from text and numbers that try to break it.
+// Drawn by the factory, from text that tries to break it.
 const { flowDiagram } = await import('../../src/lib/mermaid.ts');
-const { attemptsChart } = await import('../../src/lib/goal-chart.ts');
 const nasty = ['1. "a" <b>x</b> | `c`', '%%{init: {}}%% #35; #quot; ; style:#1;', '$$x^2$$ [d] {e} \\', 'end', 'click subgraph', '- https://x.test @me', '日本語 ☃',
   '_a_ __b__ user_id', '~a~ ~~b~~', 'www.x.test', 'fa:fa-ban fab:fa-x', 'me@x.test', '&lt;b&gt; R&D', '1.', '#', '# x', '---', '+', '===', '1) x', '> x'];
-const at = (number, from, to) => ({ number, from, to, result: 'kept' });
-const chart = (metric, target, ...values) => attemptsChart({ better: 'lower' }, { metric, target, baseline: {}, attempts: values.slice(1).map((v, i) => at(i + 1, values[i], v)) });
-const drawn = [...nasty.map((t) => flowDiagram(`Words.\nBefore:\n- ${t} -> B\nAfter:\n- ${t} -> C: ${t}\n- ${t} -> B`).markdown),
-  ...nasty.map((t) => chart(t, 10, 100, 60, 30, 5)), chart('below zero', -9, -1, -2.5, 3, -0.001), chart('many', 1, ...Array.from({ length: 60 }, (_, i) => 99 - i))];
+const drawn = [...nasty.map((t) => flowDiagram(`Words.\nBefore:\n- ${t} -> B\nAfter:\n- ${t} -> C: ${t}\n- ${t} -> B`).markdown)];
 for (const text of drawn) {
   const blocks = [...(text ?? '').matchAll(/```mermaid\n([\s\S]*?)```/g)].map(m => m[1]);
   if (!blocks.length) { bad++; console.log('nothing was drawn'); }

@@ -5,7 +5,7 @@ collect: |
   exit 4
 max_open_issues: 1
 max_cost: 1
-kind: goal
+kind: feature
 needs:
   - collect: a command that measures now and before, and prints what got slower
 setup: true
@@ -13,5 +13,5 @@ setup: true
 Something became slower.
 
 Find the change that made it slower: `git log` between the two measurements, on the code that is measured. A
-difference within the noise of the measurement is none. The goal is the number from before, or better. What must not
-get worse: what the code does, and the other measurements.
+difference within the noise of the measurement is none. Propose the change that brings the number from before back, with both
+numbers. It must not change what the code does, or make the other measurements worse.

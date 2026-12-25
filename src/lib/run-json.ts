@@ -1,7 +1,6 @@
 // run.json: what one run records of itself (<data>/runs/<id>/run.json, and one line each in
 // <data>/history/runs.jsonl). Files of older versions lack some of the optional parts.
 import type { Contract } from './contracts.ts';
-import type { Journal } from './goal.ts';
 import type { Kind } from './kinds.ts';
 import type { Finding, Pass, Severity } from './reviewers.ts';
 import type { TrialResult } from './tester.ts';
@@ -48,7 +47,6 @@ export interface RunJson {
   rounds: Round[];
   claude: { calls: ClaudeCall[]; cost_usd: number; turns: number; denied: string[] };
   contract?: Contract & { path: string };
-  goal?: Journal;            // of a goal: every attempt so far, those of earlier runs included
   tests_may_change?: { path: string; reason: string }[];
   branch?: string; base?: string; worktree?: string;
   pr_url?: string;

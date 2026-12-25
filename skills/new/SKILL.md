@@ -1,8 +1,8 @@
 ---
 name: new
-description: Turns a one-line description into one GitHub issue that the factory can build unattended - plans a feature with the human, collects evidence for a bug, settles the number, its measurement and the limits of a goal, and creates the issue only after approval. Use when the human types /factory:new with a description, a bug link, approved spec and plan paths, the number of an issue that a routine proposed, or wants work queued for the factory.
+description: Turns a one-line description into one GitHub issue that the factory can build unattended - plans a feature with the human, collects evidence for a bug, and creates the issue only after approval. Use when the human types /factory:new with a description, a bug link, approved spec and plan paths, the number of an issue that a routine proposed, or wants work queued for the factory.
 argument-hint: "<what you want, in a sentence> | <bug link> | <spec and plan paths> | <number of a proposal>"
-allowed-tools: Bash(factory-feature *) Bash(factory-bug *) Bash(factory-goal *) Bash(factory-plan *) Bash(factory-status *) Bash(factory-tools show *) Bash(gh issue view *) Bash(git log *) Bash(git status *) Bash(git rev-parse *) Bash(ls *) Read Glob Grep Write
+allowed-tools: Bash(factory-feature *) Bash(factory-bug *) Bash(factory-plan *) Bash(factory-status *) Bash(factory-tools show *) Bash(gh issue view *) Bash(git log *) Bash(git status *) Bash(git rev-parse *) Bash(ls *) Read Glob Grep Write
 ---
 
 # Factory: new work
@@ -21,7 +21,7 @@ reason, tell the human to run `/factory:init` here, and stop.
 
 `factory-status --paths` prints, as JSON, where things are: `kit` (the plugin, with its
 `templates/` and `defaults.conf`), `data` (this repository's data folder) and `docs.specs`,
-`docs.plans`, `docs.bugs`, `docs.goals` (where specs, plans, bug reports and the briefs of goals are saved, out of git), and
+`docs.plans`, `docs.bugs` (where specs, plans and bug reports are saved, out of git), and
 `principles` (the documents that say what the team wants: `role`, `path`, and whether each is
 `in_checkout` and `on_base`). Use those paths; never build them yourself.
 
@@ -38,21 +38,20 @@ title,body,labels,state`)? A routine wrote it, so it is a finding to check, not 
   `factory_account` in `factory-status --paths` is set, never do that for them: the label counts only from a
   person, so they put it on themselves, on GitHub. When
   the report is wrong or thin, write a better one as below, and then close N as described here.
-- **Otherwise** (a feature or a goal): use it as the description and go on as for that kind, below. When the new issue
+- **Otherwise** (a feature): use it as the description and go on as for a feature, below. When the new issue
   is there, ask whether to close the proposal: `gh issue close N --comment "Planned as #M"`.
 
-## Decide: feature, bug or goal
+## Decide: feature or bug
 
 | The description is about | Kind | Read and follow |
 |---|---|---|
 | Something new, or a change to behavior that works as designed (even worded as a complaint) | feature | [references/feature.md](references/feature.md): brainstorm and plan first, unless an approved design and plan already exist |
 | Wrong behavior, an error, a crash, a regression, a failing test, or a Sentry, log or issue link describing a defect | bug | [references/bug.md](references/bug.md) |
-| A number that should get better, by whatever way works: faster, smaller, cheaper, fewer ("make loading 10 times faster without users noticing") | goal | [references/goal.md](references/goal.md) |
-| More than one reading fits, or none | ask | One question: is this new behavior, something that is broken, or a number to improve? |
+| More than one reading fits, or none | ask | One question: is this new behavior, or something that is broken? |
 
 Say in one line which way you read it ("This reads as a bug: checkout used to work and now
-fails.") so the human can correct you before any work. One issue holds one feature, one
-bug or one goal: if the description holds several that do not need each other, say so and take them one at a time. Replacing something
+fails.") so the human can correct you before any work. One issue holds one feature or one
+bug: if the description holds several that do not need each other, say so and take them one at a time. Replacing something
 (add the new, remove the old) is one feature.
 
 Read the chosen file in full before starting, and copy its steps into the task list.

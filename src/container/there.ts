@@ -2,7 +2,6 @@
 // changes many files of the worktree, or needs its localhost.
 import path from 'node:path';
 import type { App, AppOptions } from '../lib/app.ts';
-import type { Approved } from '../lib/approved-files.ts';
 import { parseJson, readJsonLines, tempDir } from '../lib/files.ts';
 import type { Kept } from '../lib/ignored.ts';
 import { inKit } from '../lib/kit.ts';
@@ -27,10 +26,6 @@ export const ignoredThere = (there: Elsewhere, dir: string): string[] | null => 
 /** As putTree, of a tree that is here. */
 export const putTreeThere = (there: Elsewhere, tree: string, dir: string): boolean => there.giveTree(tree) && ask(there, 'put-tree', dir, tree) !== null;
 
-/** As putBack: what was approved comes from here each time. */
-export const putBackThere = (there: Elsewhere, dir: string, { roots, entries }: Approved): boolean =>
-  tell(there, JSON.stringify({ roots, entries: entries.map((e) => ({ ...e, data: e.data?.toString('base64') ?? null })) }), 'put-back', dir) !== null;
-export const endMarkedThere = (there: Elsewhere, name: string, value: string): number => Number(ask(there, 'end-marked', name, value) ?? 0);
 
 let memories = 0;
 /** As keepIgnored; what it remembers stays in there. */
