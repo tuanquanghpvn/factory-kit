@@ -13,6 +13,7 @@ import { log } from '../lib/io.ts';
 import { branchOf, KINDS } from '../lib/kinds.ts';
 import { branchExists, fcmd, inData, kit, LABEL, PARK_MARK, worktreeFor } from '../lib/kit.ts';
 import { notify } from '../lib/news.ts';
+import { stoppedAbout, stoppedYou } from '../lib/news-text.ts';
 import { savedStateOf } from '../lib/parked.ts';
 import { git } from '../lib/proc.ts';
 import type { RunJson } from '../lib/run-json.ts';
@@ -67,6 +68,7 @@ function removeUnclaimed({ n, a }: Left, branch: string): void {
   log(`#${n}: removed the worktree of a run that was killed before it claimed the issue`);
 }
 
+const KILLED = 'the run was killed';
 type Told = { title: string; url: string };
 /** The label first, as in run/handback.ts. False when GitHub did not take it. */
 function handBack(k: Left, issue: Told, from: string | string[]): boolean {
@@ -90,7 +92,7 @@ function handBack(k: Left, issue: Told, from: string | string[]): boolean {
   commentOn(n, comment);
   recordEnd(a, 'parked', reason);
   log(`#${n}: its run ${a.run_id} was killed: handed back`);
-  notify(`Factory: #${n} needs you`, issue.title, { link: issue.url });
+  notify(`Factory: #${n} needs you`, issue.title, { link: issue.url, about: stoppedAbout({ issue: n, title: issue.title }, KILLED, stoppedYou(false)) });
   return true;
 }
 function howToGoOn({ n, a }: Left): string {
@@ -112,7 +114,8 @@ function tellOnly({ n, a }: Left, issue: Told): void {
   recordEnd(a, 'stopped', 'The run was killed. Its issue was not handed back: GitHub does not show that this run was the last to claim it.');
   log(`#${n}: its run ${a.run_id} was killed, and another machine may have the issue: its label stays`);
   notify(`Factory: a run of #${n} was killed`,
-    `${issue.title}. Its label stays, as another machine may work on it now. If none does: ${fcmd('release')} ${n}`, { link: issue.url });
+    `${issue.title}. Its label stays, as another machine may work on it now. If none does: ${fcmd('release')} ${n}`,
+    { link: issue.url, about: stoppedAbout({ issue: n, title: issue.title }, KILLED, `its label stays; if no other machine works on it: ${fcmd('release')} ${n}`) });
 }
 /** Completes its run.json and gives it its line in the history, as finalize in run/run.ts does. */
 function recordEnd(a: Active, outcome: 'parked' | 'stopped', reason: string): void {

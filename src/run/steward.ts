@@ -9,7 +9,8 @@ import { gh, ghJson, issueEvents, repoName, unlabel, viewPr, type PullRequest } 
 import { exit, log } from '../lib/io.ts';
 import { branchOf, KINDS } from '../lib/kinds.ts';
 import { dropBaseWorktree, fcmd, kit, LABEL, worktreeFor } from '../lib/kit.ts';
-import { notify } from '../lib/news.ts';
+import { newsStarted, notify } from '../lib/news.ts';
+import { stoppedAbout, type About } from '../lib/news-text.ts';
 import { git, gitOk, run } from '../lib/proc.ts';
 import { fence, sanitizeAgentText, scrubSecrets } from '../lib/text.ts';
 import { checkName, logOf } from '../steward/checks.ts';
@@ -48,7 +49,7 @@ export function planSteward(r: Run, know: (pr: Watched) => ReviewItem[]): void {
   if (!need) return callOff(r, 'nothing keeps it from being ready now');
   if (l.asked) return callOff(r, `@${l.asked} requested changes: that goes first`);
   if (l.held) return callOff(r, l.held);
-  if (atLimit(l)) return callOff(r, `it had its ${config.STEWARD_ROUNDS} round(s) (STEWARD_ROUNDS)`);
+  if (atLimit(l)) return callOff(r, `it had its ${config.STEWARD_ROUNDS} round(s) (STEWARD_ROUNDS)`, false, 'look at the pull request: the steward had its rounds');
   Object.assign(s, { kind: need, round: l.rounds + 1, baseRed: (l.ci?.onBase.length ?? 0) > 0 });
   const human = r.human!;
   human.head = l.head;
@@ -91,8 +92,8 @@ export function sayStopped(pr: string, issue: number, round: number, head: strin
 }
 
 /** There is nothing to do any more: nothing is pushed, and the pull request waits for the human as before.
- *  AGAIN: the round does not count. */
-export function callOff(r: Run, why: string, again = false): never {
+ *  AGAIN: the round does not count. YOU: what the human does, for the news. */
+export function callOff(r: Run, why: string, again = false, you?: string): never {
   log(`steward: ${why}. Nothing to do.`);
   if (r.dry) endWith(r, 0, 'dry_run', 'none', why);
   const claimed = r.stage === 'claimed';
@@ -104,8 +105,12 @@ export function callOff(r: Run, why: string, again = false): never {
     dropRound(r);
     r.stage = 'done';
   }
+  sayCalledOff(r, why, you);
   return exit(0);
 }
+/** News without a sound: the round ends, mostly with nothing to do for the human. */
+export const sayCalledOff = (r: Run, why: string, you = 'nothing to do'): void => newsStarted(`Factory: #${r.issue} paused`, r.title, r.url,
+  { issue: r.issue, title: r.title, state: 'paused', what: `called off: ${why}`, you });
 
 /** The branch is as the pull request has it, without a worktree: a later round starts from there. What was
  *  done stays in the run's folder. */
@@ -149,10 +154,15 @@ export function stewardRefused(r: Run): void {
   const pr = prOfIssue(r.issue);
   const head = pr && git(['rev-parse', `refs/remotes/origin/${pr.branch}`]);
   const why = r.json.reason || 'see the log';
-  if (!pr || !head) { notify(`Factory: the steward could not start on #${r.issue}`, why, { link: r.url }); return; }
+  const about = (you: string): About => stoppedAbout(r, 'the steward could not start', you);
+  if (!pr || !head) {
+    // Nothing is said on GitHub then.
+    notify(`Factory: the steward could not start on #${r.issue}`, why, { link: r.url, about: about(`read the log on this machine: ${r.dir}`) });
+    return;
+  }
   remember(pr.number, head, (m) => { m.settled = true; m.stuck = `The steward could not start: ${sanitizeAgentText(why)}`; });
   tellOnce({ ...pr, head }, `refused:${head.slice(0, 12)}`, `**The factory's steward could not start here, so this needs you:** ${sanitizeAgentText(why)}.\n\nResolve it on the branch by hand. \`${fcmd('steward')} ${pr.number}\` tries again.`,
-    [], { news: `Factory: #${r.issue} needs you` });
+    [], { news: `Factory: #${r.issue} needs you`, about: about('read the comment on the pull request') });
 }
 
 /** Just before the push: the pull request is as it was, and nobody is reviewing it or has approved it. */

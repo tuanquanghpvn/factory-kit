@@ -9,10 +9,15 @@ import { config } from './config.ts';
 import { isDir, isFile, parseJson, readText, utc } from './files.ts';
 import { kit } from './kit.ts';
 import { hubRepos, loopsIn } from './loop.ts';
+import { isSilent, oneLine, telegramText, type About, type State } from './news-text.ts';
 import { run, which } from './proc.ts';
 import { scrubSecrets } from './text.ts';
 
-export interface News { id: number; at: string; kind: string; title: string; message: string; link: string | null }
+export interface News {
+  id: number; at: string; kind: string; title: string; message: string; link: string | null;
+  /** Only in news about an issue. */
+  issue?: number; state?: State; what?: string; you?: string; next?: string;
+}
 /** Only whole lines: the last one may still be being written. */
 const newsLines = (data: string): string[] => (readText(path.join(data, 'news.jsonl')) ?? '').split('\n').slice(0, -1);
 export const newsCount = (data: string): number => newsLines(data).length;
@@ -32,20 +37,29 @@ export interface NewsOptions {
   link?: string | undefined;
   /** Also for every other repository where the loop is on. */
   everywhere?: boolean;
+  /** The issue it is about, and what goes on with it. */
+  about?: About | undefined;
+  /** About no issue, but the human must act on it. */
+  attention?: boolean;
 }
-const oneLineClean = (s: string): string => s.replace(/[\x00-\x1f\x7f-\x9f]/g, ' ');
-/** Never stops a run. */
-function addNews(kind: string, title: string, message: string, { link, everywhere }: NewsOptions): void {
-  const line = JSON.stringify({ at: utc(), kind, title: oneLineClean(scrubSecrets(title)), message: oneLineClean(scrubSecrets(message)), link: link ? oneLineClean(link) : null });
-  const others = everywhere ? hubRepos().filter((r) => r.data !== kit.data && loopsIn(r.key)).map((r) => r.data) : [];
-  for (const d of [kit.data, ...others]) {
-    if (d && isDir(d)) try { fs.appendFileSync(path.join(d, 'news.jsonl'), line + '\n'); } catch { /* the run goes on */ }
-  }
+const clean = (s: string): string => oneLine(scrubSecrets(s));
+/** Never stops a run, whatever it is given. */
+function addNews(kind: string, title: string, message: string, { link, everywhere, about }: NewsOptions): void {
+  try {
+    const line = JSON.stringify({
+      at: utc(), kind, title: clean(title), message: clean(message), link: link ? oneLine(link) : null,
+      ...(about && { issue: about.issue, state: about.state, what: clean(about.what), you: about.you && clean(about.you), next: about.next && clean(about.next) }),
+    });
+    const others = everywhere ? hubRepos().filter((r) => r.data !== kit.data && loopsIn(r.key)).map((r) => r.data) : [];
+    for (const d of [kit.data, ...others]) {
+      if (d && isDir(d)) try { fs.appendFileSync(path.join(d, 'news.jsonl'), line + '\n'); } catch { /* the others get it */ }
+    }
+  } catch { /* the run goes on */ }
 }
 /** Work began. Only for the sessions, and Telegram without a sound. */
-export function newsStarted(title: string, message: string, link?: string): void {
-  addNews('started', title, message, { link });
-  sendTelegram(title, message, link, true);
+export function newsStarted(title: string, message: string, link?: string, about?: About): void {
+  addNews('started', title, message, { link, about });
+  sendTelegram(title, message, link, true, about);
 }
 
 // Telegram, set up by factory telegram setup: <hub>/telegram.conf holds the bot's token and the
@@ -58,14 +72,16 @@ export function telegramApi<T>(token: string, method: string, seconds: number, b
     { input: `url = "https://api.telegram.org/bot${token}/${method}"\ndata-binary = "${data}"\n`, stderr: 'drop' });
   return parseJson(r.stdout);
 }
-/** Whether it was delivered. */
-export function telegramSendNow(title: string, message: string, link = '', silent = false): boolean {
-  const [token = '', chat = ''] = (readText(telegramFile()) ?? '').split('\n');
-  const text = [scrubSecrets(`${title}\n${message}`), kit.key.replace('__', '/'), link].filter(Boolean).join('\n');
-  return telegramApi(token, 'sendMessage', 10, { chat_id: chat, text: [...text].slice(0, 4000).join(''), disable_notification: silent })?.ok === true;
+/** Whether it was delivered. Never stops a run either. */
+export function telegramSendNow(title: string, message: string, link = '', silent = false, about?: About, attention = false): boolean {
+  try {
+    const [token = '', chat = ''] = (readText(telegramFile()) ?? '').split('\n');
+    const text = scrubSecrets(telegramText({ about, title, message, repo: kit.key.replace('__', '/'), link, attention }));
+    return telegramApi(token, 'sendMessage', 10, { chat_id: chat, text: [...text].slice(0, 4000).join(''), disable_notification: silent })?.ok === true;
+  } catch { return false; }
 }
-function sendTelegram(title: string, message: string, link?: string, silent = false): void {
-  if (isFile(telegramFile()) && which('curl')) telegramSendNow(title, message, link, silent);
+function sendTelegram(...message: Parameters<typeof telegramSendNow>): void {
+  if (isFile(telegramFile()) && which('curl')) telegramSendNow(...message);
 }
 
 export interface NotifyOptions extends NewsOptions {
@@ -73,9 +89,10 @@ export interface NotifyOptions extends NewsOptions {
   quiet?: boolean;
 }
 export function notify(title: string, message: string, options: NotifyOptions = {}): void {
+  const { link, about, attention } = options;
   if (!options.quiet) {
     addNews('news', title, message, options);
-    sendTelegram(title, message, options.link);
+    sendTelegram(title, message, link, about && isSilent(about.state), about, attention);
   }
   notifyWebhook(title, message, options.link);
   if (!config.NOTIFY || !which('osascript')) return;
@@ -84,10 +101,10 @@ export function notify(title: string, message: string, options: NotifyOptions = 
 }
 
 /** News of another repository than the one this command serves. */
-export function notifyFor({ key, data }: { key: string; data: string }, title: string, message: string): void {
+export function notifyFor({ key, data }: { key: string; data: string }, title: string, message: string, options?: NotifyOptions): void {
   const here = { key: kit.key, data: kit.data };
   Object.assign(kit, { key, data });
-  try { notify(title, message); } finally { Object.assign(kit, here); }
+  try { notify(title, message, options); } finally { Object.assign(kit, here); }
 }
 
 /** POST to NOTIFY_WEBHOOK, for a phone. A Slack incoming webhook gets {"text": ...}; anything else

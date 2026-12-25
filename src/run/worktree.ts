@@ -14,6 +14,7 @@ import { exit, log } from '../lib/io.ts';
 import { branchExists, dropBaseWorktree, fcmd, inData, installDeps, kitVersion, LABEL } from '../lib/kit.ts';
 import { changeStart } from '../lib/merges.ts';
 import { newsStarted, notify } from '../lib/news.ts';
+import type { About } from '../lib/news-text.ts';
 import { claimIssueLock, savedStateOf, worktreePrint } from '../lib/parked.ts';
 import { git, gitMust, gitOk, run } from '../lib/proc.ts';
 import { restoreFiles } from '../lib/saved.ts';
@@ -217,7 +218,7 @@ async function checkBaseline(r: Run): Promise<void> {
   if (verdict.includes('status=GREEN')) { writeJson(file, { key, at: now(), run: r.id }); return; }
   show(tail(textOf(inRun(r, 'baseline.log')), 30));
   log(`${r.base} is not green before any change. Fix the base branch first: every verdict would be measured against a broken baseline.`);
-  notify('Factory stopped', `Baseline gates not green on ${r.base}`);
+  notify('Factory stopped', `Baseline gates not green on ${r.base}`, { attention: true });
   endWith(r, 5, 'baseline_red', 'baseline', verdict);
 }
 
@@ -317,6 +318,18 @@ const wrongCommit = (at: string, p: Parked): string => `it is at commit \`${sha1
 
 // ---- the claim -------------------------------------------------------------------------
 export const claimSubject = (issue: number, run: string): string => `factory: claim #${issue} (run ${run})`;
+/** What a claim starts, for the news. The order counts: a steward's round is a review too, and an approved
+ *  fix can continue saved work. */
+export function startedAbout(r: Run): About {
+  const about = (state: 'running' | 'again', what: string, when: string): About =>
+    ({ issue: r.issue, title: r.title, state, what, you: 'nothing to do', next: `a message when ${when}, or when it needs you` });
+  if (r.steward) return about('again', 'repairing the pull request', 'it is repaired');
+  if (r.phase === 'review') return about('again', 'addressing your review', 'the answers are on the PR');
+  if (r.phase === 'fix') return about('again', 'fixing the bug', 'the draft PR is ready');
+  if (r.parked) return about('again', 'going on where it stopped', 'the step ends');
+  if (r.phase === 'investigate') return about('running', 'looking for the root cause', 'the root cause is posted');
+  return about('running', 'building the feature', 'the draft PR is ready');
+}
 export async function claim(r: Run): Promise<void> {
   await step(r, '4. claim');
   const from = r.steward ? LABEL.steward : r.phase === 'review' ? LABEL.changes : LABEL.ready;
@@ -357,5 +370,5 @@ export async function claim(r: Run): Promise<void> {
   });
   if (r.claim) writeActive(r);
   log(`claimed: ${r.branch}, #${r.issue} -> ${LABEL.progress}`);
-  newsStarted(`Factory: #${r.issue} started`, r.title, r.url);
+  newsStarted(`Factory: #${r.issue} started`, r.title, r.url, startedAbout(r));
 }

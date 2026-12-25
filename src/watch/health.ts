@@ -63,7 +63,7 @@ export function tellStopped(all: readonly Health[]): void {
       fs.writeFileSync(file, `${since} ${now()} ${Number(gaps) + (slept ? 1 : 0)}${tellNow ? ' told' : ''}\n`);
       return tellNow;
     });
-    if (tell) notifyFor(repo, 'Factory: the loop has stopped', `${stopped}. See: ${fcmd('loop')} status`);
+    if (tell) notifyFor(repo, 'Factory: the loop has stopped', `${stopped}. See: ${fcmd('loop')} status`, { attention: true });
   }
 }
 

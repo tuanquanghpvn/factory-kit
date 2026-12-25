@@ -17,7 +17,7 @@ import { shownIn } from '../lib/saved-marks.ts';
 import { recordOf } from '../lib/saved-ref.ts';
 import { sha256 } from '../lib/text.ts';
 import { changesRequested, openSince, readUpTo, sentAt, talkOn, withdrawnMark, type Talk } from '../steward/people.ts';
-import { planSteward } from './steward.ts';
+import { planSteward, sayCalledOff } from './steward.ts';
 import { refuseResume, signature, startOver } from './handback.ts';
 import { bugDir, endWith, inRun, INVESTIGATED_KEYS, isResumedBuild, isResumedInvestigation, outcome, PARKED_KEYS, parkedDir, record, type HumanReview, type ReviewItem, type Run } from './run.ts';
 
@@ -251,6 +251,7 @@ function withdrawn(r: Run, pr: string, since: string): never {
   if (gh(['pr', 'comment', pr, '--body-file', f]) === null) log('  (could not comment on the PR)');
   if (!setLabel(r.issue, LABEL.changes, LABEL.review)) exit(1);
   outcome(r, 'called_off', 'none', why);
+  sayCalledOff(r, why);
   return exit(0);
 }
 

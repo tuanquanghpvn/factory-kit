@@ -7,6 +7,7 @@ import { utc } from '../lib/files.ts';
 import { log, sleepSync } from '../lib/io.ts';
 import { fcmd, LABEL } from '../lib/kit.ts';
 import { notify } from '../lib/news.ts';
+import { stoppedAbout } from '../lib/news-text.ts';
 import { record, type Run } from './run.ts';
 
 /** What is to change, and what this machine's own failed tries did of it. */
@@ -100,7 +101,8 @@ export function endLabel(r: Run, remove: readonly string[], add: string | null):
   r.owed = { ...wanted, comment: '', since: utc() };
   const what = add ? `put ${add} on #${r.issue}` : `take ${LABEL.progress} off #${r.issue}`;
   log(`GitHub did not ${what}: the loop does it at its next check, or ${fcmd('run')} or ${fcmd('batch')} before it starts`);
-  notify(`Factory: #${r.issue} has the wrong label`, `${r.title}. The run has ended, and GitHub did not ${what}. The loop on this machine tries again at each check; without it, the next ${fcmd('run')} or ${fcmd('batch')} here.`, { link: r.url });
+  notify(`Factory: #${r.issue} has the wrong label`, `${r.title}. The run has ended, and GitHub did not ${what}. The loop on this machine tries again at each check; without it, the next ${fcmd('run')} or ${fcmd('batch')} here.`,
+    { link: r.url, about: stoppedAbout(r, 'GitHub did not take the label', `nothing while the loop is on; without it, run ${fcmd('run')} or ${fcmd('batch')} here`) });
   return ended;
 }
 const triesOf = (o: Owed | null): Pick<Owed, 'half' | 'tried'> => ({ ...(o?.half ? { half: o.half } : {}), ...(o?.tried ? { tried: o.tried } : {}) });

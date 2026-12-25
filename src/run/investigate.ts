@@ -219,7 +219,9 @@ async function waitForApproval(r: Run): Promise<never> {
   const ended = endLabel(r, [LABEL.progress], LABEL.fixReview);
   await stopPoint(r);
   r.stage = 'done';
-  sayMove(r, ended, LABEL.fixReview, `read the root cause, comment to steer, put ${LABEL.ready} back to approve.`);
-  notify('Factory: root cause ready', `#${r.issue} ${r.title}`, { link: r.url });
+  const move = `read the root cause, comment to steer, put ${LABEL.ready} back to approve`;
+  sayMove(r, ended, LABEL.fixReview, `${move}.`);
+  notify('Factory: root cause ready', `#${r.issue} ${r.title}`,
+    { link: r.url, about: { issue: r.issue, title: r.title, state: 'turn', what: 'the root cause is posted', you: move } });
   return endWith(r, 0, 'root_cause_posted', 'none', 'waiting for approval');
 }

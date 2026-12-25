@@ -14,6 +14,7 @@ news --timeout 60 > "$W/n1.json" & LW=$!
 until_so "[ -n \"\$(ls \"$ST/listeners\" 2>/dev/null)\" ]"; run good; wait "$LW"
 check "a listening session is told that the issue started" 'jq -e ".news[0] | .kind == \"started\" and (.title | test(\"#1 started\")) and .message == \"Add mul\" and (.link | endswith(\"/issues/1\"))" "$W/n1.json" >/dev/null'
 check "...and it leaves no listener behind" '[ -z "$(ls "$ST/listeners")" ]'
+check "its line says what goes on with which issue, and keeps the title" 'head -n 1 "$ST/news.jsonl" | jq -e ".state == \"running\" and .issue == 1 and .title == \"Factory: #1 started\"" >/dev/null'
 J="$(news --now)"
 check "then that the draft PR is ready, with its link" 'jq -e ".news | length == 2 and (.[1].title | test(\"draft PR ready\")) and (.[1].link | test(\"/pull/\"))" <<<"$J" >/dev/null'
 check "printed is not told: a session that was closed in between misses nothing" '[ "$(news --now | jq .cursor)" = 2 ] && [ "$(news --now | jq ".news | length")" = 2 ]'
@@ -76,14 +77,27 @@ chmod +x "$W/bin/curl"; export PATH="$W/bin:$PATH"; CONF="$FACTORY_HUB_DIR/teleg
 check "not set up: test says how, and nothing is sent" '! "${B}factory-telegram" test > "$W/t.txt" 2>&1 && grep -q "telegram setup" "$W/t.txt" && [ ! -e "$FAKE_GH_DIR/telegram.log" ]'
 check "what is no token is refused" '! "${B}factory-telegram" setup <<<"hello" >/dev/null 2>&1 && [ ! -e "$CONF" ]'
 "${B}factory-telegram" setup <<<"$TOKEN" > "$FAKE_GH_DIR/setup.txt" 2>&1; RC=$?
-check "setup: a link with a code, and the chat that sent the code, not the stranger's" '[ "$RC" -eq 0 ] && grep -Eq "https://t.me/my_factory_bot\?start=[0-9a-f]{24}$" "$FAKE_GH_DIR/setup.txt" && [ "$(sed -n 2p "$CONF")" = 42 ] && grep -q "Factory: connected" "$FAKE_GH_DIR/telegram.log"'
+check "setup: a link with a code, and the chat that sent the code, not the stranger's" '[ "$RC" -eq 0 ] && grep -Eq "https://t.me/my_factory_bot\?start=[0-9a-f]{24}$" "$FAKE_GH_DIR/setup.txt" && [ "$(sed -n 2p "$CONF")" = 42 ] && grep -q "Connected" "$FAKE_GH_DIR/telegram.log"'
+check "the icon says who it is from: no prefix" '! grep -q "Factory:" "$FAKE_GH_DIR/telegram.log"'
 check "the token: readable by you only, never printed nor in curl's arguments" '[ "$(ls -l "$CONF" | cut -c1-10)" = "-rw-------" ] && ! grep -q "$TOKEN" "$FAKE_GH_DIR/setup.txt" "$FAKE_GH_DIR/curl.args"'
 : > "$FAKE_GH_DIR/telegram.log"; run good
 sent() { cut -f2 "$FAKE_GH_DIR/telegram.log" | jq -s -e "$1" >/dev/null; }
-check "an issue that starts comes without a sound, the draft PR with one; both name the repository" 'sent "length == 2 and (.[0].text | test(\"#1 started\")) and .[0].disable_notification and (.[1].text | test(\"draft PR ready\") and test(\"me/demo\") and test(\"/pull/\")) and (.[1].disable_notification | not) and .[1].chat_id == \"42\""'
+# msg N SILENT LINE... : message N (-1: the last) went to the human's chat, as these lines and no other, SILENT or with a sound.
+msg() { local n="$1" s="$2"; shift 2; cut -f2 "$FAKE_GH_DIR/telegram.log" | jq -s -e --argjson n "$n" --argjson s "$s" '.[$n] | .chat_id == "42" and .disable_notification == $s and (.text | split("\n")) == $ARGS.positional' --args "$@" >/dev/null; }
+GH=https://github.com/me/demo; ISSUE="🔗 $GH/issues/1"; PR="🔗 $GH/pull/100"
+check "an issue that starts, line by line, comes without a sound" 'sent "length == 2" && msg 0 true "🟢 Running — building the feature" "#1 Add mul" "" "👤 You: nothing to do" "⏭ Next: a message when the draft PR is ready, or when it needs you" "📦 me/demo" "$ISSUE"'
+check "the draft PR comes with one, and says what you do" 'msg 1 false "🟡 Your turn — the draft PR is ready" "#1 Add mul" "" "👤 You: review it, then merge, request changes, or close" "📦 me/demo" "$PR"'
+next_second; add_review me comment "Rename add."; request_changes; run usage-limit; rm -f "$FACTORY_HUB_DIR/watch/paused-until"
+check "a review round: it runs again, without a sound" 'msg 2 true "🔁 Running again — addressing your review" "#1 Add mul" "" "👤 You: nothing to do" "⏭ Next: a message when the answers are on the PR, or when it needs you" "📦 me/demo" "$ISSUE"'
+check "a usage limit: paused, without a sound" 'msg 3 true "⏸ Paused — Claude usage limit" "#1 Add mul" "" "👤 You: nothing to do" "⏭ Next: the loop starts it again around $(jq -nr "1999999999 | strflocaltime(\"%Y-%m-%d %H:%M\")")" "📦 me/demo" "$ISSUE"'
+gh issue edit 1 --remove-label factory:changes-requested --add-label factory:awaiting-review
 N2="$(new_feature "two $TOKEN")"; rm -f "$FAKE_CLAUDE_DIR/implementer.count"; run ask "$N2"
-check "a question: only that the issue needs you, and secrets are scrubbed" 'sent "last.text | test(\"needs you\") and (test(\"half up\") | not)" && ! grep -q "$TOKEN" "$FAKE_GH_DIR/telegram.log" "$ST/news.jsonl"'
-: > "$FAKE_GH_DIR/telegram-down"; N3="$(new_feature three)"; run good "$N3"
+check "a question: with a sound, only that there is one and where to answer, and secrets are scrubbed" 'msg -1 false "🔴 Stopped — it has a question for you" "#$N2 two [REDACTED TOKEN]" "" "👤 You: answer on the issue, then put factory:ready-to-implement back" "📦 me/demo" "🔗 $GH/issues/$N2" && ! grep -q "$TOKEN\|half up" "$FAKE_GH_DIR/telegram.log" "$ST/news.jsonl"'
+echo WATCH=true >> "$ST/config.conf"; for _ in 1 2; do FACTORY_STOPPED_GRACE=0 "${B}factory-loop" health >/dev/null 2>&1; done
+check "the loop has stopped: about no issue, and red, as you must act on it" 'sent "last | (.disable_notification | not) and (.text | startswith(\"🔴 The loop has stopped\n\"))"'
+N3="$(new_feature three)"; cp "$ST/config.conf" "$W/conf"; echo MAX_REVIEW=1 >> "$ST/config.conf"; "${B}factory-watch" tick >/dev/null 2>&1; mv "$W/conf" "$ST/config.conf"
+check "it starts nothing new, as decisions wait for you: red too" 'sent "last.text | startswith(\"🔴 The loop starts nothing new\nwaiting for you: \")"'
+: > "$FAKE_GH_DIR/telegram-down"; run good "$N3"
 check "Telegram cannot be reached: the run goes on; test says so" '[ "$RC" -eq 0 ] && [ "$(labels_of "$N3")" = factory:awaiting-review ] && ! "${B}factory-telegram" test >/dev/null 2>&1'
 "${B}factory-telegram" off >/dev/null
 check "off: forgotten" '[ ! -e "$CONF" ]'

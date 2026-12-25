@@ -32,6 +32,7 @@ approve 2; run api-error 2
 check "a fix saves its state, measured from the investigated commit" '[ "$RC" -eq 6 ] && (. "$ST/bugs/2/state.env"; . "$ST/parked/2/state.env"; [ "$PARKED_PHASE" = fix ] && [ "$SAVED_IMPL_BASE" = "$INVESTIGATED_SHA" ] && [ "$PARKED_SESSION" = s ])'
 setup; run ask-broken
 check "a worktree that cannot be read saves nothing; the comment still shows what was asked" '[ "$RC" -eq 6 ] && [ ! -e "$ST/parked/1" ] && C="$FAKE_GH_DIR/comments/1.md" && grep -q "Retry after fixing the cause" "$C" && grep -q "half up (recommended)" "$C" && ! grep -q "factory-question" "$C"'
+check "the news: an answer would not go on from there, so it points to the comment" 'jq -s -e "last | .what == \"it has a question for you\" and .you == \"read the last comment on the issue; it says how to go on\"" "$ST/news.jsonl" >/dev/null'
 setup; mkdir -p "$ST/parked/1/question.md"; run ask
 check "a question that cannot be written: no state either" '[ "$RC" -eq 6 ] && [ ! -e "$ST/parked/1/state.env" ] && grep -q "Retry after fixing the cause" "$FAKE_GH_DIR/comments/1.md"'
 setup; make_bug; run bug-protected-plan 2
@@ -54,6 +55,7 @@ say_on 1 "Round half up."; say_on 1 "Round down." stranger; ready_again 1
 run ask
 P="$FAKE_CLAUDE_DIR/implementer-2.prompt"; G="$(last_run_dir)/guidance.md"
 check "same branch and worktree, saved session, PR opened, state gone" '[ "$RC" -eq 0 ] && [ "$(labels_of 1)" = "factory:awaiting-review" ] && git merge-base --is-ancestor "$H1" factory/feat-1 && grep -q -- "--resume sess-fake" "$FAKE_CLAUDE_DIR/implementer-2.args" && [ ! -e "$ST/parked/1" ]'
+check "the news: it goes on where it stopped" 'jq -s -e ".[-2] | .state == \"again\" and .what == \"going on where it stopped\"" "$ST/news.jsonl" >/dev/null'
 check "claimed once, measured from the first base" '[ "$(git log --format=%s origin/main..factory/feat-1 | grep -c "^factory: claim")" = 1 ] && jq -r ".[0].body" "$FAKE_GH_DIR/prs.json" | grep -q "impl_base=$IB " && grep -q "PROVE_TEST: status=PROVEN" "$FAKE_GH_DIR/prs/body.md" && [ ! -e "$(last_run_dir)/baseline.log" ]'
 check "the prompt stands on its own: inputs, rules, commits, question and answer" 'grep -q "2026-12-12-mul-design.md" "$P" && grep -q "protected paths" "$P" && grep -q "$(git log -1 --format=%s "$H1")" "$P" && grep -q "guidance.md" "$P" && grep -q "half up (recommended)" "$G" && grep -q "Round half up\." "$G" && ! grep -q "Round down" "$G"'
 check "...and quotes the path of the gates" 'grep -Fq "bash \"$KIT_GATES\" full" "$P"'
@@ -167,6 +169,7 @@ ready_again 1; P0="$PATH"; PATH="$W/bin:$PATH"; run ask; PATH="$P0"
 check "the label could not be set: refused, not back to the human" '[ "$RC" -eq 6 ] && [ "$(labels_of 1)" = "factory:ready-to-implement" ] && jq -e ".reason_category == \"no_answer\" and .back_to_human == null" "$(last_run_dir)/run.json" >/dev/null && [ -f "$ST/parked/1/refused" ]'
 setup; jq '.[0].body |= sub("kind: feature"; "kind: other")' "$FAKE_GH_DIR/issues.json" > "$W/i.json"; cp "$W/i.json" "$FAKE_GH_DIR/issues.json"; run good
 check "an issue that could not start is back to the human too" '[ "$RC" -eq 6 ] && [ "$(labels_of 1)" = "factory:needs-info" ] && jq -e ".back_to_human == true" "$(last_run_dir)/run.json" >/dev/null'
+check "the news: the issue is not valid" 'jq -s -e "last | .state == \"stopped\" and .what == \"the issue is not valid\"" "$ST/news.jsonl" >/dev/null'
 
 echo "== stopped during the hand-back: the label is still set"
 setup; make_bug

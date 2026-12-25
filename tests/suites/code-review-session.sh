@@ -108,6 +108,7 @@ check "...needs changes when one is important, and never that it looks good, nor
 check "...each finding with who found it, the worst first; only the two reviewers can be named" '[ "$(grep -n "found by" <<<"$BODY" | head -n 1 | grep -c "important")" = 1 ] && grep -q "(found by Claude and Codex)" <<<"$BODY" && grep -q "src/nope.js:5.*(found by Codex)" <<<"$BODY" && grep -q "does not say why (found by Claude)" <<<"$BODY" && ! grep -q somebody <<<"$BODY"'
 check "inline comments only on lines of the diff" 'jq -e ".comments | length == 1 and .[0].path == \"src/math.js\" and .[0].line == 2 and .[0].side == \"RIGHT\"" "$PJ" >/dev/null'
 check "secrets are scrubbed from everything posted" '! grep -q "ghp_abcdef" "$PJ" && grep -q "REDACTED TOKEN" "$PJ"'
+check "the news: posted, for you to read" 'jq -s -e "last | .state == \"turn\" and .issue == 320 and (.what | startswith(\"code review posted (3 findings\"))" "$ST/news.jsonl" >/dev/null'
 check "without --changes-requested the issue's label stays" 'has_label 1 factory:awaiting-review && ! has_label 1 factory:changes-requested'
 check "the review label leaves the PR; worktree and lock are gone; the record says what was posted" 'jq -e "map(select(.number == 320))[0].labels == []" "$FAKE_GH_DIR/prs.json" >/dev/null && [ ! -d "$WTD/review-pr-320" ] && [ ! -e "$ST/reviews/active/320" ] && jq -e ".outcome == \"reviewed\" and .posted == true and .inline_comments == 1 and .chosen == {important: 1, minor: 2} and .label == null and (.posted_url | length > 0)" "$ST/reviews/$ID/review.json" >/dev/null'
 post "$ID"

@@ -152,8 +152,10 @@ async function finish(r: Run, head: string, rounds: number | null, diff: string)
   if (config.REMOVE_WORKTREE_ON_SUCCESS) removeWorktree(r);
   if (r.task.kind !== 'feature') remove(bugDir(r));
   log(`draft PR: ${r.pr}`);
-  sayMove(r, ended, LABEL.review, 'review, then merge, request changes, or close.');
-  notify('Factory: draft PR ready', `#${r.issue} ${r.title}`, { link: r.pr });
+  const move = 'review it, then merge, request changes, or close';
+  sayMove(r, ended, LABEL.review, `${move}.`);
+  notify('Factory: draft PR ready', `#${r.issue} ${r.title}`,
+    { link: r.pr, about: { issue: r.issue, title: r.title, state: 'turn', what: 'the draft PR is ready', you: move } });
   say(r.pr);
 }
 /** For a run whose pull request the run before it had opened (r.finishOnly). */
@@ -196,8 +198,13 @@ export async function updatePr(r: Run, b: Build): Promise<void> {
   outcome(r, 'pr_updated', 'none', r.pr);
   if (config.REMOVE_WORKTREE_ON_SUCCESS) removeWorktree(r);
   log(`PR updated: ${r.pr}`);
-  sayMove(r, ended, LABEL.review, 'read the answers on the PR, then merge, comment again, or close.');
-  notify(r.steward ? 'Factory: a pull request was repaired' : 'Factory: review addressed', `#${r.issue} ${r.title}`, { link: r.pr });
+  const move = 'read the answers on the PR, then merge, comment again, or close';
+  sayMove(r, ended, LABEL.review, `${move}.`);
+  // Nobody asked the steward something, so there are no answers to read.
+  const done = r.steward ? { what: 'the pull request is repaired', you: 'look at it, then merge, comment, or close' }
+    : { what: 'your review is addressed', you: move };
+  notify(r.steward ? 'Factory: a pull request was repaired' : 'Factory: review addressed', `#${r.issue} ${r.title}`,
+    { link: r.pr, about: { issue: r.issue, title: r.title, state: 'turn', ...done } });
   say(r.pr);
 }
 

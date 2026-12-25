@@ -6,7 +6,7 @@ import { readJson, tempDir, utc, withLock, writeJson } from '../lib/files.ts';
 import { gh } from '../lib/github.ts';
 import { log, say } from '../lib/io.ts';
 import { inData } from '../lib/kit.ts';
-import { notify } from '../lib/news.ts';
+import { notify, type NewsOptions } from '../lib/news.ts';
 import { scrubSecrets } from '../lib/text.ts';
 
 /** A failed check that was run again: the failure from before. */
@@ -61,9 +61,10 @@ export const roundSaidFor = (comments: readonly string[], head: string): boolean
   comments.some((c) => /^<!-- factory-steward:v1 round=[0-9]+ (?:head=\S+ )?from=(\S+) -->/.exec(c)?.[1] === head || c.startsWith(stewardMark(`said=refused:${head.slice(0, 12)}`)));
 
 interface About { number: number; url: string; head: string; issue: number }
+interface Telling extends Pick<NewsOptions, 'about' | 'attention'> { dry?: boolean; news?: string }
 /** Says TEXT on the pull request, once for KEY, and with NEWS to the human too. COMMENTS: the factory's own
  *  on it, since another machine can have said it. True when it was new. */
-export function tellOnce(pr: About, key: string, text: string, comments: readonly string[], { dry = false, news = '' } = {}): boolean {
+export function tellOnce(pr: About, key: string, text: string, comments: readonly string[], { dry = false, news = '', ...how }: Telling = {}): boolean {
   const mark = stewardMark(`said=${key}`);
   if (memoryOf(pr.number, pr.head).told.includes(key) || comments.some((c) => c.startsWith(mark))) return false;
   if (dry) { say(`#${pr.number}: would say: ${text.split('\n')[0]}`); return true; }
@@ -71,6 +72,6 @@ export function tellOnce(pr: About, key: string, text: string, comments: readonl
   fs.writeFileSync(file, `${mark}\n${scrubSecrets(text)}\n`);
   if (gh(['pr', 'comment', pr.url, '--body-file', file], { stderr: 'drop' }) === null) { log(`could not comment on ${pr.url}`); return false; }
   remember(pr.number, pr.head, (m) => { m.told.push(key); });
-  if (news) notify(news, `#${pr.issue}`, { link: pr.url });
+  if (news) notify(news, `#${pr.issue}`, { link: pr.url, ...how });
   return true;
 }

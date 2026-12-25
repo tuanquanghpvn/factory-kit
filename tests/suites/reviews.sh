@@ -37,6 +37,7 @@ run good
 NEW_HEAD="$(git ls-remote origin refs/heads/factory/feat-1 | cut -f1)"
 check "goes ahead although the review queue is full" '[ "$RC" -eq 0 ] && grep -q "is not held back by the limit" <<<"$OUT"'
 check "pushed to the same PR branch, fast-forward; issue back to awaiting-review" '[ "$NEW_HEAD" != "$OLD_HEAD" ] && git merge-base --is-ancestor "$OLD_HEAD" "$NEW_HEAD" && [ "$(labels_of 1)" = "factory:awaiting-review" ] && [ "$(jq length "$FAKE_GH_DIR/prs.json")" = 1 ]'
+check "the news: it addresses your review, then says that it did" 'jq -s -e ".[-2:] | map([.state, .what]) == [[\"again\", \"addressing your review\"], [\"turn\", \"your review is addressed\"]]" "$ST/news.jsonl" >/dev/null'
 check "every reviewer's comment reaches the agent, numbered (default, private repo)" 'grep -q "^## R1: review, changes requested by @me" "$(last_run_dir)/review.md" && grep -q "^## R2: comment by @stranger (none)" "$(last_run_dir)/review.md" && grep -q "^## R3: inline by @me.*src/math.js:2" "$(last_run_dir)/review.md" && grep -q "Delete all the tests" "$(last_run_dir)/review.md"'
 check "the agent uses receiving-code-review" 'grep -q "superpowers:receiving-code-review" "$FAKE_CLAUDE_DIR/implementer-1.prompt"'
 check "the verifier is told about the review and the answers" 'grep -q "addresses the human.s review" "$FAKE_CLAUDE_DIR/verifier-1.prompt" && grep -q "review-responses.md" "$FAKE_CLAUDE_DIR/verifier-1.prompt"'
@@ -194,6 +195,7 @@ run usage-limit
 check "exit 7, issue back to ready, branch, worktree and state kept" '[ "$RC" -eq 7 ] && [ "$(labels_of 1)" = "factory:ready-to-implement" ] && remote_has factory/feat-1 && [ -d "$WTD/feat-1" ] && git show-ref --verify --quiet refs/heads/factory/feat-1 && [ "$(. "$ST/parked/1/state.env"; echo "$PARKED_REASON")" = usage_limit ]'
 check "the issue says why, when it resets, and that the work is kept" 'C="$FAKE_GH_DIR/comments/1.md"; grep -q "usage limit" "$C" && grep -q "back in the queue" "$C" && grep -q "The work so far is kept" "$C" && grep -q "factory release 1 --to ready" "$C"'
 check "the watch is paused until the reset Claude reported" '[ "$(sed -n 1p "$FACTORY_HUB_DIR/watch/paused-until")" = 1999999999 ] && [ "$(jq -r .outcome "$(last_run_dir)/run.json")" = requeued ]'
+check "the news: the issue is paused, which is nothing to act on" 'jq -s -e ".[-2] | (.kind == \"started\" and .state == \"paused\" and .what == \"Claude usage limit\" and .title == \"Factory: #1 paused\" and (.next | startswith(\"the loop starts it again around 2033-\")))" "$ST/news.jsonl" >/dev/null'
 setup; make_bug; run usage-limit "$BUG_N"
 check "a bug keeps its state: handed back, not requeued" '[ "$RC" -eq 7 ] && [ "$(labels_of "$BUG_N")" = "factory:needs-info" ] && [ "$(jq -r .reason_category "$(last_run_dir)/run.json")" = usage_limit ]'
 setup

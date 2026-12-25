@@ -493,7 +493,8 @@ alerts) and proposes work. Every one is off until you turn it on.
   unless `ALLOW_TOOLS_ON_PUBLIC_REPO=true`.
 - With a `codex` reviewer, code goes to OpenAI. With your own, wherever your script sends it
   ([reviewers](#independent-reviewers)). Nothing of this is scrubbed first.
-- Notifications, on Telegram too, carry titles and links only, never a question. The token of your
+- Notifications, on Telegram too, carry the state of an issue, a short reason from a fixed list (with a number, a model
+  or a GitHub login where it has one), what to do next, titles and links, never the agent's question or its text. The token of your
   Telegram bot is in `~/.factory-hub/telegram.conf`, readable by your user only. The bot takes
   no commands: whoever writes to it changes nothing.
 - Logs, transcripts and the hub stay on your machine. `factory history share` writes a

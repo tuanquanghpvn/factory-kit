@@ -16,6 +16,7 @@ setup; run ask
 check "a question is not too hard" '[ "$RC" -eq 6 ] && ! hard 1 && [ "$(list)" = "[]" ]'
 setup; give_up
 check "out of rounds: handed back as before, and marked" '[ "$RC" -eq 6 ] && [ "$(why)" = rounds_exhausted ] && [ "$(labels_of 1)" = factory:needs-info ] && hard 1 && grep -q "^<!-- factory-too-hard:v1 reason=rounds_exhausted asked=default ran=claude-old-1 -->" "$FAKE_GH_DIR/comments/1.md"'
+check "the news names the model that gave up" 'jq -s -e "last | .state == \"stopped\" and .what == \"too hard for claude-old-1\" and .you == \"read the comment; another model may do it\"" "$ST/news.jsonl" >/dev/null'
 check "the run keeps the model that answered" 'jq -e "[.claude.calls[].model_id] | unique == [\"claude-old-1\"]" "$(last_run_dir)/run.json" >/dev/null'
 check "listed, with the model and how to offer it again" '[ "$(list | jq -r ".[] | \"\(.issue) \(.kind) \(.reason) \(.model) \(.other_model)\"")" = "1 feature rounds_exhausted claude-old-1 false" ] && list | jq -r ".[0].next" | grep -q "release 1 --to ready --repo me/demo$"'
 
