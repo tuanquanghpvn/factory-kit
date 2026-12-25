@@ -9,6 +9,7 @@ runnable() { "$HERE/unit/ask" runnable 2>/dev/null; }
 finished() { batch_status | jq -c "[.batch.finished[] | [.issue, .outcome]]"; }
 setup; run limit-mid; run limit-mid
 check "after a usage limit the feature continues, no question asked" '[ "$RC" -eq 0 ] && grep -q -- "--resume sess-fake" "$FAKE_CLAUDE_DIR/implementer-2.args" && ! grep -q "handed this issue back" "$FAKE_GH_DIR/comments/1.md"'
+check "the news: it goes on where it stopped, not with an answer" 'jq -s -e ".[-2] | .state == \"again\" and .what == \"going on where it stopped\"" "$ST/news.jsonl" >/dev/null'
 setup; run reject-limit; L="$RC"; run good; P="$(last_run_dir)/implementer-1.prompt.md"
 check "a round is rejected, then the usage limit: resuming names the findings" '[ "$L" -eq 7 ] && [ "$RC" -eq 0 ] && grep -q "handback\.md" "$P" && grep -q "mul ignores the overflow case" "$(last_run_dir)/handback.md"'
 setup; run limit-broken

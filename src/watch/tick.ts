@@ -120,7 +120,7 @@ function tellHold(repo: HubRepo, state: string): void {
   const hold = /^(waiting for you|cannot read|could not start|error)/.test(state) ? state.replace(/[:0-9(].*/s, '') : '';
   if (hold === chomp(readText(file) ?? '')) return;
   fs.writeFileSync(file, hold + '\n');
-  if (hold) notifyFor(repo, 'Factory: the loop starts nothing new', state);
+  if (hold) notifyFor(repo, 'Factory: the loop starts nothing new', state, { attention: state.startsWith('waiting for you') });
 }
 
 // ---- one repository ---------------------------------------------------------------------------

@@ -143,7 +143,7 @@ function reportMoved({ number, url, head }: Stacked, to: string, why: string, mo
   const verdict = green ? 'green' : 'NOT green';
   if (!green) {
     gh(['pr', 'edit', url, '--remove-label', LABEL.verified], { stderr: 'drop' });
-    notify('Factory: gates not green after a restack', `#${number}`, { link: url });
+    notify('Factory: gates not green after a restack', `#${number}`, { link: url, attention: true });
   }
   comment(url, `<!-- factory-restack -->
 **Factory moved this PR onto \`${to}\`** because ${why}. Its own commits were replayed with \`git rebase --onto\`: \`${head.slice(0, 12)}\` → \`${moved.head.slice(0, 12)}\`.
@@ -164,7 +164,7 @@ function reportNotMoved({ number, url }: Stacked, to: string, onto: string, why:
   if (hasComment(url, mark)) return;
   comment(url, `<!-- ${mark} -->
 **Factory could not move this PR onto \`${to}\`** (${why}): replaying its commits conflicts in ${files || 'some files'}. Nothing was changed. Rebase it by hand (\`git rebase --onto ${to} <the old base>\`), or close it and run its issue again.`, job);
-  notify('Factory: a stacked PR conflicts', `#${number} cannot move onto ${to}`, { link: url });
+  notify('Factory: a stacked PR conflicts', `#${number} cannot move onto ${to}`, { link: url, attention: true });
 }
 
 function baseClosed({ number, url, parent, trunk }: Stacked, belowUrl: string, job: Job): boolean {
@@ -173,7 +173,7 @@ function baseClosed({ number, url, parent, trunk }: Stacked, belowUrl: string, j
     if (job.dry) { say(`#${number}: would say that ${parent} was closed`); return true; }
     comment(url, `<!-- ${mark} -->
 **The pull request this one builds on was closed without merging** (${belowUrl}). This PR still targets \`${parent}\` and contains its commits. Close this one too, or rebase it onto \`${trunk}\` by hand.`, job);
-    notify('Factory: a stack lost its base', `#${number} builds on a closed PR`, { link: url });
+    notify('Factory: a stack lost its base', `#${number} builds on a closed PR`, { link: url, attention: true });
   }
   say(`#${number}: ${parent} was closed without merging`);
   return false;
@@ -193,7 +193,7 @@ function warnOfLost(job: Job): void {
     if (job.dry) { say(`#${m.number}: would warn that its changes never reached the trunk`); continue; }
     comment(m.url, `<!-- factory-restack:lost -->
 **These changes never reached the trunk.** This PR was merged into \`${m.baseRefName}\` after that branch's own PR (${below.url}) had already merged or closed. Open a new PR from \`${m.headRefName}\` to the trunk, or cherry-pick its commits.`, job);
-    notify('Factory: merged changes did not reach the trunk', `#${m.number}`, { link: m.url });
+    notify('Factory: merged changes did not reach the trunk', `#${m.number}`, { link: m.url, attention: true });
     say(`#${m.number}: merged into a branch that had already merged; warned`);
   }
 }

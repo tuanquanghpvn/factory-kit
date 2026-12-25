@@ -100,7 +100,7 @@ function tend(pr: Watched, job: Job): string {
   if (atLimit(l)) {
     nowStuck(`${what[0]!.toUpperCase()}${what.slice(1)}, and the steward has had its ${l.rounds} round(s) on it (STEWARD_ROUNDS).`);
     tellOnce({ ...pr, head: l.head }, `limit:${config.STEWARD_ROUNDS}`, `**This pull request needs you.** ${what[0]!.toUpperCase()}${what.slice(1)}, and the factory's steward has had its ${l.rounds} round(s) on it (\`STEWARD_ROUNDS\`). `
-      + `It does nothing more here. Request changes to say how to go on, or repair it by hand.`, l.said, { dry: job.dry, news: 'Factory: a pull request needs you' });
+      + `It does nothing more here. Request changes to say how to go on, or repair it by hand.`, l.said, { dry: job.dry, news: 'Factory: a pull request needs you', attention: true });
     return `${what}, but STEWARD_ROUNDS (${config.STEWARD_ROUNDS}) is reached: needs you`;
   }
   if (l.settled && !job.named) return `${what}, and this commit had its round (${fcmd('steward')} ${pr.number} tries again)`;

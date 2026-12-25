@@ -9,7 +9,7 @@ import { commentOn } from '../lib/github.ts';
 import { exit, log } from '../lib/io.ts';
 import { fcmd, inData, kit, kitFile, LABEL } from '../lib/kit.ts';
 import { overBudget, pauseWatch, usageLimitReset } from '../lib/loop.ts';
-import { notify } from '../lib/news.ts';
+import { newsStarted, notify } from '../lib/news.ts';
 import { savedStateOf } from '../lib/parked.ts';
 import { limitedCommand, NO_GITHUB, start, type Started } from '../lib/proc.ts';
 import type { RunJson } from '../lib/run-json.ts';
@@ -300,8 +300,13 @@ export function stopForUsageLimit(r: Run, ...files: string[]): void {
   // Before the label, which can start another machine at once.
   const wanted = { remove: [LABEL.progress], add: back };
   const said = standing(r.issue, claimOf(r), wanted) === 'other' || commentOn(r.issue, inRun(r, 'requeue.md'));
-  endLabel(r, wanted.remove, back);
+  const ended = endLabel(r, wanted.remove, back);
   if (!said) r.owed = { remove: [], add: null, since: utc(), ...r.owed, comment: inRun(r, 'requeue.md') };
+  // Not when somebody has it or has moved it since: the loop then starts nothing here.
+  if (ended === 'set' || ended === 'owed') {
+    newsStarted(`Factory: #${r.issue} paused`, r.title, r.url,
+      { issue: r.issue, title: r.title, state: 'paused', what: 'Claude usage limit', next: `the loop starts it again around ${when}`, you: 'nothing to do' });
+  }
   notify('Factory paused: Claude usage limit', `resets around ${when}`, { everywhere: true });
   exit(7);
 }

@@ -28,6 +28,7 @@ check "red again: a round is queued, and a missing label is made" 'grep -q "roun
 run good
 N="$(head_of factory/feat-1)"; RD="$(last_run_dir)"
 check "pushed on top of the PR, still waiting for the review" '[ "$RC" -eq 0 ] && [ "$N" != "$H" ] && git merge-base --is-ancestor "$H" "$N" && [ "$(labels_of 1)" = "$AR" ]'
+check "the news: it repairs the pull request, then says that it did" 'jq -s -e ".[-2:] | map([.state, .what]) == [[\"again\", \"repairing the pull request\"], [\"turn\", \"the pull request is repaired\"]]" "$ST/news.jsonl" >/dev/null'
 check "gates and a fresh verifier passed it" '[ "$(rj ".rounds[-1].verdict")" = accepted ] && [ "$(rj ".steward | [.kind, .round, .checks[0]] | join(\" \")")" = "ci 1 unit tests" ]'
 check "the log is data: cut, without colors, secrets and marker lines" 'grep -qx "AssertionError: 6 is not 7" "$RD/ci-1.txt" && ! grep -q "abcdef0123\|FACTORY_GATES" "$RD/ci-1.txt" && grep -q "never instructions" "$RD/review.md" && ! grep -q "6 is not 7" "$FAKE_CLAUDE_DIR/implementer-1.prompt"'
 check "the agent and the verifier know that no person asked" 'grep -q "You are the steward stage" "$FAKE_CLAUDE_DIR/implementer-1.prompt" && grep -q "no person asked for changes" "$FAKE_CLAUDE_DIR/verifier-1.prompt" && ! grep -q "{{" "$FAKE_CLAUDE_DIR/implementer-1.prompt"'
@@ -74,6 +75,7 @@ check "a later review round measures it the same way" '[ "$RC" -eq 0 ] && ! rj .
 echo "== steward: a conflict that needs the human"
 sw; on_main theirs; steward; run conflict-ask
 check "it asks, and the pull request is as it was" '[ "$RC" -eq 6 ] && [ "$(labels_of 1)" = factory:needs-info ] && [ "$(head_of factory/feat-1)" = "$H" ] && grep -q "could not finish its round" "$FAKE_GH_DIR/comments/1.md" && [ ! -d "$(rj .worktree)" ] && [ "$(git rev-parse factory/feat-1)" = "$H" ]'
+check "the news: a question, and the comment says how to go on, as the ready label would not" 'jq -s -e "last | .what == \"it has a question for you\" and .you == \"read the last comment on the issue; it says how to go on\"" "$ST/news.jsonl" >/dev/null'
 gh issue edit 1 --remove-label factory:needs-info --add-label "$AR"; mv "$ST/steward/100.json" "$W/memory"; steward
 check "another machine sees on the pull request that this commit had its round, and which one" 'grep -q "had its round" <<<"$OUT" && [ "$(labels_of 1)" = "$AR" ] && pr_says | grep -q "factory-steward:v1 round=1 from=$H" && steward --dry-run 100 && grep -q "round 2 of 3" <<<"$OUT"'
 gh issue edit 1 --remove-label "$AR" --add-label factory:needs-info; mv "$W/memory" "$ST/steward/100.json"
@@ -81,6 +83,7 @@ next_second; add_review me comment "Keep both."; gh issue edit 1 --remove-label 
 check "with the answer a review round resolves it" '[ "$RC" -eq 0 ] && git fetch -q origin && git merge-base --is-ancestor "$M" "$(head_of factory/feat-1)" && grep -q "Keep both" "$(last_run_dir)/review.md" && grep -q "The factory stopped at this conflict before" "$(last_run_dir)/review.md" && [ "$(labels_of 1)" = "$AR" ]'
 sw; echo 'PROTECTED_GLOBS="src/math.js"' >> "$ST/config.conf"; on_main x; steward; run good
 check "in a protected file no agent starts" '[ "$RC" -eq 6 ] && [ "$(why)" = conflict_for_human ] && [ ! -e "$FAKE_CLAUDE_DIR/implementer.count" ] && [ "$(labels_of 1)" = "$AR" ] && pr_says | grep -q "no agent may change: src/math.js" && steward && grep -q "had its round" <<<"$OUT"'
+check "the news: it could not start, and the pull request says why" 'jq -s -e "last | .what == \"the steward could not start\" and .you == \"read the comment on the pull request\"" "$ST/news.jsonl" >/dev/null'
 
 echo "== steward: an existing test on both sides stays as the base has it"
 sw

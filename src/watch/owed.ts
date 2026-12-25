@@ -12,6 +12,7 @@ import { log } from '../lib/io.ts';
 import { branchOf, KINDS } from '../lib/kinds.ts';
 import { fcmd, kit, LABEL, PARK_MARK } from '../lib/kit.ts';
 import { notify } from '../lib/news.ts';
+import { stoppedAbout, stoppedWhat, stoppedYou } from '../lib/news-text.ts';
 import { dropEditedComments, issueAnswers } from '../lib/parked.ts';
 import { git } from '../lib/proc.ts';
 import type { RunJson } from '../lib/run-json.ts';
@@ -81,7 +82,11 @@ function settle(o: Owing): boolean {
   const run = runOf(o);
   if (run && add === LABEL.needsInfo) writeJson(path.join(a.run_dir, 'run.json'), { ...run, back_to_human: true });
   log(`#${n}: ${add ? `-> ${add}` : 'finished'}, which GitHub had not taken from its run ${a.run_id}`);
-  notify(add === LABEL.needsInfo ? `Factory: #${n} needs you` : `Factory: #${n} has its label now`, [run?.title, add].filter(Boolean).join(': '), run?.pr_url ? { link: run.pr_url } : {});
+  // UNSEEN: the run stopped at a usage limit, but the edit is why it comes back. Whether an agent asked something is not known here.
+  const why = stoppedWhat(unseen ? 'not_approved' : run?.reason_category ?? '', false);
+  const about = run?.title && add === LABEL.needsInfo ? stoppedAbout({ issue: n, title: run.title }, why, stoppedYou(false)) : undefined;
+  notify(add === LABEL.needsInfo ? `Factory: #${n} needs you` : `Factory: #${n} has its label now`, [run?.title, add].filter(Boolean).join(': '),
+    { link: run?.pr_url || undefined, about });
   return true;
 }
 

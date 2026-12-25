@@ -27,7 +27,7 @@ export async function pick(r: Run, asked: string): Promise<void> {
   const inFlight = named || reviewRounds()[0] || continuable()[0] || 0;
   if (!(inFlight && finishesWork(inFlight)) && waiting >= config.MAX_REVIEW) {
     log('too many decisions are waiting for you. Review PRs, approve root causes or answer questions first; producing more is not progress.');
-    notify('Factory stopped', `Decisions waiting: ${waiting}/${config.MAX_REVIEW}`);
+    notify('Factory stopped', `Decisions waiting: ${waiting}/${config.MAX_REVIEW}`, { attention: true });
     endWith(r, 3, 'queue_full', 'back_pressure', `${waiting} decisions waiting, limit ${config.MAX_REVIEW}`);
   }
 

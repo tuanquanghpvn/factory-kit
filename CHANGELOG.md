@@ -4,6 +4,28 @@ All notable changes, newest first. Versions follow [semver](https://semver.org/)
 version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 `factory--v<version>`.
 
+## Unreleased
+
+### Changed
+
+- **A Telegram message says where the issue is.** Its first line is the state, with an icon, and what happened: 🟢 Running, 🔁 Running
+  again, 🟡 Your turn, 🔴 Stopped, ⏸ Paused. Then the issue, what you do (`👤 You:`), what comes next (`⏭ Next:`), the repository and
+  the link. Running, Running again and Paused come without a sound. Every message was a title such as `Factory: #12 started` before,
+  which did not say which step began nor whether it was your turn.
+- **A start says which step, and whether it is the first.** `#12 started` is now one of: building the feature, looking for the root
+  cause, and for an issue that the loop starts again: fixing the bug, going on where it stopped, addressing your review, repairing the
+  pull request.
+- **A hand-back says why:** it has a question for you, the checks are not green, the change is too large, it would change a protected
+  file, too hard for the model, and so on, from a fixed list. The question itself is still only on the issue.
+- News that is about no issue loses the word `Factory` in Telegram and starts with 🔴 when you must act, ℹ️ otherwise.
+- The webhook (`NOTIFY_WEBHOOK`), the macOS notification and `title`, `message`, `kind` and `link` in `news.jsonl` are as they were.
+
+### Added
+
+- Telegram and the sessions that listen are told, without a sound, when a run stops at Claude's usage limit and the issue is back in
+  the queue (`⏸ Paused — Claude usage limit`, with the time it starts again), and when a review round or the steward is called off.
+- `news.jsonl` lines about an issue carry `issue`, `state`, `what`, `you` and `next`.
+
 ## 9.0.0 - 2026-12-25
 
 ### Breaking

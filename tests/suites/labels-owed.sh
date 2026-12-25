@@ -28,7 +28,7 @@ check "and a claim" '[ "$RC" -eq 0 ] && settled factory:awaiting-review'
 echo "== labels: a hand-back that GitHub refuses"
 looped; refuse "add-label factory:needs-info"; run ask
 check "it is kept with the claim, and no comment says what the label does not" '[ "$RC" -eq 6 ] && owes factory:needs-info && jq -e ".claim > 0 and (.owed.comment | test(\"park.md\$\"))" "$(A)" >/dev/null && [ "$(parks)" = 0 ] && jq -e ".back_to_human == null" "$(last_run_dir)/run.json" >/dev/null'
-check "the human is told" 'grep -q "#1 has the wrong label" "$ST/news.jsonl"'
+check "the human is told" 'grep -q "#1 has the wrong label" "$ST/news.jsonl" && jq -s -e ".[-2] | .what == \"GitHub did not take the label\" and .you == \"nothing while the loop is on; without it, run factory run or factory batch here\"" "$ST/news.jsonl" >/dev/null'
 D1="$(desk)"; S1="$("${B}factory-status" --json)"
 shown() { jq -e '.unfinished == [{issue: 1, title: "Add mul", label: "factory:needs-info", since: .unfinished[0].since, run_id: .unfinished[0].run_id}] and .elsewhere == [] and .running == []' <<<"$1" >/dev/null; }
 check "status --all --json and status --json have it, and do not take it for another machine's" 'shown "$(jq -c ".repos[0]" <<<"$D1")" && shown "$S1"'
@@ -39,6 +39,8 @@ allow; tick
 check "then the loop finishes it: the label, then the comment" 'settled factory:needs-info && [ "$(parks)" = 1 ] && jq -e .back_to_human "$(last_run_dir)/run.json" >/dev/null && grep -q "#1 needs you" "$ST/news.jsonl" && [ "$(desk | jq -c ".repos[0].unfinished")" = "[]" ]'
 say_on 1 "Half up."; ready_again 1; run ask 1
 check "and the work goes on with the answer" '[ "$RC" -eq 0 ] && settled factory:awaiting-review && grep -q "Half up\." "$(last_run_dir)/guidance.md"'
+looped; refuse "add-label factory:needs-info"; run api-error; allow; tick
+check "the news of a label that came late says why the run stopped" 'settled factory:needs-info && jq -s -e "last | .title == \"Factory: #1 needs you\" and .what == \"the run failed\"" "$ST/news.jsonl" >/dev/null'
 setup; refuse "add-label factory:needs-info"; run ask; allow; run good
 check "without the loop the next run does it first" '[ "$RC" -eq 0 ] && settled factory:needs-info && [ "$(parks)" = 1 ]'
 setup; refuse "add-label factory:needs-info"; run ask; allow; FAKE_SCENARIO=ask "${B}factory-batch" answer 1 "Half up." > "$W/ans" 2>&1; "${B}factory-batch" wait --timeout 60 >/dev/null 2>&1

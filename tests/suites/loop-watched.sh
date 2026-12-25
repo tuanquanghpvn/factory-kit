@@ -27,7 +27,7 @@ check "killed: its id belongs to another process now, and nothing is said to run
 mkdir -p "$W/bin"; printf '#!/bin/sh\nexit 1\n' > "$W/bin/gh"; chmod +x "$W/bin/gh"; PATH="$W/bin:$PATH" "${B}factory-watch" tick
 check "GitHub cannot be asked: kept for the next check" '[ -e "$A" ]'
 tick
-check "the next check hands it back, with the reason and the way on" '[ "$(labels_of 1)" = factory:needs-info ] && [ ! -e "$A" ] && grep -q "The run was killed" "$FAKE_GH_DIR/comments/1.md" && grep -q "factory release 1 --to ready" "$FAKE_GH_DIR/comments/1.md" && grep -q "#1 needs you" "$ST/news.jsonl"'
+check "the next check hands it back, with the reason and the way on" '[ "$(labels_of 1)" = factory:needs-info ] && [ ! -e "$A" ] && grep -q "The run was killed" "$FAKE_GH_DIR/comments/1.md" && grep -q "factory release 1 --to ready" "$FAKE_GH_DIR/comments/1.md" && grep -q "#1 needs you" "$ST/news.jsonl" && jq -s -e "map(select(.issue == 1)) | last | .state == \"stopped\" and .what == \"the run was killed\" and .title == \"Factory: #1 needs you\"" "$ST/news.jsonl" >/dev/null'
 check "the history has it" 'jq -e --arg r "$R" "select(.run_id == \$r) | .reason_category == \"run_killed\" and .back_to_human and .exit_code == 137" "$ST/history/runs.jsonl" >/dev/null'
 check "and the same check goes on with other work" '[ "$(labels_of "$N2")" = factory:awaiting-review ]'
 "${B}factory-release" 1 --yes >/dev/null 2>&1; rm -f "$FAKE_CLAUDE_DIR"/implementer*; tick

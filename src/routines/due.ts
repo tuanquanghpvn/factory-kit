@@ -18,7 +18,7 @@ function runnable(): Routine[] {
     if (s.told !== now) {
       updateState(name, { told: now });
       notify(`Factory: routine ${name} stopped`, !found ? 'its file is gone'
-        : `${found.routine ? 'its text changed' : `its text cannot be used: ${found.problem}`}. Look at it, then: ${fcmd('routines')} on ${name}`);
+        : `${found.routine ? 'its text changed' : `its text cannot be used: ${found.problem}`}. Look at it, then: ${fcmd('routines')} on ${name}`, { attention: true });
     }
     return [];
   });

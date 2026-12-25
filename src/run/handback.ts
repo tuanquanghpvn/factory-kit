@@ -13,6 +13,7 @@ import { handbackHeadline, stripMarkerLines } from '../lib/issues.ts';
 import { fcmd, LABEL, PARK_MARK, REFUSED_MARK } from '../lib/kit.ts';
 import { ensureLabel } from '../lib/labels.ts';
 import { notify } from '../lib/news.ts';
+import { stoppedAbout, stoppedWhat, stoppedYou, tooHardWhat } from '../lib/news-text.ts';
 import { dropParked, questionRegion, saveEnv, savedStateOf, worktreePrint } from '../lib/parked.ts';
 import { git } from '../lib/proc.ts';
 import { detailsBlock, linesOf, sanitizeAgentText, scrubSecrets, trimBlankLines } from '../lib/text.ts';
@@ -77,7 +78,8 @@ export function refuseIssue(r: Run, reason: string, category = 'invalid_issue'):
   comment(r, 'park.md', `<!-- factory-invalid:v1 -->\n**Factory could not start this issue.**\n\n${reason}\n\n`
     + `Fix the issue (or recreate it with \`${fcmd('feature')}\` or \`${fcmd('bug')}\`), then put the \`${LABEL.ready}\` label back.\n\n${signature(r)}`);
   noLongerReady(r);
-  notify(`Factory: #${r.issue} could not start`, r.title, { link: r.url });
+  notify(`Factory: #${r.issue} could not start`, r.title,
+    { link: r.url, about: stoppedAbout(r, 'the issue is not valid', `fix the issue, then put ${LABEL.ready} back`) });
   return exit(6);
 }
 
@@ -88,7 +90,8 @@ export function askApproval(r: Run, { why, since }: Distrust, comments: readonly
   const said = comments.some((c) => (c.body ?? '').includes(NOT_APPROVED) && c.createdAt > since && (allowed(c.author?.login ?? '') || writesForFactory(c.author?.login ?? '')));
   if (r.dry || said) return;
   comment(r, 'not-approved.md', `${NOT_APPROVED}\n**Factory has not addressed your review yet.**\n\n${why} Leave \`${LABEL.changes}\` on it as well: the round then starts.\n\n${signature(r)}`);
-  notify(`Factory: #${r.issue} waits for your approval`, r.title, { link: r.url });
+  notify(`Factory: #${r.issue} waits for your approval`, r.title,
+    { link: r.url, about: { issue: r.issue, title: r.title, state: 'turn', what: 'approve the issue as it is now', you: 'read the comment on the issue' } });
 }
 
 /** The saved work cannot continue. Nothing is claimed and the state stays, with the refusal next to
@@ -102,7 +105,8 @@ export function refuseResume(r: Run, why: string, category: string): never {
   writeRefused(r, reason);
   noLongerReady(r);
   comment(r, 'refused.md', `${REFUSED_MARK}\n**Factory could not continue this issue.**\n\n${reason}\n\n${signature(r)}`);
-  notify(`Factory: #${r.issue} could not continue`, r.title, { link: r.url });
+  notify(`Factory: #${r.issue} could not continue`, r.title,
+    { link: r.url, about: stoppedAbout(r, 'the saved work cannot continue', 'read the comment on the issue') });
   return exit(6);
 }
 export const startOver = (r: Run): string => `\`${fcmd('release')} ${r.issue} --to ready\``;
@@ -228,14 +232,20 @@ export function parkClaimed(r: Run, reason: string, category: string): void {
   // An older state stays with the run before: who has seen that one must hear of this one.
   else writeRefused(r, scrubSecrets(`It went on, and stopped again:\n\n${reason}\n\nWhere it stopped could not be saved. The hand-back comment on the issue says how to go on.`));
   if (!ours) {
-    notify(`Factory: a run of #${r.issue} ended`, `${r.title}. Another run has claimed the issue since, so nothing was changed on it. What this one did is on this machine: ${r.dir}`, { link: r.url });
+    notify(`Factory: a run of #${r.issue} ended`, `${r.title}. Another run has claimed the issue since, so nothing was changed on it. What this one did is on this machine: ${r.dir}`,
+      { link: r.url, about: stoppedAbout(r, 'another run claimed the issue', 'nothing was changed on it; what this run did is on this machine') });
     return;
   }
   // A review round has its pull request: that is no work that was given up.
   const tooHard = isTooHard(category) && r.phase !== 'review';
-  lastComment(r, 'park.md', scrubSecrets(handbackComment(r, reason, asked, saved, investigation)) + (tooHard ? `\n${tooHardMark(category, writerIn(r.json.claude.calls))}\n` : ''));
+  const writer = writerIn(r.json.claude.calls);
+  lastComment(r, 'park.md', scrubSecrets(handbackComment(r, reason, asked, saved, investigation)) + (tooHard ? `\n${tooHardMark(category, writer)}\n` : ''));
   if (tooHard && !(ensureLabel(LABEL.tooHard) && gh(['issue', 'edit', String(r.issue), '--add-label', LABEL.tooHard]) !== null)) log(`could not put ${LABEL.tooHard} on #${r.issue}`);
-  notify(`Factory: #${r.issue} needs you`, r.title, { link: r.url });
+  // Only whether it asked something, never what: this leaves the machine. An answer and the ready label go on only from
+  // saved work; after a round of the steward, or without that work, the comment says other steps.
+  const about = tooHard ? stoppedAbout(r, tooHardWhat(writer), 'read the comment; another model may do it')
+    : stoppedAbout(r, stoppedWhat(category, asked !== ''), stoppedYou(saved && !r.steward && asked !== ''));
+  notify(`Factory: #${r.issue} needs you`, r.title, { link: r.url, about });
 }
 /** The same, and the run ends. */
 export function handBack(r: Run, reason: string, category: string, code = 6): never {

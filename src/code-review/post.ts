@@ -7,6 +7,7 @@ import { gh, ghJson, hasLabel, setLabel, viewIssue, viewPr, type Login, type Nam
 import { die, log, say } from '../lib/io.ts';
 import { LABEL } from '../lib/kit.ts';
 import { notify } from '../lib/news.ts';
+import type { About } from '../lib/news-text.ts';
 import { run } from '../lib/proc.ts';
 import { plural } from '../lib/text.ts';
 import type { Verdict } from './claude.ts';
@@ -42,6 +43,10 @@ function postToGitHub(r: Review, findings: readonly Finding[]): { url: string; i
   return { url: parseJson<{ html_url?: string }>(sent.stdout)?.html_url || r.url, inline: post.comments.length };
 }
 
+/** For the news. Its number is the pull request's: a review may have no issue. */
+const postedAbout = (r: Review, words: string): About =>
+  ({ issue: Number(r.pr), title: r.title, state: 'turn', what: `code review posted (${words})`, you: 'read it on the PR' });
+
 const verdictText = { looks_good: 'looks good', needs_changes: 'needs changes', cannot_judge: 'could not judge' } as const;
 /** The review of a session that this command started: printed, and posted with POST. */
 export function finishReview(r: Review, verdict: Verdict, post: boolean): void {
@@ -60,7 +65,7 @@ export function finishReview(r: Review, verdict: Verdict, post: boolean): void {
     die(`could not post the review on PR #${r.pr}`);
   }
   updateRecord(r.id, { outcome: 'reviewed', posted: true, posted_url: posted.url, inline_comments: posted.inline });
-  notify('Factory: code review posted', `#${r.pr} ${r.title} (${words})`, { link: posted.url });
+  notify('Factory: code review posted', `#${r.pr} ${r.title} (${words})`, { link: posted.url, about: postedAbout(r, words) });
   log(`posted: ${posted.url}`);
 }
 
@@ -94,7 +99,8 @@ export function postChosen(r: Review, requestChanges: boolean): number {
     label: requestChanges ? askForChanges(r.specIssue, login ?? '') : null, chosen: countBySeverity(findings),
   });
   discardReview(r.id);   // its worktree and its hold; the outcome stays
-  notify('Factory: code review posted', `#${r.pr} ${r.title} (${plural(findings.length, 'finding')})`, { link: posted.url });
+  const words = plural(findings.length, 'finding');
+  notify('Factory: code review posted', `#${r.pr} ${r.title} (${words})`, { link: posted.url, about: postedAbout(r, words) });
   log(`posted: ${posted.url}`);
   say(`POSTED: ${posted.url}`);
   return 0;

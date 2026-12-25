@@ -168,7 +168,7 @@ function tell(r: Routine, run: RoutineRun, again: boolean): void {   // AGAIN: i
       [created.map((p) => `#${p.issue} ${p.security ? 'a security finding' : p.title}`).join('; '), ...(kept.length ? [`${kept.length} more in the digest: ${fcmd('routines')} digest`] : [])].join('. '));
   } else if (kept.length) notify(`Factory: ${r.name} kept ${plural(kept.length, 'proposal')} in the digest`, `a limit is reached; read them with: ${fcmd('routines')} digest`);
   // Nothing about it in a message that leaves this machine.
-  if (of('private').length) notify('Factory: a security finding needs you', `read it on this machine: ${fcmd('routines')} digest`);
-  if ((outcome === 'failed' || outcome === 'needs') && !again) notify(`Factory: routine ${r.name} ${outcome === 'needs' ? 'cannot look' : 'failed'}`, note);
+  if (of('private').length) notify('Factory: a security finding needs you', `read it on this machine: ${fcmd('routines')} digest`, { attention: true });
+  if ((outcome === 'failed' || outcome === 'needs') && !again) notify(`Factory: routine ${r.name} ${outcome === 'needs' ? 'cannot look' : 'failed'}`, note, { attention: true });
   if (outcome === 'usage_limit') notify('Factory paused: Claude usage limit', `the routine ${r.name} is made up after it resets`, { everywhere: true });
 }

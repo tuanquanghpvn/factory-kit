@@ -806,9 +806,32 @@ Once per machine, for all its repositories:
 2. In a terminal, not in a Claude session: `factory telegram setup`. Paste the token (it is not
    shown), open the link it prints and press **Start**. A test message arrives.
 
-You then get what `/factory:loop monitor` tells, also while no session is open: titles and links,
-never the text of a question. An issue that starts comes without a sound. Answer in the session,
-or on the issue ([how](#when-an-issue-needs-you-answering)); the bot takes no answers.
+You then get what `/factory:loop monitor` tells, also while no session is open. A message about an
+issue says first what goes on with it:
+
+| It begins with | When | Sound |
+|---|---|---|
+| 🟢 **Running** | A run has started on the issue | No |
+| 🔁 **Running again** | It addresses your review, repairs the pull request, fixes the bug whose cause you approved, or goes on where it stopped | No |
+| 🟡 **Your turn** | A draft PR, the answers to your review, a root cause or a code review is there to read, or the issue waits for your approval | Yes |
+| 🔴 **Stopped** | The issue was handed back, or could not start or continue | Yes |
+| ⏸ **Paused** | A Claude usage limit: the loop starts it again. Or a round on a pull request was called off, because what it was for has changed meanwhile | No |
+
+Then come the issue, what you do, what comes next when that is known, the repository and the link:
+
+```text
+🔴 Stopped — it has a question for you
+#12 Export the list as CSV
+
+👤 You: answer on the issue, then put factory:ready-to-implement back
+📦 you/shop
+🔗 https://github.com/you/shop/issues/12
+```
+
+News about no issue begins with 🔴 when it waits for you: the loop or a routine has stopped, say, the checks are not
+green on the base branch, or too many decisions are open. The rest begins with ℹ️, such as the proposals of a routine, or
+a daily budget that is reached, after which the loop goes on by itself. The question itself is never in a message: read it
+in the session or on the issue, and answer there ([how](#when-an-issue-needs-you-answering)); the bot takes no answers.
 `factory telegram test` sends a message, `factory telegram off` forgets the bot.
 
 ## Stopping
