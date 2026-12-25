@@ -4,13 +4,26 @@
 [![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 **You describe a feature or a bug. Claude builds it on your own machine, scripts and a second
-Claude check it, and you get a draft pull request to review.**
+Claude check it, and you get a draft pull request to review.** It never merges: you do.
 
-factory-kit is a Claude Code plugin. It has no server of its own: the queue is your GitHub
-issues, and every issue is built in a separate copy of your code.
+**[Open the guide](https://tuanquanghpvn.github.io/factory-kit/guide.html)**: the same ideas with pictures, a glossary and more questions answered. Start
+there if this is new to you.
 
-**[Open the visual guide](https://tuanquanghpvn.github.io/factory-kit/guide.html)**: the whole idea on one page, with pictures. Start there if this is
-new to you.
+Most headings on this page are the question they answer:
+
+- [What is factory-kit?](#what-is-factory-kit) · [How it works](#how-it-works) · [What are the graph, the loop and the harness?](#what-are-the-graph-the-loop-and-the-harness)
+- [Which way should I use it?](#which-way-should-i-use-it) · [Quick start](#quick-start)
+- [What can it do?](#what-can-it-do) · [Which commands are there?](#which-commands-are-there) · [How do I make it fit my project?](#how-do-i-make-it-fit-my-project)
+- [What will it never do?](#what-will-it-never-do) · [Common questions](#common-questions) · [Where do I read more?](#where-do-i-read-more)
+
+## What is factory-kit?
+
+factory-kit is a Claude Code plugin that turns a GitHub issue you approved into a draft pull request.
+It has no server of its own: the queue is your GitHub issues, and every issue is built in a separate
+copy of your code.
+
+Your part is small and stays yours: you say what to build, you answer when it asks, and you review and
+merge the result.
 
 ## How it works
 
@@ -25,11 +38,67 @@ new to you.
 Whatever fails goes back to Claude, at most 3 rounds. When Claude is stuck it asks you, and
 continues with your answer. For a bug it first finds the cause and waits for your approval.
 
-The [guide](https://tuanquanghpvn.github.io/factory-kit/guide.html) draws all of this: the graph, the loops and the harness.
+## What are the graph, the loop and the harness?
 
-## Two ways to use it
+They are three ways to look at the workflow above, not three separate parts. Each one answers one
+question about it.
 
-Not sure which? Start with the first. You can add the second later, and nothing on your Mac has to be set up again.
+| Idea | The question it answers | An example | Where you meet it |
+|---|---|---|---|
+| **Graph** | Where can the work go next? | A bug is not fixed before you approved its cause | The label on the issue, and `/factory:status 12` |
+| **Loop** | What repeats, and when does it stop? | A test is red: Claude gets the output and tries again, at most 3 rounds, then it asks you | The round that `/factory:status` shows, `/factory:loop`, `/factory:improve` |
+| **Harness** | What does Claude get, and what may it do? | Claude works in a separate copy of your code, and cannot push or merge | `~/factory-worktrees/`, and the logs in `~/.factory-hub` |
+
+### Graph: where the work can go next
+
+- **What it is.** A graph is a map: steps, joined by arrows. The path of one issue is such a map, from
+  your idea to your merge. Some arrows are closed by a **gate**, which only a script or you can open.
+- **Why it exists.** So that no step is skipped. Nothing is built before you approve the task, no bug is
+  fixed before you approve its cause, nothing reaches a pull request before the checks are green, and
+  nothing is merged without you.
+- **Where you meet it.** An issue has one state label at a time on GitHub, such as
+  `factory:ready-to-implement`, `factory:in-progress`, `factory:needs-info` or `factory:awaiting-review`
+  ([all labels](docs/running.md#labels)). `/factory:status 12` says where issue 12 is, and why.
+
+### Loop: what repeats, and when it stops
+
+- **What it is.** A loop is work that repeats until someone who did not do it says it is good, or until
+  a limit is reached. The kit has six, one inside the other:
+
+  | Loop | What repeats | It stops when |
+  |---|---|---|
+  | **L0 Agent** | Claude reads, edits, runs, looks at the result | Claude commits, or has a question |
+  | **L1 Verify** | Scripts check the commit: green or red | All is green, or 3 rounds are used (`MAX_ROUNDS`) |
+  | **L2 Review** | Reviewers, the tester, the verifier and you judge the change | They accept it, or the rounds are used |
+  | **L3 Continue later** | Work that stopped goes on with your answer | You answer, or start over |
+  | **L4 Start by itself** | `/factory:loop` looks for work that is ready | You stop it, or 8 decisions wait for you (`MAX_REVIEW`) |
+  | **L5 Improve** | `/factory:improve` reads the history and proposes changes | You approve a change, or not |
+
+- **Why it exists.** The first try is seldom right, and work that repeats without a limit costs without
+  end. So every loop has a judge that is not the author, and a stop.
+- **Where you meet it.** `/factory:status` shows the round (`8.2` is the checks, round 2). When the
+  rounds are used up, the issue comes back to you with a question. `/factory:loop start` turns L4 on.
+
+### Harness: what Claude gets, and what it may do
+
+- **What it is.** The harness is everything around Claude that the model does not decide itself. It has
+  four parts: the **task**, locked by a hash so that it cannot change after your approval; the
+  **workplace**, a separate copy of the code for each issue (a git worktree); the **permissions** and a
+  **guard**, which say what Claude may run and block what it may not touch; and the **record**: logs,
+  the full transcript of each session, and the cost.
+- **Why it exists.** Claude works with a shell on your machine, on instructions that come from GitHub
+  issues. The limits must not depend on the model behaving well, and you must be able to see afterwards
+  what it did.
+- **Where you meet it.** An issue edited after approval is refused. The work is in
+  `~/factory-worktrees/`, never in your own checkout. An agent that tries `git push` is denied.
+  `factory batch log 12` and `factory history` show what happened.
+
+The [guide](https://tuanquanghpvn.github.io/factory-kit/guide.html) draws all three.
+
+## Which way should I use it?
+
+Start with the first: everything on your Mac. You can add the second later, and nothing on your Mac has
+to be set up again.
 
 ### 1. Everything on your Mac
 
@@ -125,9 +194,11 @@ Then review the draft pull request on GitHub.
 **Update** with `claude plugin update factory@factory-kit`, then `/reload-plugins`. Your settings and
 history stay: they live in `~/.factory-hub`, not in the plugin.
 
-## What it can do
+## What can it do?
 
-Everything here is off, or changes nothing, until you use it or turn it on, except where the table says so.
+It builds features and fixes bugs, and everything beyond that waits until you want it. Everything here is
+off, or changes nothing, until you use it or turn it on, except where the table says so.
+
 `/factory:init` offers most of it while it sets a project up. "The hub" is `config.conf` in
 `~/.factory-hub/repos/<owner__repo>/`, which only you can change.
 
@@ -171,7 +242,10 @@ You start both with `/factory:new` and a sentence. It says which kind it underst
 | **[An account for the factory](docs/running.md#a-github-account-for-the-factory)** | It writes on GitHub as its own user, whose word never counts as your approval | `FACTORY_ACCOUNT` in the hub |
 | **[Answers by the agent](docs/running.md#answers-by-the-agent)** | Your session answers a question by itself when the answer is already written in an approved document, and quotes it. Everything else still comes to you | `AGENT_ANSWERS=sourced` in the hub |
 
-## Commands
+## Which commands are there?
+
+There are ten, and three are enough to begin: `/factory:new`, `/factory:run` and `/factory:status`.
+You type them in Claude Code.
 
 | Command | What it is for |
 |---|---|
@@ -190,7 +264,10 @@ You start both with `/factory:new` and a sentence. It says which kind it underst
 You can also just talk: "address the comments on 57", "explain PR 57", "how is it going?", "why was 12 handed
 back?". The same commands work in a terminal, as `factory <command>`.
 
-## Make it fit your project
+## How do I make it fit my project?
+
+You change settings in two places. What describes the project is in the repository and shared with your
+team; what describes trust, cost and your machine is in the hub, which only you can change.
 
 | To change | Where |
 |---|---|
@@ -199,7 +276,7 @@ back?". The same commands work in a terminal, as `factory <command>`.
 | Reviewers, models, budgets, who may queue work | `config.conf` in `~/.factory-hub/repos/<owner__repo>/`, only on your machine |
 | Whether open pull requests are kept ready (conflicts, failed checks) | `STEWARD=true` in the hub's config ([the steward](docs/running.md#the-steward-a-pull-request-stays-ready)) |
 | What it looks for by itself, and when | `.factory/routines/` in your repository ([routines](docs/running.md#routines-looking-for-work)) |
-| What the agents are told, what issues look like | `prompts/` and `templates/` in that same folder |
+| What the agents are told, what issues look like | `prompts/` and `templates/` in that same folder of the hub |
 
 For example, to have Codex review every change in one project (your code then goes to OpenAI):
 
@@ -209,7 +286,9 @@ REVIEWERS="codex"
 
 All settings: [Configuration](docs/configuration.md).
 
-## What it will never do
+## What will it never do?
+
+It never merges, and it never builds something you did not approve. The list:
 
 - **Merge, approve a pull request, or push to your main branch.**
 - **Run an issue from a stranger:** only issues by people you list are built.
@@ -224,10 +303,89 @@ Secrets are scrubbed from what it posts to GitHub, and you can
 [limit what it spends](docs/running.md#budgets-and-claude-usage-limits). How this works, and
 its limits: [Security](docs/security.md).
 
-## Look things up
+## Common questions
+
+The [guide](https://tuanquanghpvn.github.io/factory-kit/guide.html#faq) answers more of them.
+
+### What do I need before I start?
+
+macOS or Linux, `git`, Node 22.18 or later, `gh` signed in and Claude Code signed in. Your project needs
+checks that pass on its main branch, and a repository on GitHub. Then follow the [Quick start](#quick-start).
+
+### Does it work with my language?
+
+It detects Node, Go, Rust and Python, and fills in their usual commands for types, lint and tests.
+These are starting points: set the commands your CI really runs in `.factory/config.conf`
+([languages](docs/configuration.md#languages)).
+
+### How do I know when it needs me?
+
+`/factory:status` lists what needs you and what runs; `/factory:desk` does it for every repository in
+one conversation. On macOS a notification appears, and you can get the same on a phone
+([notifications](docs/running.md#notifications)).
+
+### An issue came back with a question. What do I do?
+
+Answer it, and the same work continues: same branch, same code, nothing is lost. Answer in the Claude
+session that shows the question, with `factory batch answer 12 "your answer"` in a terminal, or with a
+comment on the issue and then the label `factory:ready-to-implement` put back
+([answering](docs/running.md#when-an-issue-needs-you-answering)).
+
+### The pull request is not what I wanted. What now?
+
+Comment on the pull request, then say "address the comments on 57" in Claude Code, or put the label
+`factory:changes-requested` on the issue. The factory fixes each comment or declines it with a reason,
+and pushes to the same branch
+([asking for changes](docs/running.md#asking-for-changes-on-a-pull-request)).
+
+### Can I change an issue after I approved it?
+
+No. A hash pins the approved text, and an issue edited afterwards is refused. Change the plan and create
+the issue again with `/factory:new`.
+
+### Can I close Claude Code or my laptop while it works?
+
+You can close the session: a run started with `/factory:run` works in the background. The machine must
+stay on, and the loop needs its session or terminal to stay open. To build while your laptop is closed,
+use [another computer](#2-you-talk-here-it-builds-on-another-computer).
+
+### What can Claude do on my machine?
+
+It can edit files in its own copy of the code, commit, and run the package manager, the tests and git
+commands that only read. It cannot push, merge, use `gh`, `curl` or `sudo`, or change protected files.
+This list is not a sandbox: for a real border, use
+[a container for each run](docs/linux-docker.md#each-run-in-a-container). More: [Security](docs/security.md).
+
+### Where does my code go?
+
+To GitHub: the issue, comments, the branch and the draft pull request. Logs and transcripts stay on your
+machine. Code goes to OpenAI only if you turn Codex on as a reviewer yourself
+([what leaves your machine](docs/security.md#what-leaves-your-machine)).
+
+### What does it cost?
+
+It uses your own Claude Code sign-in, so it takes from your Claude plan; a bug needs at least three
+Claude sessions. Two limits are off until you set them: `MAX_COST_PER_RUN` and `MAX_COST_PER_DAY`
+([budgets](docs/running.md#budgets-and-claude-usage-limits)).
+
+### Can someone else make it build something?
+
+Only people in `ALLOWED_AUTHORS`, which is your own `gh` account by default. The author and the last
+editor of an issue must both be listed, and only their answers and approvals count
+([who can make the factory work](docs/security.md#who-can-make-the-factory-work)).
+
+### Something does not start. Where do I look?
+
+`/factory:status` first, and `factory loop status` for the loop: both say why. Then
+[Troubleshooting](docs/troubleshooting.md), which lists each message with what to do.
+
+## Where do I read more?
+
+Start with the guide for the ideas, then use these pages to look things up.
 
 | Page | When you need it |
 |---|---|
+| [The guide](https://tuanquanghpvn.github.io/factory-kit/guide.html) | The graph, the loops and the harness with pictures, a glossary, and more common questions |
 | [Configuration](docs/configuration.md) | Every setting, reviewers, read-only access to Sentry or logs, where data lives |
 | [Running](docs/running.md) | Labels, answering questions, the loop, routines, stacked pull requests, budgets, stopping |
 | [A machine that builds](docs/linux-docker.md) | The factory on a Mac mini or a Linux VM, or in a container |
