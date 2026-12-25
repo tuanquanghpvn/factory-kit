@@ -143,7 +143,6 @@ You start all of them with `/factory:new` and a sentence. It says which kind it 
 | **Feature** | "add export to CSV" | You plan it together and approve the issue. The factory builds it and opens a draft pull request |
 | **Bug** | "checkout fails with an empty cart" | It first writes a test that shows the bug and finds the cause. You approve the cause, then it fixes it |
 | **[Goal](docs/running.md#goals)** | "make loading 10 times faster without users noticing" | You approve how the number is measured, the target, what must not get worse and what it may cost. It tries one change after the other and measures each itself. What helps stays, and one pull request shows every attempt |
-| **[Project](docs/running.md#projects-from-an-idea-to-milestones)** | "an app where neighbors lend each other tools" | You approve a document with the product, the architecture and milestones, then the issues of one milestone at a time. The first milestone is a skeleton that already runs |
 
 ### Let it work by itself
 
@@ -180,7 +179,7 @@ You start all of them with `/factory:new` and a sentence. It says which kind it 
 
 | Command | What it is for |
 |---|---|
-| **`/factory:new <sentence>`** | Start work: plan a feature, describe a bug or set a goal, and end with an issue you approve. Or bring only an idea: it becomes a [project](docs/running.md#projects-from-an-idea-to-milestones), built one milestone after the other |
+| **`/factory:new <sentence>`** | Start work: plan a feature, describe a bug or set a goal, and end with an issue you approve. |
 | **`/factory:run <N...>`** | Build these issues now, or address your comments on a pull request |
 | **`/factory:loop start\|stop`** | Let it work by itself: the open session checks GitHub every few minutes, builds what is ready, and tells you what starts, what is ready and what needs you |
 | **`/factory:loop monitor`** | Get the same news in another session, with what you missed |

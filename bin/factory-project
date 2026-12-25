@@ -1,3 +1,0 @@
-#!/usr/bin/env node
-// factory-project - a project: its approved document and milestones, and where each one stands.
-require('../src/boot.cjs')('project');

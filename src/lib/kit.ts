@@ -30,7 +30,6 @@ export const LABEL = {
   bug: 'factory:bug',
   goal: 'factory:goal',
   proposed: 'factory:proposed',           // a routine made this issue; it waits for your approval
-  project: 'factory:project',             // the tracking issue of a project; it is never built itself
   tooHard: 'factory:too-hard',            // given up as too hard; another model may do it (lib/too-hard.ts)
   codeReview: 'factory:review-requested', // on any PR: the factory reviews it (/factory:code-review)
 } as const;
@@ -42,7 +41,6 @@ export const BLOCK = {
   plan: ['<!-- factory-plan:begin -->', '<!-- factory-plan:end -->'],
   bug: ['<!-- factory-bug:begin -->', '<!-- factory-bug:end -->'],
   goal: ['<!-- factory-goal:begin -->', '<!-- factory-goal:end -->'],
-  project: ['<!-- factory-project:begin -->', '<!-- factory-project:end -->'],    // the document of a project
   contract: ['<!-- factory-contract:begin -->', '<!-- factory-contract:end -->'], // the task contract, as approved
   tests: ['<!-- factory-tests:begin -->', '<!-- factory-tests:end -->'],          // existing tests the human allows to change
 } as const;
@@ -184,7 +182,7 @@ export function kitFile(rel: string): string {
 /** Creates this repository's data folders and registers this checkout. */
 export function ensureDataDirs(): void {
   if (!kit.data) die('no repository to keep data for');
-  for (const d of ['runs', 'bugs', 'history', 'docs/specs', 'docs/plans', 'docs/bugs', 'docs/goals', 'docs/projects', 'prompts', 'settings', 'templates']) {
+  for (const d of ['runs', 'bugs', 'history', 'docs/specs', 'docs/plans', 'docs/bugs', 'docs/goals', 'prompts', 'settings', 'templates']) {
     fs.mkdirSync(inData(d), { recursive: true });
   }
   if (kit.worktrees) fs.mkdirSync(kit.worktrees, { recursive: true });

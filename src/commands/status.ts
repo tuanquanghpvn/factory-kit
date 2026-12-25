@@ -30,8 +30,6 @@ import { git, requireCommands } from '../lib/proc.ts';
 import { reviewerList } from '../lib/reviewers.ts';
 import { SUPERPOWERS, superpowers, superpowersInstalled } from '../lib/superpowers.ts';
 import { tools } from '../lib/tools.ts';
-import { projectStates } from '../project/state.ts';
-import { projectLine } from '../project/text.ts';
 import { proposalOf } from '../routines/marker.ts';
 import { UNFINISHED, unfinished, unfinishedLine } from '../watch/owed.ts';
 
@@ -73,7 +71,7 @@ function paths() {
   const onBase = kit.repo ? principlesAt(base, kit.repo).map((p) => p.path) : [];
   return {
     kit: kit.dir, version: kitVersion(), repo: kit.repo, key: kit.key, hub: kit.hub, data: kit.data, worktrees: kit.worktrees,
-    docs: { specs: `${kit.data}/docs/specs`, plans: `${kit.data}/docs/plans`, bugs: `${kit.data}/docs/bugs`, goals: `${kit.data}/docs/goals`, projects: `${kit.data}/docs/projects` },
+    docs: { specs: `${kit.data}/docs/specs`, plans: `${kit.data}/docs/plans`, bugs: `${kit.data}/docs/bugs`, goals: `${kit.data}/docs/goals` },
     superpowers: {
       found: sp !== null, version: sp?.version ?? '', id: sp?.id ?? '', skills: sp?.skills ?? '',
       dependency: SUPERPOWERS, installed: superpowersInstalled(),
@@ -101,8 +99,6 @@ function printStatus(): void {
   const left = unfinished();
   if (left.length) section(`${UNFINISHED} (${left.length})`, left.map((u) => `  ${unfinishedLine(u)}`));
   proposals();
-  const projects = projectStates();
-  if (projects?.length) section(`Projects (${projects.length})`, projects.map((p) => `  ${projectLine(p)}${['running', 'finished'].includes(p.stage) ? '' : `  (/factory:new ${p.issue})`}`));
   issues(LABEL.review, 'Draft PRs waiting for your review');
   issues(LABEL.fixReview, 'Bug root causes waiting for your approval, and measurements of goals (put ready-to-implement back to approve)');
   issues(LABEL.needsInfo, 'Handed back to you', openQuestions());

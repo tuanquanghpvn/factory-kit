@@ -26,6 +26,9 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 
 ### Removed
 
+- **Projects** (a document with milestones, `factory project`, `factory feature --project N`, the label `factory:project`). Plan a
+  large idea as several features with [task contracts](docs/running.md#issues-and-task-contracts) that depend on each other. An open
+  tracking issue stays as it is on GitHub; the factory no longer reads it.
 - `factory labels`: `factory init --labels` creates the labels.
 - `factory watch on`, `off`, `status`, `pause` and `resume`: they were `factory loop start`, `stop`, `status`, `pause` and
   `resume` under a second name. `factory watch tick` stays; the loop calls it.
@@ -64,7 +67,7 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
   document with the product, the architecture and milestones, and then the issues of each milestone once the one before is
   merged. The desk asks whether to go on or to change the plan, and says when reality differs from it. Everything is read from
   GitHub, and creating is safe to repeat (`factory:project`, `factory project`, `factory feature --project N`;
-  [running](docs/running.md#projects-from-an-idea-to-milestones)).
+  removed in the next release).
 - **What was too hard is kept:** issues given up with `rounds_exhausted` or `goal_no_gain` get the label `factory:too-hard`.
   `factory status --too-hard` lists them with the model that gave up, and the loop suggests them once after the model changed
   ([running](docs/running.md#what-was-too-hard)).

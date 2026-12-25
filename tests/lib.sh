@@ -346,32 +346,3 @@ wait_all() { "${B}factory-loop" wait --news --all "$@" 2>"$W/wait.err"; }
 comments_of() { jq --argjson n "$1" 'map(select(.number == $n))[0].comments | length' "$FAKE_GH_DIR/issues.json"; }
 last_of() { jq -r --argjson n "$1" 'map(select(.number == $n))[0].comments[-1].body' "$FAKE_GH_DIR/issues.json"; }
 
-# Projects (tests/suites/projects*.sh). $PN: the tracking issue.
-task() { # ID "DEPENDS" [ACCEPTANCE]
-  printf -- '- id: %s\n  goal: "%s works"\n  spec_refs: []\n  depends_on: [%s]\n  non_goals: []\n  acceptance: ["%s"]\n  verification: []\n  risk: low\n' "$1" "$1" "$2" "${3:-mul works}"
-}
-milestone() { printf '\n## Milestone %s: %s\n\nWhat is there then.\n\n```yaml\n' "$1" "$2"; cat; printf '```\n'; }
-document() { # [ACCEPTANCE of shop-t03]
-  printf '# Shop\n\n## Product\n\nFor small shops.\n\n## Architecture\n\nOne service.\n'
-  task shop-t01 "" | milestone 0 "The skeleton"
-  { task shop-t02 shop-t01; task shop-t03 shop-t02 "${1:-pow works}"; task shop-t04 "shop-t02, shop-t03"; } | milestone 1 "Orders"
-}
-p() { OUT="$("${B}factory-project" "$@" 2>&1)"; RC=$?; }
-SPEC=docs/superpowers/specs/2026-12-12-mul-design.md; PLAN=docs/superpowers/plans/2026-12-12-mul.md
-t() { # ID [more options] : the issue of a task
-  local id="$1"; shift
-  OUT="$("${B}factory-feature" --project "$PN" --contract "$id" --spec "$SPEC" --plan "$PLAN" --title "Build $id" "$@" 2>&1)"; RC=$?; N="$(tail -n 1 <<<"$OUT")"; N="${N##*/}"
-}
-milestone_1() { for id in shop-t02 shop-t03 shop-t04; do t "$id" || return; [ "$RC" -eq 0 ] || return "$RC"; done; }
-count() { jq length "$FAKE_GH_DIR/issues.json"; }
-state() { "${B}factory-project" "$PN" --json 2>/dev/null; }
-stage() { state | jq -r '"\(.stage) \(.milestone)"'; }
-decision() { factory-status --json 2>/dev/null | jq -r '.decisions[] | select(.kind == "milestone") | "\(.issue) \(.next)"'; }
-# open_pr N, then merge_task N : the pull request of issue N, without building it.
-open_pr() {
-  local P="$FAKE_GH_DIR/prs.json"; [ -f "$P" ] || echo '[]' > "$P"
-  jq --argjson n "$1" '. + [{number: (900 + $n), url: "https://github.com/me/demo/pull/\(900 + $n)", title: "x", state: "OPEN", headRefName: "factory/feat-\($n)", baseRefName: "main", mergedAt: null}]' "$P" > "$W/p" && mv "$W/p" "$P"
-}
-set_pr() { jq --argjson n "$((900 + $1))" --arg s "$2" --arg t "${3:-}" 'map(if .number == $n then .state = $s | .mergedAt = (if $t == "" then null else $t end) else . end)' "$FAKE_GH_DIR/prs.json" > "$W/p" && mv "$W/p" "$FAKE_GH_DIR/prs.json"; }
-merge_task() { open_pr "$1"; set_pr "$1" MERGED 2026-12-20T00:00:00Z; gh issue close "$1"; }
-new_project() { setup; document > "$W/shop.md"; p create --document "$W/shop.md" --title Shop; PN="$(tail -n 1 <<<"$OUT")"; PN="${PN##*/}"; }

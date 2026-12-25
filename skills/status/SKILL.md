@@ -39,7 +39,6 @@ Answer in this order, leaving out what is empty:
    For the others, the reason from the latest factory comment. If the decisions waiting
    (draft PRs, root causes, measurements, open questions) have reached `MAX_REVIEW`, say plainly that
    nothing new starts until the human decides.
-   Projects: which milestone each is in; one that can go on, or is stuck, continues with `/factory:new N`.
    Proposals of routines (`factory:proposed`) come last: say how many and their titles, and that a bug is approved
    with `factory:ready-to-implement`, a feature or a goal with `/factory:new N`, and that closing one rejects it. They
    hold nothing back.

@@ -28,7 +28,6 @@ export function readTask(r: Run): void {
   const handoff = block('handoff', r.body);
   const field: Field = (key) => handoffField(key, handoff);
   const kind = field('kind') || 'feature';
-  if (kind === 'project') return refuseIssue(r, `This is a project, which is not built itself: \`/factory:new ${r.issue}\` in Claude Code creates the issues of its next milestone. It does not need the ready label.`, 'project_not_built');
   if (!isKind(kind)) return refuseIssue(r, 'kind must be feature, bug or goal.');
   r.task = { ...r.task, kind, doneWhen: field('done_when'), gateLevel: field('gate_level'), base: field('base_branch'), hash: field('content_sha256') };
   if (kind === 'feature') readFeature(r, field);

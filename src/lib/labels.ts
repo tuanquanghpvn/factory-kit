@@ -17,7 +17,6 @@ export const LABELS: readonly [name: string, color: string, description: string]
   [LABEL.bug, 'D73A4A', 'Factory bug (investigate, then fix)'],
   [LABEL.goal, 'C2E0C6', 'Factory goal (a number to reach, attempt by attempt)'],
   [LABEL.proposed, 'D4C5F9', 'Proposed by a routine; not approved. Close it to reject it for good'],
-  [LABEL.project, '006B75', 'Factory project (its document and milestones); never built itself'],
   [LABEL.tooHard, 'E99695', 'Given up as too hard; try again with another model (factory status --too-hard)'],
   [LABEL.codeReview, 'BFD4F2', 'On a PR: the factory reviews it and posts comments (never approves)'],
 ];

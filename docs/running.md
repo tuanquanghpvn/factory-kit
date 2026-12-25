@@ -15,7 +15,6 @@ session: keep working, or close it. `/factory:status` shows what runs and what n
 - [When an issue needs you: answering](#when-an-issue-needs-you-answering)
 - [Approving the cause of a bug](#approving-the-cause-of-a-bug)
 - [Goals](#goals)
-- [Projects: from an idea to milestones](#projects-from-an-idea-to-milestones)
 - [Asking for changes on a pull request](#asking-for-changes-on-a-pull-request)
 - [The steward: a pull request stays ready](#the-steward-a-pull-request-stays-ready)
 - [The loop: working by itself](#the-loop-working-by-itself)
@@ -49,7 +48,6 @@ on, the machine that builds picks them up by itself.
 | `factory:steward` | Beside `factory:awaiting-review`: the PR conflicts with its base, or a check fails because of it, and the factory [repairs it next](#the-steward-a-pull-request-stays-ready). Only with `STEWARD=true` | `factory steward` |
 | `factory:needs-info` | Handed back to you, with a comment saying why and what it needs from you. [Answer](#when-an-issue-needs-you-answering), and the same work continues | the runner, when it stops or cannot continue |
 | `factory:proposed` | A [routine](#routines-looking-for-work) proposes this and waits for you. A bug: put `factory:ready-to-implement` on. A feature or a goal: `/factory:new N`. Or close it, and it is not proposed again. It stays on beside the state label | the runner |
-| `factory:project` | The document of a [project](#projects-from-an-idea-to-milestones), with its milestones. Never built itself | `/factory:new` |
 | `factory:too-hard` | The factory gave this up once ([what was too hard](#what-was-too-hard)). It stays on beside the state label and changes nothing | the runner |
 | `factory:verified` (on the PR) | Passed the deterministic checks and the verifier | the runner |
 | `factory:review-requested` (on any PR) | Review this PR ([code review](#code-review-factorycode-review)); removed once the review is posted | you, or anyone in `ALLOWED_AUTHORS` |
@@ -431,45 +429,6 @@ as what measures it.
   number that means nothing. Only the verifier and you can find that, so read the change, not only the table.
 - **Several machines.** Attempts are compared on one machine only, the one that began.
 
-## Projects: from an idea to milestones
-
-For something too large for one issue: an idea, a new product, a whole system. `/factory:new` asks what is unclear and
-writes one document with the product, the architecture and milestones of [task
-contracts](#issues-and-task-contracts). You approve it once, and it becomes a tracking issue (`factory:project`), pinned by a
-hash. Nothing is built from that issue itself.
-
-- **Milestone 0 is a skeleton** that runs from end to end with green gates. Every later one ends with something a person can use.
-- **One milestone at a time.** When the one before is merged, the desk and `factory status` ask whether to go on or to
-  adjust the plan. `/factory:new N`, with the number of the tracking issue, then plans the milestone against the code as it
-  is, shows the list of its issues, and creates them on your yes. They are ordinary features: built, checked, stacked and
-  reviewed as any other.
-- **The last task of a milestone tries the whole.** It depends on all the others, and its acceptance criteria say what a person
-  does from start to end; [the tester](configuration.md#the-tester) tries them in the running app.
-- **When reality differs from the plan** (an issue was closed without a merge, or its work was merged into another branch), the project is stuck and asks. The session
-  proposes another plan for the rest, and `factory project revise` puts the one you approve in place, with the reason as a
-  comment. What is merged or being built keeps its contract, and a milestone that is merged gets no new tasks.
-- **What counts as merged:** the pull request of the issue is on the issue's base branch, directly or through a stack. Work
-  that you merged from a branch of your own counts when its pull request closes the issue ("Closes #14", into the default branch: GitHub links the two only there). **A revert after the
-  merge is not noticed:** the task still counts as merged, so put the repair into a new task with `revise`.
-- **No repository yet?** `/factory:new` plans first, and asks before it creates one. You make the first commit
-  together with the session, with gates that run; from there on the factory builds.
-
-```bash
-factory project                       # where every open project stands
-factory project 12 --json             # one, with the issue and the state of each task
-factory project check shop.md         # is this document valid?
-factory project create --document shop.md --title "Shop"
-factory feature --project 12 --contract shop-t02 --spec SPEC --plan PLAN --title "Orders"
-factory project revise 12 --document shop.md --why "Payment needs its own service."
-```
-
-**Where it stands is read from GitHub only**: the tracking issue, the issues that name it, and their pull requests. So any
-machine shows the same, also with `--repo OWNER/NAME`. Creating is safe to repeat: a task that has its issue prints that one. Two
-machines that create the same milestone at the same moment can still make two issues for a task; the project then says which, and
-you close one. A document that was edited by hand, or by someone who is not in `ALLOWED_AUTHORS`, counts for nothing until someone who is in it
-puts an approved one back with `revise`. [The factory's own account](#a-github-account-for-the-factory) can revise only a
-project that it created.
-
 ## Asking for changes on a pull request
 
 1. **Review on GitHub:** a review, inline comments or plain comments on the PR.
@@ -613,7 +572,7 @@ builds and makes no checks: each loop still has its own session, terminal or mac
 
 - **What comes first:** what holds up the most work (issues that depend on it; in a repository that reached
   `MAX_REVIEW`, every ready issue), then the risk in the task contract, then questions before
-  causes before [projects](#projects-from-an-idea-to-milestones) before pull requests, then the oldest. Proposals of [routines](#routines-looking-for-work) come last.
+  causes before pull requests, then the oldest. Proposals of [routines](#routines-looking-for-work) come last.
 - **What it does for you:** answer, approve a cause, ask for changes, start, release, turn a loop on or off. It names what
   it wrote and where. By itself it answers only what [is written already](#answers-by-the-agent), when
   that repository's settings allow it. It never merges and never approves a pull request.
