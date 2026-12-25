@@ -45,8 +45,10 @@ The repository is the plugin, and its own marketplace.
 Nothing is ever written inside the plugin, since an update replaces it. Data goes to the
 [hub](docs/configuration.md#where-everything-lives).
 
-The diagrams in `guide.html` are ready-made SVG, so the page needs no script and nothing from
-outside. The Mermaid source is next to each: change both.
+The diagrams in `guide.html` are ready-made SVG, so the page needs no script to draw them and
+nothing from outside. The Mermaid source is next to each: change both. The only script on the page
+folds the table of contents on a narrow screen and marks the chapter you are in; the page reads the
+same without it.
 
 ## Tests
 
