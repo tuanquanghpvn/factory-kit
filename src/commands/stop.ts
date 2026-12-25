@@ -5,7 +5,7 @@
 //                         reason stopped_by_user, worktrees kept) and running reviews and routines
 //
 // Both pause the watch, so it does not start the work again at its next check; start
-// it again with `factory watch resume`. Every repository set up on this machine is
+// it again with `factory loop resume`. Every repository set up on this machine is
 // covered, wherever you run it.
 
 import { loadConfig } from '../lib/config.ts';

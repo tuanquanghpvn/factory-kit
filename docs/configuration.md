@@ -46,6 +46,9 @@ for machine settings such as `WORKTREE_ROOT`, in `~/.factory-hub/config.conf`.
 | `TEST_FILES_CMD` | the language's | Command that runs a few given test files (Node: `npm test --`) |
 | `REQUIRED_FAST` / `REQUIRED_FULL` | `types lint` / `types lint test` | Gates that must pass (`lint` / `lint test` for Python without mypy) |
 | `GATE_CMD_TYPES`, `_LINT`, `_TEST`, `_BUILD` | the language's (Node: detected from `package.json`) | Override a gate command |
+| `BASELINE_GATES` | `full` | The gates that must be green on the base branch before a run starts (`fast`, `full` or `none`): otherwise every verdict would be measured against a broken base |
+| `BASELINE_REUSE` | 86400 | Seconds a green baseline counts for the next runs from the same commit with the same checks, so the runs of a batch check it once. 0: before every run |
+| `PUSH_HOOKS` | `true` | `false`: a push of the factory runs no git hook of the repository. For a `pre-push` hook that only repeats the checks, which the gates made on that very commit. Keep `true` when a hook does something the push needs, such as Git LFS. Only in the hub |
 | `CHECK_TIMEOUT` | 900 | Seconds one check may take: each gate, each verification command of a task contract, and the run of the new tests without the change. Then it is stopped, with all it started, and counts as failed. Raise it when a healthy test suite takes longer |
 | `CONTRACT_GLOBS` | `docs/plans/*.md` | The plans that hold [task contracts](running.md#issues-and-task-contracts) |
 | `STACKING` | `true` | A task whose dependency has an open PR builds on top of it ([stacked PRs](running.md#dependent-tasks-and-stacked-pull-requests)); `false`: it waits for the merge |
@@ -87,6 +90,7 @@ for machine settings such as `WORKTREE_ROOT`, in `~/.factory-hub/config.conf`.
 | `WATCH` | `false` | The loop works in this repository: it runs its ready issues and requested code reviews by itself. Set by `factory loop start` / `stop` ([the loop](running.md#the-loop-working-by-itself)) |
 | `WATCH_MAX_ACTIVE` | 1 | Batches and code reviews the loop lets run at once on this machine, every repository together; a machine setting |
 | `WATCH_INTERVAL` | 300 | Seconds between the loop's checks; a machine setting |
+| `WATCH_LOOK` | 3 | Seconds between the loop's short looks at GitHub between two checks: one call that asks whether an issue or a pull request changed, and a check at once when one did. While nothing changed, GitHub does not count it against the rate limit. So work that you approve, here or on another machine, starts within seconds. 0: it waits for the next check; a machine setting |
 | `WATCH_STALE_AFTER` | 1800 | Seconds after which a check that was due and has not ended counts as stopped ([is it still working?](linux-docker.md#is-it-still-working)); a machine setting |
 | `STEWARD` | `false` | `true`: the loop keeps open PRs of the factory ready: it repairs conflicts with the base and checks that fail because of the change, and GitHub's "Request changes" starts a review round ([the steward](running.md#the-steward-a-pull-request-stays-ready)). Only in your own config |
 | `STEWARD_ROUNDS` | 3 | Repairs of the steward for one PR, at most; review rounds do not count. Only in your own config |
@@ -120,7 +124,7 @@ machine:
 `LANGUAGE`, `BASE_BRANCH`, `MAX_REVIEW`, `MAX_CHANGED_LINES`, `MAX_TEST_LINES`,
 `MAX_DELETED_LINES`, `GENERATED_GLOBS`, `MAX_ROUNDS`, `PROTECTED_GLOBS`, `CHECK_GLOBS`, `TEST_FILE_REGEX`,
 `TEST_FILES_CMD`, `REQUIRED_FAST`, `REQUIRED_FULL`, `GATE_CMD_TYPES`, `GATE_CMD_LINT`,
-`GATE_CMD_TEST`, `GATE_CMD_BUILD`, `BASELINE_GATES`, `SETUP_CMD`, `CHECK_TIMEOUT`, `SPEC_IN_PR`,
+`GATE_CMD_TEST`, `GATE_CMD_BUILD`, `BASELINE_GATES`, `BASELINE_REUSE`, `SETUP_CMD`, `CHECK_TIMEOUT`, `SPEC_IN_PR`,
 `CONTRACT_GLOBS`, `STACKING`, `PRINCIPLES`, `APP_START_CMD`, `APP_READY_CMD`.
 
 Any other key is ignored with a note: who may queue work (`ALLOWED_AUTHORS`),
@@ -425,6 +429,7 @@ it hides itself without any other ignore rule.
 | State of a bug between its two phases, or handed back to resume; of a goal, its approved measurement and every attempt (`journal.json`) | `bugs/N/` |
 | A feature, a fix or a goal that was handed back, or paused by a usage limit: where it stopped, its question, why, and the agent's summary. Gone when its PR opens or with `factory release` | `parked/N/` |
 | What this machine shared or took over with `SAVED_WORK=remote` | `saved/N.json` |
+| The last green baseline: its commit and checks, for `BASELINE_REUSE` | `baseline.json` |
 | Background batches | `batch/` |
 | What runs now; when the loop's last good check ended; since when its checks have stopped | `active/`, `loop-beat`, `loop-stopped` |
 | Specs, plans, bug reports, briefs of goals and documents of projects, out of git | `docs/specs`, `docs/plans`, `docs/bugs`, `docs/goals`, `docs/projects` |
@@ -436,7 +441,8 @@ it hides itself without any other ignore rule.
 
 What [the desk](running.md#the-desk-every-repository-in-one-conversation) has told you, of all repositories, is in
 `~/.factory-hub/desk/`. The [pages that explain a pull request](running.md#a-page-that-explains-a-pull-request) are in
-`~/.factory-hub/pages/`; delete them when you like.
+`~/.factory-hub/pages/`; delete them when you like. `~/.factory-hub/cache/` holds what Node compiled of the kit, so that commands start
+faster; it is made again when you delete it.
 
 ## What reaches GitHub
 

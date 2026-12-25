@@ -198,7 +198,7 @@ export function createIssue(title: string, bodyFile: string, kind: Kind, onHold:
   requireCommands('gh');
   if (!succeeds('gh', ['auth', 'status'])) die('gh is not authenticated (gh auth login)');
   const have = ghJson<Named[]>(['label', 'list', '--limit', '200', '--json', 'name'])?.map((l) => l.name) ?? [];
-  if (![LABEL.ready, LABEL[kind]].every((l) => have.includes(l))) die(`factory labels are missing; run ${fcmd('labels')} --apply first`);
+  if (![LABEL.ready, LABEL[kind]].every((l) => have.includes(l))) die(`factory labels are missing; run ${fcmd('init')} --labels first`);
   const own = config.FACTORY_ACCOUNT !== '' && isFactoryAccount(me());
   const hold = onHold || own;
   const url = ghMust(['issue', 'create', '--title', title, '--body-file', bodyFile, '--label', LABEL[kind], ...(hold ? [] : ['--label', LABEL.ready])]).trim();

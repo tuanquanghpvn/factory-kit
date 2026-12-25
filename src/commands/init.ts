@@ -140,7 +140,7 @@ export default function init(args: string[]): void {
   setUpRepository();
   fs.mkdirSync(config.WORKTREE_ROOT, { recursive: true });
   installHubCommand();
-  if (args.includes('--labels') && !createLabels()) log('could not create the labels; run `factory labels --apply` later');
+  if (args.includes('--labels') && !createLabels()) log('could not create the labels; run `factory init --labels` again later');
 
   say(`repository: ${kit.key} (${kit.repo})\ndata:       ${kit.data}\nworktrees:  ${kit.worktrees}`);
   const bin = path.join(kit.hub, 'bin');

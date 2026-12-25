@@ -33,7 +33,6 @@ export function createRecord(r: Routine, how: { scheduled: boolean; preview: boo
   return run;
 }
 export const save = (run: RoutineRun): void => writeJson(inLook(run.id, 'run.json'), run);
-export const readLook = (id: string): RoutineRun | null => readJson<RoutineRun>(inLook(id, 'run.json'));
 
 const hold = (data?: string): string => (data === undefined ? inData('routines', 'active') : path.join(data, 'routines', 'active'));
 export interface Active { routine: string; preview: boolean }

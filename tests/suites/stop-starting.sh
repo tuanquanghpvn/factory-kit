@@ -5,7 +5,6 @@
 . "$(dirname "$0")/../lib.sh"
 # A stop that comes while something is about to start: nothing works on after it.
 export FACTORY_BATCH_POLL=0.3 FAKE_SCENARIO=good
-until_so() { local i; for i in $(seq 1 60); do eval "$1" && return 0; sleep 0.5; done; return 1; }
 
 # stop_at WHEN : the next run is asked to stop at that moment: prompt (its prompt is written) or start (the agent's
 # process is made right after the signal, which so never reaches it).

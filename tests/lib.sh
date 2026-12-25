@@ -20,6 +20,8 @@ finish() { printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"; [ "$FAIL" -eq 0 ];
 # next_second : waits until the clock shows another second, for what must come later than
 # something before it. GitHub's times have no fractions.
 next_second() { local s; s="$(date +%s)"; while [ "$(date +%s)" = "$s" ]; do sleep 0.05; done; }
+# until_so 'COMMAND' : tries it for up to a minute, until it gives 0.
+until_so() { local i; for i in $(seq 1 300); do eval "$1" && return 0; sleep 0.2; done; return 1; }
 # agents_go : the fake agents that FAKE_SLEEP keeps working finish now.
 agents_go() { : > "$FAKE_CLAUDE_DIR/go"; }
 
@@ -35,7 +37,6 @@ setup() {
   W="$(mktemp -d)"
   export FAKE_GH_DIR="$W/gh" FAKE_CLAUDE_DIR="$W/claude"
   export FACTORY_HUB_DIR="${HUB_OVERRIDE:-$W/hub}"   # never the real ~/.factory-hub
-  export FACTORY_LAUNCH_AGENTS_DIR="$W/agents" FACTORY_LAUNCHCTL=true   # nor the real LaunchAgents
   export FACTORY_RETRY_MS=10   # between the tries of a label that GitHub does not take
   mkdir -p "$FAKE_GH_DIR" "$FAKE_CLAUDE_DIR"; echo '[]' > "$FAKE_GH_DIR/issues.json"
   export PATH="$HERE/fake:$PATH0"   # from PATH0: a PATH that grows with every world slows each command
@@ -78,6 +79,7 @@ JSON
 TEST_FILES_CMD="node --test"
 USE_CAFFEINATE=false
 NOTIFY=false
+WATCH_LOOK=0
 CONF
   [ "${BASELINE:-none}" = full ] || echo 'BASELINE_GATES=none' >> "$ST/config.conf"
   ISSUE_N="$("${B}factory-feature" --spec docs/superpowers/specs/2026-12-12-mul-design.md \

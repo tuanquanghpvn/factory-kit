@@ -125,6 +125,8 @@ case "$1 ${2:-}" in
       */commits/*/check-runs|*/commits/*/status)   # checks.json, statuses.json: {SHA: [...]}
         sha="$(printf '%s' "$R" | sed -E 's|.*/commits/([^/]+)/.*|\1|')"; f=checks.json; [ "${R##*/}" != status ] || f=statuses.json
         if [ -e "$S/$f" ]; then jq --arg s "$sha" '.[$s] // []' "$S/$f"; else echo '[]'; fi ;;
+      */issues)   # when one of them last changed: created, labeled or commented
+        jq -r '[.[] | .updatedAt, .createdAt, ((.events // [])[] | .created_at), ((.comments // [])[] | .createdAt) | select(. != null)] | "etag: W/\"\(max // "")\""' "$I" ;;
       */activity) cat "$S/activity.json" 2>/dev/null || echo '[]' ;;   # the pushes to a branch, the last one first
       */actions/runs/*) cat "$S/attempt-${R##*/}" 2>/dev/null || echo 1 ;;
       */pulls/*/comments)   # inline review comments

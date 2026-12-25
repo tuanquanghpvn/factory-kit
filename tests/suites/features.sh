@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# weight: 284
+# weight: 310
 # shellcheck disable=SC2034,SC2154
 # shellcheck source=../lib.sh
 . "$(dirname "$0")/../lib.sh"
@@ -27,6 +27,18 @@ check "unattended permission mode" 'grep -q -- "--permission-mode dontAsk" "$FAK
 check "worktree removed after success" '[ ! -e $WTD/feat-1 ]'
 check "nothing written inside .git" '[ ! -e .git/factory ] && ! grep -v "^#" .git/info/exclude 2>/dev/null | grep -q .'
 check "repository clean after the run" '[ -z "$(git status --porcelain)" ]'
+
+echo "== a green baseline is checked once for a commit; a push runs the hooks of the repository unless PUSH_HOOKS=false"
+check "the first run checked the baseline" 'grep -q "baseline: FACTORY_GATES: level=full status=GREEN" <<<"$OUT"'
+printf '#!/bin/sh\necho ran >> "%s/hooks.log"\n' "$W" > .git/hooks/pre-push; chmod +x .git/hooks/pre-push
+N="$(new_feature "Second")"; run good "$N"
+check "the second run, from the same commit, did not check it again" '[ "$RC" -eq 0 ] && grep -q "baseline: green in run .* not checked again" <<<"$OUT" && [ ! -e "$(last_run_dir)/baseline.log" ]'
+check "its pushes ran the pre-push hook" '[ -s "$W/hooks.log" ]'
+echo 'PUSH_HOOKS=false' >> "$ST/config.conf"; printf '#!/bin/sh\nexit 1\n' > .git/hooks/pre-push
+echo note > NOTES.md; git add NOTES.md; git commit -q --no-verify -m "notes"; git push -q --no-verify origin main
+N="$(new_feature "Third")"; run good "$N"
+check "another commit is checked again" '[ "$RC" -eq 0 ] && grep -q "baseline: FACTORY_GATES: level=full status=GREEN" <<<"$OUT"'
+check "PUSH_HOOKS=false: the push goes past a hook that fails" 'remote_has "factory/feat-$N" && [ "$(labels_of "$N")" = "factory:awaiting-review" ]'
 
 echo "== superpowers helper scripts are allowed for the implementer only"
 setup; run good

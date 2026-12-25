@@ -4,7 +4,6 @@
 # shellcheck source=../lib.sh
 . "$(dirname "$0")/../lib.sh"
 export FACTORY_BATCH_POLL=0.3
-until_so() { local i; for i in $(seq 1 120); do eval "$1" && return 0; sleep 0.5; done; return 1; }
 news() { "${B}factory-loop" wait --news "$@" 2>/dev/null; }
 
 echo "== news: what sessions tell by themselves"
@@ -48,7 +47,7 @@ check "the session that made the checks closes: another that listens is told" 'j
 check "the loop is off and nothing runs: said, and it ends" 'news --seen "$R" --timeout 30 | jq -e ".ended and (.loop.on | not)" >/dev/null'
 
 echo "== news: what holds the loop back is told once"
-setup; "${B}factory-watch" on >/dev/null 2>&1; run good; N2="$(new_feature two)"; echo 'MAX_REVIEW=1' >> "$ST/config.conf"
+setup; "${B}factory-loop" start >/dev/null 2>&1; run good; N2="$(new_feature two)"; echo 'MAX_REVIEW=1' >> "$ST/config.conf"
 "${B}factory-watch" tick; "${B}factory-watch" tick
 check "too many decisions wait: one piece of news, not one at every check" '[ "$(grep -c "starts nothing new" "$ST/news.jsonl")" = 1 ]'
 unset FACTORY_BATCH_POLL

@@ -1,4 +1,4 @@
-// factory-watch status: who runs the loop, pause, budget, the last check per repository.
+// factory-loop status: who runs the loop, pause, budget, the last check per repository.
 import { config } from '../lib/config.ts';
 import { readJson, utc } from '../lib/files.ts';
 import { out, say } from '../lib/io.ts';

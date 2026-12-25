@@ -2,7 +2,7 @@
 import path from 'node:path';
 import { die, log } from './io.ts';
 import { sameName } from './same-name.ts';
-import { distrustRepositories, run } from './proc.ts';
+import { distrustRepositories, run, runPushHooks } from './proc.ts';
 import { isDir, isFile, readText, realDir } from './files.ts';
 import { inData, kit } from './kit.ts';
 
@@ -16,7 +16,7 @@ const defaults = {
   LANGUAGE: '', TEST_FILE_REGEX: '', TEST_FILES_CMD: '', CONTRACT_GLOBS: 'docs/plans/*.md', STACKING: true,
   REQUIRED_FAST: '', REQUIRED_FULL: '',
   GATE_CMD_TYPES: '', GATE_CMD_LINT: '', GATE_CMD_TEST: '', GATE_CMD_BUILD: '',
-  BASELINE_GATES: 'full', SETUP_CMD: '', CHECK_TIMEOUT: 900,
+  BASELINE_GATES: 'full', BASELINE_REUSE: 86400, PUSH_HOOKS: true, SETUP_CMD: '', CHECK_TIMEOUT: 900,
   REMOVE_WORKTREE_ON_SUCCESS: true,
   FEATURE_BRANCH_PREFIX: 'factory/feat-', BUG_BRANCH_PREFIX: 'factory/fix-', GOAL_BRANCH_PREFIX: 'factory/goal-',
   BUG_FIX_REVIEW: 'human', ALLOW_TOOLS_ON_PUBLIC_REPO: false,
@@ -37,7 +37,7 @@ const defaults = {
   CLAUDE_PREFLIGHT: true, CLAUDE_PREFLIGHT_MODEL: 'haiku',
   REVIEW_REMINDER_RUNS: 10,
   REVIEW_COMMENTS_FROM: 'everyone', REVIEW_BOTS: false,
-  WATCH: false, WATCH_MAX_ACTIVE: 1, WATCH_INTERVAL: 300, WATCH_STALE_AFTER: 1800,
+  WATCH: false, WATCH_MAX_ACTIVE: 1, WATCH_INTERVAL: 300, WATCH_LOOK: 3, WATCH_STALE_AFTER: 1800,
   STEWARD: false, STEWARD_ROUNDS: 3,
   ROUTINES_MAX_WEEKLY: 5, ROUTINE_TIMEOUT: 1800,
   MAX_COST_PER_RUN: '', MAX_COST_PER_DAY: '', NOTIFY_WEBHOOK: '',   // empty: no limit, none
@@ -114,6 +114,7 @@ export function loadConfig(): Config {
   }
   if (config.RUN_IN !== 'host' && config.RUN_IN !== 'container') die(`RUN_IN must be host or container, not '${config.RUN_IN}'`);
   distrustRepositories(config.RUN_IN === 'container');
+  runPushHooks(config.PUSH_HOOKS);
   if (config.AGENT_ANSWERS !== 'off' && config.AGENT_ANSWERS !== 'sourced') {
     warn(`AGENT_ANSWERS must be off or sourced, not '${config.AGENT_ANSWERS}': using off`);
     config.AGENT_ANSWERS = 'off';
@@ -164,7 +165,7 @@ function setValue(key: Key, text: string): void {
 export const SHARED_CONFIG_REL = '.factory/config.conf';
 export const SHARED_KEYS = ['LANGUAGE', 'BASE_BRANCH', 'MAX_REVIEW', 'MAX_CHANGED_LINES', 'MAX_TEST_LINES', 'MAX_DELETED_LINES',
   'GENERATED_GLOBS', 'MAX_ROUNDS', 'PROTECTED_GLOBS', 'CHECK_GLOBS', 'TEST_FILE_REGEX', 'TEST_FILES_CMD', 'REQUIRED_FAST',
-  'REQUIRED_FULL', 'GATE_CMD_TYPES', 'GATE_CMD_LINT', 'GATE_CMD_TEST', 'GATE_CMD_BUILD', 'BASELINE_GATES', 'SETUP_CMD',
+  'REQUIRED_FULL', 'GATE_CMD_TYPES', 'GATE_CMD_LINT', 'GATE_CMD_TEST', 'GATE_CMD_BUILD', 'BASELINE_GATES', 'BASELINE_REUSE', 'SETUP_CMD',
   'CHECK_TIMEOUT', 'SPEC_IN_PR', 'CONTRACT_GLOBS', 'STACKING', 'PRINCIPLES', 'APP_START_CMD', 'APP_READY_CMD'] as const satisfies readonly Key[];
 type Shared = Partial<Record<(typeof SHARED_KEYS)[number], string>>;
 

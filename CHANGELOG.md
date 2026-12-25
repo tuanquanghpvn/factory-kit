@@ -4,6 +4,32 @@ All notable changes, newest first. Versions follow [semver](https://semver.org/)
 version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 `factory--v<version>`.
 
+## Unreleased
+
+### Changed
+
+- **Runs of the same commit check the base branch once.** A green baseline counts for the next runs that start from the same commit with
+  the same checks, for a day (`BASELINE_REUSE`, in seconds; 0: before every run). A batch of five issues made the project's whole
+  checks five times before any work started.
+- **The loop sees new work within seconds.** Between two checks it asks GitHub every `WATCH_LOOK` seconds (3), with one short
+  call that GitHub does not count against the rate limit while nothing changed, whether an issue or a pull request changed, and checks at once when one did. An issue that you approve, on this machine or
+  on another, waited up to `WATCH_INTERVAL` (300 seconds) before. 0 turns it off.
+- **Every command starts faster:** what Node compiled is kept in the hub (`cache/node`), where no agent writes.
+
+### Added
+
+- `PUSH_HOOKS=false`, in the hub: a push of the factory runs no git hook of the repository. For a `pre-push` hook that makes the
+  checks again, which the gates made on that very commit; it ran at every claim and every pull request.
+- The README says how to work in two ways: everything on your Mac, or you decide there and another computer builds.
+  [What takes the time in a run](docs/running.md#what-takes-the-time-in-a-run) says where the minutes go.
+
+### Removed
+
+- `factory labels`: `factory init --labels` creates the labels.
+- `factory watch on`, `off`, `status`, `pause` and `resume`: they were `factory loop start`, `stop`, `status`, `pause` and
+  `resume` under a second name. `factory watch tick` stays; the loop calls it.
+- The removal of the loop's schedule from before 5.0.0 (a LaunchAgent or a cron line) when the loop is turned on or off.
+
 ## 8.1.0 - 2026-12-24
 
 ### Added

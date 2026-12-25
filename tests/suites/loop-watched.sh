@@ -4,7 +4,6 @@
 # shellcheck source=../lib.sh
 . "$(dirname "$0")/../lib.sh"
 export FACTORY_BATCH_POLL=0.3
-until_so() { local i; for i in $(seq 1 120); do eval "$1" && return 0; sleep 0.5; done; return 1; }
 health() { "${B}factory-loop" health "$@"; }
 tick() { "${B}factory-watch" tick; "${B}factory-batch" wait --timeout 60 >/dev/null 2>&1; }
 # die_all : the batch, its run and its agent are killed at once, as with their container.
@@ -112,6 +111,14 @@ mv "$W/repo" "$W/moved"; OUT="$(cd "$W" && health)"; RC=$?
 check "the checkout is gone: 1, with the way on, and status says it" '[ "$RC" -eq 1 ] && grep -q "me__demo: STOPPED: its checkout .*/repo is not there.*--relink" <<<"$OUT" && (cd "$W" && "${B}factory-loop" status) | grep -q "CHECKS STOPPED: its checkout"'
 (cd "$W" && "${B}factory-loop" stop --all >/dev/null 2>&1; health >/dev/null)
 check "stop --all turns it off there too" '[ $? -eq 0 ] && (cd "$W" && health | grep -q "off in every")'
+
+echo "== watched: new work on GitHub is seen between two checks"
+setup; export FAKE_SCENARIO=good; gh issue edit 1 --remove-label factory:ready-to-implement
+printf 'WATCH=true\nWATCH_LOOK=1\n' >> "$ST/config.conf"
+"${B}factory-loop" run --interval 3600 > "$W/look.txt" 2>&1 & LR=$!
+until_so '[ -e "$ST/loop-beat" ]'; next_second; gh issue edit 1 --add-label factory:ready-to-implement
+check "a label that comes after the check starts the work within seconds, not an hour later" 'until_so "[ \"\$(labels_of 1)\" = factory:awaiting-review ]"'
+kill "$LR"; wait "$LR" 2>/dev/null
 
 echo "== watched: loop run --all"
 setup; export FACTORY_LOOP_AGAIN=1

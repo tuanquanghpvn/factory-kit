@@ -148,7 +148,6 @@ unset FACTORY_BATCH_POLL
 
 echo "== loop: each session runs the loop of its repository"
 setup; export FACTORY_BATCH_POLL=0.3 FAKE_SCENARIO=good
-until_so() { local i; for i in $(seq 1 120); do eval "$1" && return 0; sleep 0.5; done; return 1; }
 entry() { jq -c --arg k "$1" '.repos[]? | select(.key == $k)' "$FACTORY_HUB_DIR/watch/last-tick.json" 2>/dev/null; }
 OUT="$("${B}factory-loop" run 2>&1)"; RC=$?; check "run: refused while the loop is off here" '[ "$RC" -ne 0 ] && grep -q "off in me__demo" <<<"$OUT"'
 mkdir -p "$FACTORY_HUB_DIR/watch"; echo 9999999999 > "$FACTORY_HUB_DIR/watch/paused-until"

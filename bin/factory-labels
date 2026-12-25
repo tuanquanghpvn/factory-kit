@@ -1,3 +1,0 @@
-#!/usr/bin/env node
-// factory-labels - create (or update) the labels that make up the live queue.
-require('../src/boot.cjs')('labels');

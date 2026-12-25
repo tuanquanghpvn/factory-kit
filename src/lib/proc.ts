@@ -52,7 +52,9 @@ export const gitGuard = (g: Guard): void => { guard = g; };
 function guarded<T extends { cwd?: string | undefined; env?: Record<string, string | undefined> }>(command: string, args: readonly string[], options: T): T {
   const more = options.cwd === undefined ? null : guard?.(command, args, options.cwd);
   const found = more ? { ...options, cwd: more.cwd, env: { ...options.env, ...more.env } } : options;
-  return distrusts && command === 'git' ? { ...found, env: { ...found.env, ...withDistrust({ ...process.env, ...found.env }) } } : found;
+  if (command !== 'git') return found;
+  const settings = distrusts ? DISTRUST : !pushHooks && args[0] === 'push' ? NO_HOOKS : null;
+  return settings ? { ...found, env: { ...found.env, ...withSettings(settings, { ...process.env, ...found.env }) } } : found;
 }
 let distrusts = false;
 /** With RUN_IN=container: nothing in a repository can make git here run a program. Its hooks may live in the worktree
@@ -63,10 +65,15 @@ const DISTRUST = Object.entries({
   'core.hooksPath': '/dev/null', 'core.fsmonitor': 'false', 'submodule.recurse': 'false', 'push.recurseSubmodules': 'no',
   'fetch.recurseSubmodules': 'no', 'diff.submodule': 'short', 'gc.auto': '0', 'maintenance.auto': 'false',
 });
-function withDistrust(env: NodeJS.ProcessEnv): Record<string, string> {
+/** With PUSH_HOOKS=false: a push of the factory runs no hook of the repository. A pre-push hook that makes the checks
+ *  again would repeat what the gates said of the same commit. */
+let pushHooks = true;
+export const runPushHooks = (yes: boolean): void => { pushHooks = yes; };
+const NO_HOOKS = DISTRUST.slice(0, 1);
+function withSettings(settings: typeof DISTRUST, env: NodeJS.ProcessEnv): Record<string, string> {
   const count = Number(env['GIT_CONFIG_COUNT'] || 0);
-  return Object.fromEntries([['GIT_CONFIG_COUNT', String(count + DISTRUST.length)],
-    ...DISTRUST.flatMap(([key, value], i) => [[`GIT_CONFIG_KEY_${count + i}`, key], [`GIT_CONFIG_VALUE_${count + i}`, value]])]) as Record<string, string>;
+  return Object.fromEntries([['GIT_CONFIG_COUNT', String(count + settings.length)],
+    ...settings.flatMap(([key, value], i) => [[`GIT_CONFIG_KEY_${count + i}`, key], [`GIT_CONFIG_VALUE_${count + i}`, value]])]) as Record<string, string>;
 }
 
 /** An environment without the runner's credentials for GitHub. */

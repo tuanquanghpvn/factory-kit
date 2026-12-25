@@ -11,6 +11,7 @@ session: keep working, or close it. `/factory:status` shows what runs and what n
 - [From a Claude session: `/factory:run`](#from-a-claude-session-factoryrun)
 - [From a terminal: `factory loop`, `factory batch` and `factory run`](#from-a-terminal-factory-loop-factory-batch-and-factory-run)
 - [How a batch behaves](#how-a-batch-behaves)
+- [What takes the time in a run](#what-takes-the-time-in-a-run)
 - [When an issue needs you: answering](#when-an-issue-needs-you-answering)
 - [Approving the cause of a bug](#approving-the-cause-of-a-bug)
 - [Goals](#goals)
@@ -200,6 +201,20 @@ checkout.
   [stacked](#dependent-tasks-and-stacked-pull-requests) on it). `factory run N` on such an
   issue exits 8 and claims nothing.
 - **One batch at a time per repository.** State lives in `batch/` in the repository's data folder. A batch keeps the plugin version it started with, even if the plugin updates while it runs.
+
+## What takes the time in a run
+
+A run takes minutes, not seconds, and most of them are not the factory's own: the agents think, and your
+project's checks run. The log of a run (`factory batch log N`) shows each step as it starts.
+
+| Part | When | To make it shorter |
+|---|---|---|
+| **The agents** | Writing the change, each round of fixes, the reviewers, the tester, the verifier | Smaller issues. `IMPLEMENT_EFFORT` and `VERIFY_EFFORT`; fewer `REVIEWER_ROUNDS` |
+| **Your checks on the base branch** | Before a run starts, once for a commit: the next runs from the same commit with the same checks reuse a green result for a day (`BASELINE_REUSE`) | Nothing to do. `BASELINE_GATES=fast` checks less |
+| **Your checks on the change** | After each round: types, lint, tests, then the new tests without the change | A faster test suite helps every round. `GATE_CMD_TEST` can name a quicker command that still tests everything |
+| **A `pre-push` hook that repeats the checks** | At each push of the factory: the claim and the pull request | `PUSH_HOOKS=false` in the hub: the gates checked that very commit already. Not when the hook does something the push needs, such as Git LFS |
+| **Waiting for the loop** | A ready issue is seen within `WATCH_LOOK` seconds (3), on whichever machine it was approved. It was up to `WATCH_INTERVAL` (300) | Nothing to do |
+| **Several issues** | One after the other by default | `--parallel K`, and `WATCH_MAX_ACTIVE` for the loop, when your tests can run side by side |
 
 ## When an issue needs you: answering
 
@@ -544,7 +559,8 @@ handed back. On its first start on a machine, `/factory:loop` offers
 - **The session must stay open.** Closing it, or the machine sleeping, ends or delays the
   checks; issues that run finish and open their PRs. `/factory:loop start` there starts it
   again. No check needs Claude: a script in the session's background makes them, every
-  `WATCH_INTERVAL` seconds (300), and one without work takes a few seconds.
+  `WATCH_INTERVAL` seconds (300), and one without work takes a few seconds. Between two checks it asks
+  GitHub every `WATCH_LOOK` seconds (3) whether anything changed, and checks at once when it did.
 - **Without Claude Code open:** `factory loop start`, then `factory loop run` in a terminal that
   stays open, in each repository. Questions then wait on their issues.
 - **On macOS** the session reads what its app may read. For a checkout in Documents, Desktop or
@@ -1021,9 +1037,19 @@ What changes then:
 ## Several machines
 
 Plan on one machine and build on another: GitHub is the only link, since the issue carries the
-whole spec and plan. Install the plugin and run `/factory:init` on both. The one that builds can be a
-Mac mini, a Linux VM or a container that works without anyone there:
-[A machine that builds](linux-docker.md).
+whole spec and plan. The one that builds can be a Mac mini, a Linux VM or a container that works
+without anyone there: [A machine that builds](linux-docker.md).
+
+| | Where you decide (your Mac) | Where it builds |
+|---|---|---|
+| Install the plugin, `/factory:init` in each repository | Yes | Yes (in the container: `factory init --labels`) |
+| The loop | Off | On: `factory loop start` in each repository |
+| What you type there | `/factory:new` for new work, `/factory:desk` for news, answers and approvals | Nothing from day to day |
+| May sleep or be closed | Yes | No |
+
+An issue that you approve on your Mac is ready on GitHub; the machine that builds sees it within
+seconds (`WATCH_LOOK`, 3) and starts when it is free. Its questions, root causes and draft pull requests come back to
+`/factory:desk` on your Mac, and to GitHub, where you can answer from a phone.
 
 - With different GitHub accounts, list both in `ALLOWED_AUTHORS` on the machine that builds.
 - Each machine has its own hub, so grant read-only tools where the factory runs. Gates and limits in

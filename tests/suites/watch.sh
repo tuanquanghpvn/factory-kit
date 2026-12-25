@@ -6,9 +6,9 @@
 
 echo "== watch: runs what is ready, by itself"
 setup
-"${B}factory-watch" on > "$W/on.txt" 2>&1
+"${B}factory-loop" start > "$W/on.txt" 2>&1
 check "on: the loop is on in this repository (WATCH=true in its config)" 'grep -qx "WATCH=true" "$ST/config.conf"'
-"${B}factory-watch" status --json > "$W/ws.json"; "${B}factory-watch" status > "$W/ws.txt" 2>&1
+"${B}factory-loop" status --json > "$W/ws.json"; "${B}factory-loop" status > "$W/ws.txt" 2>&1
 check "status: on here, and nobody runs it" 'jq -e ".here == \"me__demo\" and (.repositories | map(select(.watched and .runner == null)) | length) == 1" "$W/ws.json" >/dev/null && grep -q "^Loop: on in 1 repository" "$W/ws.txt" && grep -q "NOT RUNNING.*factory loop run" "$W/ws.txt"'
 export FAKE_SCENARIO=good
 "${B}factory-watch" tick; "${B}factory-batch" wait --timeout 60 >/dev/null 2>&1
@@ -35,29 +35,24 @@ echo 'MAX_COST_PER_DAY=0.10' >> "$FACTORY_HUB_DIR/config.conf"
 "${B}factory-watch" tick
 check "tick: over MAX_COST_PER_DAY (last 24 h, every repository) -> starts nothing" 'jq -e ".skipped | startswith(\"budget\")" "$FACTORY_HUB_DIR/watch/last-tick.json" >/dev/null && [ -f "$FACTORY_HUB_DIR/watch/budget-notified" ] && [ "$(labels_of "$N2")" = "factory:ready-to-implement" ]'
 sed -i.bak '/^MAX_COST_PER_DAY=/d' "$FACTORY_HUB_DIR/config.conf"
-"${B}factory-watch" pause > /dev/null 2>&1; "${B}factory-watch" tick
+"${B}factory-loop" pause > /dev/null 2>&1; "${B}factory-watch" tick
 check "tick: paused -> nothing" 'jq -e ".skipped | startswith(\"paused\")" "$FACTORY_HUB_DIR/watch/last-tick.json" >/dev/null && [ "$(labels_of "$N2")" = "factory:ready-to-implement" ]'
-"${B}factory-watch" resume > /dev/null 2>&1
+"${B}factory-loop" resume > /dev/null 2>&1
 add_pr 205 me false "" factory:review-requested
 export FAKE_SCENARIO=review
 "${B}factory-watch" tick
 for _ in $(seq 1 60); do [ -e "$FAKE_GH_DIR/prs/review-205-1.json" ] && break; sleep 0.5; done
 for _ in $(seq 1 20); do [ -n "$(ls "$ST/reviews/active" 2>/dev/null)" ] || break; sleep 0.5; done
 check "tick: a PR labeled for review is reviewed and posted" '[ -e "$FAKE_GH_DIR/prs/review-205-1.json" ] && jq -e ".repos[0].started | index(\"code review #205\")" "$FACTORY_HUB_DIR/watch/last-tick.json" >/dev/null'
-"${B}factory-watch" status > "$W/ws.txt" 2>&1
+"${B}factory-loop" status > "$W/ws.txt" 2>&1
 check "status (text): budget, repositories, last check" 'grep -q "^Budget: " "$W/ws.txt" && grep -q "me__demo  on" "$W/ws.txt" && grep -q "^Last check: " "$W/ws.txt"'
 "${B}factory-stop" > "$W/stop.txt" 2>&1
 check "factory stop: pauses the loop until resumed" 'grep -q "loop paused" "$W/stop.txt" && [ "$(sed -n 1p "$FACTORY_HUB_DIR/watch/paused-until")" = 9999999999 ]'
-"${B}factory-watch" resume > /dev/null 2>&1
+"${B}factory-loop" resume > /dev/null 2>&1
 chmod a-r .; "${B}factory-watch" tick; chmod u+r .
 check "tick: a checkout it may not read is said in the last check" 'jq -e ".repos[0].state | startswith(\"cannot read /\")" "$FACTORY_HUB_DIR/watch/last-tick.json" >/dev/null'
 echo 'WATCH=false' >> "$ST/config.conf"; "${B}factory-watch" tick
 check "a repository with WATCH=false is not touched" 'jq -e ".repos[0].state == \"not watched\"" "$FACTORY_HUB_DIR/watch/last-tick.json" >/dev/null'
-"${B}factory-watch" off > /dev/null 2>&1; "${B}factory-watch" status > "$W/ws.txt" 2>&1
+"${B}factory-loop" stop > /dev/null 2>&1; "${B}factory-loop" status > "$W/ws.txt" 2>&1
 check "off: said so" 'grep -qx "WATCH=false" "$ST/config.conf" && grep -q "^Loop: off" "$W/ws.txt"'
-mkdir -p "$W/agents" "$W/bin"; : > "$W/agents/com.factory-kit.watch.plist"; printf '*/5 * * * * old-line\n' > "$FACTORY_HUB_DIR/watch/schedule-cron"
-printf '#!/bin/sh\necho "$@" >> "%s/launchctl.log"\n' "$W" > "$W/bin/launchctl"; chmod +x "$W/bin/launchctl"
-FACTORY_LAUNCHCTL="$W/bin/launchctl" "${B}factory-watch" on > "$W/on2.txt" 2>&1
-check "on: the schedule of an older version goes" '[ ! -e "$W/agents/com.factory-kit.watch.plist" ] && grep -q "bootout gui/.*/com.factory-kit.watch" "$W/launchctl.log" && grep -q "crontab.*old-line" "$W/on2.txt" && [ ! -e "$FACTORY_HUB_DIR/watch/schedule-cron" ]'
-
 finish

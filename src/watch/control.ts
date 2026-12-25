@@ -6,7 +6,6 @@ import { isFile, now, readText, remove, utc, writeAtomic } from '../lib/files.ts
 import { die, log } from '../lib/io.ts';
 import { enterRepo, fcmd, kit, requireSetup } from '../lib/kit.ts';
 import { goneRepos, hubRepos, loopsIn, pauseWatch, type HubRepo } from '../lib/loop.ts';
-import { run } from '../lib/proc.ts';
 import { linesOf } from '../lib/text.ts';
 
 /** A file of the watch. */
@@ -27,12 +26,10 @@ export function turnOn(): void {
   requireSetup();
   remove(stopNowFile(kit.data));
   setWatch(kit.data, true);
-  removeOldSchedule();
   watchLog(`on: ${kit.key}`);
 }
 /** NOW: also what a check that is under way has just started ends (stopAsked). */
 export function turnOff(now = false): void {
-  removeOldSchedule();
   enterRepo();
   requireSetup();
   if (now) fs.writeFileSync(stopNowFile(kit.data), `${utc()}\n`);
@@ -41,26 +38,9 @@ export function turnOff(now = false): void {
   watchLog(`off: ${kit.key}`);
 }
 export function turnOffEverywhere(): void {
-  removeOldSchedule();
   for (const r of [...hubRepos(), ...goneRepos()]) setWatch(r.data, false);
   watchLog('off: every repository');
 }
-/** Until 5.0.0 a LaunchAgent (macOS) or a cron line made the checks. Can go once nobody updates from
- *  there any more. */
-function removeOldSchedule(): void {
-  const id = 'com.factory-kit.watch';
-  const plist = path.join(process.env['FACTORY_LAUNCH_AGENTS_DIR'] || path.join(process.env['HOME'] ?? '', 'Library', 'LaunchAgents'), `${id}.plist`);
-  if (isFile(plist)) {
-    run(process.env['FACTORY_LAUNCHCTL'] || 'launchctl', ['bootout', `gui/${process.getuid?.()}/${id}`], { stderr: 'drop' });
-    remove(plist);
-    log(`removed the loop's old schedule (${plist})`);
-  }
-  const cron = readText(inWatch('schedule-cron'));
-  if (cron !== null) log(`remove this line from your crontab (crontab -e): ${cron.trim()}`);
-  remove(inWatch('schedule'));
-  remove(inWatch('schedule-cron'));
-}
-
 export const UNTIL_RESUMED = 9999999999;
 /** MINUTES as typed; '': until resume. */
 export function pause(minutes = ''): void {

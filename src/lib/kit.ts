@@ -46,7 +46,6 @@ export const BLOCK = {
   contract: ['<!-- factory-contract:begin -->', '<!-- factory-contract:end -->'], // the task contract, as approved
   tests: ['<!-- factory-tests:begin -->', '<!-- factory-tests:end -->'],          // existing tests the human allows to change
 } as const;
-export type Block = readonly [begin: string, end: string];
 export const ROOTCAUSE_MARK = '<!-- factory-rootcause:v1 -->';
 export const MEASUREMENT_MARK = '<!-- factory-measurement:v1 -->';
 export const PARK_MARK = '<!-- factory-park:v1 -->';   // the runner handed the issue back

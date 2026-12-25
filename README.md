@@ -30,6 +30,63 @@ keeps what helps.
 
 The [guide](https://tuanquanghpvn.github.io/factory-kit/guide.html) draws all of this: the graph, the loops and the harness.
 
+## Two ways to use it
+
+Not sure which? Start with the first. You can add the second later, and nothing on your Mac has to be set up again.
+
+### 1. Everything on your Mac
+
+You talk to Claude and the factory builds, on the same machine.
+
+```text
+your Mac
+  you + Claude Code ──▶ an issue you approve ──▶ the factory builds it ──▶ a draft pull request on GitHub
+```
+
+| Step | Who | What |
+|---|---|---|
+| 1 | You | `/factory:new <your idea>`: talk it through, approve the issue |
+| 2 | Your Mac | `/factory:run 12` builds it now. Or `/factory:loop start` once, and it builds whatever is ready |
+| 3 | You | Review the draft pull request on GitHub, and merge it |
+
+Keep in mind: it builds only while the Mac is on. The factory keeps it awake during a run, and the loop needs its
+session or terminal to stay open. Set it up with the [Quick start](#quick-start).
+
+### 2. You talk here, it builds on another computer
+
+You discuss ideas and decide on your Mac. Another computer that stays on does the building, also while your Mac is closed.
+
+```text
+your Mac, or GitHub on your phone          GitHub                     the computer that builds
+  ideas, answers, approvals,      ──▶   issues, labels,       ◀──▶   picks what is ready, builds it,
+  reviews                               pull requests                opens draft pull requests
+```
+
+GitHub is the only link between the two: the issue carries the whole spec and plan, so nothing is copied from one
+computer to the other.
+
+| | Your Mac: where you decide | The other computer: where it builds |
+|---|---|---|
+| **What it is** | Your laptop. It may sleep | A Mac mini, a Linux server, a virtual machine at a cloud provider, or a Docker container on one of them |
+| **Set up once** | The [Quick start](#quick-start) | [A machine that builds](docs/linux-docker.md), then `factory loop start` in each repository |
+| **What you do there** | `/factory:new` for new work, `/factory:desk` for everything that needs you | Nothing from day to day |
+
+From day to day:
+
+1. **`/factory:new <your idea>`** on your Mac. Talk it through and approve the issue. The other computer sees it within
+   seconds, and starts when it is free.
+2. **`/factory:desk`** on your Mac tells you the news and shows what needs you: a question, the cause of a bug, a
+   pull request. You answer in your own words, and it writes them on the right issue. Away from your Mac, comment on the
+   issue on GitHub and put the label `factory:ready-to-implement` back.
+3. **Review the draft pull request** on GitHub, and merge it.
+
+Turn the loop on only where it should build. On your Mac, `/factory:new` and `/factory:desk` build nothing.
+
+The computer that builds is one that you run. A session in Claude's own cloud (Claude Code on the web) is not tested as
+one: the loop needs a place that stays on, with its own `gh` sign-in and a Claude token. A cloud virtual machine with
+the [container](docs/linux-docker.md#in-a-container) is the way to build "in the cloud" today. More:
+[several machines](docs/running.md#several-machines).
+
 ## Quick start
 
 You need macOS or Linux, `git`, Node 22.18 or later, `gh` (signed in) and Claude Code (signed in).
@@ -112,7 +169,7 @@ You start all of them with `/factory:new` and a sentence. It says which kind it 
 
 | Feature | What it does | How to use it |
 |---|---|---|
-| **[A machine that builds](docs/linux-docker.md)** | The factory on a Mac mini, a Linux server or in a Docker container, and it tells you when it stops working | [Set it up](docs/linux-docker.md) |
+| **[A machine that builds](docs/linux-docker.md)** | The factory on a Mac mini, a Linux server or in a Docker container, while you decide from your own Mac ([the second way](#2-you-talk-here-it-builds-on-another-computer)). It tells you when it stops working | [Set it up](docs/linux-docker.md) |
 | **[A container for each run](docs/linux-docker.md#each-run-in-a-container)** | Agents and your project's code work in a fresh container without your GitHub token and with a limited network | `RUN_IN=container` in the hub, with Docker and a Claude token (`claude setup-token`) |
 | **[Auto mode](docs/security.md#auto-mode)** | Agents that write code are stopped less often by permissions. The verifier and the tester stay strict | `IMPLEMENT_PERMISSION_MODE=auto` in the hub; only in a container or a virtual machine |
 | **[Continue elsewhere](docs/running.md#continuing-on-another-machine)** | Work that stopped on one machine goes on at another | `SAVED_WORK=remote` in the hub of each machine |

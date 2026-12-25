@@ -29,7 +29,6 @@ EOF
 }
 # attempt K COST [MORE] : what the fake agent does in its K-th attempt.
 attempt() { printf 'echo %s > src/cost.txt\n%s\ncommit "try %s"\n' "$2" "${3:-:}" "$1" > "$C/goal-do-$1"; }
-until_so() { local i; for i in $(seq 1 120); do eval "$1" && return 0; sleep 0.5; done; return 1; }
 rjq() { jq -r "$1" "$(last_run_dir)/run.json"; }
 effects() { rjq '[.goal.attempts[] | "\(.result) \(.from)>\(.to)"] | join(", ")'; }
 on_branch() { git show "factory/goal-$GOAL_N:$1"; }
