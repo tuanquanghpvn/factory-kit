@@ -17,6 +17,11 @@ check "terminal command copied to the hub" '[ -x "$FACTORY_HUB_DIR/bin/factory" 
 check "labels created" 'grep -q "factory:fix-review" "$FAKE_GH_DIR/labels.log"'
 (cd src && "${B}factory-gates" full > "$W/gates.txt" 2>&1)
 check "factory gates runs the gates on your checkout, from any folder of it" 'grep -q "^FACTORY_GATES: level=full status=GREEN" "$W/gates.txt"'
+# The types gate passes only when lint runs beside it.
+printf '%s\n' 'GATES_PARALLEL=true' "GATE_CMD_TYPES='for i in \$(seq 100); do [ -e \"$W/lint-ran\" ] && exit 0; sleep 0.1; done; exit 1'" "GATE_CMD_LINT='touch \"$W/lint-ran\"'" > "$W/par.conf"
+cat "$W/par.conf" >> "$ST/config.conf"; "${B}factory-gates" full > "$W/gates.txt" 2>&1
+check "GATES_PARALLEL: types, lint and tests at the same time, each shown whole, the same verdict line" 'grep -q "^FACTORY_GATES: level=full status=GREEN passed=3 failed=0 failing=none skipped=build" "$W/gates.txt" && [ "$(grep -c "^=== gate: " "$W/gates.txt")" = 4 ] && grep -q "^PASS  test" "$W/gates.txt"'
+rm -f "$W/lint-ran"; sed -i.bak '/^GATES_PARALLEL=/d; /^GATE_CMD_TYPES=/d; /^GATE_CMD_LINT=/d' "$ST/config.conf"
 "${B}factory-init" >/dev/null 2>&1
 check "re-running is safe: config kept" 'grep -q "^TEST_FILES_CMD" "$ST/config.conf"'
 run good

@@ -46,6 +46,7 @@ for machine settings such as `WORKTREE_ROOT`, in `~/.factory-hub/config.conf`.
 | `TEST_FILES_CMD` | the language's | Command that runs a few given test files (Node: `npm test --`) |
 | `REQUIRED_FAST` / `REQUIRED_FULL` | `types lint` / `types lint test` | Gates that must pass (`lint` / `lint test` for Python without mypy) |
 | `GATE_CMD_TYPES`, `_LINT`, `_TEST`, `_BUILD` | the language's (Node: detected from `package.json`) | Override a gate command |
+| `GATES_PARALLEL` | `false` | `true`: types, lint and tests run at the same time, and the build after them, so a round of checks takes about as long as the tests alone. Only when they can run side by side |
 | `BASELINE_GATES` | `full` | The gates that must be green on the base branch before a run starts (`fast`, `full` or `none`): otherwise every verdict would be measured against a broken base |
 | `BASELINE_REUSE` | 86400 | Seconds a green baseline counts for the next runs from the same commit with the same checks, so the runs of a batch check it once. 0: before every run |
 | `PUSH_HOOKS` | `true` | `false`: a push of the factory runs no git hook of the repository. For a `pre-push` hook that only repeats the checks, which the gates made on that very commit. Keep `true` when a hook does something the push needs, such as Git LFS. Only in the hub |
@@ -124,7 +125,7 @@ machine:
 `LANGUAGE`, `BASE_BRANCH`, `MAX_REVIEW`, `MAX_CHANGED_LINES`, `MAX_TEST_LINES`,
 `MAX_DELETED_LINES`, `GENERATED_GLOBS`, `MAX_ROUNDS`, `PROTECTED_GLOBS`, `CHECK_GLOBS`, `TEST_FILE_REGEX`,
 `TEST_FILES_CMD`, `REQUIRED_FAST`, `REQUIRED_FULL`, `GATE_CMD_TYPES`, `GATE_CMD_LINT`,
-`GATE_CMD_TEST`, `GATE_CMD_BUILD`, `BASELINE_GATES`, `BASELINE_REUSE`, `SETUP_CMD`, `CHECK_TIMEOUT`, `SPEC_IN_PR`,
+`GATE_CMD_TEST`, `GATE_CMD_BUILD`, `GATES_PARALLEL`, `BASELINE_GATES`, `BASELINE_REUSE`, `SETUP_CMD`, `CHECK_TIMEOUT`, `SPEC_IN_PR`,
 `CONTRACT_GLOBS`, `STACKING`, `PRINCIPLES`, `APP_START_CMD`, `APP_READY_CMD`.
 
 Any other key is ignored with a note: who may queue work (`ALLOWED_AUTHORS`),

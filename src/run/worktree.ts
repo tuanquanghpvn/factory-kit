@@ -202,7 +202,7 @@ async function makeWorktree(r: Run): Promise<void> {
 }
 /** The base commit and all that decides what its gates run: the same key gives the same verdict. */
 const baselineKey = (r: Run): string => sha256([r.baseSha, kitVersion(), ...(['BASELINE_GATES', 'LANGUAGE', 'SETUP_CMD', 'REQUIRED_FAST', 'REQUIRED_FULL',
-  'GATE_CMD_TYPES', 'GATE_CMD_LINT', 'GATE_CMD_TEST', 'GATE_CMD_BUILD', 'CHECK_TIMEOUT', 'RUN_IN', 'RUN_IMAGE'] as const).map((k) => String(config[k]))].join('\0'));
+  'GATE_CMD_TYPES', 'GATE_CMD_LINT', 'GATE_CMD_TEST', 'GATE_CMD_BUILD', 'GATES_PARALLEL', 'CHECK_TIMEOUT', 'RUN_IN', 'RUN_IMAGE'] as const).map((k) => String(config[k]))].join('\0'));
 /** The last green baseline is remembered: the runs of a batch start from the same commit, and check it once. */
 async function checkBaseline(r: Run): Promise<void> {
   const file = inData('baseline.json');

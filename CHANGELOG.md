@@ -18,6 +18,7 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 
 ### Added
 
+- `GATES_PARALLEL=true`: types, lint and tests run at the same time, and the build after them.
 - `PUSH_HOOKS=false`, in the hub: a push of the factory runs no git hook of the repository. For a `pre-push` hook that makes the
   checks again, which the gates made on that very commit; it ran at every claim and every pull request.
 - The README says how to work in two ways: everything on your Mac, or you decide there and another computer builds.

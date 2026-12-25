@@ -211,7 +211,7 @@ project's checks run. The log of a run (`factory batch log N`) shows each step a
 |---|---|---|
 | **The agents** | Writing the change, each round of fixes, the reviewers, the tester, the verifier | Smaller issues. `IMPLEMENT_EFFORT` and `VERIFY_EFFORT`; fewer `REVIEWER_ROUNDS` |
 | **Your checks on the base branch** | Before a run starts, once for a commit: the next runs from the same commit with the same checks reuse a green result for a day (`BASELINE_REUSE`) | Nothing to do. `BASELINE_GATES=fast` checks less |
-| **Your checks on the change** | After each round: types, lint, tests, then the new tests without the change | A faster test suite helps every round. `GATE_CMD_TEST` can name a quicker command that still tests everything |
+| **Your checks on the change** | After each round: types, lint, tests, then the new tests without the change | `GATES_PARALLEL=true` runs types, lint and tests at the same time. A faster test suite helps every round |
 | **A `pre-push` hook that repeats the checks** | At each push of the factory: the claim and the pull request | `PUSH_HOOKS=false` in the hub: the gates checked that very commit already. Not when the hook does something the push needs, such as Git LFS |
 | **Waiting for the loop** | A ready issue is seen within `WATCH_LOOK` seconds (3), on whichever machine it was approved. It was up to `WATCH_INTERVAL` (300) | Nothing to do |
 | **Several issues** | One after the other by default | `--parallel K`, and `WATCH_MAX_ACTIVE` for the loop, when your tests can run side by side |
