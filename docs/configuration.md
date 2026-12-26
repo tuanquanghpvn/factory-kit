@@ -223,8 +223,11 @@ on (`BASE_CHECK=true`), and runs in features, bug fixes and rounds on your PR co
 - **The branch itself is never merged with the base** in this step, and gets no commit from it.
 - **The second copy**, the side worktree, is a git worktree beside that of the run, with `-side` at the end of its name. It
   has its own dependencies, and is gone when the run ends. The reviewer `claude` works in it too.
-- **It takes** the time of your gates once more when the base branch has moved, and of one more setup of the
-  dependencies. When it is red, the gates also run on the base branch alone, once for each commit of it.
+- **It takes** the time of your gates once more when the base branch has moved. When it is red, the gates also run
+  on the base branch alone, once for each commit of it.
+- **The dependencies of the second copy** are set up once, and again when a `package.json` or a lockfile differs. With
+  `SETUP_CMD`, that command runs again each time the copy moves to a commit with other files. That can be three times
+  in one round: for the change merged with the base, for the base alone, and for the reviewer `claude`.
 - A [stacked pull request](running.md#dependent-tasks-and-stacked-pull-requests) is not tried:
   `factory restack` brings it up to date.
 
@@ -284,6 +287,9 @@ calls Claude Code's own `code-review` skill at `REVIEWER_CLAUDE_LEVEL` (`high`).
   cannot install with them. It has no tool to edit files or to use the web, and may not commit or push.
   It gets none of your MCP servers and none of the [read-only tools](#read-only-tools) you granted. What it may run is in `settings/reviewer.json`
   ([Security](security.md#independent-reviewers)).
+- **In a project that is not JavaScript** it can run only the gates and a few commands that read, since that file lists
+  JavaScript tools, as `settings/implementer.json` does: to widen it, copy the kit's `settings/reviewer.json` to
+  `settings/` in the repository's [data folder](#per-repository-overrides) and add your commands, such as `Bash(make:*)`.
 - **What it costs:** one session of the skill per pass, from your Claude plan. It counts in
   `MAX_COST_PER_RUN`. A lower level or fewer `REVIEWER_ROUNDS` make it cheaper.
 - **When the second copy cannot be made, or its setup fails,** `claude` does not review in that pass. It

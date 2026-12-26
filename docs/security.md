@@ -329,8 +329,10 @@ keeps the first rule, and is weaker on the other two. Know what you take on:
     its own. Nothing it leaves there can be committed, and `codex`, which reads the run's worktree at
     the same time, never sees its files.
   - **It has no web tool, none of your MCP servers and no GitHub token in its environment**, and none of the
-    [read-only tools](configuration.md#read-only-tools) you granted. Only MCP servers that an administrator set
-    for the whole machine (`managed-mcp.json`) still load. The guard blocks `git push` and `gh`.
+    [read-only tools](configuration.md#read-only-tools) you granted. Two kinds of MCP servers still load: those that
+    an administrator set for the whole machine (`managed-mcp.json`), and those that your own `CLAUDE_EXTRA_ARGS`
+    names with `--mcp-config`. Without `--strict-mcp-config` beside it, all your other servers load then too.
+    The guard blocks `git push` and `gh`.
   - **This is one more layer, not a sandbox.** A script or a program that it runs can still do
     anything the machine allows, such as open a connection or start an install, and your own git and `gh`
     sign-in are still on the machine. The same holds for the author of the change.
