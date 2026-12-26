@@ -291,7 +291,8 @@ calls Claude Code's own `code-review` skill at `REVIEWER_CLAUDE_LEVEL` (`high`).
   JavaScript tools, as `settings/implementer.json` does: to widen it, copy the kit's `settings/reviewer.json` to
   `settings/` in the repository's [data folder](#per-repository-overrides) and add your commands, such as `Bash(make:*)`.
 - **What it costs:** one session of the skill per pass, from your Claude plan. It counts in
-  `MAX_COST_PER_RUN`. A lower level or fewer `REVIEWER_ROUNDS` make it cheaper.
+  `MAX_COST_PER_RUN`. A lower level or fewer `REVIEWER_ROUNDS` make it cheaper. One measurement, to give
+  an idea: a pass at `high` over a change of about 1,100 lines took 7.5 minutes and cost 3.87 USD.
 - **When the second copy cannot be made, or its setup fails,** `claude` does not review in that pass. It
   does not fall back to only reading.
 - **With `RUN_IN=container`** there is no second copy. `claude` then only reads, in the worktree of the
