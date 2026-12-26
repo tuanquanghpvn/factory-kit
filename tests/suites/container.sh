@@ -55,4 +55,20 @@ check "a batch says so at once" '[ "$RC" -ne 0 ] && grep -q "does not answer" <<
 echo "== RUN_IN=container: a code review runs nothing of the pull request"
 world RUN_IN=container; add_pr 7 me false "x"; FAKE_SCENARIO=good "${B}factory-code-review" 7 > "$W/cr" 2>&1
 check "read-only, and why" 'grep -q "read-only (RUN_IN=container)" "$W/cr" && ! find "$ST" -name gates.log | grep -q .'
+
+echo "== in a container run: the reviewer claude, as ever"
+# There is no engine here, so the agents work on this side; only the answer to "is this worktree in a container?" is yes.
+cat > "$W/contained.mjs" <<'EOF'
+import { registerHooks } from 'node:module';
+registerHooks({ load(url, context, next) {
+  const got = next(url, context);
+  if (!url.endsWith('/src/container/container.ts')) return got;
+  const source = String(got.source).replace(/(export const containerOf = .*? => ).*/, '$1true;');
+  if (source === String(got.source)) throw new Error('containerOf was not found');
+  return { ...got, source };
+} });
+EOF
+HOOK="$W/contained.mjs"; world 'REVIEWERS="claude"'; export NODE_OPTIONS="--import $HOOK"; run good 1; unset NODE_OPTIONS
+C="$FAKE_CLAUDE_DIR"
+check "with the verifier's settings, in the worktree of the run, and it runs no code" '[ "$RC" -eq 0 ] && grep -q "verifier-settings\.json" "$C/reviewer-1.args" && grep -q "Run no tests and no builds" "$C/reviewer-1.prompt" && [ "$(sed "s|.*/||" "$C/reviewer-1.cwd")" = feat-1 ]'
 finish

@@ -101,9 +101,12 @@ if [ "$SC" = api-error ] || { [ "$SC:$role" = reject-fail:implementer ] && [ "$n
   exit 1
 fi
 
-# An independent reviewer of a run (prompts/review-change.md): the result is review-result-N, else
-# no findings. review-limit: it reaches the usage limit.
+# An independent reviewer of a run (prompts/review-change.md, review-change-claude.md): the result is
+# review-result-N, else no findings. With reviewer-do it runs that first. review-limit: it reaches the usage limit.
 if [ "$role" = reviewer ] && head -n 1 "$D/$role-$n.prompt" | grep -q '^You are an independent reviewer of one change'; then
+  pwd > "$D/$role-$n.cwd"; [ ! -f "$CTX/findings.md" ] || cp "$CTX/findings.md" "$D/$role-$n.findings"
+  # shellcheck source=/dev/null
+  [ ! -e "$D/reviewer-do" ] || . "$D/reviewer-do"
   [ "$SC" != review-limit ] || usage_limit sess-review
   if [ -e "$D/review-result-$n" ]; then result="$(cat "$D/review-result-$n")"; else result='{"findings":[]}'; fi
   reply_json "I read the change."$'\n\n```json\n'"$result"$'\n```' sess-review

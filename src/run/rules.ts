@@ -52,19 +52,21 @@ export const questionNote = (r: Run): string => (r.phase === 'review' ? '' : QUE
 
 // ---- settings --------------------------------------------------------------------------
 /** The same base for the implementer, investigator and fixer; the guard narrows each role. The verifier
- *  and Claude as a reviewer only read, with the same settings. Read-only tools go to everyone. */
+ *  only reads, and so does Claude as a reviewer in a container run, with the same settings. Elsewhere that
+ *  reviewer has settings of its own, to run code in the side worktree. Read-only tools go to all but it. */
 export function writeSettings(r: Run): void {
   const { rules, scripts } = superpowersRules(r);
   const granted = [...r.tools.mcp, ...r.tools.bash.map((p) => `Bash(${p}:*)`)];
   writeRole(r, 'implementer', [...rules, ...granted]);
   writeRole(r, 'verifier', granted);
+  writeRole(r, 'reviewer', []);
   if (scripts) log(`superpowers helper scripts allowed: ${scripts}`);
   else log(`warning: no superpowers helper scripts found under ${claudeDir()}; ${r.task.skill} may fail. Install superpowers at user scope or set SUPERPOWERS_SCRIPT_DIRS.`);
   const mcp = agentMcp(inRun(r, 'mcp.json'), r.tools.mcp, kit.repo, r.worktree);
   r.mcpArgs = mcp.args;
   log(`MCP servers for the agents: ${mcp.note}`);
 }
-export function writeRole(r: Run, role: 'implementer' | 'verifier' | 'tester', allow: string[]): void {
+export function writeRole(r: Run, role: 'implementer' | 'verifier' | 'reviewer' | 'tester', allow: string[]): void {
   const s = parseJson<Settings>(render(kitFile(`settings/${role}.json`), { GATES, HOOK: inKit('hooks', 'guard.sh') })) ?? die(`could not render ${role} settings`);
   // The factory plugin itself is off in the agents' sessions: they must not see its skills or its bin/ on
   // PATH. Settings passed with --settings outrank the user's, so superpowers and the user's other plugins
