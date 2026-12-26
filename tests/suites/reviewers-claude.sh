@@ -50,7 +50,7 @@ check "the context folder cannot be copied: failed with the reason, and the run 
 
 with_claude claude; jq -n '{mcpServers: {sentry: {command: "sentry-mcp"}}}' > "$CLAUDE_CONFIG_DIR/.claude.json"
 factory-tools add-mcp mcp__sentry__get_issue >/dev/null 2>&1; factory-tools set-env AWS_PROFILE=readonly >/dev/null 2>&1; GH_TOKEN=gh-secret FAKE_DENY=WebFetch go good; RS="$(last_run_dir)/reviewer-settings.json"
-check "it may run code and start agents, and edit nothing" 'accepted && allows "$RS" "Bash(node:*)" Agent Skill && ! allows "$RS" "Bash(npm ci:*)" && jq -e "[\"Edit\", \"Write\", \"Bash(git commit:*)\", \"Bash(git push:*)\"] - .permissions.deny == []" "$RS" >/dev/null'
+check "it may run code and start agents, and neither edit nor install" 'accepted && allows "$RS" "Bash(node:*)" Agent Skill && ! allows "$RS" "Bash(npm ci:*)" && jq -e "[\"Edit\", \"Write\", \"Bash(git commit:*)\", \"Bash(git push:*)\", \"Bash(pnpm install:*)\", \"Bash(yarn)\"] - .permissions.deny == []" "$RS" >/dev/null'
 check "a granted tool and its environment are not for it, nor a token of GitHub" '! grep -q AWS_PROFILE "$C/reviewer-1.env" && grep -q AWS_PROFILE "$C/verifier-1.env" && ! grep -q mcp__ "$RS" && grep -q -- "--strict-mcp-config" "$C/reviewer-1.args" && ! grep -q -- "--mcp-config" "$C/reviewer-1.args" && ! grep -q "gh-secret" "$C/reviewer-1.env" && allows "$(last_run_dir)/verifier-settings.json" mcp__sentry__get_issue && grep -q -- "--mcp-config" "$C/verifier-1.args"'
 check "a refused call names its settings file" 'grep -q "settings/reviewer\.json to .* and widen it)" <<<"$OUT"'
 FACTORY_MANAGED_MCP="$ST/config.conf" another_run
