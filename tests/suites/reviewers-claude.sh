@@ -36,6 +36,10 @@ check "codex is asked as ever: read only, no tests" 'grep -q "Run no tests and n
 with_claude "codex claude"; says_in reviewer-do 'echo x > stray.txt; echo "// changed" >> src/math.js; git add -A'; go good
 check "what it writes voids no pass, and is not in the worktree of the run" 'accepted && [ "$(reviewed)" = "codex reviewed null; claude reviewed null" ] && [ "$(calls implementer)" = 1 ] && git fetch -q origin && ! git cat-file -e origin/factory/feat-1:stray.txt 2>/dev/null && ! git show origin/factory/feat-1:src/math.js | grep -q "// changed"'
 
+# Code that it runs in its copy finds the worktree of the run next to it.
+with_claude "codex claude"; f minor true null "" | result 1; f minor true null "" | claude_result 1; says_in reviewer-do 'echo x > "${PWD%-side}/stray.txt"'; go good
+check "code that it runs changes the worktree of the run: codex is not blamed, and what claude found counts" 'accepted && [ "$(reviewed)" = "codex failed the worktree of the run changed during the pass; claude reviewed null" ] && [ "$(rjq ".findings | map(.reviewer) | join(\" \")")" = claude ] && git fetch -q origin && ! git cat-file -e origin/factory/feat-1:stray.txt 2>/dev/null'
+
 with_claude "codex claude"; f important true null "" | result 1
 echo "SETUP_CMD='case \$PWD in *-side) echo no network; exit 1 ;; esac'" >> "$ST/config.conf"; go good
 check "its worktree cannot be set up: failed with the reason, and what codex found counts" 'accepted && [ "$(calls reviewer)" = 0 ] && [ "$(answers)" = "F1 fixed done" ] && [ "$(reviewed)" = "codex reviewed null; claude failed the setup of the side worktree failed (side-setup.log); codex reviewed null; claude failed the setup of the side worktree failed (side-setup.log)" ]'

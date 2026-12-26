@@ -18,8 +18,9 @@ require('node:test')('mul comes with an extra', () => require('node:assert').ok(
 }
 
 echo "== the base did not move, or the change is not to be tried on it"
-bw; go good
+bw; git worktree add -q --detach "$WTD/feat-1-side" HEAD; go good
 check "the base did not move: nothing is tried, and nothing is said" 'accepted && [ "$(tries)" = 0 ] && ! pr_body | grep -q "$ALSO" && [ "$(rjq ".rounds[-1].base_checked")" = null ] && [ ! -e "$WTD/feat-1-side" ]'
+check "a side worktree that a killed run left is dropped when the worktree is opened" 'accepted && ! git worktree list | grep -q -- "-side"'
 bw BASE_CHECK=false; meanwhile also_on_main NOTES.md "a note"
 check "BASE_CHECK=false: the same with a base that moved" 'accepted && [ "$(tries)" = 0 ] && ! pr_body | grep -q "$ALSO"'
 stack_setup; C="$FAKE_CLAUDE_DIR"; run good "$T1"; gh issue edit 1 --remove-label factory:ready-to-implement >/dev/null; T=""
@@ -56,6 +57,10 @@ bw; meanwhile on_main other
 check "a conflict" 'accepted && [ "$(tries)" = 0 ] && section "What to check" | grep -qxF -- "- This branch conflicts with $(at_tip) in \`src/math.js\`, so it was not tried on it."'
 bw; meanwhile git -C "$ORIGIN" update-ref -d refs/heads/main
 check "the base cannot be fetched" 'accepted && [ "$(tries)" = 0 ] && section "What to check" | grep -qxF -- "- This change was not tried on the current base: \`main\` could not be fetched."'
+# The first fetch of step 8a fails; the others of a run name the branch in another way.
+bw; mkdir "$W/bin"; printf '#!/usr/bin/env bash\ncase "$*" in *"fetch -q origin +refs/heads/main:"*) if (set -C; : > "%s") 2>/dev/null; then exit 1; fi ;; esac\nexec "%s" "$@"\n' "$W/away" "$(command -v git)" > "$W/bin/git"
+chmod +x "$W/bin/git"; PATH="$W/bin:$PATH"; meanwhile also_on_main NOTES.md "a note"
+check "the fetch fails for a moment: tried once more, and nothing is said" 'accepted && [ -e "$W/away" ] && [ "$(tries)" = 1 ] && pr_body | grep -qF "$ALSO $(at_tip)" && ! pr_body | grep -q "could not be fetched"'
 bw; meanwhile also_on_main package-lock.json "not a lockfile"
 check "the setup fails there" 'accepted && [ "$(tries)" = 0 ] && section "What to check" | grep -q "was not tried on the current base: the setup of the side worktree failed (setup-side.log)"'
 # The setup of the side worktree fails the first time only.

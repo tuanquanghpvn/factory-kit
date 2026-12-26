@@ -16,11 +16,11 @@ import { changeStart } from '../lib/merges.ts';
 import { newsStarted, notify } from '../lib/news.ts';
 import type { About } from '../lib/news-text.ts';
 import { claimIssueLock, savedStateOf, worktreePrint } from '../lib/parked.ts';
-import { git, gitMust, gitOk, run } from '../lib/proc.ts';
+import { git, gitMust, gitOk, run, sleep } from '../lib/proc.ts';
 import { restoreFiles } from '../lib/saved.ts';
 import { fence, linesOf, sanitizeAgentText, sha256 } from '../lib/text.ts';
 import { refuseResume, removeProbes, startOver } from './handback.ts';
-import { patiently } from './labels.ts';
+import { patiently, retryUnit } from './labels.ts';
 import { conflictItem, planMerge } from './merge.ts';
 import { isCleanPrint } from './plan.ts';
 import { claimWork } from './shared.ts';
@@ -81,8 +81,17 @@ function checkContained(r: Run): void {
 
 const remoteRef = (branch: string): string => `refs/remotes/origin/${branch}`;
 const refspec = (branch: string): string => `+refs/heads/${branch}:${remoteRef(branch)}`;
-/** The base branch as it is on origin now; null when it cannot be fetched. */
-export const baseTip = (r: Run): string | null => (gitOk(['fetch', '-q', 'origin', refspec(r.base)]) ? git(['rev-parse', remoteRef(r.base)]) : null);
+/** The base branch as it is on origin now; null when it cannot be fetched. Tried twice: a network that is away for a
+ *  moment must not become a line in the pull request. */
+export async function baseTip(r: Run): Promise<string | null> {
+  const fetched = (): boolean => gitOk(['fetch', '-q', 'origin', refspec(r.base)]);
+  if (!fetched()) {
+    await sleep(3 * retryUnit());
+    await stopPoint(r);
+    if (!fetched()) return null;
+  }
+  return git(['rev-parse', remoteRef(r.base)]);
+}
 
 async function openReviewed(r: Run): Promise<void> {
   const human = r.human!;

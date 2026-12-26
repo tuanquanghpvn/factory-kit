@@ -17,7 +17,7 @@ export async function baseCheck(r: Run): Promise<'go' | 'revise'> {
   const known = r.baseCheck;
   known.checked = '';
   known.notes = [];
-  const tip = baseTip(r);
+  const tip = await baseTip(r);
   if (!tip) return settle(r, '', notTried(`\`${r.base}\` could not be fetched`));
   const head = headOf(r);
   if (isAncestor(tip, head, r.worktree)) { log(`  the branch has ${r.base}@${sha12(tip)} already`); return 'go'; }
@@ -79,6 +79,7 @@ async function baseAlone(r: Run, tip: string): Promise<Gates> {
   return alone;
 }
 const isGreen = (verdict: string): boolean => verdict.includes('status=GREEN');
-/** The gates that failed; for one that is misconfigured, those that could not run. */
-const failing = (verdict: string): string =>
-  ['failing', 'misconfigured'].map((k) => new RegExp(`${k}=(\\S+)`).exec(verdict)?.[1] ?? 'none').find((names) => names !== 'none') ?? 'none';
+/** The gates that failed; for one that is misconfigured, those that could not run. A verdict that names none: its status. */
+export const failing = (verdict: string): string =>
+  ['failing', 'misconfigured'].map((k) => new RegExp(`${k}=(\\S+)`).exec(verdict)?.[1] ?? 'none').find((names) => names !== 'none')
+    ?? /status=(\S+)/.exec(verdict)?.[1] ?? 'no status';

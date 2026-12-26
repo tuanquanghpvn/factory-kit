@@ -151,9 +151,11 @@ export async function reviewPass(r: Run, inputs: string): Promise<void> {
     // The last line is the reason when the call failed.
     fs.writeFileSync(path.join(dir, 'claude.log'), `it gave no reply\n${textOf(`${claudeOut}.err`)}${call.ok ? '' : `${call.result}\n`}`);
   }
+  // Code that claude ran in its copy can have reached the worktree of the run: then nobody can tell who changed it.
+  const blame = side && !noSide ? 'the worktree of the run changed during the pass' : 'it changed the worktree';
   for (const name of all) {
     const claude = name === 'claude';
-    takeReview(r, name, dir, sha, spoiled && !(claude && side), claude ? call : null);
+    takeReview(r, name, dir, sha, spoiled && !(claude && side) ? blame : '', claude ? call : null);
   }
   giveFindings(r);
   recordFindings(r);
@@ -171,8 +173,8 @@ function startReviewer(r: Run, name: string, dir: string, promptFile: string, sh
   } });
 }
 
-/** Adds what one reviewer found to the store, or records why it did not review. */
-function takeReview(r: Run, name: string, dir: string, sha: string, spoiled: boolean, call: Call | null): void {
+/** Adds what one reviewer found to the store, or records why it did not review. SPOILED: why its pass does not count, or ''. */
+function takeReview(r: Run, name: string, dir: string, sha: string, spoiled: string, call: Call | null): void {
   const pass = r.reviewers.pass;
   const [status = '1', taken = '0'] = (readText(path.join(dir, `${name}.status`)) ?? '').trim().split(' ').filter(Boolean);
   const seconds = Number(taken);
@@ -180,7 +182,7 @@ function takeReview(r: Run, name: string, dir: string, sha: string, spoiled: boo
   const code = call && status !== '124' ? (call.ok ? 0 : 1) : Number(status);
   const limit = Number(config.REVIEWER_TIMEOUT);
   let reason = '';
-  if (spoiled) reason = 'it changed the worktree';
+  if (spoiled) reason = spoiled;
   else if (code === 124) reason = `timed out after ${limit < 60 ? `${limit} s` : `${Math.floor(limit / 60)} min`}`;
   else if (code !== 0) {
     const said = cleanText(linesOf(textOf(path.join(dir, `${name}.log`))).findLast((l) => l.trim()) ?? '', 200);

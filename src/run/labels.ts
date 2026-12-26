@@ -62,10 +62,11 @@ export function change(issue: number, wanted: Change, s: Standing): boolean {
   return false;
 }
 
-const unit = (): number => Number(process.env['FACTORY_RETRY_MS'] || 1000);
+/** One second between tries; less in the tests. */
+export const retryUnit = (): number => Number(process.env['FACTORY_RETRY_MS'] || 1000);
 /** Until it works, three times within a few seconds. */
 export function patiently(what: (attempt: number) => boolean): boolean {
-  return [0, 1, 4].some((wait, i) => { if (wait) sleepSync(wait * unit()); return what(i); });
+  return [0, 1, 4].some((wait, i) => { if (wait) sleepSync(wait * retryUnit()); return what(i); });
 }
 
 /** At most one claim of the issue since SINCE: null when GitHub does not say. */

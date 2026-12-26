@@ -195,6 +195,7 @@ The PR says so under **What to check**, with the reason, and so does the run's l
 | `its result was not valid` | The reviewer did not answer in [the format asked for](configuration.md#a-reviewer-of-your-own): see `reviewers/<pass>/<name>.json` in the run folder |
 | `the side worktree could not be made`, or `the setup of the side worktree failed` | Only `claude`: it works in [a second copy of the code](configuration.md#the-reviewer-claude). `reviewers/<pass>/side-setup.log` in the run folder says what went wrong, such as a full disk or a failed install |
 | `it changed the worktree` | Some reviewer of that pass left files or a commit. With a script of your own, write scratch files elsewhere |
+| `the worktree of the run changed during the pass` | The same, in a pass in which `claude` ran code in its second copy: that code, or another reviewer, changed the worktree of the run. The runner put it back |
 
 What the reviewer printed is in `runs/<run-id>/reviewers/<pass>/<name>.log`.
 
