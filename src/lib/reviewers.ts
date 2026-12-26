@@ -32,6 +32,7 @@ export function reviewersProblem(): string | null {
   if (!whole(config.REVIEWER_ROUNDS)) return `REVIEWER_ROUNDS must be a whole number of at least 1, not '${config.REVIEWER_ROUNDS}'`;
   if (!whole(config.REVIEWER_TIMEOUT)) return `REVIEWER_TIMEOUT must be a whole number of at least 1 (seconds), not '${config.REVIEWER_TIMEOUT}'`;
   if (!/^[a-z]*$/.test(config.REVIEWER_CODEX_EFFORT)) return `REVIEWER_CODEX_EFFORT must be one word in small letters, such as high, not '${config.REVIEWER_CODEX_EFFORT}'`;
+  if (all.includes('claude') && !['low', 'medium', 'high', 'xhigh'].includes(config.REVIEWER_CLAUDE_LEVEL)) return `REVIEWER_CLAUDE_LEVEL must be low, medium, high or xhigh, not '${config.REVIEWER_CLAUDE_LEVEL}'`;
   return null;
 }
 
@@ -194,6 +195,27 @@ export function addNotes(older: string, round: number, reply: string): string {
 export interface Pass { name: string; pass: number; status: 'reviewed' | 'failed' | string; reason: string; sha: string; [more: string]: unknown }
 export const readPasses = (file: string): Pass[] => readJsonLines<Pass>(file);
 
+/** A text of a reviewer as one harmless line, without its full stop, since the text goes on after it; several become one sign. */
+const sentence = (t: string, max: number): string => inertLine(t, max).replace(/\.\.+$/, '…').replace(/\.$/, '');
+
+/** What a person has to know about the reviewers NAMES whose latest pass failed, one line each. PASSES are those of
+ *  this run, in order. One without a pass had nothing to read. */
+export function notReviewedLines(names: readonly string[], passes: readonly Pass[]): string[] {
+  const read = (name: string): Pass | undefined => passes.findLast((p) => p.name === name && p.status === 'reviewed');
+  const failed = names.flatMap((name) => {
+    const last = passes.findLast((p) => p.name === name);
+    return last?.status === 'failed' ? [{ name, why: sentence(last.reason, 200), read: read(name) }] : [];
+  });
+  if (failed.length && failed.length === names.length && failed.every((f) => !f.read)) {
+    return [`No reviewer read this change: ${failed.map((f) => `\`${f.name}\`: ${f.why}`).join('; ')}.`];
+  }
+  return failed.map((f) => {
+    if (f.read) return `\`${f.name}\` last read \`${f.read.sha.slice(0, 12)}\` and not what came after it: ${f.why}.`;
+    const others = names.filter(read).map((n) => `\`${n}\``);
+    return `\`${f.name}\` did not review this change: ${f.why}.${others.length ? ` Only ${others.join(' and ')} did.` : ''}`;
+  });
+}
+
 /** The section "Reviewers" of the pull request with HEAD; '' without passes and findings. The store can
  *  also hold findings of the run that this one continues. Those of an earlier run on the pull request
  *  (pass 0) are left out. What the reviewers and the agent wrote is one line each, without HTML, images
@@ -202,8 +224,6 @@ export const readPasses = (file: string): Pass[] => readJsonLines<Pass>(file);
 export function findingsForPr(store: string, passes: readonly Pass[], head: string): string {
   const all = storedFindings(store).filter((f) => f.pass > 0);
   if (!all.length && !passes.length) return '';
-  // Without its full stop, since the text goes on after it; several become one sign.
-  const sentence = (t: string, max: number): string => inertLine(t, max).replace(/\.\.+$/, '…').replace(/\.$/, '');
   const place = (f: Finding): string => (f.path ? ` \`${inertLine(f.path.replaceAll('`', ''), 200)}${f.line > 0 ? `:${f.line}` : ''}\`` : '');
   const answered = (list: readonly Finding[], status: 'fixed' | 'declined'): Finding[] => list.filter((f) => f.answer?.status === status);
   const answers = (list: readonly Finding[]): string => {

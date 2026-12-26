@@ -11,16 +11,16 @@ import { config } from '../lib/config.ts';
 import { isDir, now, readJson, remove, withLock, writeJson } from '../lib/files.ts';
 import { hasLabel, labelEvents, setLabel, viewIssue } from '../lib/github.ts';
 import { exit, log } from '../lib/io.ts';
-import { branchExists, dropBaseWorktree, fcmd, inData, installDeps, kitVersion, LABEL } from '../lib/kit.ts';
+import { branchExists, dropBaseWorktree, dropSideWorktree, fcmd, inData, installDeps, kitVersion, LABEL } from '../lib/kit.ts';
 import { changeStart } from '../lib/merges.ts';
 import { newsStarted, notify } from '../lib/news.ts';
 import type { About } from '../lib/news-text.ts';
 import { claimIssueLock, savedStateOf, worktreePrint } from '../lib/parked.ts';
-import { git, gitMust, gitOk, run } from '../lib/proc.ts';
+import { git, gitMust, gitOk, run, sleep } from '../lib/proc.ts';
 import { restoreFiles } from '../lib/saved.ts';
 import { fence, linesOf, sanitizeAgentText, sha256 } from '../lib/text.ts';
 import { refuseResume, removeProbes, startOver } from './handback.ts';
-import { patiently } from './labels.ts';
+import { patiently, retryUnit } from './labels.ts';
 import { conflictItem, planMerge } from './merge.ts';
 import { isCleanPrint } from './plan.ts';
 import { claimWork } from './shared.ts';
@@ -60,7 +60,9 @@ export async function openWorktree(r: Run): Promise<void> {
   else if (r.bug.sha) await openInvestigated(r);
   else await makeWorktree(r);
   giveCommits([r.baseSha, r.implBase, r.bug.investigateBase, r.merge?.tip ?? '']);   // the prompts name them
-  dropBaseWorktree(r.worktree);   // of a run that was killed; the issue is this run's by now
+  // Of a run that was killed; the issue is this run's by now.
+  dropBaseWorktree(r.worktree);
+  dropSideWorktree(r.worktree);
   await stopPoint(r);
 }
 
@@ -77,13 +79,27 @@ function checkContained(r: Run): void {
   if (!inContainers() && isDir(r.worktree)) refuse(`An agent worked in \`${r.worktree}\` in a container, and with \`RUN_IN=host\` what it left there would run on this machine. Set \`RUN_IN=container\` again.`, 'worktree_of_container');
 }
 
+const remoteRef = (branch: string): string => `refs/remotes/origin/${branch}`;
+const refspec = (branch: string): string => `+refs/heads/${branch}:${remoteRef(branch)}`;
+/** The base branch as it is on origin now; null when it cannot be fetched. Tried twice: a network that is away for a
+ *  moment must not become a line in the pull request. */
+export async function baseTip(r: Run): Promise<string | null> {
+  const fetched = (): boolean => gitOk(['fetch', '-q', 'origin', refspec(r.base)]);
+  if (!fetched()) {
+    await sleep(3 * retryUnit());
+    await stopPoint(r);
+    if (!fetched()) return null;
+  }
+  return git(['rev-parse', remoteRef(r.base)]);
+}
+
 async function openReviewed(r: Run): Promise<void> {
   const human = r.human!;
   takeLock(r);
   // Start from the PR as it is on origin, including any commits you pushed to it.
-  gitMust(['fetch', '-q', 'origin', `+refs/heads/${r.base}:refs/remotes/origin/${r.base}`, `+refs/heads/${r.branch}:refs/remotes/origin/${r.branch}`]);
+  gitMust(['fetch', '-q', 'origin', refspec(r.base), refspec(r.branch)]);
   const planned = human.head;
-  const reviewed = human.head = gitMust(['rev-parse', `refs/remotes/origin/${r.branch}`]);
+  const reviewed = human.head = gitMust(['rev-parse', remoteRef(r.branch)]);
   if (r.steward && planned !== reviewed) callOff(r, 'someone pushed to it meanwhile');
   const onPr = (commit: string): boolean => gitOk(['merge-base', '--is-ancestor', commit, reviewed]);
   if (isDir(r.worktree)) {
@@ -104,7 +120,7 @@ async function openReviewed(r: Run): Promise<void> {
     await setUp(r);
   }
   // Where the change starts, from the PR marker; for a PR without one, its merge base.
-  const tip = gitMust(['rev-parse', `refs/remotes/origin/${r.base}`]);
+  const tip = gitMust(['rev-parse', remoteRef(r.base)]);
   const based = git(['merge-base', tip, reviewed]);   // null: the base has another history now
   let start = human.markImplBase;
   if (!start || !onPr(start)) {

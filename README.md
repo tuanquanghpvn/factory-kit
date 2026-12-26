@@ -29,7 +29,8 @@ merge the result.
 
 1. **You describe the work** with `/factory:new` and approve the GitHub issue it writes.
 2. **Claude writes the code**, in its own copy of your project.
-3. **Scripts check it:** types, lint, tests, and whether the new tests really fail without the change.
+3. **Scripts check it:** types, lint, tests, and whether the new tests really fail without the change,
+   and whether they still pass together with the base branch as it is now.
 4. **Fresh eyes read it:** [reviewers](docs/configuration.md#independent-reviewers) such as Codex if
    you turned them on, [a tester](docs/configuration.md#the-tester) that uses the running app if your
    project says how, then always a verifier, a Claude session that did not write the change.

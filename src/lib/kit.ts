@@ -209,14 +209,19 @@ export async function installDeps(worktree: string, logFile: string, setup: stri
             : has('package.json') ? 'npm install' : '');
   return { command, ok: !command || await runLong('bash', ['-c', command], { cwd: worktree, stdout: logFile, env }) === 0 };
 }
+/** Whether one of these files says which dependencies there are: a manifest or a lockfile. */
+export const namesDependencies = (files: readonly string[]): boolean =>
+  files.some((f) => /^(package\.json|.*-lock\.(json|yaml)|yarn\.lock|bun\.lockb?)$/.test(path.basename(f)));
 /** Next to the worktree of an issue: the base commit, for the moment in which a run asks whether the app
  *  starts without the change. */
 export const baseWorktree = (worktree: string): string => `${worktree}-base`;
-export function dropBaseWorktree(worktree: string): void {
-  const base = baseWorktree(worktree);
-  const from = baseFrom(worktree);
-  git(['worktree', 'remove', '--force', base], from);
-  if (isDirIn(base)) { removeIn(base); git(['worktree', 'prune'], from); }
+export const dropBaseWorktree = (worktree: string): void => dropWorktree(baseWorktree(worktree), baseFrom(worktree));
+/** The other one next to it: a copy of the code in which a run tries and reviews its change (run/side.ts). */
+export const sideWorktree = (worktree: string): string => `${worktree}-side`;
+export const dropSideWorktree = (worktree: string): void => dropWorktree(sideWorktree(worktree), baseFrom(worktree));
+function dropWorktree(dir: string, from: string): void {
+  git(['worktree', 'remove', '--force', dir], from);
+  if (isDirIn(dir)) { removeIn(dir); git(['worktree', 'prune'], from); }
 }
 /** The repository that it belongs to: that of the container when the run works in one. */
 export const baseFrom = (worktree: string): string => (placeOf(worktree) ? worktree : kit.repo);

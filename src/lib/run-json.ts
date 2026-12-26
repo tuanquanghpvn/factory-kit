@@ -19,6 +19,7 @@ export interface Round {
   turn?: 'build' | 'findings';   // findings: the agent answered reviewers; that uses up no round
   agent: string;                 // the status on its last line
   checks: string; categories: string[]; gates: string; proof: string; repro: string; diff: string;
+  base_checked?: string;         // the commit of the base with which the checks were green too
   tester?: TrialResult;          // when one tried the app in this round
   verdict: 'accepted' | 'rejected' | null;
 }

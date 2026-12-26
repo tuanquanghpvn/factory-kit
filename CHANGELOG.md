@@ -4,6 +4,30 @@ All notable changes, newest first. Versions follow [semver](https://semver.org/)
 version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 `factory--v<version>`.
 
+## Unreleased
+
+### Added
+
+- **A change is tried on the base branch as it is now** (step `8a`), before the reviewers read it. A change could be green by itself
+  and break a test once it was merged. The runner merges the two in a second copy of the code and runs the gates there; the branch
+  itself gets no merge. When only both together are red, the agent gets the output, which uses a round. When the base is red by itself,
+  there is a conflict, or it cannot be told, the run goes on and the pull request says so
+  ([how it works](docs/configuration.md#the-checks-on-the-current-base)). `BASE_CHECK=false` in the hub turns it off.
+- **The pull request says at the top when a reviewer did not review:** under **What to check**, with the reason, and which commit it
+  read last if it read one.
+- `REVIEWER_CLAUDE_LEVEL` (`high`), in the hub: how deep the reviewer `claude` looks.
+
+### Changed
+
+- **The reviewer `claude` finds more, and may run code.** Every pass uses Claude Code's own `code-review` skill, as
+  `/factory:code-review` does. It works in the second copy of the code, where it may run the tests and `node` to check a suspicion, and
+  nothing it leaves there reaches the branch. It cannot install packages with `npm`, `pnpm`,
+  `yarn` or `bun`, and gets none of your MCP servers and no longer the read-only tools you granted
+  ([what it may do](docs/security.md#independent-reviewers)). It costs one session of the skill per pass. Reviewers are still off by
+  default.
+- With `RUN_IN=container` neither is there yet: the change is not tried on the current base, and `claude` only reads. The pull request
+  says so.
+
 ## 9.1.0 - 2026-12-25
 
 ### Changed

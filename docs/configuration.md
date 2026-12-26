@@ -8,6 +8,7 @@ Every setting, where the factory keeps its data, and how to fit it to one projec
 - [Shared settings](#shared-settings)
 - [Languages](#languages)
 - [Principles documents](#principles-documents)
+- [The checks on the current base](#the-checks-on-the-current-base)
 - [Independent reviewers](#independent-reviewers)
 - [A reviewer of your own](#a-reviewer-of-your-own)
 - [The tester](#the-tester)
@@ -67,6 +68,8 @@ for machine settings such as `WORKTREE_ROOT`, in `~/.factory-hub/config.conf`.
 | `REVIEWER_CODEX_MODEL` | empty | Model for `codex`; empty: Codex's own default, since your Codex settings are not read |
 | `REVIEWER_CODEX_EFFORT` | `high` | How much `codex` thinks, also in a code review: `low`, `medium`, `high`, `xhigh` or what your model knows. Lower is faster and cheaper, and overlooks more. Empty: the model's own default |
 | `REVIEWER_CLAUDE_MODEL` | empty | Model for `claude`; empty: as `VERIFY_MODEL` |
+| `REVIEWER_CLAUDE_LEVEL` | `high` | How deep `claude` looks: the level of Claude Code's `code-review` skill, which it uses in every pass. `low`, `medium`, `high` or `xhigh`; lower is faster and cheaper, and overlooks more. Not used with `RUN_IN=container`. Only in the hub |
+| `BASE_CHECK` | `true` | Before the reviewers read a change, its gates also run on the change [together with the base branch as it is now](#the-checks-on-the-current-base). `false`: never. Only in the hub |
 | `TESTER` | `auto` | [The tester](#the-tester), a session that uses the running app before the verifier. `auto`: on when the base commit has `.claude/skills/verify/SKILL.md`; `off`: never |
 | `APP_START_CMD` / `APP_READY_CMD` | empty | How the tester's app starts, in the foreground and on `$PORT`, and a command that gives 0 once it is ready. Without the second: ready once something listens on that port. Never a deploy |
 | `APP_READY_TIMEOUT` | 120 | Seconds until the app must be ready |
@@ -199,6 +202,35 @@ in the kit's prompts: an override of your own needs the line `{{PRINCIPLES_NOTE}
 Not `docs/SECURITY.md`: GitHub shows that file as the page for reporting vulnerabilities. What a code
 review of any PR (`/factory:code-review`) reads does not change.
 
+## The checks on the current base
+
+While the factory works on a change, other work is merged into the base branch. A change can be green
+by itself and still break a test once both are together, also when git merges them without a
+conflict. So after the checks of a round are green, the runner gets the base branch as it is now,
+merges the two in a second copy of the code, and runs the same gates there. This is step `8a`. It is
+on (`BASE_CHECK=true`), and runs in features, bug fixes and rounds on your PR comments.
+
+| What comes out | What happens |
+|---|---|
+| The base branch has nothing new | Nothing to try: the run goes on |
+| Green | The run goes on. The PR says under **How it was checked** with which commit of the base it is green |
+| Red, and the base branch alone is green | The change and the base do not fit. The agent gets the output and changes its branch so that both are green. This uses one of `MAX_ROUNDS`, and the next round tries again |
+| Red, and the base branch alone is red too | Not the fault of the change. The run goes on, and the PR says under **What to check** which gates fail on the base |
+| A conflict | The run goes on, and **What to check** names the files |
+| It cannot be told (the base cannot be fetched, the second copy cannot be made, its setup fails) | The run goes on, and **What to check** gives the reason. A later round tries again |
+| `RUN_IN=container` | The step is left out, and **What to check** says so |
+
+- **The branch itself is never merged with the base** in this step, and gets no commit from it.
+- **The second copy**, the side worktree, is a git worktree beside that of the run, with `-side` at the end of its name. It
+  has its own dependencies, and is gone when the run ends. The reviewer `claude` works in it too.
+- **It takes** the time of your gates once more when the base branch has moved. When it is red, the gates also run
+  on the base branch alone, once for each commit of it.
+- **The dependencies of the second copy** are set up once, and again when a `package.json` or a lockfile differs. With
+  `SETUP_CMD`, that command runs again each time the copy moves to a commit with other files. That can be three times
+  in one round: for the change merged with the base, for the base alone, and for the reviewer `claude`.
+- A [stacked pull request](running.md#dependent-tasks-and-stacked-pull-requests) is not tried:
+  `factory restack` brings it up to date.
+
 ## Independent reviewers
 
 Off by default. Another model, or a script of your own, reads each change after the checks are
@@ -212,7 +244,7 @@ REVIEWERS="codex"     # or "claude", or "codex claude", or the name of your own 
 | Name | Who reads the change |
 |---|---|
 | `codex` | OpenAI's Codex CLI, installed and signed in on this machine. **Your code goes to OpenAI** |
-| `claude` | A fresh Claude session for every pass, with the verifier's read-only settings |
+| `claude` | A fresh Claude session for every pass, which uses Claude Code's own `code-review` skill and [may run code](#the-reviewer-claude) |
 | any other name | [Your own script](#a-reviewer-of-your-own), `reviewers/<name>.sh` in the repository's data folder |
 
 - **The agent answers every `critical` or `important` finding this change brought:** it fixes it
@@ -230,16 +262,57 @@ REVIEWERS="codex"     # or "claude", or "codex claude", or the name of your own 
   and answers of the run before it, and its reply on the PR says what the reviewers found. Not
   read: a bug's investigation, and a round that changed nothing.
 - **It costs** one more call per reviewer and pass, and one more turn of the agent when there is
-  something to answer. What Codex uses is not in `MAX_COST_PER_RUN`, nor is a `claude` reviewer
-  stopped at `REVIEWER_TIMEOUT`.
+  something to answer. For `claude`, each call is a whole session of the `code-review` skill. What
+  Codex uses is not in `MAX_COST_PER_RUN`, nor is a `claude` reviewer stopped at `REVIEWER_TIMEOUT`.
 - **A reviewer that fails stops nothing** (not installed, signed out, too slow, no valid
-  result): the PR says why. Two things do stop a run: a wrong setting, before anything is
-  claimed, and a Claude usage limit in the `claude` reviewer.
+  result): the run goes on with the others, and the PR [says so](#when-a-reviewer-did-not-review).
+  Two things do stop a run: a wrong setting, before anything is claimed, and a Claude usage limit in
+  the `claude` reviewer.
 
-All of them get the same prompt, `prompts/review-change.md`: the approved task, your answers, the
-commits to compare, and the earlier findings with the agent's answers. `factory history stats`
+All of them are told the same facts: the approved task, your answers, the commits to compare, and the
+earlier findings with the agent's answers. The prompt is `prompts/review-change.md`; `claude` has its
+own, `prompts/review-change-claude.md`, except in a container run. `factory history stats`
 shows for each reviewer how many findings were fixed and declined: many declined and few fixed
 are a sign that it is not worth it here.
+
+### The reviewer `claude`
+
+It reads the change the way `/factory:code-review` does: every pass, also the one for the last fixes,
+calls Claude Code's own `code-review` skill at `REVIEWER_CLAUDE_LEVEL` (`high`).
+
+- **Where it works:** in the [second copy of the code](#the-checks-on-the-current-base), at the commit under
+  review. Nothing it leaves there reaches the branch.
+- **What it may do:** read, and run code to check a suspicion: the gates, the tests, the scripts of the
+  project, `node`. Of `npm`, `pnpm`, `yarn` and `bun` it may run only the script and test commands, so it
+  cannot install with them. It has no tool to edit files or to use the web, and may not commit or push.
+  It gets none of your MCP servers and none of the [read-only tools](#read-only-tools) you granted. What it may run is in `settings/reviewer.json`
+  ([Security](security.md#independent-reviewers)).
+- **In a project that is not JavaScript** it can run only the gates and a few commands that read, since that file lists
+  JavaScript tools, as `settings/implementer.json` does: to widen it, copy the kit's `settings/reviewer.json` to
+  `settings/` in the repository's [data folder](#per-repository-overrides) and add your commands, such as `Bash(make:*)`.
+- **What it costs:** one session of the skill per pass, from your Claude plan. It counts in
+  `MAX_COST_PER_RUN`. A lower level or fewer `REVIEWER_ROUNDS` make it cheaper. One measurement, to give
+  an idea: a pass at `high` over a change of about 1,100 lines took 7.5 minutes and cost 3.87 USD.
+- **When the second copy cannot be made, or its setup fails,** `claude` does not review in that pass. It
+  does not fall back to only reading.
+- **With `RUN_IN=container`** there is no second copy. `claude` then only reads, in the worktree of the
+  run, with the verifier's settings, the common prompt and without the skill. When it did review, the PR says that it
+  reviewed without running code.
+
+### When a reviewer did not review
+
+When the latest pass of a reviewer failed, the PR says so at the top, under **What to check**, with the
+reason:
+
+| What happened | The line says |
+|---|---|
+| It never read the change in this run | `codex` did not review this change, and who did |
+| It read an earlier commit, and failed after that | The commit that `codex` last read, and that it did not read what came after it |
+| No reviewer read the change | No reviewer read this change, with the reason of each |
+
+The run still goes on to the verifier. The line goes away when the reviewer reads the change in a later
+round of the same run. A reviewer that only used up its passes gets no such line. What to do about a
+reason: [A reviewer did not review](troubleshooting.md#a-reviewer-did-not-review).
 
 ## A reviewer of your own
 
@@ -282,7 +355,8 @@ findings count.
   what is new about it. A problem reported again without its number counts as a new one, so the
   agent has to answer it again.
 - It must not change the branch or leave files in the worktree, or the pass is void for every
-  reviewer. Write scratch files elsewhere.
+  reviewer that works there: all but `claude`, which has a copy of its own (not in a container run).
+  Write scratch files elsewhere.
 - What it prints goes to `runs/<run-id>/reviewers/<pass>/<name>.log`. When it exits with
   another code, the last line is the reason shown in the PR.
 - At the time limit, and when it ends, what it started is stopped too, except a process that
@@ -364,7 +438,8 @@ on your machine, and publishes nothing.
 ## Read-only tools
 
 Finding a cause often means looking at production: Sentry, CloudWatch Logs, metrics. You grant
-that read access **once per repository**, and every session of the factory gets it.
+that read access **once per repository**, and every session of the factory gets it, except
+the tester and the [reviewer `claude`](#the-reviewer-claude) where it may run code.
 `/factory:init tools` looks at what you have, proposes read-only items and records what you
 approve in `tools.json` in the data folder. By hand:
 
@@ -480,12 +555,14 @@ prompts/feature-implement.md    # conventions for the implementer
 prompts/bug-investigate.md      # this repository's debugging hints
 prompts/verify-bug.md           # extra review criteria for bugs
 prompts/review-change.md        # what independent reviewers are told
+prompts/review-change-claude.md # what the reviewer claude is told, except in a container run
 prompts/routine.md              # what every routine is told, around what it looks for
 prompts/try-app.md              # what the tester is told
 prompts/before-pictures.md      # what the session is told that takes pictures of the app before the change
 prompts/partials/hard-rules.md  # a part that several prompts share
 reviewers/codex.sh              # another way to call Codex as reviewer
 settings/implementer.json       # a wider allowlist, e.g. Bash(make:*)
+settings/reviewer.json          # the same for the reviewer claude
 ```
 
 A changed or new routine is no override in the data folder: it is a file in the repository,

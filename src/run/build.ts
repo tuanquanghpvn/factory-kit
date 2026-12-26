@@ -1,5 +1,5 @@
-// Phase 2 of a bug, a feature and a review round: build, check, let the reviewers read it and the tester
-// try it, verify.
+// Phase 2 of a bug, a feature and a review round: build, check, also on the current base, let the reviewers
+// read it and the tester try it, verify.
 import fs from 'node:fs';
 import path from 'node:path';
 import { config } from '../lib/config.ts';
@@ -11,6 +11,7 @@ import { addNotes, findingsAsked, openFindings, reviewerNames } from '../lib/rev
 import { linesOf, sanitizeAgentText } from '../lib/text.ts';
 import { writeIn } from '../lib/worktree-files.ts';
 import { agentTurn, checkBudget, prompt, recordRound, statusOf, stopBuild } from './agent.ts';
+import { baseCheck, baseCheckDue } from './base-check.ts';
 import { checkBuild, fix, isFatal, passes, stopWhenFatal } from './checks.ts';
 import { carryFindings, committedSinceReview, giveFindings, recordFindings, verifierNote } from './findings.ts';
 import { handBack } from './handback.ts';
@@ -156,8 +157,8 @@ function noteAnswers(r: Run): void {
 }
 
 // ---- one round -------------------------------------------------------------------------------
-/** What comes after it: nothing, or a turn for the findings of the checks, the tester or the verifier (revise), or
- *  for those of the reviewers. */
+/** What comes after it: nothing, or a turn for the findings of the checks (also on the current base), the
+ *  tester or the verifier (revise), or for those of the reviewers. */
 async function oneRound(r: Run, b: Build): Promise<'accepted' | 'revise' | 'findings'> {
   const n = r.round;
   await step(r, `7.${n} ${b.role} (round ${n}/${r.roundLimit})`);
@@ -182,6 +183,13 @@ async function oneRound(r: Run, b: Build): Promise<'accepted' | 'revise' | 'find
     log('  not accepted; feeding the findings back');
     r.agent.feedback = r.checks.report;
     return 'revise';
+  }
+
+  if (baseCheckDue(r)) {
+    await step(r, `8a.${n} checks on the current base`);
+    const next = await baseCheck(r);
+    if (r.baseCheck.checked) { r.json.rounds.at(-1)!.base_checked = r.baseCheck.checked; record(r); }
+    if (next === 'revise') { log('  not accepted; feeding the findings back'); return 'revise'; }
   }
 
   if (reviewersDue(r)) {

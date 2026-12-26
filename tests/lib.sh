@@ -201,10 +201,10 @@ also_on_main() {
   mkdir -p "$W/other/$(dirname "$1")"; printf '%s\n' "$2" > "$W/other/$1"; git -C "$W/other" add -A; git -C "$W/other" commit -q -m "main: $1"; git -C "$W/other" push -q origin main; M="$(head_of main)"
 }
 pr_state() { jq --arg s "$1" 'map(if .number == 100 then .state = $s else . end)' "$FAKE_GH_DIR/prs.json" > "$W/p" && mv "$W/p" "$FAKE_GH_DIR/prs.json"; }
-# during WHAT : the round runs, and WHAT happens while its agent works.
+# during WHAT : the round runs (with the scenario SCENARIO, else good), and WHAT happens while its agent works.
 during() {
   rm -f "$FAKE_CLAUDE_DIR"/*.count
-  export FAKE_SLEEP=60 FAKE_SCENARIO=good; "${B}factory-run" > "$W/run.out" 2>&1 & local pid=$!
+  export FAKE_SLEEP=60 FAKE_SCENARIO="${SCENARIO:-good}"; "${B}factory-run" > "$W/run.out" 2>&1 & local pid=$!
   for _ in $(seq 1 150); do [ -e "$FAKE_CLAUDE_DIR/implementer.count" ] && break; sleep 0.2; done
   "$@"; agents_go; wait "$pid"; RC=$?; OUT="$(cat "$W/run.out")"; unset FAKE_SLEEP; rm -f "$FAKE_CLAUDE_DIR/go"
 }
@@ -248,6 +248,7 @@ PLAN
 }
 fix_review() { next_second; add_review me comment "Explain the conversion."; next_second; gh issue edit 2 --remove-label factory:awaiting-review --add-label factory:changes-requested; run "$1" 2; }
 pr_body() { jq -r ".[-1].body" "$FAKE_GH_DIR/prs.json"; }
+section() { pr_body | awk -v s="## $1" '/^## /{ on = ($0 == s) } on'; }   # NAME : of the pull request
 ans() { OUT="$("${B}factory-batch" answer "$@" 2>&1)"; RC=$?; }
 n_comments() { jq --argjson n "$1" 'map(select(.number == $n))[0].comments | length' "$FAKE_GH_DIR/issues.json"; }
 unchanged() { [ "$RC" -ne 0 ] && [ "$(n_comments 1)" = "$C0" ] && [ "$(labels_of 1)" = "factory:needs-info" ]; }

@@ -9,6 +9,7 @@ import { commentOn } from '../lib/github.ts';
 import { exit, log } from '../lib/io.ts';
 import { fcmd, inData, kit, kitFile, LABEL } from '../lib/kit.ts';
 import { overBudget, pauseWatch, usageLimitReset } from '../lib/loop.ts';
+import { agentMcp } from '../lib/mcp.ts';
 import { newsStarted, notify } from '../lib/news.ts';
 import { savedStateOf } from '../lib/parked.ts';
 import { limitedCommand, NO_GITHUB, start, type Started } from '../lib/proc.ts';
@@ -48,22 +49,24 @@ const modelOf = (role: Role): string => (role === 'verifier' ? config.VERIFY_MOD
   : role === 'reviewer' ? config.REVIEWER_CLAUDE_MODEL || config.VERIFY_MODEL
   : role === 'tester' ? config.TESTER_MODEL || config.VERIFY_MODEL : config.IMPLEMENT_MODEL);
 const effortOf = (role: Role): string => (role === 'tester' ? config.TESTER_EFFORT || config.VERIFY_EFFORT : judges(role) ? config.VERIFY_EFFORT : config.IMPLEMENT_EFFORT);
-const settingsOf = (role: Role): string => (role === 'tester' ? 'tester' : judges(role) ? 'verifier' : 'implementer');
+/** ALONE, here and below: Claude as a reviewer in the side worktree, where it may run code. As the tester it gets
+ *  neither the tools that were granted nor their environment. */
+const settingsOf = (role: Role, alone: boolean): string => (alone ? 'reviewer' : role === 'tester' ? 'tester' : judges(role) ? 'verifier' : 'implementer');
 const modeOf = (role: Role): string => (judges(role) ? 'dontAsk' : config.IMPLEMENT_PERMISSION_MODE);
 const streamOf = (out: string): string => out.replace(/\.json$/, '.stream.jsonl');
 
 /** What the guard and the gates in an agent's session know of the run. */
-function agentEnv(r: Run, role: Role): Record<string, string | undefined> {
+function agentEnv(r: Run, role: Role, cwd: string, alone: boolean): Record<string, string | undefined> {
   const env: Record<string, string | undefined> = {
-    FACTORY_RUN: '1', FACTORY_ROLE: role, FACTORY_WORKTREE: r.worktree, FACTORY_BASE_SHA: r.baseSha, FACTORY_CONTEXT_DIR: config.CONTEXT_DIR,
+    FACTORY_RUN: '1', FACTORY_ROLE: role, FACTORY_WORKTREE: cwd, FACTORY_BASE_SHA: r.baseSha, FACTORY_CONTEXT_DIR: config.CONTEXT_DIR,
     FACTORY_LOCKED_FILES: r.bug.locked.join('\n'),
   };
   // Only the stages that change product code get the list.
   if (role === 'implementer' || role === 'fixer') env['FACTORY_TEST_CHANGES'] = r.testChanges.map((c) => c.path).join('\n');
   if (!judges(role) && isAuto()) Object.assign(env, autoEnv(r));
   // The tester uses the app, not production: it gets neither the read-only tools nor their environment,
-  // and no credentials for GitHub.
-  if (role === 'tester') return { ...env, ...NO_GITHUB };
+  // and no credentials for GitHub. Nor does a reviewer that runs the code of the change.
+  if (role === 'tester' || alone) return { ...env, ...NO_GITHUB };
   // The tools' environment is for the tools: the gates undo it, so that the agent's gates see what the
   // runner's see (its names, and the runner's own values of them).
   for (const [key, value] of Object.entries(r.tools.env)) {
@@ -76,18 +79,21 @@ function agentEnv(r: Run, role: Role): Record<string, string | undefined> {
 }
 
 /** Starts Claude Code, in this process group. Its events go to a file next to OUT. With a STATUS file for
- *  at most SECONDS, in a process group of its own. */
-export function launch(r: Run, role: Role, promptFile: string, out: string, { resume = '', status = '', seconds = config.REVIEWER_TIMEOUT as number | string, env = {} } = {}): Started {
+ *  at most SECONDS, in a process group of its own. CWD: where it works, when that is not the run's worktree. */
+export function launch(r: Run, role: Role, promptFile: string, out: string,
+  { resume = '', status = '', seconds = config.REVIEWER_TIMEOUT as number | string, env = {}, cwd = r.worktree, alone = false } = {}): Started {
   // stream-json keeps every event (each tool call and its result), not only the final answer: the full
   // transcript stays with the run for later review.
-  const args = ['-p', '--output-format', 'stream-json', '--verbose', '--permission-mode', modeOf(role), '--settings', inRun(r, `${settingsOf(role)}-settings.json`), ...(role === 'tester' ? r.tester.mcpArgs : r.mcpArgs)];
+  const args = ['-p', '--output-format', 'stream-json', '--verbose', '--permission-mode', modeOf(role), '--settings', inRun(r, `${settingsOf(role, alone)}-settings.json`),
+    // No server at all for who works alone; without grants agentMcp writes no file.
+    ...(alone ? agentMcp(inRun(r, 'reviewer-mcp.json'), [], kit.repo).args : role === 'tester' ? r.tester.mcpArgs : r.mcpArgs)];
   if (modelOf(role)) args.push('--model', modelOf(role));
   if (effortOf(role)) args.push('--effort', effortOf(role));
   if (resume) args.push('--resume', resume);
   args.push(...pluginArgs(), ...extraArgs());
   log(`claude (${role}${resume && ', resumed'}) ... this can take a while`);
   const [command, all] = status ? limitedCommand(seconds, status, [config.CLAUDE_BIN, ...args]) : [config.CLAUDE_BIN, args];
-  return start(command, all, { cwd: r.worktree, env: { ...agentEnv(r, role), ...env }, stdin: promptFile, stdout: streamOf(out), stderr: `${out}.err`,
+  return start(command, all, { cwd, env: { ...agentEnv(r, role, cwd, alone), ...env }, stdin: promptFile, stdout: streamOf(out), stderr: `${out}.err`,
     container: { give: args.filter((a) => a.startsWith(r.dir + path.sep)), signIn: 'claude' } });
 }
 
@@ -102,7 +108,7 @@ export interface Call { ok: boolean; result: string; session: string; early: str
 /** Reads what a call gave: into OUT and run.json. A working agent's reply also gives its session, its
  *  answers to the reviewers and its summary, and the feedback it has dealt with is cleared: before the
  *  budget check, which may hand back. */
-export function readCall(r: Run, role: Role, out: string, resumed = ''): Call {
+export function readCall(r: Run, role: Role, out: string, { resumed = '', alone = false } = {}): Call {
   const stream = streamOf(out);
   // The final "result" event has the same shape as --output-format json.
   const events = linesOf(textOf(stream)).map((l) => parseJson<ResultEvent | InitEvent | null>(l));
@@ -121,7 +127,7 @@ export function readCall(r: Run, role: Role, out: string, resumed = ''): Call {
   else {
     log(`  done: ${e.subtype ?? '?'} turns=${e.num_turns ?? '?'} cost=$${cost} permission_denials=${denied.length}`);
     if (denied.length) {
-      log(`  denied tool calls (if legitimate: ${role === 'tester' ? 'allow them in TESTER_TOOLS' : `copy ${kit.dir}/settings/${settingsOf(role)}.json to ${kit.data}/settings/ and widen it, or grant a read-only tool with factory-tools`}): ${JSON.stringify([...new Set(denied)].sort())}`);
+      log(`  denied tool calls (if legitimate: ${role === 'tester' ? 'allow them in TESTER_TOOLS' : `copy ${kit.dir}/settings/${settingsOf(role, alone)}.json to ${kit.data}/settings/ and widen it${alone ? '' : ', or grant a read-only tool with factory-tools'}`}): ${JSON.stringify([...new Set(denied)].sort())}`);
     }
     if (e.is_error) log(`  error: ${(e.result || e.errors?.join('; ') || '?').slice(0, 300)}`);
   }
@@ -139,8 +145,8 @@ export function readCall(r: Run, role: Role, out: string, resumed = ''): Call {
     r.agent.feedback = '';
     takeAnswers(r, call.result);
   }
-  // What the tester may use is a setting of its own (TESTER_TOOLS).
-  if (role !== 'tester') r.missing.refused.push(...refusedAsMissing(e?.permission_denials ?? []));
+  // What the tester may use is a setting of its own (TESTER_TOOLS), and a grant does not reach who works alone.
+  if (role !== 'tester' && !alone) r.missing.refused.push(...refusedAsMissing(e?.permission_denials ?? []));
   const { claude } = r.json;
   claude.calls.push({ role, session: call.session, ok: call.ok, permission_mode: mode, model: modelOf(role) || 'default', ...(init?.model ? { model_id: init.model } : {}), cost_usd: cost, session_cost_usd: total,
     turns: e?.num_turns ?? 0, denied, transcript: `${path.basename(stream)}.gz` });
@@ -167,7 +173,7 @@ export async function callClaude(r: Run, role: Role, promptFile: string, out: st
   await stopPoint(r);
   await launch(r, role, promptFile, out, { resume }).done;
   await stopPoint(r);
-  const call = readCall(r, role, out, resume);
+  const call = readCall(r, role, out, { resumed: resume });
   await stopPoint(r);
   return call;
 }

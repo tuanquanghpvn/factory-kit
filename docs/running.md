@@ -131,7 +131,8 @@ in any later session, or `/factory:run` to answer.
 Progress is `/factory:status` ("how is it going?", "what is 12 doing?"): the runner's step
 for each issue, 3 worktree, 4 claim, 5 and 6 bug investigation and its checks, 7
 implementer or fixer, 8 deterministic checks, 9 fresh verifier, 10 draft PR. The number
-after the dot is the round (`8.2` = checks, round 2). With
+after the dot is the round (`8.2` = checks, round 2). `8a.1 checks on the current base` runs the gates on the change
+[together with the base branch as it is now](configuration.md#the-checks-on-the-current-base). With
 [independent reviewers](configuration.md#independent-reviewers), `8b.2 reviewers (pass 1/3)`
 comes between checks and verifier; `(the last fixes)` is the one more pass after those. With
 [the tester](configuration.md#the-tester), `8c.1 tester` is the last step before the verifier.
@@ -209,6 +210,7 @@ project's checks run. The log of a run (`factory batch log N`) shows each step a
 | **The agents** | Writing the change, each round of fixes, the reviewers, the tester, the verifier | Smaller issues. `IMPLEMENT_EFFORT` and `VERIFY_EFFORT`; fewer `REVIEWER_ROUNDS` |
 | **Your checks on the base branch** | Before a run starts, once for a commit: the next runs from the same commit with the same checks reuse a green result for a day (`BASELINE_REUSE`) | Nothing to do. `BASELINE_GATES=fast` checks less |
 | **Your checks on the change** | After each round: types, lint, tests, then the new tests without the change | `GATES_PARALLEL=true` runs types, lint and tests at the same time. A faster test suite helps every round |
+| **Your checks on the change and the current base** | After green checks, when the base branch has moved: the gates once more, and once a setup of the dependencies in [a second copy](configuration.md#the-checks-on-the-current-base) | `BASE_CHECK=false` in the hub leaves it out: a change that breaks together with newer work is then seen only later |
 | **A `pre-push` hook that repeats the checks** | At each push of the factory: the claim and the pull request | `PUSH_HOOKS=false` in the hub: the gates checked that very commit already. Not when the hook does something the push needs, such as Git LFS |
 | **Waiting for the loop** | A ready issue is seen within `WATCH_LOOK` seconds (3), on whichever machine it was approved. It was up to `WATCH_INTERVAL` (300) | Nothing to do |
 | **Several issues** | One after the other by default | `--parallel K`, and `WATCH_MAX_ACTIVE` for the loop, when your tests can run side by side |
@@ -766,6 +768,7 @@ toward the daily budget; one in your session is part of that session's usage.
   factory takes.
 - **[Independent reviewers](configuration.md#independent-reviewers) make a run cost more**:
   each pass is one more call per reviewer, and answering findings one more turn of the agent.
+  For the reviewer `claude`, a pass is a whole session of the `code-review` skill, at `REVIEWER_CLAUDE_LEVEL`.
   Claude's share counts in both budgets. What Codex uses does not: look at your OpenAI account.
 - **[The tester](configuration.md#the-tester)** is one more call each time it tries the app, and
   counts in both budgets.

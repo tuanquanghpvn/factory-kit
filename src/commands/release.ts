@@ -28,7 +28,7 @@ import { loadConfig, readEnv } from '../lib/config.ts';
 import { isDir, isFile, remove } from '../lib/files.ts';
 import { gh, ghMust, prsOfBranch } from '../lib/github.ts';
 import { die, exit, log, out, readLine, say, usage } from '../lib/io.ts';
-import { baseWorktree, branchExists, defaultBaseBranch, dropBaseWorktree, enterRepo, fcmd, inData, kit, LABEL, requireSetup, worktreeFor } from '../lib/kit.ts';
+import { baseWorktree, branchExists, defaultBaseBranch, dropBaseWorktree, dropSideWorktree, enterRepo, fcmd, inData, kit, LABEL, requireSetup, sideWorktree, worktreeFor } from '../lib/kit.ts';
 import { branchOf, folderOf, KINDS } from '../lib/kinds.ts';
 import { dropParked } from '../lib/parked.ts';
 import { git, gitOk, requireCommands } from '../lib/proc.ts';
@@ -119,7 +119,7 @@ function removeAll({ issue, to, yes }: Options, places: readonly Place[]): void 
   const bug = inData('bugs', issue);
   say('This will remove, where present:');
   for (const { branch, worktree } of places) {
-    for (const w of [worktree, baseWorktree(worktree)]) if (fs.existsSync(w)) say(`  worktree  ${w}`);
+    for (const w of [worktree, baseWorktree(worktree), sideWorktree(worktree)]) if (fs.existsSync(w)) say(`  worktree  ${w}`);
     if (branchExists(branch)) say(`  branch    ${branch} (local)${lostCommits(branch)}`);
     if (gitOk(['ls-remote', '--exit-code', '--heads', 'origin', branch])) say(`  branch    origin/${branch}`);
   }
@@ -160,11 +160,12 @@ function forgetKilled(issue: string): void {
   if (!isActive(Number(issue))) remove(inData('active', `${issue}.json`));
 }
 
-/** The worktree, and the one of the base commit that a killed run can leave. */
+/** The worktree, and the two next to it that a killed run can leave. */
 function removeLocal(worktree: string): void {
   mendGitFile(worktree);   // git removes only what it made
   git(['worktree', 'remove', '--force', worktree]);
   dropBaseWorktree(worktree);
+  dropSideWorktree(worktree);
 }
 
 function lostCommits(branch: string): string {

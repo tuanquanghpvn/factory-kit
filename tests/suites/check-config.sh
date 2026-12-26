@@ -28,4 +28,8 @@ guard() { jq -n --arg p "$1" '{tool_name: "Edit", tool_input: {file_path: $p}}' 
 check "a configuration file: blocked, with the reason" '! guard eslint.config.mjs >/dev/null && grep -q "decides the checks" <<<"$(guard eslint.config.mjs)"'
 check "an allowed one, package.json and code: not blocked" 'guard eslint.config.mjs implementer eslint.config.mjs && guard package.json && guard src/math.js'
 
+echo "== a level of the reviewer claude that there is not"
+setup; printf '%s\n' 'REVIEWERS=claude' 'REVIEWER_CLAUDE_LEVEL=max' >> "$ST/config.conf"; run good
+check "refused before the claim, with the reason; the issue stays ready" '[ "$RC" -eq 5 ] && [ "$(labels_of 1)" = "factory:ready-to-implement" ] && [ "$(jq -r .reason_category "$(last_run_dir)/run.json")" = reviewer_config ] && grep -q "REVIEWER_CLAUDE_LEVEL must be low, medium, high or xhigh, not .max." <<<"$OUT" && [ ! -e "$FAKE_CLAUDE_DIR/implementer.count" ]'
+
 finish

@@ -46,6 +46,7 @@ Answer in this order, leaving out what is empty:
    and time on it, then the queue. The steps: 3 worktree, 4 claim, 5 and 6 bug
    investigation and its checks, 7 implementer or fixer, 8 deterministic checks, 9 fresh
    verifier, 10 draft PR; the number after the dot is the round (`8.2` = checks, round 2).
+   `8a` is the checks on the change merged with the base branch as it is now,
    `8b` is the independent reviewers, when the repository has some, and `8c` the tester, which
    uses the running app.
 3. **The loop:** on or off in this repository; if on, paused or not (and why), its last

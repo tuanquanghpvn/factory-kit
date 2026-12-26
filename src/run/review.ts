@@ -18,6 +18,7 @@ import { committedSinceReview, giveFindings, passesFile, recordFindings } from '
 import { handBack } from './handback.ts';
 import { contextFile } from './inputs.ts';
 import { headOf, inContext, inRun, lastLine, sha12, stopPoint, textOf, uncommitted, type Run } from './run.ts';
+import { putSide, sideAllowed } from './side.ts';
 
 // ---- the worktree around those who only read -----------------------------------------------------
 /** The branch, the commit and what is uncommitted, to compare. */
@@ -76,8 +77,28 @@ function passNote(r: Run): string {
   return parts.join('\n\n');
 }
 
+/** What the prompt names, such as findings.md, in the side worktree as it is in the run's: replaced, not added to.
+ *  No links: one could lead back into the run's worktree, and the reviewer may run code. */
+function giveContext(r: Run, side: string): void {
+  const to = path.join(side, config.CONTEXT_DIR);
+  remove(to);
+  fs.cpSync(inContext(r), to, { recursive: true, filter: (from) => { const f = fs.lstatSync(from); return f.isFile() || f.isDirectory(); } });
+}
+
+/** The side worktree at SHA for the reviewer claude, with the context folder in it; what goes wrong is in OUTPUT. */
+async function sideForClaude(r: Run, sha: string, output: string): ReturnType<typeof putSide> {
+  const side = await putSide(r, sha, output);
+  if ('problem' in side) return side;
+  try { giveContext(r, side.dir); } catch (e) {
+    fs.appendFileSync(output, `${e instanceof Error ? e.message : String(e)}\n`);
+    return { problem: `the context folder could not be copied to the side worktree (${path.basename(output)})` };
+  }
+  return side;
+}
+
 /** Every reviewer reads the change at HEAD, all at the same time; what they find goes to the store. One
- *  that fails stops nothing: it is recorded with the reason. Needs green checks before it: what is
+ *  that fails stops nothing: it is recorded with the reason. Claude works in the side worktree and may run code
+ *  there; in a container run it only reads, like the others, in the run's. Needs green checks before it: what is
  *  uncommitted then is only what the gates left behind, and it is removed. Ends the run when Claude is at
  *  its usage limit: the verifier would be too. */
 export async function reviewPass(r: Run, inputs: string): Promise<void> {
@@ -90,15 +111,25 @@ export async function reviewPass(r: Run, inputs: string): Promise<void> {
   const pass = ++r.reviewers.pass;
   const dir = inRun(r, 'reviewers', String(pass));
   fs.mkdirSync(dir, { recursive: true });
-  const promptFile = prompt(r, 'review-change.md', `reviewers/${pass}/prompt.md`, { INPUTS: inputs, PRINCIPLES_NOTE: principlesNote('reviewer', r.baseSha, r.worktree),
-    REVIEW_NOTE: r.notes.review, PASS_NOTE: note });
+  const values = { INPUTS: inputs, PRINCIPLES_NOTE: principlesNote('reviewer', r.baseSha, r.worktree), REVIEW_NOTE: r.notes.review, PASS_NOTE: note };
+  const promptFile = prompt(r, 'review-change.md', `reviewers/${pass}/prompt.md`, values);
 
   const claudeOut = inRun(r, `reviewer-${pass}.json`);   // with the other calls of the run
   const all = reviewerNames();
+  const side = all.includes('claude') && sideAllowed(r) ? await sideForClaude(r, sha, path.join(dir, 'side-setup.log')) : null;
   await stopPoint(r);
-  const started = all.map((name) => (name === 'claude'
-    ? launch(r, 'reviewer', promptFile, claudeOut, { status: path.join(dir, 'claude.status') })
-    : startReviewer(r, name, dir, promptFile, sha)));
+  const status = path.join(dir, 'claude.status');
+  let startClaude = (): Started => launch(r, 'reviewer', promptFile, claudeOut, { status });
+  const noSide = side !== null && 'problem' in side;
+  if (noSide) {   // recorded as a call that failed
+    fs.writeFileSync(status, '1 0\n');
+    fs.writeFileSync(path.join(dir, 'claude.log'), `${side.problem}\n`);
+  } else if (side) {
+    const own = prompt(r, 'review-change-claude.md', `reviewers/${pass}/prompt-claude.md`, { ...values, LEVEL: config.REVIEWER_CLAUDE_LEVEL });
+    startClaude = () => launch(r, 'reviewer', own, claudeOut, { status, cwd: side.dir, alone: true });
+  }
+  const started = all.filter((name) => name !== 'claude' || !noSide)
+    .map((name) => (name === 'claude' ? startClaude() : startReviewer(r, name, dir, promptFile, sha)));
   for (const s of started) {
     r.reviewers.working.add(s);
     s.done.then(() => r.reviewers.working.delete(s));
@@ -114,13 +145,18 @@ export async function reviewPass(r: Run, inputs: string): Promise<void> {
   r.reviewers.reading = '';
   r.reviewers.sha = sha;
   let call: Call | null = null;
-  if (all.includes('claude')) {
-    call = readCall(r, 'reviewer', claudeOut);
+  if (all.includes('claude') && !noSide) {
+    call = readCall(r, 'reviewer', claudeOut, { alone: side !== null });
     fs.writeFileSync(path.join(dir, 'claude.json'), call.result + '\n');
     // The last line is the reason when the call failed.
     fs.writeFileSync(path.join(dir, 'claude.log'), `it gave no reply\n${textOf(`${claudeOut}.err`)}${call.ok ? '' : `${call.result}\n`}`);
   }
-  for (const name of all) takeReview(r, name, dir, sha, spoiled, name === 'claude' ? call : null);
+  // Code that claude ran in its copy can have reached the worktree of the run: then nobody can tell who changed it.
+  const blame = side && !noSide ? 'the worktree of the run changed during the pass' : 'it changed the worktree';
+  for (const name of all) {
+    const claude = name === 'claude';
+    takeReview(r, name, dir, sha, spoiled && !(claude && side) ? blame : '', claude ? call : null);
+  }
   giveFindings(r);
   recordFindings(r);
   if (call && !call.ok) stopForUsageLimit(r, claudeOut, `${claudeOut}.err`);
@@ -137,8 +173,8 @@ function startReviewer(r: Run, name: string, dir: string, promptFile: string, sh
   } });
 }
 
-/** Adds what one reviewer found to the store, or records why it did not review. */
-function takeReview(r: Run, name: string, dir: string, sha: string, spoiled: boolean, call: Call | null): void {
+/** Adds what one reviewer found to the store, or records why it did not review. SPOILED: why its pass does not count, or ''. */
+function takeReview(r: Run, name: string, dir: string, sha: string, spoiled: string, call: Call | null): void {
   const pass = r.reviewers.pass;
   const [status = '1', taken = '0'] = (readText(path.join(dir, `${name}.status`)) ?? '').trim().split(' ').filter(Boolean);
   const seconds = Number(taken);
@@ -146,7 +182,7 @@ function takeReview(r: Run, name: string, dir: string, sha: string, spoiled: boo
   const code = call && status !== '124' ? (call.ok ? 0 : 1) : Number(status);
   const limit = Number(config.REVIEWER_TIMEOUT);
   let reason = '';
-  if (spoiled) reason = 'it changed the worktree';
+  if (spoiled) reason = spoiled;
   else if (code === 124) reason = `timed out after ${limit < 60 ? `${limit} s` : `${Math.floor(limit / 60)} min`}`;
   else if (code !== 0) {
     const said = cleanText(linesOf(textOf(path.join(dir, `${name}.log`))).findLast((l) => l.trim()) ?? '', 200);

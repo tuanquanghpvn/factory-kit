@@ -66,8 +66,10 @@ check "a round records its claim as any run" 'jq -e ".claim > 0 and .group > 1 a
 for p in "$(cat "$ST/batch/worker.lock/pid")" "$(jq .pid "$A")" $(cat "$FAKE_CLAUDE_DIR"/*.pid 2>/dev/null); do g="$(ps -o pgid= -p "$p" | tr -d ' ')"; [ -z "$g" ] || echo "$g"; done | sort -u > "$W/groups"
 while read -r g; do kill -9 -- "-$g"; done < "$W/groups"
 for _ in $(seq 1 50); do kill -0 -- "-$(jq .group "$A")" 2>/dev/null || break; sleep 0.2; done
+git worktree add -q --detach "$WTD/feat-1-side" HEAD   # as one that is killed in step 8a or 8b leaves
 "${B}factory-watch" tick >/dev/null 2>&1
 check "a killed round is handed back with one label, and the pull request as it was" '[ "$(labels_of 1)" = factory:needs-info ] && [ "$(head_of factory/feat-1)" = "$H" ] && [ "$(git rev-parse factory/feat-1)" = "$H" ] && [ ! -e "$WTD/feat-1" ] && [ -s "$R/work.patch" ] && grep -q "round of the steward" "$FAKE_GH_DIR/comments/1.md"'
+check "its side worktree is dropped" '[ ! -e "$WTD/feat-1-side" ] && ! git worktree list | grep -q -- "-side"'
 gh issue edit 1 --remove-label factory:needs-info --add-label "$AR" >/dev/null; steward 1; run good
 check "and it can be tried again" '[ "$RC" -eq 0 ] && [ "$(rj .outcome)" = pr_updated ] && grep -q "round=2 " <<<"$(pr_says)"'
 finish

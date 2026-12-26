@@ -4,7 +4,7 @@ import path from 'node:path';
 import { decidesChecks, testChangeOf } from './task.ts';
 import { config, isTestFile, protectedMatch } from '../lib/config.ts';
 import { log } from '../lib/io.ts';
-import { installDeps } from '../lib/kit.ts';
+import { installDeps, namesDependencies } from '../lib/kit.ts';
 import { changeStart, isAncestor, mergeTree } from '../lib/merges.ts';
 import { git, gitMust, gitOk, run } from '../lib/proc.ts';
 import { fatal, fix } from './checks.ts';
@@ -48,8 +48,8 @@ const merging = (r: Run): boolean => gitOk(['rev-parse', '-q', '--verify', 'MERG
 async function installAgain(r: Run, m: Merge): Promise<void> {
   if (m.installed) return;
   m.installed = true;
-  const files = (git(['diff', '--name-only', r.human!.head, 'HEAD'], r.worktree) ?? '').split('\n').map((f) => path.basename(f));
-  if (!config.SETUP_CMD && !files.some((f) => /^(package\.json|.*-lock\.(json|yaml)|yarn\.lock|bun\.lockb?)$/.test(f))) return;
+  const files = (git(['diff', '--name-only', r.human!.head, 'HEAD'], r.worktree) ?? '').split('\n');
+  if (!config.SETUP_CMD && !namesDependencies(files)) return;
   const { command, ok } = await installDeps(r.worktree, inRun(r, 'setup-merged.log'), config.SETUP_CMD);
   await stopPoint(r);
   if (command) log(`setup after the merge: ${command}${ok ? '' : ' failed (setup-merged.log)'}`);

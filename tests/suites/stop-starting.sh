@@ -34,6 +34,13 @@ check "asked before the agent starts: it does not start" 'handed_back && [ ! -e 
 setup; stop_at start; stopped_run
 check "asked while the agent starts: the agent is ended, not waited for" 'handed_back && [ "$TOOK" -lt 15 ] && no_agent'
 
+echo "== stop: a run whose reviewer works in the side worktree"
+with_claude claude; FAKE_SLEEP=60 FAKE_SLEEP_ROLE=reviewer "${B}factory-run" 1 > "$W/out" 2>&1 & RUN=$!
+until_so '[ -e "$W/claude/reviewer.count" ]'; THERE="$(git worktree list | grep -c -- "-side")"; kill -TERM "$RUN"; wait "$RUN"; RC=$?
+check "the side worktree goes too, and git does not name it" 'handed_back && no_agent && [ "$THERE" = 1 ] && [ ! -e "$WTD/feat-1-side" ] && ! git worktree list | grep -q -- "-side"'
+git worktree add -q --detach "$WTD/feat-1-side" HEAD; OUT="$("${B}factory-release" 1 --yes 2>&1)"
+check "one that a killed run left is named and dropped by a release" 'grep -q "feat-1-side" <<<"$OUT" && [ ! -e "$WTD/feat-1-side" ] && ! git worktree list | grep -q -- "-side"'
+
 # at_call PATTERN COMMAND : COMMAND runs once, right before gh is called with something that matches.
 at_call() {
   mkdir -p "$W/bin"
