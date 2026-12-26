@@ -39,9 +39,11 @@ export const runnerNotes = (r: Run): string[] =>
 /** What a container run leaves out, since it has no side worktree. */
 function containerNote(r: Run): string[] {
   if (sideAllowed(r)) return [];
+  // One that failed has its own line; one without a pass had nothing to read.
+  const claudeRead = readPasses(passesFile(r)).some((p) => p.name === 'claude' && p.status === 'reviewed');
   const missing = [
     ...(config.BASE_CHECK ? ['the change was not tried on the current base'] : []),
-    ...(reviewerNames().includes('claude') ? ['`claude` reviewed without running code'] : []),
+    ...(claudeRead ? ['`claude` reviewed without running code'] : []),
   ];
   return missing.length ? [`This run worked in a container: ${missing.join(', and ')}.`] : [];
 }

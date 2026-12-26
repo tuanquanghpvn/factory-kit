@@ -69,13 +69,17 @@ registerHooks({ load(url, context, next) {
 } });
 EOF
 HOOK="$W/contained.mjs"
-# contained SETTING... : a run that takes itself for one in a container, while main gets a commit.
-contained() { world "$@"; C="$FAKE_CLAUDE_DIR"; export NODE_OPTIONS="--import $HOOK"; during also_on_main NOTES.md "a note"; unset NODE_OPTIONS; }
+# contained SETTING... : a run that takes itself for one in a container, while main gets a commit. SAYS: the reply of the reviewer claude.
+contained() { world "$@"; C="$FAKE_CLAUDE_DIR"; [ -z "${SAYS:-}" ] || says_in review-result-1 "$SAYS"; export NODE_OPTIONS="--import $HOOK"; during also_on_main NOTES.md "a note"; unset NODE_OPTIONS; }
 notes() { section "What to check" | grep "in a container"; }
 contained 'REVIEWERS="claude"'
 check "with the verifier's settings, in the worktree of the run, and it runs no code" '[ "$RC" -eq 0 ] && grep -q "verifier-settings\.json" "$C/reviewer-1.args" && grep -q "Run no tests and no builds" "$C/reviewer-1.prompt" && [ "$(sed "s|.*/||" "$C/reviewer-1.cwd")" = feat-1 ]'
 check "step 8a is skipped, with a base that moved" '[ "$(head_of main)" = "$M" ] && ! grep -q "== 8a" <<<"$OUT" && [ -z "$(find "$(last_run_dir)" -name "gates-base*")" ] && [ ! -e "$WTD/feat-1-side" ]'
 check "the pull request says both, once" '[ "$(notes)" = "- This run worked in a container: the change was not tried on the current base, and \`claude\` reviewed without running code." ]'
+: > "$C/review-nocommit"; next_second; add_review me review "Why mul?"; next_second; request_changes; export NODE_OPTIONS="--import $HOOK"; run good 1; unset NODE_OPTIONS
+check "a review round without a pass: nothing about claude" '[ "$RC" -eq 0 ] && [ "$(calls reviewer)" = 1 ] && pr_body | grep -q "Updated after review" && [ "$(notes)" = "- This run worked in a container: the change was not tried on the current base." ]'
+SAYS="Looks good." contained 'REVIEWERS="claude"'
+check "its pass failed: only the line about that" '[ "$RC" -eq 0 ] && [ "$(calls reviewer)" = 1 ] && [ "$(notes)" = "- This run worked in a container: the change was not tried on the current base." ] && section "What to check" | grep -qxF -- "- No reviewer read this change: \`claude\`: its result was not valid."'
 contained; check "without the reviewer claude: only the base" '[ "$RC" -eq 0 ] && [ "$(notes)" = "- This run worked in a container: the change was not tried on the current base." ]'
 contained BASE_CHECK=false 'REVIEWERS="claude"'; check "BASE_CHECK=false: only the reviewer" '[ "$RC" -eq 0 ] && [ "$(notes)" = "- This run worked in a container: \`claude\` reviewed without running code." ]'
 contained BASE_CHECK=false; check "neither: nothing" '[ "$RC" -eq 0 ] && [ -z "$(notes)" ]'
