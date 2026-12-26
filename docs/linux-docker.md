@@ -191,6 +191,8 @@ folder. Programs find the proxy in `HTTPS_PROXY`; one that ignores it reaches no
   `factory tools set-env` still passes what you name.
 - **`codex` as a reviewer** needs its CLI in the image, `OPENAI_API_KEY` or `CODEX_API_KEY` in the environment,
   and its host in `NETWORK_ALLOW`. Without them it does not review, and the run goes on.
+- **The change is not tried on the current base** ([step 8a](configuration.md#the-checks-on-the-current-base)), and
+  **`claude` as a reviewer** only reads and runs no code. The pull request says both under **What to check**.
 - **Continuing** a handed-back issue starts a new session: the old one ended with its container. The commits, the
   uncommitted files, the summary and your answers are all there.
 - **[Continuing on another machine](running.md#continuing-on-another-machine)** works from and to a container. When the work went on

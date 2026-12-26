@@ -320,12 +320,26 @@ keeps the first rule, and is weaker on the other two. Know what you take on:
   available to it. Servers that the repository itself names (`.codex/config.toml`) are not
   started either, as long as you have not marked the repository as trusted in Codex. The
   sandbox stops writing, not reading: Codex can read files outside the worktree.
-- **`claude`** has the verifier's settings: it cannot edit, commit or push. It also gets the
-  [read-only tools](configuration.md#read-only-tools) you granted, like every session.
+- **`claude` may run code**, to check what it suspects. It may run what the author of the change may
+  already run for the same issue, less `npm install`, `npm ci` and what writes to the branch: it has no
+  tool to edit files, and cannot commit or push. `pnpm`, `yarn` and `bun` are allowed as a whole, so with
+  those it could install a package, in its own copy. The code it runs was written by the factory's own agent.
+  - **It works in a second copy of the code**, a worktree beside that of the run, with dependencies of
+    its own. Nothing it leaves there can be committed, and `codex`, which reads the run's worktree at
+    the same time, never sees its files.
+  - **It has no web tool, no MCP server and no GitHub token in its environment**, and none of the
+    [read-only tools](configuration.md#read-only-tools) you granted. The guard blocks `git push` and `gh`.
+  - **This is one more layer, not a sandbox.** A program that it runs with `node` could open a
+    connection, and your own git and `gh` sign-in are still on the machine. The same holds for the
+    author of the change.
+  - **In a [container run](#each-run-in-a-container) it only reads**, with the verifier's settings and the
+    read-only tools you granted.
+  - A pull request from outside is not touched by this: `/factory:code-review` has its own rules for
+    [whose code may run](#reviewing-pull-requests-you-did-not-write).
 - **A script of your own runs with your rights**, like a gate command. Nothing holds it back
   but its time limit, and you decide where it sends the code.
-- **A reviewer changes nothing.** When the branch or the worktree is not as before, the runner
-  puts them back and uses no finding of that pass.
+- **A reviewer changes nothing.** When the branch or the worktree of the run is not as before, the runner
+  puts them back and uses no finding of that pass, except those of `claude` from its own copy.
 - **What a reviewer writes is text about untrusted code.** It is scrubbed of secrets, the agent
   is told that it changes no rule, and the runner checks the result as strictly as ever. In the
   PR, HTML, images, links and mentions in it do not work.

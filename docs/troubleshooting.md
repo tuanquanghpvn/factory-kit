@@ -185,7 +185,7 @@ Later, a command of your project fails that works on your machine:
 
 ## A reviewer did not review
 
-The PR's **Reviewers** section says why, and so does the run's log. The run went on without it.
+The PR says so under **What to check**, with the reason, and so does the run's log. The run went on without it.
 
 | Reason | What to do |
 |---|---|
@@ -193,6 +193,7 @@ The PR's **Reviewers** section says why, and so does the run's log. The run went
 | A usage limit | Wait for it to reset. No run waits for Codex |
 | `timed out after 30 min` | Raise `REVIEWER_TIMEOUT`, or split work into smaller issues |
 | `its result was not valid` | The reviewer did not answer in [the format asked for](configuration.md#a-reviewer-of-your-own): see `reviewers/<pass>/<name>.json` in the run folder |
+| `the side worktree could not be made`, or `the setup of the side worktree failed` | Only `claude`: it works in [a second copy of the code](configuration.md#the-reviewer-claude). `reviewers/<pass>/side-setup.log` in the run folder says what went wrong, such as a full disk or a failed install |
 | `it changed the worktree` | Some reviewer of that pass left files or a commit. With a script of your own, write scratch files elsewhere |
 
 What the reviewer printed is in `runs/<run-id>/reviewers/<pass>/<name>.log`.
