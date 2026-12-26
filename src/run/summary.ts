@@ -9,7 +9,7 @@ import { trialLine } from '../lib/tester.ts';
 import { bullets, linesOf, PR_REGION, summarySection, summaryTitle } from '../lib/text.ts';
 import { readIn } from '../lib/worktree-files.ts';
 import type { Build } from './build.ts';
-import { inRun, inWorktree, textOf, type Run } from './run.ts';
+import { inRun, inWorktree, sha12, textOf, type Run } from './run.ts';
 
 const REPORT = 'the verifier\'s report below';
 
@@ -23,12 +23,15 @@ export function summaryRegion(r: Run, b: Build, note = ''): { title: string; reg
     section('Changes', s.changes),
     ...(s.flow ? [section('How the flow changes', s.flow)] : []),
     ...(scope ? [section('Out of scope', scope)] : []),
-    section('What to check', s.check || 'Nothing flagged.'),
+    section('What to check', [s.check, ...runnerNotes(r).map((n) => `- ${n}`)].filter(Boolean).join('\n') || 'Nothing flagged.'),
     section('How it was checked', howChecked(r)),
     ...(s.note ?? note ? [`<sub>${s.note ?? note}</sub>\n`] : []),
   ].join('\n') + PR_REGION[1]].join('\n');
   return { title: s.title, region };
 }
+
+/** What the runner itself has to say under "What to check", after the verifier's points. */
+export const runnerNotes = (r: Run): string[] => r.baseCheck.notes;
 
 interface Summary { title: string; why: string; changes: string; check: string; flow?: string; note?: string }
 function written(r: Run): Summary | null {
@@ -77,6 +80,7 @@ function howChecked(r: Run): string {
   return [
     ...(kind === 'bug' ? [`Reproduced on the unfixed code: \`${r.bug.repro}\``] : []),
     `Gates, run by the runner (not the agent): \`${c.gates}\``,
+    ...(r.baseCheck.checked ? [`Gates also green when merged with \`${r.base}\`@\`${sha12(r.baseCheck.checked)}\``] : []),
     ...(c.contract ? [`The task contract's verification commands, run by the runner: \`${c.contract}\``] : []),
     `The new tests fail without the change: \`${c.proof}\``,
     ...(r.tester.trial ? [`A tester, a fresh session, used ${r.tester.trial.withApp ? 'the running app' : 'it'} as a person would: ${trialLine(r.tester.trial)}`] : []),

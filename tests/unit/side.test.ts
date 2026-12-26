@@ -106,4 +106,5 @@ test('a setup that fails, and a commit that is not there: one short sentence, an
   await put(A);
   assert.equal(installed(), 2);
   assert.deepEqual(await putSide(r, '0'.repeat(40), log), { problem: 'the side worktree could not be made' });
+  assert.match(read(log), /^fatal: /m);   // what git said is in the log
 });

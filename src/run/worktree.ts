@@ -79,13 +79,18 @@ function checkContained(r: Run): void {
   if (!inContainers() && isDir(r.worktree)) refuse(`An agent worked in \`${r.worktree}\` in a container, and with \`RUN_IN=host\` what it left there would run on this machine. Set \`RUN_IN=container\` again.`, 'worktree_of_container');
 }
 
+const remoteRef = (branch: string): string => `refs/remotes/origin/${branch}`;
+const refspec = (branch: string): string => `+refs/heads/${branch}:${remoteRef(branch)}`;
+/** The base branch as it is on origin now; null when it cannot be fetched. */
+export const baseTip = (r: Run): string | null => (gitOk(['fetch', '-q', 'origin', refspec(r.base)]) ? git(['rev-parse', remoteRef(r.base)]) : null);
+
 async function openReviewed(r: Run): Promise<void> {
   const human = r.human!;
   takeLock(r);
   // Start from the PR as it is on origin, including any commits you pushed to it.
-  gitMust(['fetch', '-q', 'origin', `+refs/heads/${r.base}:refs/remotes/origin/${r.base}`, `+refs/heads/${r.branch}:refs/remotes/origin/${r.branch}`]);
+  gitMust(['fetch', '-q', 'origin', refspec(r.base), refspec(r.branch)]);
   const planned = human.head;
-  const reviewed = human.head = gitMust(['rev-parse', `refs/remotes/origin/${r.branch}`]);
+  const reviewed = human.head = gitMust(['rev-parse', remoteRef(r.branch)]);
   if (r.steward && planned !== reviewed) callOff(r, 'someone pushed to it meanwhile');
   const onPr = (commit: string): boolean => gitOk(['merge-base', '--is-ancestor', commit, reviewed]);
   if (isDir(r.worktree)) {
@@ -106,7 +111,7 @@ async function openReviewed(r: Run): Promise<void> {
     await setUp(r);
   }
   // Where the change starts, from the PR marker; for a PR without one, its merge base.
-  const tip = gitMust(['rev-parse', `refs/remotes/origin/${r.base}`]);
+  const tip = gitMust(['rev-parse', remoteRef(r.base)]);
   const based = git(['merge-base', tip, reviewed]);   // null: the base has another history now
   let start = human.markImplBase;
   if (!start || !onPr(start)) {

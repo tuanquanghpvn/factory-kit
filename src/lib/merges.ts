@@ -1,5 +1,5 @@
 // What git would merge, and where a change starts once its base was merged into its branch.
-import { gitOk, run } from './proc.ts';
+import { capture, gitOk, run } from './proc.ts';
 
 export const isAncestor = (older: string, newer: string, cwd?: string): boolean => gitOk(['merge-base', '--is-ancestor', older, newer], cwd);
 
@@ -13,6 +13,13 @@ export function mergeTree(ours: string, theirs: string, cwd?: string): Merged | 
   return { tree, clean: r.code === 0, conflicts: [...new Set(files)] };
 }
 
+/** A commit of a merged TREE, on no branch and the same every time. */
+export function commitMerged(tree: string, ours: string, theirs: string, message: string, cwd?: string): string | null {
+  const who = { NAME: 'factory', EMAIL: 'factory@localhost', DATE: '2000-01-01T00:00:00Z' };
+  const env = Object.fromEntries(Object.entries(who).flatMap(([k, v]) => [[`GIT_AUTHOR_${k}`, v], [`GIT_COMMITTER_${k}`, v]]));
+  return capture('git', ['commit-tree', tree, '-p', ours, '-p', theirs, '-m', message], { cwd, env, stderr: 'drop' });
+}
+
 /** A change on a branch started at START, built on BASE. BASED is the last commit of the base branch that
  *  the branch has (or will have after a merge). When that came in later, by a merge, the change must not be measured from
  *  START: everything the base brought would count as part of it, its size, its tests and its protected files.
@@ -24,8 +31,6 @@ export function changeStart(start: string, base: string, based: string, cwd?: st
   if (isAncestor(start, based, cwd)) return { implBase: based, baseSha: based };
   const merged = mergeTree(start, based, cwd);
   if (!merged?.clean) return null;
-  const who = { NAME: 'factory', EMAIL: 'factory@localhost', DATE: '2000-01-01T00:00:00Z' };
-  const env = Object.fromEntries(Object.entries(who).flatMap(([k, v]) => [[`GIT_AUTHOR_${k}`, v], [`GIT_COMMITTER_${k}`, v]]));
-  const made = run('git', ['commit-tree', merged.tree, '-p', start, '-p', based, '-m', 'factory: where the change starts'], { cwd, env, stderr: 'drop' });
-  return made.code === 0 ? { implBase: made.stdout.trim(), baseSha: based } : null;
+  const implBase = commitMerged(merged.tree, start, based, 'factory: where the change starts', cwd);
+  return implBase ? { implBase, baseSha: based } : null;
 }

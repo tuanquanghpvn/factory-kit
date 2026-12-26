@@ -86,6 +86,10 @@ export interface Checks {
   approved: { change: string; path: string; reason: string }[];
 }
 
+/** What came of a try of the change on the current base (base-check.ts), and TEXT, what is said of it: to the agent for
+ *  red-base-green, else in the pull request. */
+export interface BaseTry { result: 'green' | 'red-base-green' | 'red-base-red' | 'conflict' | 'unknown'; text: string }
+
 export interface Run {
   readonly id: string; readonly dir: string; readonly dry: boolean; readonly json: RunJson; readonly tools: Tools;
   stage: Stage;
@@ -131,6 +135,12 @@ export interface Run {
    *  uses up no round: it raises roundLimit by one. */
   turn: 'first' | 'revise' | 'findings';
   checks: Checks;
+  baseCheck: {
+    tried: Map<string, BaseTry>;      // by "HEAD TIP"
+    baseAlone: Map<string, string>;   // the verdict of the gates on a commit of the base, without the change
+    checked: string;                  // the commit of the base with which the last try was green, else ''
+    notes: string[];                  // of the last try, for "What to check"
+  };
   reviewers: {
     store: string; pass: number;   // what they found, with the agent's answers; passes of this run so far
     sha: string;                   // the commit of their last pass, also one of the run that this one continues
@@ -234,6 +244,7 @@ export function newRun(dry: boolean): Run {
     missing: { said: [], refused: [] },
     round: 1, roundLimit: config.MAX_ROUNDS, reviewTurns: 0, turn: 'first',
     checks: noChecks(),
+    baseCheck: { tried: new Map(), baseAlone: new Map(), checked: '', notes: [] },
     reviewers: { store: path.join(dir, 'findings.json'), pass: 0, sha: '', reading: '', working: new Set() },
     tester: { on: false, mcpArgs: [], count: 0, trial: null, baseStarts: null },
     notes: { testRule: '', lockedTestRule: '', testChanges: '', tools: '', review: '', spec: '' },
@@ -329,8 +340,10 @@ export const head = (text: string, count: number): string => linesOf(text).slice
 export const textOf = (file: string): string => readIn(file) ?? '';
 
 /** gates.sh at LEVEL in the worktree: its verdict line. */
-export async function runGates(r: Run, level: string, logFile: string): Promise<string> {
-  await program(r, 'bash', [inKit('scripts', 'gates.sh'), level], { cwd: r.worktree, stdout: logFile });
+export const runGates = (r: Run, level: string, logFile: string): Promise<string> => gatesIn(r, r.worktree, level, logFile);
+/** The same in DIR. */
+export async function gatesIn(r: Run, dir: string, level: string, logFile: string): Promise<string> {
+  await program(r, 'bash', [inKit('scripts', 'gates.sh'), level], { cwd: dir, stdout: logFile });
   return lastLine(textOf(logFile), 'FACTORY_GATES:');
 }
 
