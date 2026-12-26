@@ -280,8 +280,9 @@ calls Claude Code's own `code-review` skill at `REVIEWER_CLAUDE_LEVEL` (`high`).
 - **Where it works:** in the [second copy of the code](#the-checks-on-the-current-base), at the commit under
   review. Nothing it leaves there reaches the branch.
 - **What it may do:** read, and run code to check a suspicion: the gates, the tests, the scripts of the
-  project, `node`. It has no tool to edit files or to use the web, and may not commit or push. It gets no MCP server
-  and none of the [read-only tools](#read-only-tools) you granted. What it may run is in `settings/reviewer.json`
+  project, `node`. Of `npm`, `pnpm`, `yarn` and `bun` it may run only the script and test commands, so it
+  cannot install with them. It has no tool to edit files or to use the web, and may not commit or push.
+  It gets none of your MCP servers and none of the [read-only tools](#read-only-tools) you granted. What it may run is in `settings/reviewer.json`
   ([Security](security.md#independent-reviewers)).
 - **What it costs:** one session of the skill per pass, from your Claude plan. It counts in
   `MAX_COST_PER_RUN`. A lower level or fewer `REVIEWER_ROUNDS` make it cheaper.

@@ -321,17 +321,19 @@ keeps the first rule, and is weaker on the other two. Know what you take on:
   started either, as long as you have not marked the repository as trusted in Codex. The
   sandbox stops writing, not reading: Codex can read files outside the worktree.
 - **`claude` may run code**, to check what it suspects. It may run what the author of the change may
-  already run for the same issue, less what installs and what writes to the branch: it cannot install with
-  `npm`, `pnpm`, `yarn` or `bun`, has no tool to edit files, and cannot commit or push. The code it runs
-  was written by the factory's own agent.
+  already run for the same issue, less what installs and what writes to the branch. Of the package managers it may
+  run only the script and test commands (`npm run`, `npm test`, and the same of `pnpm`, `yarn` and `bun`),
+  so it cannot install with them. It has no tool to edit files, and cannot commit or push. The code it
+  runs was written by the factory's own agent.
   - **It works in a second copy of the code**, a worktree beside that of the run, with dependencies of
     its own. Nothing it leaves there can be committed, and `codex`, which reads the run's worktree at
     the same time, never sees its files.
-  - **It has no web tool, no MCP server and no GitHub token in its environment**, and none of the
-    [read-only tools](configuration.md#read-only-tools) you granted. The guard blocks `git push` and `gh`.
-  - **This is one more layer, not a sandbox.** A program that it runs with `node` could open a
-    connection or start an install, and your own git and `gh` sign-in are still on the machine. The same holds for the
-    author of the change.
+  - **It has no web tool, none of your MCP servers and no GitHub token in its environment**, and none of the
+    [read-only tools](configuration.md#read-only-tools) you granted. Only MCP servers that an administrator set
+    for the whole machine (`managed-mcp.json`) still load. The guard blocks `git push` and `gh`.
+  - **This is one more layer, not a sandbox.** A script or a program that it runs can still do
+    anything the machine allows, such as open a connection or start an install, and your own git and `gh`
+    sign-in are still on the machine. The same holds for the author of the change.
   - **In a [container run](#each-run-in-a-container) it only reads**, with the verifier's settings and the
     read-only tools you granted.
   - A pull request from outside is not touched by this: `/factory:code-review` has its own rules for

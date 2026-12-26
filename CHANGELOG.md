@@ -21,7 +21,8 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 
 - **The reviewer `claude` finds more, and may run code.** Every pass uses Claude Code's own `code-review` skill, as
   `/factory:code-review` does. It works in the second copy of the code, where it may run the tests and `node` to check a suspicion, and
-  nothing it leaves there reaches the branch. It gets no MCP server and no longer the read-only tools you granted
+  nothing it leaves there reaches the branch. It cannot install packages with `npm`, `pnpm`,
+  `yarn` or `bun`, and gets none of your MCP servers and no longer the read-only tools you granted
   ([what it may do](docs/security.md#independent-reviewers)). It costs one session of the skill per pass. Reviewers are still off by
   default.
 - With `RUN_IN=container` neither is there yet: the change is not tried on the current base, and `claude` only reads. The pull request
