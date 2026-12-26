@@ -8,7 +8,7 @@ import { isDir, tempDir } from '../lib/files.ts';
 import { gh, ghJson, issueEvents, repoName, unlabel, viewPr, type PullRequest } from '../lib/github.ts';
 import { exit, log } from '../lib/io.ts';
 import { branchOf, KINDS } from '../lib/kinds.ts';
-import { dropBaseWorktree, fcmd, kit, LABEL, worktreeFor } from '../lib/kit.ts';
+import { dropBaseWorktree, dropSideWorktree, fcmd, kit, LABEL, worktreeFor } from '../lib/kit.ts';
 import { newsStarted, notify } from '../lib/news.ts';
 import { stoppedAbout, type About } from '../lib/news-text.ts';
 import { git, gitOk, run } from '../lib/proc.ts';
@@ -144,6 +144,7 @@ export function dropKilledRound(branch: string, dir: string): void {
   if (!head || !worktree || !(wasContained(worktree) ? moveWork(worktree, head, dir) : keepWork(worktree, head, dir))) return;
   git(['worktree', 'remove', '--force', '--force', worktree], kit.repo);
   dropBaseWorktree(worktree);
+  dropSideWorktree(worktree);
   git(['branch', '-f', branch, head], kit.repo);
 }
 

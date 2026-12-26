@@ -7,6 +7,7 @@ import { git, shieldPrograms } from '../lib/proc.ts';
 import { parkClaimed } from './handback.ts';
 import { resetWorktree, stopReviewers } from './review.ts';
 import { TAMPERED, writeActive } from './worktree.ts';
+import { dropSide } from './side.ts';
 import { stewardRefused } from './steward.ts';
 import { finalize, hearSignals, inRun, outcome, removeWorktree, type Run } from './run.ts';
 
@@ -25,6 +26,7 @@ export async function end(r: Run, result: number): Promise<number> {
   if (reading) await step(async () => { await stopReviewers(r); resetWorktree(r, reading); });
   for (const f of ['mcp.json', 'tester-mcp.json']) await step(() => remove(inRun(r, f)));   // may hold tokens
   if (code !== 0) await step(() => tidyUp(r, code, stopped, failure));
+  await step(() => dropSide(r));
   await step(closeContainer);   // before anybody else may have the worktree
   // Stopped before the claim: nothing was written to GitHub, the issue is still ready.
   if (stopped) await step(() => outcome(r, 'stopped', 'stopped_by_user', 'stopped before the issue was claimed; it is still ready'));

@@ -32,6 +32,7 @@ export function reviewersProblem(): string | null {
   if (!whole(config.REVIEWER_ROUNDS)) return `REVIEWER_ROUNDS must be a whole number of at least 1, not '${config.REVIEWER_ROUNDS}'`;
   if (!whole(config.REVIEWER_TIMEOUT)) return `REVIEWER_TIMEOUT must be a whole number of at least 1 (seconds), not '${config.REVIEWER_TIMEOUT}'`;
   if (!/^[a-z]*$/.test(config.REVIEWER_CODEX_EFFORT)) return `REVIEWER_CODEX_EFFORT must be one word in small letters, such as high, not '${config.REVIEWER_CODEX_EFFORT}'`;
+  if (all.includes('claude') && !['low', 'medium', 'high', 'xhigh'].includes(config.REVIEWER_CLAUDE_LEVEL)) return `REVIEWER_CLAUDE_LEVEL must be low, medium, high or xhigh, not '${config.REVIEWER_CLAUDE_LEVEL}'`;
   return null;
 }
 

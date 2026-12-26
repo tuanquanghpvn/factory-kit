@@ -30,7 +30,13 @@ for (const [name, settings, says] of wrong) test(`a problem: ${name}`, () => {
   const found = problem(settings);
   assert.ok(found?.includes(says) && !found.includes('\n'), String(found));
 });
+const levelProblem = (level: string): string => `REVIEWER_CLAUDE_LEVEL must be low, medium, high or xhigh, not '${level}'`;
+for (const level of ['max', 'ultra', 'High', '']) test(`a problem: claude at the level '${level}'`, () =>
+  assert.equal(problem({ REVIEWERS: 'claude', REVIEWER_CLAUDE_LEVEL: level }), levelProblem(level)));
 const right: [name: string, settings: Settings][] = [
+  ...['low', 'medium', 'high', 'xhigh'].map((level): [string, Settings] => [`claude at the level ${level}`, { REVIEWERS: 'claude', REVIEWER_CLAUDE_LEVEL: level }]),
+  ['without claude its level does not matter', { REVIEWERS: 'codex', REVIEWER_CLAUDE_LEVEL: 'max' }],
+  ['nor without reviewers', { REVIEWERS: '', REVIEWER_CLAUDE_LEVEL: 'max' }],
   ['claude with the default numbers', { REVIEWERS: 'claude' }],
   ["no effort: the model's own default", { REVIEWERS: 'codex', REVIEWER_CODEX_EFFORT: '' }],
   ['without reviewers the rounds do not matter', { REVIEWERS: '', REVIEWER_ROUNDS: '0' }],

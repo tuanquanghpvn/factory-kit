@@ -11,7 +11,7 @@ import { config } from '../lib/config.ts';
 import { isDir, now, readJson, remove, withLock, writeJson } from '../lib/files.ts';
 import { hasLabel, labelEvents, setLabel, viewIssue } from '../lib/github.ts';
 import { exit, log } from '../lib/io.ts';
-import { branchExists, dropBaseWorktree, fcmd, inData, installDeps, kitVersion, LABEL } from '../lib/kit.ts';
+import { branchExists, dropBaseWorktree, dropSideWorktree, fcmd, inData, installDeps, kitVersion, LABEL } from '../lib/kit.ts';
 import { changeStart } from '../lib/merges.ts';
 import { newsStarted, notify } from '../lib/news.ts';
 import type { About } from '../lib/news-text.ts';
@@ -60,7 +60,9 @@ export async function openWorktree(r: Run): Promise<void> {
   else if (r.bug.sha) await openInvestigated(r);
   else await makeWorktree(r);
   giveCommits([r.baseSha, r.implBase, r.bug.investigateBase, r.merge?.tip ?? '']);   // the prompts name them
-  dropBaseWorktree(r.worktree);   // of a run that was killed; the issue is this run's by now
+  // Of a run that was killed; the issue is this run's by now.
+  dropBaseWorktree(r.worktree);
+  dropSideWorktree(r.worktree);
   await stopPoint(r);
 }
 
