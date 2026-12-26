@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# weight: 75
+# weight: 90
 # shellcheck disable=SC2034,SC2154
 # shellcheck source=../lib.sh
 . "$(dirname "$0")/../lib.sh"
@@ -40,6 +40,13 @@ with_claude "codex claude"; f important true null "" | result 1
 echo "SETUP_CMD='case \$PWD in *-side) echo no network; exit 1 ;; esac'" >> "$ST/config.conf"; go good
 check "its worktree cannot be set up: failed with the reason, and what codex found counts" 'accepted && [ "$(calls reviewer)" = 0 ] && [ "$(answers)" = "F1 fixed done" ] && [ "$(reviewed)" = "codex reviewed null; claude failed the setup of the side worktree failed (side-setup.log); codex reviewed null; claude failed the setup of the side worktree failed (side-setup.log)" ]'
 check "what the setup said is kept" 'grep -q "no network" "$(last_run_dir)/reviewers/1/side-setup.log"'
+with_claude claude; echo "SETUP_CMD='case \$PWD in *-side) exit 1 ;; esac'" >> "$ST/config.conf"; go good
+check "without another reviewer: the pull request says that none read it, and the verifier is asked" 'accepted && [ "$(calls reviewer) $(calls verifier)" = "0 1" ] && section "What to check" | grep -qxF -- "- No reviewer read this change: \`claude\`: the setup of the side worktree failed (side-setup.log)."'
+
+# The gates run before the reviewers: they leave a file in the context folder that cannot be read.
+with_claude "codex claude"; f important true null "" | result 1
+echo 'GATE_CMD_LINT="touch .factory-context/locked; chmod 000 .factory-context/locked"' >> "$ST/config.conf"; go good
+check "the context folder cannot be copied: failed with the reason, and the run goes on" 'accepted && [ "$(calls reviewer)" = 0 ] && [ "$(answers)" = "F1 fixed done" ] && [ "$(rjq ".reviewers[1] | \"\(.name) \(.status) \(.reason)\"")" = "claude failed the context folder could not be copied to the side worktree (side-setup.log)" ] && grep -q EACCES "$(last_run_dir)/reviewers/1/side-setup.log"'
 
 with_claude claude; jq -n '{mcpServers: {sentry: {command: "sentry-mcp"}}}' > "$CLAUDE_CONFIG_DIR/.claude.json"
 factory-tools add-mcp mcp__sentry__get_issue >/dev/null 2>&1; factory-tools set-env AWS_PROFILE=readonly >/dev/null 2>&1; GH_TOKEN=gh-secret FAKE_DENY=WebFetch go good; RS="$(last_run_dir)/reviewer-settings.json"

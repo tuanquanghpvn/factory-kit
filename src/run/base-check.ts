@@ -3,7 +3,7 @@
 import { config } from '../lib/config.ts';
 import { log } from '../lib/io.ts';
 import { commitMerged, isAncestor, mergeTree } from '../lib/merges.ts';
-import { fence } from '../lib/text.ts';
+import { fence, firstFew } from '../lib/text.ts';
 import { putSide, sideAllowed } from './side.ts';
 import { gatesIn, headOf, inRun, roundName, sha12, stopPoint, tail, textOf, type BaseTry, type Run } from './run.ts';
 import { baseTip } from './worktree.ts';
@@ -22,9 +22,10 @@ export async function baseCheck(r: Run): Promise<'go' | 'revise'> {
   const head = headOf(r);
   if (isAncestor(tip, head, r.worktree)) { log(`  the branch has ${r.base}@${sha12(tip)} already`); return 'go'; }
   const pair = `${head} ${tip}`;
-  let tried = known.tried.get(pair);
-  if (tried) log('  tried before, with the same commits');
-  else known.tried.set(pair, tried = await tryOn(r, head, tip));
+  const before = known.tried.get(pair);
+  if (before) log('  tried before, with the same commits');
+  const tried = before ?? await tryOn(r, head, tip);
+  if (tried.result !== 'unknown') known.tried.set(pair, tried);   // what kept it from being told may be over next time
   return settle(r, tip, tried);
 }
 
@@ -42,7 +43,7 @@ async function tryOn(r: Run, head: string, tip: string): Promise<BaseTry> {
   const merged = mergeTree(head, tip, r.worktree);
   if (!merged) return notTried(`git could not merge it with ${base}`);
   if (!merged.clean) {
-    return { result: 'conflict', text: `This branch conflicts with ${base} in ${merged.conflicts.map((f) => `\`${f}\``).join(', ')}, so it was not tried on it.` };
+    return { result: 'conflict', text: `This branch conflicts with ${base} in ${firstFew(merged.conflicts.map((f) => `\`${f}\``), 5)}, so it was not tried on it.` };
   }
   const commit = commitMerged(merged.tree, head, tip, 'factory: the change on the current base', r.worktree);
   if (!commit) return notTried(`git could not merge it with ${base}`);

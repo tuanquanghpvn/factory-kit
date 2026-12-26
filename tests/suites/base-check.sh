@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# weight: 75
+# weight: 90
 # shellcheck disable=SC2034,SC2154
 # shellcheck source=../lib.sh
 . "$(dirname "$0")/../lib.sh"
@@ -9,7 +9,6 @@ bw() { setup; C="$FAKE_CLAUDE_DIR"; [ $# -eq 0 ] || printf '%s\n' "$@" >> "$ST/c
 # meanwhile WHAT : the run, and WHAT happens on origin while the implementer works.
 meanwhile() { during "$@"; RJ="$(last_run_dir)/run.json"; }
 tries() { find "$(last_run_dir)" -name 'gates-base-[0-9]*.log' | wc -l | tr -d ' '; }
-section() { pr_body | awk -v s="## $1" '/^## /{ on = ($0 == s) } on'; }   # NAME : of the pull request
 at_tip() { printf '`main`@`%s`' "$(cut -c1-12 <<<"$M")"; }
 ALSO="Gates also green when merged with"
 # A test of the base that is red with mul, until the author's next commit (extra-commit-N of the fake).
@@ -56,8 +55,13 @@ check "what the verifier flagged is still there" 'section "What to check" | grep
 bw; meanwhile on_main other
 check "a conflict" 'accepted && [ "$(tries)" = 0 ] && section "What to check" | grep -qxF -- "- This branch conflicts with $(at_tip) in \`src/math.js\`, so it was not tried on it."'
 bw; meanwhile git -C "$ORIGIN" update-ref -d refs/heads/main
-check "the base cannot be fetched" 'accepted && [ "$(tries)" = 0 ] && section "What to check" | grep -q "^- This change was not tried on the current base: "'
+check "the base cannot be fetched" 'accepted && [ "$(tries)" = 0 ] && section "What to check" | grep -qxF -- "- This change was not tried on the current base: \`main\` could not be fetched."'
 bw; meanwhile also_on_main package-lock.json "not a lockfile"
 check "the setup fails there" 'accepted && [ "$(tries)" = 0 ] && section "What to check" | grep -q "was not tried on the current base: the setup of the side worktree failed (setup-side.log)"'
+# The setup of the side worktree fails the first time only.
+bw 'REVIEWERS="codex"'; echo "SETUP_CMD='case \$PWD in *-side) [ -e \"$C/once\" ] || { touch \"$C/once\"; exit 1; } ;; esac'" >> "$ST/config.conf"
+f important true null "" | result 1; says_in findings-reply-1 "F1: declined — the spec asks for it"; touch "$C/findings-nocommit-1"
+meanwhile also_on_main NOTES.md "a note"
+check "what could not be told is tried again, with the same commits" 'accepted && [ -e "$C/once" ] && [ "$(calls implementer)" = 2 ] && [ "$(rjq "[.rounds[] | .base_checked // \"-\"] | join(\" \")")" = "- $M" ] && [ "$(tries)" = 1 ] && ! section "What to check" | grep -q "was not tried"'
 
 finish

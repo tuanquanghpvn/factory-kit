@@ -248,6 +248,7 @@ PLAN
 }
 fix_review() { next_second; add_review me comment "Explain the conversion."; next_second; gh issue edit 2 --remove-label factory:awaiting-review --add-label factory:changes-requested; run "$1" 2; }
 pr_body() { jq -r ".[-1].body" "$FAKE_GH_DIR/prs.json"; }
+section() { pr_body | awk -v s="## $1" '/^## /{ on = ($0 == s) } on'; }   # NAME : of the pull request
 ans() { OUT="$("${B}factory-batch" answer "$@" 2>&1)"; RC=$?; }
 n_comments() { jq --argjson n "$1" 'map(select(.number == $n))[0].comments | length' "$FAKE_GH_DIR/issues.json"; }
 unchanged() { [ "$RC" -ne 0 ] && [ "$(n_comments 1)" = "$C0" ] && [ "$(labels_of 1)" = "factory:needs-info" ]; }

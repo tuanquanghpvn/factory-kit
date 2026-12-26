@@ -17,6 +17,9 @@ export function inertLine(text: string, max: number): string {
   return (s.length > max ? s.slice(0, max - 3).join('') + '...' : s.join('')).replaceAll('&', '&amp;').replaceAll('<', '&lt;')
     .replace(/([@#]|gh-|:\/\/)(?=[\p{L}\p{N}_])|(!)(?=\[)|(\])(?=\()|(www)(?=\.)/giu, '$&\u200b');
 }
+/** The first MAX of a list, and how many more there are. */
+export const firstFew = (items: readonly string[], max: number): string =>
+  items.slice(0, max).join(', ') + (items.length > max ? ` and ${items.length - max} more` : '');
 export const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
 
 /** A template with each line `{{> NAME}}` replaced by prompts/partials/NAME.md (an override in the

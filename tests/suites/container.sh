@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# weight: 45
+# weight: 70
 # shellcheck disable=SC2016,SC2034,SC2154
 # shellcheck source=../lib.sh
 . "$(dirname "$0")/../lib.sh"
@@ -56,7 +56,7 @@ echo "== RUN_IN=container: a code review runs nothing of the pull request"
 world RUN_IN=container; add_pr 7 me false "x"; FAKE_SCENARIO=good "${B}factory-code-review" 7 > "$W/cr" 2>&1
 check "read-only, and why" 'grep -q "read-only (RUN_IN=container)" "$W/cr" && ! find "$ST" -name gates.log | grep -q .'
 
-echo "== in a container run: the reviewer claude, as ever"
+echo "== in a container run: no side worktree"
 # There is no engine here, so the agents work on this side; only the answer to "is this worktree in a container?" is yes.
 cat > "$W/contained.mjs" <<'EOF'
 import { registerHooks } from 'node:module';
@@ -68,7 +68,15 @@ registerHooks({ load(url, context, next) {
   return { ...got, source };
 } });
 EOF
-HOOK="$W/contained.mjs"; world 'REVIEWERS="claude"'; export NODE_OPTIONS="--import $HOOK"; run good 1; unset NODE_OPTIONS
-C="$FAKE_CLAUDE_DIR"
+HOOK="$W/contained.mjs"
+# contained SETTING... : a run that takes itself for one in a container, while main gets a commit.
+contained() { world "$@"; C="$FAKE_CLAUDE_DIR"; export NODE_OPTIONS="--import $HOOK"; during also_on_main NOTES.md "a note"; unset NODE_OPTIONS; }
+notes() { section "What to check" | grep "in a container"; }
+contained 'REVIEWERS="claude"'
 check "with the verifier's settings, in the worktree of the run, and it runs no code" '[ "$RC" -eq 0 ] && grep -q "verifier-settings\.json" "$C/reviewer-1.args" && grep -q "Run no tests and no builds" "$C/reviewer-1.prompt" && [ "$(sed "s|.*/||" "$C/reviewer-1.cwd")" = feat-1 ]'
+check "step 8a is skipped, with a base that moved" '[ "$(head_of main)" = "$M" ] && ! grep -q "== 8a" <<<"$OUT" && [ -z "$(find "$(last_run_dir)" -name "gates-base*")" ] && [ ! -e "$WTD/feat-1-side" ]'
+check "the pull request says both, once" '[ "$(notes)" = "- This run worked in a container: the change was not tried on the current base, and \`claude\` reviewed without running code." ]'
+contained; check "without the reviewer claude: only the base" '[ "$RC" -eq 0 ] && [ "$(notes)" = "- This run worked in a container: the change was not tried on the current base." ]'
+contained BASE_CHECK=false 'REVIEWERS="claude"'; check "BASE_CHECK=false: only the reviewer" '[ "$RC" -eq 0 ] && [ "$(notes)" = "- This run worked in a container: \`claude\` reviewed without running code." ]'
+contained BASE_CHECK=false; check "neither: nothing" '[ "$RC" -eq 0 ] && [ -z "$(notes)" ]'
 finish

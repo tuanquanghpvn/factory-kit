@@ -85,6 +85,17 @@ function giveContext(r: Run, side: string): void {
   fs.cpSync(inContext(r), to, { recursive: true, filter: (from) => { const f = fs.lstatSync(from); return f.isFile() || f.isDirectory(); } });
 }
 
+/** The side worktree at SHA for the reviewer claude, with the context folder in it; what goes wrong is in OUTPUT. */
+async function sideForClaude(r: Run, sha: string, output: string): ReturnType<typeof putSide> {
+  const side = await putSide(r, sha, output);
+  if ('problem' in side) return side;
+  try { giveContext(r, side.dir); } catch (e) {
+    fs.appendFileSync(output, `${e instanceof Error ? e.message : String(e)}\n`);
+    return { problem: `the context folder could not be copied to the side worktree (${path.basename(output)})` };
+  }
+  return side;
+}
+
 /** Every reviewer reads the change at HEAD, all at the same time; what they find goes to the store. One
  *  that fails stops nothing: it is recorded with the reason. Claude works in the side worktree and may run code
  *  there; in a container run it only reads, like the others, in the run's. Needs green checks before it: what is
@@ -105,7 +116,7 @@ export async function reviewPass(r: Run, inputs: string): Promise<void> {
 
   const claudeOut = inRun(r, `reviewer-${pass}.json`);   // with the other calls of the run
   const all = reviewerNames();
-  const side = all.includes('claude') && sideAllowed(r) ? await putSide(r, sha, path.join(dir, 'side-setup.log')) : null;
+  const side = all.includes('claude') && sideAllowed(r) ? await sideForClaude(r, sha, path.join(dir, 'side-setup.log')) : null;
   await stopPoint(r);
   const status = path.join(dir, 'claude.status');
   let startClaude = (): Started => launch(r, 'reviewer', promptFile, claudeOut, { status });
@@ -114,7 +125,6 @@ export async function reviewPass(r: Run, inputs: string): Promise<void> {
     fs.writeFileSync(status, '1 0\n');
     fs.writeFileSync(path.join(dir, 'claude.log'), `${side.problem}\n`);
   } else if (side) {
-    giveContext(r, side.dir);
     const own = prompt(r, 'review-change-claude.md', `reviewers/${pass}/prompt-claude.md`, { ...values, LEVEL: config.REVIEWER_CLAUDE_LEVEL });
     startClaude = () => launch(r, 'reviewer', own, claudeOut, { status, cwd: side.dir, alone: true });
   }

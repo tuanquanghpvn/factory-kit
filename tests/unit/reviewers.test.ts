@@ -5,7 +5,7 @@ import { beforeEach, test } from 'node:test';
 import { config, loadConfig, type Config } from '../../src/lib/config.ts';
 import { inKit } from '../../src/lib/kit.ts';
 import {
-  addNotes, carriedFindings, findingsAsked, findingsForPr, findingsMarkdown, mergeFindings, openFindings, readFindings, reviewerSource, reviewersProblem,
+  addNotes, carriedFindings, findingsAsked, findingsForPr, findingsMarkdown, mergeFindings, notReviewedLines, openFindings, readFindings, reviewerSource, reviewersProblem,
   storedFindings, takeFindingAnswers, type Finding, type Pass, type Report, type Severity,
 } from '../../src/lib/reviewers.ts';
 
@@ -456,6 +456,34 @@ test('pull request: what the task itself causes is for the human, in the open', 
   const open = text.slice(0, text.indexOf('<details>'));
   assert.deepEqual(open.slice(open.indexOf('**For you to decide:**')).match(/^- F\d+ /gm), ['- F1 ']);
 });
+
+// ---- a reviewer that did not review, under "What to check" ------------------------------------
+/** The passes of one reviewer, in order: the reason when it failed, else ''. */
+const by = (name: string, ...reasons: string[]): Pass[] => reasons.map((reason, i) => ({ ...pass(name, `${i + 1}`.repeat(16), reason), pass: i + 1 }));
+const both = ['codex', 'claude'];
+const notReviewed: [name: string, names: string[], passes: Pass[], lines: string[]][] = [
+  ['no pass', both, [], []],
+  ['both reviewed', both, [...by('codex', ''), ...by('claude', '')], []],
+  ['one never did', both, [...by('codex', 'timed out after 30 min'), ...by('claude', '')],
+    ['`codex` did not review this change: timed out after 30 min. Only `claude` did.']],
+  ['one never did, two others did', [...both, 'own'], [...by('codex', 'x'), ...by('claude', ''), ...by('own', '')],
+    ['`codex` did not review this change: x. Only `claude` and `own` did.']],
+  ['one failed in the last pass', both, [...by('codex', '', 'exit 1'), ...by('claude', '', '')],
+    ['`codex` last read `111111111111` and not what came after it: exit 1.']],
+  ['the last commit it read, and the last reason', ['codex'], by('codex', '', '', 'a', 'b'),
+    ['`codex` last read `222222222222` and not what came after it: b.']],
+  ['one never did, the other not in the last pass', both, [...by('codex', 'a', 'b'), ...by('claude', '', 'c')],
+    ['`codex` did not review this change: b. Only `claude` did.', '`claude` last read `111111111111` and not what came after it: c.']],
+  ['it failed, and reviewed later', both, by('codex', 'x', ''), []],
+  ['none did', both, [...by('codex', 'a'), ...by('claude', 'b')], ['No reviewer read this change: `codex`: a; `claude`: b.']],
+  ['the only one did not', ['codex'], by('codex', 'a'), ['No reviewer read this change: `codex`: a.']],
+  ['the passes were used up without a failure', ['codex'], by('codex', '', '', '', ''), []],
+  ['a reason with a full stop gives one', ['codex'], by('codex', 'a.'), ['No reviewer read this change: `codex`: a.']],
+  ['a reason mentions nobody', ['codex'], by('codex', 'ask @me <b>'), ['No reviewer read this change: `codex`: ask @\u200bme &lt;b>.']],
+];
+for (const [name, names, passes, lines] of notReviewed) test(`did not review: ${name}`, () => assert.deepEqual(notReviewedLines(names, passes), lines));
+test('did not review: a long reason is cut, and ends in one sign', () =>
+  assert.match(notReviewedLines(['codex'], by('codex', 'x'.repeat(300))).join('\n'), /: x{197}…\.$/));
 
 // ---- the implementer's notes of several turns ---------------------------------------------------
 const long = (lines: number, mark: string): string => Array.from({ length: lines }, (_, i) => `${mark} ${String(i + 1).padStart(99, '0')}`).join('\n');
