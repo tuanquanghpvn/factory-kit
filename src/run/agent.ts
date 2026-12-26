@@ -9,6 +9,7 @@ import { commentOn } from '../lib/github.ts';
 import { exit, log } from '../lib/io.ts';
 import { fcmd, inData, kit, kitFile, LABEL } from '../lib/kit.ts';
 import { overBudget, pauseWatch, usageLimitReset } from '../lib/loop.ts';
+import { agentMcp } from '../lib/mcp.ts';
 import { newsStarted, notify } from '../lib/news.ts';
 import { savedStateOf } from '../lib/parked.ts';
 import { limitedCommand, NO_GITHUB, start, type Started } from '../lib/proc.ts';
@@ -84,7 +85,8 @@ export function launch(r: Run, role: Role, promptFile: string, out: string,
   // stream-json keeps every event (each tool call and its result), not only the final answer: the full
   // transcript stays with the run for later review.
   const args = ['-p', '--output-format', 'stream-json', '--verbose', '--permission-mode', modeOf(role), '--settings', inRun(r, `${settingsOf(role, alone)}-settings.json`),
-    ...(alone ? [] : role === 'tester' ? r.tester.mcpArgs : r.mcpArgs)];
+    // No server at all for who works alone; without grants agentMcp writes no file.
+    ...(alone ? agentMcp(inRun(r, 'reviewer-mcp.json'), [], kit.repo).args : role === 'tester' ? r.tester.mcpArgs : r.mcpArgs)];
   if (modelOf(role)) args.push('--model', modelOf(role));
   if (effortOf(role)) args.push('--effort', effortOf(role));
   if (resume) args.push('--resume', resume);

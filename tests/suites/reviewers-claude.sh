@@ -9,7 +9,7 @@ saved() { (. "$ST/parked/1/state.env"; [ "$PARKED_REASON" = "$1" ] && [ "$PARKED
 
 with_claude claude; f important true null "" | claude_result 1; go good
 check "one finding, fixed: reviewed again, then accepted" 'accepted && [ "$(calls reviewer) $(calls implementer) $(calls codex)" = "2 2 0" ] && [ "$(answers)" = "F1 fixed done" ] && [ "$(reviewed)" = "claude reviewed null; claude reviewed null" ]'
-check "a new session each pass, with settings of its own and no MCP configuration" '! grep -q -- "--resume" "$C"/reviewer-*.args && grep -q "reviewer-settings\.json" "$C/reviewer-2.args" && ! grep -q "mcp-config" "$C/reviewer-2.args"'
+check "a new session each pass, with settings of its own and no MCP server" '! grep -q -- "--resume" "$C"/reviewer-*.args && grep -q "reviewer-settings\.json" "$C/reviewer-2.args" && grep -q -- "--strict-mcp-config" "$C/reviewer-2.args" && ! grep -q -- "--mcp-config" "$C/reviewer-2.args"'
 check "in the side worktree, which is gone after the run" '[ "$(cat "$C"/reviewer-*.cwd | sed "s|.*/||" | sort -u)" = feat-1-side ] && [ ! -e "$WTD/feat-1-side" ]'
 check "told to call the code-review skill, at high" 'cmp -s "$C/reviewer-2.prompt" "$(last_run_dir)/reviewers/2/prompt-claude.md" && grep -qF "\`skill: \"code-review\"\` and \`args: \"high\"\`" "$C/reviewer-2.prompt" && ! grep -q "Run no tests" "$C/reviewer-2.prompt"'
 check "in pass 2 it can read the finding of pass 1 there" '[ ! -e "$C/reviewer-1.findings" ] && grep -q "^### F1 " "$C/reviewer-2.findings" && grep -qF ".factory-context/findings.md" "$C/reviewer-2.prompt"'
@@ -44,8 +44,10 @@ check "what the setup said is kept" 'grep -q "no network" "$(last_run_dir)/revie
 with_claude claude; jq -n '{mcpServers: {sentry: {command: "sentry-mcp"}}}' > "$CLAUDE_CONFIG_DIR/.claude.json"
 factory-tools add-mcp mcp__sentry__get_issue >/dev/null 2>&1; factory-tools set-env AWS_PROFILE=readonly >/dev/null 2>&1; GH_TOKEN=gh-secret FAKE_DENY=WebFetch go good; RS="$(last_run_dir)/reviewer-settings.json"
 check "it may run code and start agents, and edit nothing" 'accepted && allows "$RS" "Bash(node:*)" Agent Skill && ! allows "$RS" "Bash(npm ci:*)" && jq -e "[\"Edit\", \"Write\", \"Bash(git commit:*)\", \"Bash(git push:*)\"] - .permissions.deny == []" "$RS" >/dev/null'
-check "a granted tool and its environment are not for it, nor a token of GitHub" '! grep -q AWS_PROFILE "$C/reviewer-1.env" && grep -q AWS_PROFILE "$C/verifier-1.env" && ! grep -q mcp__ "$RS" && ! grep -q "mcp-config" "$C/reviewer-1.args" && ! grep -q "gh-secret" "$C/reviewer-1.env" && allows "$(last_run_dir)/verifier-settings.json" mcp__sentry__get_issue && grep -q -- "--mcp-config" "$C/verifier-1.args"'
+check "a granted tool and its environment are not for it, nor a token of GitHub" '! grep -q AWS_PROFILE "$C/reviewer-1.env" && grep -q AWS_PROFILE "$C/verifier-1.env" && ! grep -q mcp__ "$RS" && grep -q -- "--strict-mcp-config" "$C/reviewer-1.args" && ! grep -q -- "--mcp-config" "$C/reviewer-1.args" && ! grep -q "gh-secret" "$C/reviewer-1.env" && allows "$(last_run_dir)/verifier-settings.json" mcp__sentry__get_issue && grep -q -- "--mcp-config" "$C/verifier-1.args"'
 check "a refused call names its settings file" 'grep -q "settings/reviewer\.json to .* and widen it)" <<<"$OUT"'
+FACTORY_MANAGED_MCP="$ST/config.conf" another_run
+check "an administrator's servers: no flag, which Claude Code would refuse" 'accepted && ! grep -q "mcp-config" "$C/reviewer-$LAST.args"'
 printf '%s\n' '{"tool_name":"Bash","tool_input":{"command":"node -e 1"}}' '{"tool_name":"Bash","tool_input":{"command":"git stash"}}' '{"tool_name":"Write","tool_input":{"file_path":"src/x.js"}}' > "$C/guard-calls"; another_run
 check "the guard lets it run code, and neither edit nor change the branch" '[ "$(tr "\n" " " < "$C/reviewer-$LAST.guard")" = "Bash 0 Bash 2 Write 2 " ]'
 
