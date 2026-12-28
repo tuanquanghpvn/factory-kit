@@ -306,10 +306,10 @@ recommendation. It does not ask what the spec, the plan or an earlier answer alr
 |---|---|---|
 | **Before there is a pull request** | The run stops at once (`spec_question`), with all such questions of that step in one comment on the issue. The work is saved | As [above](#when-an-issue-needs-you-answering): in the session, with `factory batch answer`, or in a comment on the issue and **then** `factory:ready-to-implement`. The same work continues. The label alone is not enough |
 | **In a round on your PR comments** | The round goes on: the rest is fixed and pushed, and the question stands first under [**Still open**](#what-is-still-open-in-a-pull-request) | In a comment on the pull request, then `factory:changes-requested` on the issue |
-| **In a round of [the steward](#the-steward-a-pull-request-stays-ready)** | It pushes nothing and hands back, with the question | On the pull request, then `factory:changes-requested` on the issue. That starts a round in which your answer is a review comment like any other |
+| **In a round of [the steward](#the-steward-a-pull-request-stays-ready)** | It pushes nothing and hands back, with the question | The same: in a comment on the pull request, then `factory:changes-requested` on the issue |
 
-In the first two cases your answer is binding and wins over the spec, in that round and every later one, and the
-question is not asked again.
+Each time your answer is binding and wins over the spec, in that round and every later one, and the question is not
+asked again.
 
 **A person decides this one.** An [answer of the agent](#answers-by-the-agent) does not count here, whatever it quotes:
 `factory batch answer --by-agent` refuses it.

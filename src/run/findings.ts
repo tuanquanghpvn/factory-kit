@@ -3,7 +3,7 @@
 import { isFile, readJsonLines, writeJson } from '../lib/files.ts';
 import { log } from '../lib/io.ts';
 import { inData } from '../lib/kit.ts';
-import { askedBy, carriedFindings, findingsMarkdown, mustBeAnswered, openFindings, placeOf, questions, readPasses, settleAsked, storedFindings, takeFindingAnswers, VERIFIER, type Pass } from '../lib/reviewers.ts';
+import { askedBy, carriedFindings, findingsMarkdown, isSettled, mustBeAnswered, openFindings, placeOf, questions, readPasses, settleAsked, storedFindings, takeFindingAnswers, VERIFIER, type Pass } from '../lib/reviewers.ts';
 import type { RunJson } from '../lib/run-json.ts';
 import { inertLine, linesOf, quote } from '../lib/text.ts';
 import { removeIn, writeIn } from '../lib/worktree-files.ts';
@@ -87,11 +87,29 @@ export function passesOnHead(r: Run): Pass[] {
   return before.at(-1)?.sha === headOf(r) ? before : [];
 }
 
+const storeOf = (h: RunJson): string => inData('runs', h.run_id, 'findings.json');
+/** The rounds of the steward on this pull request that ended with a question about the task since the run SINCE, the oldest first. */
+const askedBySteward = (r: Run, since: string): RunJson[] => readJsonLines<RunJson>(inData('history', 'runs.jsonl'))
+  .filter((h) => h.steward && h.outcome === 'parked' && h.reason_category === 'spec_question' && h.pr_url === r.pr && h.run_id > since).sort((a, b) => (a.run_id < b.run_id ? -1 : 1));
+
 /** A review round starts with what was found in the last run on this pull request, and the answers, so that
- *  it is not raised all again, and what has no answer yet gets one. */
+ *  it is not raised all again, and what has no answer yet gets one. And with what the steward has asked since: such a
+ *  round pushes nothing, so whatever else it found is about work that is gone. */
 export function carryFindings(r: Run): void {
-  const last = runsOnPr(r).map((h) => inData('runs', h.run_id, 'findings.json')).find(isFile);
-  if (last) writeJson(r.reviewers.store, carriedFindings(storedFindings(last)));
+  const runs = runsOnPr(r);
+  const last = runs.map(storeOf).find(isFile);
+  const all = last ? carriedFindings(storedFindings(last)) : [];
+  // Since the last push, also when its findings are gone: a question from before it can be settled.
+  for (const h of askedBySteward(r, runs[0]?.run_id ?? '')) {
+    for (const f of carriedFindings(storedFindings(storeOf(h)).filter((q) => q.human === 'asked' && q.pass > 0))) {
+      if (isSettled(all.filter((o) => o.human), { body: f.body })) continue;   // asked already, word for word
+      // A number that was there before that round: it is that finding, which turned out to be a question.
+      const known = all.find((o) => o.id === f.id && !o.human);
+      if (known) Object.assign(known, f);
+      else all.push({ ...f, id: `F${all.length + 1}` });
+    }
+  }
+  if (last || all.length) writeJson(r.reviewers.store, all);
 }
 
 /** The files for which the reviewers have sent the code back in this run, or the one it continues. */

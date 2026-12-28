@@ -24,7 +24,9 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
     `{{> verifier-findings}}`;
   - `pr-body-feature.md` and `pr-body-bug.md` should use `{{VERDICT_LINE}}`. The old line `FACTORY_VERIFY: verdict=accepted` is corrected
     for you; other words of yours that say it was accepted are not;
-  - `revise.md` should use `{{FIX_RULE}}`, else the agent is still told to fix only what is named;
+  - `revise.md` should use `{{FIX_RULE}}`, else the agent is still told to fix only what is named. It should no longer say
+    `of {{MAX_ROUNDS}}` after the round: that is only the limit of failed checks now, so an old copy can say "round 5 of 3";
+  - `keep-ready.md` should use `{{FINDINGS_NOTE}}`, else the agent of a round of the steward is not told what you have settled;
   - `address-findings.md` should use `{{REJECTED_NOTE}}`. Without it that note stands at the end of the prompt.
 
 ### Added
@@ -32,8 +34,9 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 - **The factory asks when the spec is the cause.** When the verifier or a reviewer finds that the approved task is wrong, or does not
   decide a case that a user can meet, the run stops with one question (`spec_question`), an example and two or three options. Answer it on the
   issue, as any other. In a round on your PR comments the question stands at the top of the pull request instead, and a comment there by
-  someone in `ALLOWED_AUTHORS` settles it. Your answer wins over the spec and is not asked for again. An answer of the agent (`--by-agent`)
-  is refused ([how to answer](docs/running.md#when-the-spec-is-the-cause)).
+  someone in `ALLOWED_AUTHORS` settles it. So does one after a round of the steward that ended with a question. Your answer wins over
+  the spec and is not asked for again. An answer of the agent (`--by-agent`) is refused
+  ([how to answer](docs/running.md#when-the-spec-is-the-cause)).
 - **`factory history stats` shows what you still find yourself:** `important findings by the human after the draft: N in M pull requests`,
   from the findings you post with `/factory:code-review`, without those that the pull request already listed. M counts only pull requests
   with such a posted review made by this version, not all that you looked at
