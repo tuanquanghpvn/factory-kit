@@ -44,6 +44,12 @@ codex_review FAKE_CODEX=fail
 check "codex: its failure is passed on" '[ "$RC" -eq 1 ] && [ "$OUT" = "usage limit reached" ]'
 codex_review PATH=/usr/bin:/bin
 check "codex: not installed" '[ "$RC" -eq 1 ] && [ "$OUT" = "codex is not installed" ] && [ "$(cat "$T/codex.count")" = 4 ]'
+codex_review FACTORY_REVIEW_NO_REPO=1
+check "codex: for a folder that is no repository, when asked" '[ "$RC" -eq 0 ] && [ "$(cat "$T/codex-5.args")" = "exec -s read-only --ephemeral --ignore-user-config --color never --output-schema $T/schema.json -o $T/result.json --skip-git-repo-check -" ]'
+cp "$(command -v codex)" "$T/my-codex"; codex_review PATH=/usr/bin:/bin FACTORY_CODEX_BIN="$T/my-codex"
+check "codex: another program in its place" '[ "$RC" -eq 0 ] && [ "$(cat "$T/codex.count")" = 6 ]'
+codex_review FACTORY_CODEX_BIN=no-such-codex
+check "codex: the other program is not installed" '[ "$RC" -eq 1 ] && [ "$OUT" = "no-such-codex is not installed" ] && [ "$(cat "$T/codex.count")" = 6 ]'
 rm -r "$T"
 
 echo "== reviewers: the pull request says when one did not review"

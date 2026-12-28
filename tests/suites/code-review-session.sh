@@ -76,6 +76,10 @@ FAKE_CODEX=hang cx "$ID"
 check "too slow: ended at the time limit" '[ "$CX_RC" -eq 3 ] && grep -q "timed out after 2 s" <<<"$CX_LAST"'
 FACTORY_CODEX_BIN=no-such-codex cx "$ID"
 check "not installed: failed, with that reason" '[ "$CX_RC" -eq 3 ] && grep -q "not installed" <<<"$CX_LAST"'
+printf '#!/bin/bash\n: > "$FAKE_CLAUDE_DIR/my-codex.ran"\nexec codex "$@"\n' > "$W/my-codex"; chmod +x "$W/my-codex"
+mkdir -p "$ST/reviewers"; echo 'echo "of the data folder"; exit 1' > "$ST/reviewers/codex.sh"
+N="$(cat "$C/codex.count")"; FACTORY_CODEX_BIN="$W/my-codex" cx "$ID"; rm -r "$ST/reviewers"
+check "another program in its place is started, by the kit's own script, also where there is no repository" '[ "$CX_RC" -eq 0 ] && [ -e "$C/my-codex.ran" ] && [ "$(cat "$C/codex.count")" = $((N + 1)) ] && grep -q -- "--skip-git-repo-check" "$C/codex-$((N + 1)).args"'
 add_pr 312 stranger false ""; prep 312 --prepare; cx "$(pj .review_id)"; N="$(cat "$C/codex.count")"
 check "someone outside ALLOWED_AUTHORS, private repository: Codex gets the whole copy" '[ "$CX_RC" -eq 0 ] && grep -q "/review$" "$C/codex-$N.cwd" && grep -q "code/" "$C/codex-$N.prompt"'
 add_pr 311 me true ""; prep 311 --prepare; cx "$(pj .review_id)"; N="$(cat "$C/codex.count")"
