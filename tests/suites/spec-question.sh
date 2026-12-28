@@ -120,8 +120,8 @@ check "handed back with the question, and nothing is pushed" 'stopped && [ "$(he
 says() { next_second; add_review me comment "$1"; next_second; gh issue edit 1 --remove-label factory:needs-info --add-label factory:changes-requested >/dev/null; go good; }
 # once_more : the human only puts the pull request back, and the steward tries the same commit again.
 once_more() { next_second; gh issue edit 1 --remove-label factory:needs-info --add-label factory:awaiting-review >/dev/null; steward 100; go good; }
-# asked_by_steward [SETTING...] : a world in which a round of the steward ended with a question.
-asked_by_steward() { sw "$@"; C="$FAKE_CLAUDE_DIR"; ci "$H" "unit tests" failure; steward; asks 1 </dev/null; go good; }
+# asked_by_steward : a world in which a round of the steward ended with a question.
+asked_by_steward() { sw; C="$FAKE_CLAUDE_DIR"; ci "$H" "unit tests" failure; steward; asks 1 </dev/null; go good; }
 Q1="$(last_run_dir)"; says_in review-settles "F1: settled by R1"; asks 2 </dev/null; says "Count it: 4."; rm "$C/review-settles"
 check "a trusted comment settles it in the next round, which does not ask again" 'updated && [ "$(here)" = "F1 verifier settled false" ] && [ "$(sent)" = "0 1 0" ] && nothing_open && verified && grep -q "Only R1 can answer" "$(last_run_dir)/review.md" && grep -qx "> Count it: 4\." "$C/verifier-2.findings"'
 round "And sub."
