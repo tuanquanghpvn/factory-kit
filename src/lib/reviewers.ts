@@ -317,8 +317,10 @@ export function findingsForPr(store: string, passes: readonly Pass[], head: stri
   if (!all.length && !passes.length) return '';
   // One that was raised again after its answer has none.
   const answered = (list: readonly Finding[], status: 'fixed' | 'declined'): Finding[] => list.filter((f) => !f.open && f.answer?.status === status);
-  const answers = (list: readonly Finding[]): string => {
-    if (!list.length) return 'no findings';
+  // One that found nothing of its own can have repeated what was known.
+  const repeated = (p: Pass): boolean => Object.values((p['findings'] ?? {}) as Record<string, number>).some((n) => n > 0);
+  const answers = (list: readonly Finding[], read: readonly Pass[] = []): string => {
+    if (!list.length) return read.some(repeated) ? 'nothing new' : 'no findings';
     const said = ([[answered(list, 'fixed').length, 'fixed'], [answered(list, 'declined').length, 'declined'], [list.filter((f) => f.open).length, 'left open']] as const).filter(([n]) => n);
     return said.map(([n, what], i) => `${i ? n : plural(n, 'finding')} ${what}`).join(', ') || 'no findings to answer';
   };
@@ -331,7 +333,7 @@ export function findingsForPr(store: string, passes: readonly Pass[], head: stri
     const failed = mine.filter((p) => p.status === 'failed');
     const read = mine.filter((p) => p.status === 'reviewed').at(-1);
     const why = failed.length ? sentence(failed.at(-1)!.reason, 200) : '';
-    if (read) return `- \`${n}\`: ${plural(mine.length, 'pass', 'passes')}, ${answers(own)}${why ? `, failed ${plural(failed.length, 'time')}: ${why}` : ''}. Last saw \`${read.sha.slice(0, 12)}\`.`;
+    if (read) return `- \`${n}\`: ${plural(mine.length, 'pass', 'passes')}, ${answers(own, mine)}${why ? `, failed ${plural(failed.length, 'time')}: ${why}` : ''}. Last saw \`${read.sha.slice(0, 12)}\`.`;
     return `- \`${n}\`: ${why ? `did not review: ${why}` : 'no pass in this run'}${own.length ? `. From the run before: ${answers(own)}.` : ''}`;
   }).join('\n')];
   const seen = passes.filter((p) => p.status === 'reviewed');

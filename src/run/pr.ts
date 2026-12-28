@@ -95,6 +95,7 @@ function prBase(r: Run): { base: string; note: string } {
   return { base: r.base, note: `**Stacked on ${on}**: merge that pull request first. This one targets its branch \`${r.stackedOn}\` and shows only its own changes; once it merges, \`factory restack\` (the watch runs it) moves this one onto \`${r.trunk}\`.` };
 }
 
+const SUMMARY = '<!-- factory-summary -->';
 const ANSWERS = '<!-- factory-answers -->';
 const AGENT_ANSWERS = '<!-- factory-agent-answers -->';
 const REVIEWERS = '<!-- factory-reviewers -->';
@@ -121,15 +122,16 @@ function prBody(r: Run, b: Build, region: string, stackNote: string): string {
     ORIGIN_LINE: task.origin && `\nFixes #${task.origin}`, SPEC_NOTE: r.notes.spec,
     ROOTCAUSE: bug ? sanitizeAgentText(textOf(inContext(r, 'rootcause.md'))).replace(/^#/gm, '##') : '',
     RUN_ID: r.id, RUN_DIR: r.dir, VERIFY_FINDINGS: b.verdict, IMPL_SUMMARY: b.notes || '_(none)_',
-    SUMMARY_REGION: region.replaceAll('{{', '{\u200b{'),   // nothing is filled in inside a finding
+    SUMMARY_REGION: SUMMARY,
     CONTRACT_DETAILS: task.contract ? detailsBlock(`Task contract <code>${task.contract.id}</code> (<code>${task.contract.path}</code>)`, fence(task.contract.yaml, 'yaml', 20_000)) : '',
     CONTRACT_LINE: c.contract, STACK_NOTE: stackNote, TRUNK: r.trunk, STACKED_ON: r.stackedOn,
     // Last: nothing is filled in inside a reason, which can be the human's words.
     TEST_CHANGES: sections.join('\n\n'),
   });
-  // The answers, the reviewers' findings and the tester's report go in at the end: nothing is filled in or squeezed in them.
+  // The summary, the answers, the reviewers' findings and the tester's report go in at the end: nothing is filled in or squeezed in them.
   // An older template of the data folder has a verdict of its own. No agent can write such a line (sanitizeAgentText).
   const body = scrubSecrets(textOf(file).replace(/^FACTORY_VERIFY: verdict=.*$/gm, () => verdictLine(r)).replace(/\n{3,}/g, '\n\n')
+    .replace(SUMMARY, () => region)   // the first one is the template's own
     .replace(/^<!-- factory-(answers|agent-answers|reviewers|tester) -->$/gm, (mark, name) =>
       (name === 'answers' ? answers ?? mark : name === 'agent-answers' ? agentAnswers ?? mark : name === 'tester' ? tester : reviewers)));
   if (!answerCount(r)) return body;

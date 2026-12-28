@@ -537,6 +537,13 @@ test('pull request: nothing found, and one that did not review', () =>
   assert.equal(pr(pass('codex', H), pass('claude', H, 'timed out after 30 min')),
     '## Reviewers\n\n- `codex`: 1 pass, no findings. Last saw `cccccccccccc`.\n- `claude`: did not review: timed out after 30 min'));
 
+test('pull request: one that only repeated what an earlier run found has nothing new, which is not nothing', () => {
+  carried();
+  merge(1, 'codex', f('minor', true, 'F2'));
+  const read = { ...pass('codex', H), findings: { critical: 0, important: 0, minor: 1 } };
+  assert.equal(pr(read), '## Reviewers\n\n- `codex`: 1 pass, nothing new. Last saw `cccccccccccc`.');
+});
+
 const four = (): void => {
   merge(1, 'codex', f('important', true), f('important', true, null, '', { line: 0, title: 'T2.' }), f('minor', true), f('minor', false));
   replied('F1: fixed — done\nF2: declined — the spec asks for this order');

@@ -41,7 +41,7 @@ export function recordFindings(r: Run): void {
     reviewers: readPasses(passesFile(r)),
     findings: storedFindings(r.reviewers.store).filter((f) => f.pass > 0).map((f) => ({
       id: f.id, reviewer: f.reviewer, severity: f.severity, introduced: f.introduced, in_task: f.in_task === true, path: f.path, line: f.line,
-      title: f.title, answer: (!f.open && f.answer?.status) || null, reason: f.answer?.text ?? null,   // raised again: no answer
+      title: f.title, answer: (!f.open && f.answer?.status) || null, reason: f.open ? null : f.answer?.text ?? null,   // raised again: no answer
     })),
   });
 }

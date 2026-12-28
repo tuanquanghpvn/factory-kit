@@ -33,6 +33,11 @@ check "an older template of the data folder claims nothing else" 'accepted && gr
 rv; one result 1; FAKE_CODEX=fail FAKE_CODEX_CALL=2 go good
 check "a reviewer that failed in the last pass is named" 'accepted && opens_with_it && is_open "\`codex\` last read \`$(rjq ".reviewers[0].sha[:12]")\` and not what came after it: usage limit reached." && [ "$(rjq .open_findings)" = 0 ]'
 
+rv; echo 'REVIEWER_ROUNDS=1' >> "$ST/config.conf"; one result 1; f important true '"F1"' "still there" | result 2; go good
+check "opened again: run.json has neither the old answer nor its reason" 'accepted && [ "$(answers)" = "F1 null null" ]'
+setup; C="$FAKE_CLAUDE_DIR"; says_in verify-result-1 "$(printf 'Fine.\n\n```json\n{"findings": []}\n```\nFACTORY_SUMMARY: begin\nTITLE: Fill in a template\n## What & why\nFills in {{name}}.\n## Changes\n- a template, not {{RUN_ID}}\nFACTORY_SUMMARY: end\nFACTORY_VERIFY: verdict=accepted')"; go good
+check "braces in the summary stay as they are, and nothing is filled in there" 'accepted && section "What & why" | grep -qxF "Fills in {{name}}." && section "Changes" | grep -qxF -- "- a template, not {{RUN_ID}}" && ! pr_body | grep -q "factory-summary -->"'
+
 echo "== still open: a review round"
 setup; C="$FAKE_CLAUDE_DIR"; go good
 check "nothing open: no such section, and the label" 'accepted && nothing_open && verified && [ "$(rjq .open_findings)" = 0 ] && [ "$("${B}factory-history" stats --json | jq .opened_with_open_findings)" = 0 ]'
@@ -40,6 +45,9 @@ no_rounds; one verify_result 2; review_round
 check "it leaves something open: the label goes, the description and the answer say it" 'updated && opens_with_it && ! verified && [ "$(rjq "[.open_findings, .rounds_to_accept] | tostring")" = "[1,null]" ] && pr_says | grep -qx "FACTORY_VERIFY: verdict=rejected (fresh session, round 1)" && ! pr_says | grep -q "verdict=accepted" && pr_says | grep -qx "## Still open"'
 review_round "And sub."
 check "the next one answers it: all of that is gone, and the label is back" 'updated && nothing_open && verified && [ "$(rjq .open_findings)" = 0 ] && [ "$(answers)" = "F1 fixed done" ]'
+
+rv; one result 1; says_in findings-reply-1 "F1: declined — why"; go good; f important true '"F1"' "" | result "$(($(calls codex) + 1))"; review_round
+check "a reviewer that only repeats what is known from before found nothing new" 'updated && pr_says | grep -q "^- .codex.: 1 pass, nothing new\. Last saw"'
 
 echo "== still open: a run that only finishes"
 rv; no_rounds; one verify_result 1; unfinished_run; ready_again 1; go good
@@ -55,6 +63,7 @@ echo "== still open: a round of the steward"
 known() { jq -n '[{id: "F1", reviewer: "verifier", pass: 1, severity: "important", introduced: true, in_task: false, path: "src/a.js", line: 2, title: "known", body: "b", evidence: "", asked: true, open: true, declines: 0, answer: null}]' > "$(last_run_dir)/findings.json"; }
 round() { sw "$@"; C="$FAKE_CLAUDE_DIR"; known; ci "$H" "unit tests" failure; steward; }
 repaired() { updated && [ "$(head_of factory/feat-1)" != "$H" ] && [ "$(calls implementer)" = 1 ] && is_open "F1 [important] \`src/a.js:2\` (verifier, an earlier run) $1: b" && [ "$(rjq .open_findings)" = 1 ] && ! verified; }
+stopped() { [ "$RC" -eq 6 ] && [ "$(rjq .reason_category)" = rounds_exhausted ] && [ "$(head_of factory/feat-1)" = "$H" ] && [ "$(labels_of 1)" = factory:needs-info ] && verified; }
 round; go good
 check "what was open before is listed, and stops nothing" 'repaired known'
 round; f important true '"F1"' "" | verify_result 1; go good
@@ -62,6 +71,10 @@ check "nor when the verifier only repeats it: nothing goes back, and the answer 
 round REVIEWERS=codex; f important true '"F1"' "" | result 1; go good
 check "nor a reviewer" 'repaired known && [ "$(calls codex)" = 1 ]'
 round VERIFIER_ROUNDS=0; { f important true '"F1"' ""; f important true null ""; } | verify_result 1; go good
-check "a new one beside it: handed back, and nothing is pushed" '[ "$RC" -eq 6 ] && [ "$(rjq .reason_category)" = rounds_exhausted ] && [ "$(head_of factory/feat-1)" = "$H" ] && [ "$(labels_of 1)" = factory:needs-info ] && verified'
+check "a new one beside it: handed back, and nothing is pushed" stopped
+round VERIFIER_ROUNDS=0; says_in verify-result-1 "no JSON"; go good
+check "a rejection whose findings cannot be read: the same" 'stopped && [ "$(calls verifier)" = 1 ] && last_of 1 | grep -q "What I found is in the block below"'
+round REVIEWERS=codex REVIEWER_ROUNDS=1; one result 1; { f important true '"F1"' ""; f important true null ""; } | result 2; go good
+check "a new one of a reviewer: the same, and only that one is named" 'stopped && [ "$(calls codex)" = 2 ] && last_of 1 | grep -q "F3 \[important\]" && ! last_of 1 | grep -q "F1 \[important\]"'
 
 finish
