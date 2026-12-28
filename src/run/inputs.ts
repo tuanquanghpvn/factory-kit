@@ -12,7 +12,6 @@ import { agentAnswersMarkdown, answersMarkdown, answersTestChanges, byAgent, isF
 import { git, gitMust, gitOk } from '../lib/proc.ts';
 import { questions } from '../lib/reviewers.ts';
 import { isFileIn, moveIn, writeIn } from '../lib/worktree-files.ts';
-import { carryFindings } from './findings.ts';
 import { answerCount, headOf, inContext, inRun, isLocked, isResumedBuild, record, sha12, type ReviewItem, type Run } from './run.ts';
 import { testChangeOf } from './task.ts';
 
@@ -71,7 +70,6 @@ function writeBug(r: Run): void {
 // ---- a review round ----------------------------------------------------------------------
 function writeReview(r: Run): void {
   const human = r.human!;
-  carryFindings(r);   // first: a comment can answer a question among them
   for (const { file, text } of r.steward?.logs ?? []) give(r, file, text);
   const merged = r.merge && !r.merge.conflicts.length ? `The runner has merged \`${r.base}\` as it is now (\`${sha12(r.merge.tip)}\`) into the branch before this round. That may be all it needed.\n\n` : '';
   if (r.steward) give(r, 'review.md', `# What keeps the draft PR from being ready\n\nFound by the runner; no person asked for changes. Deal with every item, and answer each one as R<n> in your reply.\n\n${merged}${human.items.map(reviewItem).join('\n')}`);

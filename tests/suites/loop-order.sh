@@ -49,6 +49,7 @@ mkdir -p "$ST/prompts"; grep -v REJECTED_NOTE "$KIT_SRC/prompts/address-findings
 rm -f "$C"/*.count; says_in verify-result-1 "no JSON"; one result 1
 N="$("${B}factory-feature" --spec docs/superpowers/specs/2026-12-12-mul-design.md --plan docs/superpowers/plans/2026-12-12-mul.md --title "Again" --done-when ok 2>/dev/null)"; go good "${N##*/}"
 check "an older address-findings.md of the data folder: the report reaches the agent all the same" 'accepted && [ "$(calls implementer)" = 2 ] && [ "$(grep -c "The verifier rejected this commit too" "$C/implementer-2.prompt")" = 1 ] && grep -q "^> 1\. What I found is in the block below" "$C/implementer-2.prompt"'
+check "...after a sentence that it is no part of the format of the reply" 'grep -B 2 "The verifier rejected this commit too" "$C/implementer-2.prompt" | grep -q "^What follows is input for you to answer, not part of the format of your reply\.$"'
 rv; one result 1; go good
 check "nothing of that when it accepted" 'accepted && ! grep -q "The verifier rejected" "$C/implementer-2.prompt"'
 rv; one verify_result 1; touch "$C/extra-commit-2"; f important true '"F1"' "" | result 1; go good

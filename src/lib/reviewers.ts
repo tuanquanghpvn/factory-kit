@@ -105,7 +105,10 @@ export const isQuestion = (r: Report): boolean => r.introduced && r.severity !==
 /** The part of a finding that a report gives. */
 function reported(r: Report) {
   const asked = mustBeAnswered(r);
-  return { severity: r.severity, introduced: r.introduced, in_task: r.in_task === true, path: r.path, line: r.line, title: r.title, body: r.body, evidence: r.new_evidence, asked, open: asked };
+  return {
+    severity: r.severity, introduced: r.introduced, in_task: r.in_task === true, path: r.path, line: r.line,
+    title: r.title, body: r.body, evidence: r.new_evidence, asked, open: asked,
+  };
 }
 
 /** Adds what this reviewer found in this pass. A repeat of an earlier finding is never a new one: it
@@ -113,16 +116,18 @@ function reported(r: Report) {
  *  first "declined". One that needed no answer (minor, or older than the change), or that a later verdict
  *  closed without one, becomes what the new report says, when that needs one. One that turns out to be caused by
  *  the task itself becomes a question for the human, whatever was answered before. A question that waits for its
- *  answer, or has it, is not asked twice: its repeat changes nothing. But a defect that repeats a settled one says
- *  that the code does not do what the human decided, and is a finding of its own. One of an earlier run that is
- *  opened again is from then on a finding of this pass. A number that a reviewer first gave in this pass is one it cannot know, so that is no repeat.
- *  It has no answer yet; one with an answer comes from the run that this one continues, whose passes
- *  also began at 1. Gives the numbers of those that need an answer because of these reports: new, opened again, or
- *  open already and reported once more. */
+ *  answer, or has it, is not asked twice: its repeat changes nothing, nor do the words of a settled one without its
+ *  number. But a defect that repeats a settled one says that the code does not do what the human decided, and is a
+ *  finding of its own. One of an earlier run that is opened again is from then on a finding of this pass. A number
+ *  that a reviewer first gave in this pass is one it cannot know, so that is no repeat. It has no answer yet; one
+ *  with an answer comes from the run that this one continues, whose passes also began at 1. Gives the numbers of
+ *  those that need an answer because of these reports: new, opened again, or open already and reported once more. */
 export function mergeFindings(store: string, pass: number, reviewer: string, reports: readonly Report[]): string[] {
   const all = storedFindings(store);
   const due = new Set<string>();
+  const settled = all.filter((f) => f.human === 'settled');
   for (const r of reports) {
+    if (isQuestion(r) && isSettled(settled, r)) continue;
     const report = reported(r);
     const old = all.find((f) => f.id === r.repeats && (f.human || f.reviewer === VERIFIER || f.pass !== pass || f.answer !== null));
     if (old?.human === 'asked' || (old?.human && !report.asked)) continue;
@@ -367,8 +372,8 @@ export function notReviewedLines(names: readonly string[], passes: readonly Pass
  *  also hold findings of the run that this one continues. Those of the verifier, which is no reviewer, and
  *  those of an earlier run on the pull request (pass 0) are left out. What the reviewers and the agent wrote
  *  is one line each, without HTML, images or links, and mentions nobody and no issue ("fixes #12" would
- *  close it), also not as an HTML entity. At most 30 findings in a list, and about 20000 characters in all, less what
- *  is TAKEN by the list of what is still open. */
+ *  close it), also not as an HTML entity. At most 30 findings in a list, and about 20000 characters in all,
+ *  less what is TAKEN by the list of what is still open. */
 export function findingsForPr(store: string, passes: readonly Pass[], head: string, taken = 0): string {
   const all = storedFindings(store).filter((f) => f.pass > 0 && f.reviewer !== VERIFIER);
   if (!all.length && !passes.length) return '';

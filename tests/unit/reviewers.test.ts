@@ -190,6 +190,7 @@ test('a repeat of a question changes nothing, but a defect that repeats a settle
     assert.deepEqual(all(), before, by);
     settleAsked(S, 'F1', 'up');
     again(question('A', { repeats: 'F1' }));
+    again(question('A'));   // word for word, without its number
     again(titled('trifle', 'minor', 'F1'));
     assert.equal(all().length, 1, by);
     again(titled('not done', 'important', 'F1'));

@@ -41,6 +41,7 @@ import { leaveClaudeSession, requireCommands, run, start, succeeds, which } from
 import { claudeDir, SUPERPOWERS, superpowersInstalled } from '../lib/superpowers.ts';
 import { build } from '../run/build.ts';
 import { end } from '../run/end.ts';
+import { carryFindings } from '../run/findings.ts';
 import { writeInputs } from '../run/inputs.ts';
 import { investigate } from '../run/investigate.ts';
 import { mergeBase } from '../run/merge.ts';
@@ -113,6 +114,7 @@ async function work(r: Run, issue: string): Promise<void> {
   await claim(r);
   if (r.finishOnly) return finishOpenPr(r);
 
+  if (r.phase === 'review') carryFindings(r);   // before the inputs: a comment can answer a question among them
   writeInputs(r);
   writeSettings(r);
   writeNotes(r);

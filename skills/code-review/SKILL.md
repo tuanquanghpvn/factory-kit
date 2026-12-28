@@ -45,12 +45,15 @@ here, and stop.
 3. **Start Codex**, when `codex` is `on`: run `factory-code-review --codex REVIEW_ID` as a
    **background** command (run_in_background), and go on at once.
 
-4. **Review with Claude.** Read both files of `guide` first: this review looks for what they
-   say, and you check what it finds by them. Then call the Skill tool with
-   `skill: "code-review"` and `args: "high N"` (N is the PR number): Claude Code's own
-   review, at high effort. Do not pass `--comment` or `--fix`. Where it needs the code around a change, the files are
-   in `files`; this checkout is on another commit. Read `spec_files` first when there
-   are any: the PR is judged against them.
+4. **Review with Claude.** Read, in this order and before the diff:
+   - both files of `guide`: this review looks for what they say, and you check what it finds
+     by them;
+   - `spec_files`, when there are any: the PR is judged against them.
+
+   Then call the Skill tool with `skill: "code-review"` and `args: "high N"` (N is the PR
+   number): Claude Code's own review, at high effort. Do not pass `--comment` or `--fix`.
+   Where it needs the code around a change, the files are in `files`; this checkout is on
+   another commit.
 
 5. **Collect Codex.** When the background command ends, read its last line:
    - `CODEX: status=reviewed findings=N`: its findings are in `dir/codex-findings.json`.

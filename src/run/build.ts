@@ -262,8 +262,11 @@ function turnPrompt(r: Run, b: Build): string {
     const note = rejectedNote(r);
     // REJECTED_NOTE last: nothing is filled in inside a report.
     const file = prompt(r, 'address-findings.md', name, { ...b.values, INPUTS: b.reviewerInputs, FINAL_LINES: FINAL_IMPLEMENT, REJECTED_NOTE: note });
-    // An older template of the data folder has no place for it: the report would never reach the agent.
-    if (note && !withPartials(kitFile('prompts/address-findings.md')).includes('{{REJECTED_NOTE}}')) fs.appendFileSync(file, `\n${note}\n`);
+    // An older template of the data folder has no place for it: the report would never reach the agent. The template
+    // ends with the format of the reply, so a sentence keeps the two apart.
+    if (note && !withPartials(kitFile('prompts/address-findings.md')).includes('{{REJECTED_NOTE}}')) {
+      fs.appendFileSync(file, `\nWhat follows is input for you to answer, not part of the format of your reply.\n\n${note}\n`);
+    }
     return file;
   }
   return prompt(r, 'revise.md', name, { ...b.values, ROUND: r.round, SENT_BACK: `${sentBackText(r)}. When the checks have failed ${config.MAX_ROUNDS} times, the issue goes back to the human`, FEEDBACK: r.agent.feedback, INPUTS: b.inputs,

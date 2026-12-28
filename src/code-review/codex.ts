@@ -87,9 +87,11 @@ async function runCodex(r: Review, bin: string, cwd: string): Promise<{ code: nu
   const status = inReview(r.id, 'codex.status');
   // Always the kit's own script, never one of the data folder: that may run outside any sandbox, and
   // a pull request may be a stranger's.
-  await runLong(...limitedCommand(config.REVIEWER_TIMEOUT, status, ['bash', inKit('reviewers', 'codex.sh')]), { cwd, stdout: inReview(r.id, 'codex.log'), env: {
+  const command = limitedCommand(config.REVIEWER_TIMEOUT, status, ['bash', inKit('reviewers', 'codex.sh')]);
+  await runLong(...command, { cwd, stdout: inReview(r.id, 'codex.log'), env: {
     FACTORY_CODEX_BIN: bin, FACTORY_REVIEW_NO_REPO: '1',
-    FACTORY_REVIEW_PROMPT: inReview(r.id, 'codex-prompt.md'), FACTORY_REVIEW_SCHEMA: inKit('reviewers', 'findings.schema.json'), FACTORY_REVIEW_OUT: inReview(r.id, 'codex-out.json'),
+    FACTORY_REVIEW_PROMPT: inReview(r.id, 'codex-prompt.md'), FACTORY_REVIEW_OUT: inReview(r.id, 'codex-out.json'),
+    FACTORY_REVIEW_SCHEMA: inKit('reviewers', 'findings.schema.json'),
     FACTORY_REVIEW_MODEL: config.REVIEWER_CODEX_MODEL, FACTORY_REVIEW_EFFORT: config.REVIEWER_CODEX_EFFORT,
   } });
   const [code = '1', seconds = '0'] = (readText(status) ?? '1 0').trim().split(' ');
