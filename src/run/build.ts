@@ -212,7 +212,8 @@ async function oneRound(r: Run, b: Build): Promise<'again' | 'done'> {
   b.verdict = verdict.report;
   r.json.rounds.at(-1)!.verdict = verdict.result;
   record(r);
-  const sendsBack = verdict.result !== 'accepted' && foundNew(r);
+  // Next to a question only findings that can be read: its report can be the question itself.
+  const sendsBack = verdict.result === 'spec_question' ? toAnswer(r).length > 0 : verdict.result === 'rejected' && foundNew(r);
   if (sendsBack) r.agent.feedback = `An independent verifier ${verdict.result === 'rejected' ? 'rejected' : 'found problems in'} the change. Its findings:\n\n${verdict.report}`;
   askAboutTask(r);   // a hand-back saves the feedback for the next run
   checkBudget(r);

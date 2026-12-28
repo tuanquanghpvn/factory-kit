@@ -138,7 +138,7 @@ export function mergeFindings(store: string, pass: number, reviewer: string, rep
     if (known) due.add(old.id);
     if (report.asked && (!old.asked || (!old.open && !old.answer))) Object.assign(old, report);
     else if (old.answer?.status === 'fixed') Object.assign(old, { open: true, body: r.body, evidence: r.new_evidence });
-    else if (old.answer?.status === 'declined' && r.new_evidence.trim() && old.declines < 2) Object.assign(old, { open: true, evidence: r.new_evidence });
+    else if (old.answer?.status === 'declined' && !report.in_task && r.new_evidence.trim() && old.declines < 2) Object.assign(old, { open: true, evidence: r.new_evidence });
     else continue;
     due.add(old.id);
     if (!known) old.pass ||= pass;
@@ -146,6 +146,9 @@ export function mergeFindings(store: string, pass: number, reviewer: string, rep
   writeJson(store, all);
   return [...due];
 }
+/** The human has settled this question already: it names the number of one of SETTLED, or says the same word for word. */
+export const isSettled = (settled: readonly Finding[], { body, repeats = null }: { body: string; repeats?: string | null }): boolean =>
+  settled.some((f) => f.id === repeats || f.body === body);
 /** The title of the question that the verifier asks in its own words. */
 const OWN_WORDS = 'A question about the approved task';
 /** Adds what the verifier found in this round. Only its latest verdict counts: what it found before and does
@@ -158,9 +161,10 @@ export function mergeVerdict(store: string, round: number, reports: readonly Rep
   const all = storedFindings(store);
   const known = new Map(all.map((f) => [f.id, f]));
   const again = new Set<Finding>();
+  const settled = all.filter((f) => f.human === 'settled');
   for (const r of reports) {
     const asks = isQuestion(r);
-    if (asks && question) continue;
+    if (asks && (question || isSettled(settled, r))) continue;
     const old = known.get(r.repeats ?? '');
     if (old?.human === 'asked' || (old && !mustBeAnswered(r) && (!asks || old.human))) continue;
     // A second report with the same number is a finding of its own, so that neither is lost.
@@ -171,7 +175,7 @@ export function mergeVerdict(store: string, round: number, reports: readonly Rep
     Object.assign(old, reported(r));
   }
   for (const f of known.values()) if (f.reviewer === VERIFIER && f.pass > 0 && !again.has(f)) f.open = false;
-  if (question && !all.some((f) => f.human === 'asked' && f.body === question)) {
+  if (question && !all.some((f) => f.human && f.body === question)) {
     all.push({ id: `F${all.length + 1}`, reviewer: VERIFIER, pass: round, severity: 'important', introduced: true, in_task: true, path: '', line: 0,
       title: OWN_WORDS, body: question, evidence: '', asked: false, open: false, declines: 0, answer: null });
   }

@@ -58,12 +58,15 @@ export function takeAnswers(r: Run, reply: string): void {
 }
 
 /** The questions that the review of this round answers, as the agent says: "F7: settled by R2". Only the words of a person
- *  who decides settle one, never those of anybody else, a bot or the agent. */
+ *  who decides settle one, never those of anybody else, a bot or the agent. And only one that waited when the round began
+ *  (pass 0): what this round asks is newer than every comment in it. */
 function takeSettled(r: Run, reply: string): void {
   if (!r.human || r.steward) return;
   for (const l of linesOf(reply)) {
     const [, id = '', by = ''] = /^(?:[-*] )?(F[0-9]+): settled by (R[0-9]+)\b/.exec(l) ?? [];
-    if (!id || !questions(r.reviewers.store, 'asked').some((f) => f.id === id)) continue;
+    const asked = questions(r.reviewers.store, 'asked').find((f) => f.id === id);
+    if (!asked) continue;
+    if (asked.pass > 0) { log(`  ignored: ${id} settled by ${by}, which was written before the question was asked`); continue; }
     const item = r.human.items.find((i) => i.id === by && i.trusted);
     if (!item) { log(`  ignored: ${id} settled by ${by}, which is no comment of someone in ALLOWED_AUTHORS`); continue; }
     settleAsked(r.reviewers.store, id, item.body);
@@ -103,7 +106,7 @@ export function humanNote(r: Run, whom: 'author' | 'judge'): string {
   return [
     settled.length && `**The human settled ${settled.join(', ')}.** The question and the answer, or where that is, are in ${file}. It is binding and wins over the approved task. ${whom === 'author' ? 'Build what was decided.'
       : 'Do not report the problem again. Work that does not do what was decided is a finding of its own: `in_task: false`, with that number in `repeats`.'}`,
-    whom === 'judge' && claimed && `That a comment of this review settled it is the author's word (${claimed}, in \`${contextFile('review.md')}\`): check that the comment answers the question. When it does not, ask the human again, as a new question.`,
+    whom === 'judge' && claimed && `That a comment of this review settled it is the author's word (${claimed}, in \`${contextFile('review.md')}\`): check that the comment answers the question. When it does not, ask the human again: a new question (\`repeats\` is \`null\`) that says what is still not decided.`,
     waiting.length && `**${waiting.join(', ')} ${waiting.length > 1 ? 'wait' : 'waits'} for the human.** ${waiting.length > 1 ? 'They are questions' : 'It is a question'} about the approved task, in ${file}. ${whom === 'author' ? 'Do not decide it yourself, and leave what it is about as it is.' : 'It is listed in the pull request: do not report it again.'}`,
   ].filter(Boolean).join('\n\n');
 }
@@ -120,7 +123,7 @@ export const findingsNote = (r: Run): string => [humanNote(r, 'author'), askedOf
 export function rejectedNote({ verdict, steward, reviewers }: Run): string {
   if (!verdict || verdict.result === 'accepted' || steward) return '';
   const waiting = questions(reviewers.store, 'asked').map((f) => f.id);
-  if (verdict.findings && !verdict.findings.some((f) => mustBeAnswered(f) && !waiting.includes(f.repeats ?? ''))) return '';
+  if (verdict.findings ? !verdict.findings.some((f) => mustBeAnswered(f) && !waiting.includes(f.repeats ?? '')) : verdict.result === 'spec_question') return '';
   const lead = verdict.result === 'rejected' ? '**The verifier rejected this commit too.**' : '**The verifier found problems in this commit too.**';
   return verdict.findings ? `${lead} What it found is in the same file: answer that as well.`
     : `${lead} Its findings have no numbers, so this is its whole report. Fix what it names, or say in your note why it is wrong:\n\n${quote(verdict.report)}`;

@@ -7,7 +7,7 @@ import { log } from '../lib/io.ts';
 import { inKit } from '../lib/kit.ts';
 import { principlesNote } from '../lib/principles.ts';
 import { git, limitedCommand, signal, sleep, start, type Started } from '../lib/proc.ts';
-import { cleanText, isQuestion, mergeFindings, mergeVerdict, mustBeAnswered, parseFindings, readFindings, reviewerNames, reviewerSource, type Report, type Severity } from '../lib/reviewers.ts';
+import { cleanText, isQuestion, isSettled, mergeFindings, mergeVerdict, mustBeAnswered, parseFindings, questions, readFindings, reviewerNames, reviewerSource, type Finding, type Report, type Severity } from '../lib/reviewers.ts';
 import { superpowersFile } from '../lib/superpowers.ts';
 import { chomp, linesOf, replyBlock, sanitizeAgentText, withoutBlock, withoutJsonBlock } from '../lib/text.ts';
 import { writeIn } from '../lib/worktree-files.ts';
@@ -229,8 +229,10 @@ function reviewChecklist(r: Run): string {
  *  rejection needs: then the report is all there is. question: what it asks the human, with spec_question; '' when only
  *  its findings say that. */
 export interface Verdict { result: 'accepted' | 'rejected' | 'spec_question'; report: string; findings: Report[] | null; question: string; summary: string }
-/** What a reply with this verdict line says. The findings decide where the two contradict each other. */
-function readVerdict(line: string, reply: string): Verdict {
+/** What a reply with this verdict line says. The findings decide where the two contradict each other. SETTLED: the questions
+ *  that the human has answered. One of them is not asked again: without a new one the verdict is a rejection, and the
+ *  agent gets the question with the report. */
+function readVerdict(line: string, reply: string, settled: readonly Finding[]): Verdict {
   const all = withoutBlock('SUMMARY', reply);
   const said = withoutBlock('QUESTION', all);
   const question = cleanText(replyBlock('QUESTION', all).trim(), 4000);
@@ -243,8 +245,14 @@ function readVerdict(line: string, reply: string): Verdict {
   const only = '  its findings could not be read: only its report counts';
   if (asks) {
     if (!findings) log(only);
-    const inFindings = findings?.some(isQuestion) ?? false;
-    return { result: 'spec_question', findings, report, summary, question: question || (inFindings ? '' : cleanText(report, 4000) || 'The verifier has a question about the approved task, but did not write it down. Its report is in the logs of the run.') };
+    const inFindings = findings?.filter(isQuestion) ?? [];
+    const words = question || (inFindings.length ? '' : cleanText(report, 4000) || 'The verifier has a question about the approved task, but did not write it down. Its report is in the logs of the run.');
+    const fresh = inFindings.filter((f) => !isSettled(settled, f));
+    // Its own words stand for its findings: when those only name what is settled, so do the words.
+    const known = isSettled(settled, { body: words }) || (inFindings.length > 0 && !fresh.length);
+    if ((words && !known) || fresh.length) return { result: 'spec_question', findings, report, summary, question: known ? '' : words };
+    log('  it asks only what the human has settled: this counts as rejected');
+    return { result: 'rejected', findings: blocks ? findings : null, question: '', report: chomp(sanitizeAgentText(findings ? withoutJsonBlock(all) : all)), summary };
   }
   if (!findings) log(only);
   else if (accepted && blocks) log('  it accepted a change with a finding that has to be fixed first: this counts as rejected');
@@ -280,7 +288,7 @@ export async function verify(r: Run, template: string, values: Record<string, st
     handBack(r, 'The verifier produced no verdict twice. See the logs.', 'verifier_no_verdict');
   }
   log(`  ${line}`);
-  const verdict = r.verdict = readVerdict(line, reply);
+  const verdict = r.verdict = readVerdict(line, reply, questions(r.reviewers.store, 'settled'));
   r.judgedSha = before;
   mergeVerdict(r.reviewers.store, r.round, verdict.findings ?? [], verdict.question);
   giveFindings(r);

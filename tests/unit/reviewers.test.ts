@@ -148,6 +148,14 @@ test('one that the task itself causes is kept for the human, without an answer d
   assert.deepEqual([one('F1').answer, one('F1').in_task, toAskHuman(S)], [null, true, ['F1']]);
 });
 
+test('a declined one is not opened again by a trifle or an older problem that the task causes', () => {
+  found('important', true);
+  replied('F1: declined — why', false);
+  for (const [severity, introduced] of [['minor', true], ['critical', false]] as const) merge(2, 'codex', f(severity, introduced, 'F1', 'a failing case', { in_task: true }));
+  isOpen();
+  assert.equal(one('F1').answer?.status, 'declined');
+});
+
 // ---- a question about the task, for the human ------------------------------------------
 const question = (title: string, more: Partial<Report> = {}): Report => f('important', true, null, '', { in_task: true, title, body: `${title}?`, ...more });
 const ask = (): void => askHuman(S, toAskHuman(S));
@@ -205,6 +213,11 @@ test("the verifier's question stands for all that the task causes, and is not ke
   assert.equal(all().length, 2);
   mergeVerdict(S, 3, [question('C')]);
   assert.deepEqual(toAskHuman(S), ['F3'], 'without words of its own its findings are the questions');
+  ask();
+  for (const id of ['F2', 'F3']) settleAsked(S, id, 'up');
+  mergeVerdict(S, 4, [question('C'), question('other words', { repeats: 'F2' })]);
+  mergeVerdict(S, 5, [], 'Up or down?');
+  assert.deepEqual([all().length, toAskHuman(S)], [3, []], 'nor asked again when it is settled');
 });
 test('questions as they are asked: whole, quoted, and harmless on GitHub', () => {
   merge(1, 'codex', question('A', { body: 'Up @me?\n\n- <b>up</b>, fixes #12' }), question('B', { severity: 'critical' }));

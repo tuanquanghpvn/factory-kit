@@ -59,6 +59,20 @@ rv; asks 1 </dev/null; sed '/^FACTORY_QUESTION: begin/,/^FACTORY_QUESTION: end/d
 check "one that forgets the block: its report is the question" 'stopped && last_of 1 | grep -q "^> 1\. What I found is in the block below"'
 check "both judges are told when to ask, and the verifier how" 'grep -q "^FACTORY_VERIFY: verdict=spec_question" "$C/verifier-1.prompt" && grep -q "ask the human" "$C/verifier-1.prompt" && rv && go good && grep -q "two or three options" "$C/codex-1.prompt"'
 
+# The human has answered the first question, and the verifier asks again.
+unblocked() { sed '/^FACTORY_QUESTION: begin/,/^FACTORY_QUESTION: end/d' "$C/verify-result-$1" > "$W/v" && mv "$W/v" "$C/verify-result-$1"; }   # CALL : its question only in the findings
+rv; asks 1 </dev/null; go good; answered "Count it: 4."; asks 2 </dev/null; go good
+check "a settled question, word for word: not asked again, but no acceptance" 'accepted && [ "$(here)" = "F1 verifier settled false" ] && [ "$(sent)" = "0 1 0" ] && [ "$(rjq "[.rounds[].verdict] | join(\" \")")" = "rejected accepted" ]'
+check "the agent gets the question and what the human settled" 'grep -q "What is mul of a text" "$C/implementer-3.prompt" && grep -q "The human settled F1" "$C/implementer-3.prompt"'
+rv; asks 1 </dev/null; go good; answered "Count it: 4."; in_task important true '"F1"' "" | told "Undecided" "in other words" | asks 2; unblocked 2; go good
+check "the same with only its number" 'accepted && [ "$(here)" = "F1 verifier settled false" ] && [ "$(sent)" = "0 1 0" ]'
+rv; asks 1 </dev/null; go good; answered "Count it: 4."; in_task important true '"F1"' "" | asks 2 "Is a text a number?"; go good
+check "the same in other words, next to its number" 'accepted && [ "$(here)" = "F1 verifier settled false" ] && [ "$(sent)" = "0 1 0" ] && grep -q "Is a text a number" "$C/implementer-3.prompt"'
+rv; echo 'VERIFIER_ROUNDS=1' >> "$ST/config.conf"; asks 1 </dev/null; go good; answered "Count it: 4."; asks 2 </dev/null; asks 3 </dev/null; go good
+check "asked for ever: VERIFIER_ROUNDS ends it, and the pull request says so" 'accepted && [ "$(sent)" = "0 1 0" ] && section "Still open" | grep -q "The verifier rejected this change" && ! verified'
+rv; asks 1 </dev/null; go good; answered "Count it: 4."; in_task important true null "" | told "Undecided" "another one" | asks 2; go good
+check "a new question beside it is asked" 'stopped && [ "$(saved)" = "F1 verifier settled false; F2 verifier asked false" ] && last_of 1 | grep -q "another one"'
+
 echo "== a question about the spec: over the budget"
 rv; echo 'MAX_COST_PER_RUN=0.40' >> "$ST/config.conf"; asks 1 </dev/null; go good
 check "asked in the call that goes over it: still a question" 'stopped && [ "$(saved)" = "F1 verifier asked false" ]'
@@ -89,6 +103,15 @@ round "And sub."
 check "the rounds after that know it too" 'updated && nothing_open && for p in implementer verifier codex; do grep -q "The human settled F1" "$C/$p-$(calls "$p").prompt" || exit 1; done && ! grep -q "can answer" "$(last_run_dir)/review.md"'
 rv; go good; one asks 2; asks 3 </dev/null; round "Please document mul."
 check "a question next to a finding: the finding goes back, the question is not listed twice" 'updated && [ "$(sent)" = "0 1 0" ] && [ "$(here)" = "F1 verifier null false; F2 verifier asked false" ] && section "How it was checked" | grep -q "has a question about the approved task" && ! section "How it was checked" | grep -q "accepted it\|rejected it"'
+
+rv; go good; one asks 2; says_in review-settles "F2: settled by R1"; round "Please document mul."
+check "a comment from before the question was asked cannot settle it" 'updated && [ "$(here)" = "F1 verifier null false; F2 verifier asked false" ] && section "Still open" | grep -q "mul of a text"'
+# unreadable CALL : the findings of this verdict are not JSON.
+unreadable() { sed 's/^{"findings".*/{"findings": [/' "$C/verify-result-$1" > "$W/v" && mv "$W/v" "$C/verify-result-$1"; }
+rv; go good; asks 2 </dev/null; unreadable 2; round "Please document mul."
+check "a question with findings that cannot be read sends nothing back" 'updated && [ "$(sent)" = "0 0 0" ] && [ "$(here)" = "F1 verifier asked false" ] && section "Still open" | grep -q "mul of a text" && [ "$(rjq .open_findings)" = null ]'
+rv; go good; asks 2 </dev/null; unblocked 2; unreadable 2; one result 2; round "Please document mul."
+check "nor one that is only in its report, which the agent does not get" 'updated && [ "$(sent)" = "0 0 1" ] && [ "$(here)" = "F1 verifier asked false; F2 codex null false" ] && ! grep -q "What I found is in the block below" "$C/implementer-3.prompt"'
 
 echo "== a question about the spec: in a round of the steward"
 sw; C="$FAKE_CLAUDE_DIR"; ci "$H" "unit tests" failure; steward; asks 1 </dev/null; go good
