@@ -242,7 +242,7 @@ reviewer was given to read, with nothing changed after that. Three counters end 
 
 | Setting | Default | It counts | At the limit |
 |---|---|---|---|
-| `MAX_ROUNDS` | 3 | Failed checks: gates, limits, the test proof, the current base, a `fail` of the tester, a finding that the agent left without an answer | The third failure hands the issue back (`rounds_exhausted`). No pull request opens with red checks |
+| `MAX_ROUNDS` | 3 | Failed checks: gates, limits, the test proof, the current base, a `fail` of the tester, a finding or a review comment that the agent left without an answer | The third failure hands the issue back (`rounds_exhausted`). No pull request opens with red checks |
 | `VERIFIER_ROUNDS` | 3 | Times the verifier sent the change back | It sends nothing back any more. The reviewers still read, and what it rejects is listed in the draft pull request. It still judges every later commit, and only its latest verdict counts |
 | `REVIEWER_ROUNDS` | 3 | Times the reviewers sent the change back | They read once more. What they find then is listed in the draft pull request, and nothing is changed after that |
 
