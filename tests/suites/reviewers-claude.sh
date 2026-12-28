@@ -14,7 +14,7 @@ check "in the side worktree, which is gone after the run" '[ "$(cat "$C"/reviewe
 check "told to call the code-review skill, at high" 'cmp -s "$C/reviewer-2.prompt" "$(last_run_dir)/reviewers/2/prompt-claude.md" && grep -qF "\`skill: \"code-review\"\` and \`args: \"high\"\`" "$C/reviewer-2.prompt" && ! grep -q "Run no tests" "$C/reviewer-2.prompt"'
 check "in pass 2 it can read the finding of pass 1 there" '[ ! -e "$C/reviewer-1.findings" ] && grep -q "^### F1 " "$C/reviewer-2.findings" && grep -qF ".factory-context/findings.md" "$C/reviewer-2.prompt"'
 check "the author goes on in its own session" 'grep -q -- "--resume sess-fake" "$C/implementer-2.args"'
-check "its calls are in run.json with their cost and transcript" '[ "$(rjq ".claude.calls | map(select(.role == \"reviewer\") | \"\(.session) \(.ok) \(.cost_usd) \(.transcript)\") | join(\"; \")")" = "sess-review true 0.25 reviewer-1.stream.jsonl.gz; sess-review true 0.25 reviewer-2.stream.jsonl.gz" ] && [ -s "$(last_run_dir)/reviewer-2.stream.jsonl.gz" ] && [ "$(rjq .claude.cost_usd)" = 1.25 ]'
+check "its calls are in run.json with their cost and transcript" '[ "$(rjq ".claude.calls | map(select(.role == \"reviewer\") | \"\(.session) \(.ok) \(.cost_usd) \(.transcript)\") | join(\"; \")")" = "sess-review true 0.25 reviewer-1.stream.jsonl.gz; sess-review true 0.25 reviewer-2.stream.jsonl.gz" ] && [ -s "$(last_run_dir)/reviewer-2.stream.jsonl.gz" ] && [ "$(rjq .claude.cost_usd)" = 1.5 ]'
 
 # another_run : a new issue in the same world; LAST is the number of its call of the reviewer.
 another_run() { local n; n="$(new_feature "Another $(calls reviewer)")"; go good "$n"; LAST="$(calls reviewer)"; }
@@ -64,10 +64,10 @@ printf '%s\n' '{"tool_name":"Bash","tool_input":{"command":"node -e 1"}}' '{"too
 check "the guard lets it run code, and neither edit nor change the branch" '[ "$(tr "\n" " " < "$C/reviewer-$LAST.guard")" = "Bash 0 Bash 2 Write 2 " ]'
 
 with_claude "codex claude"; f important true null "" | result 1; go review-limit
-check "at its usage limit: the issue waits for the reset with its work saved" '[ "$RC" -eq 7 ] && [ "$(labels_of 1)" = "factory:ready-to-implement" ] && [ "$(rjq .reason_category)" = usage_limit ] && saved usage_limit && [ "$(calls verifier)" = 0 ]'
+check "at its usage limit: the issue waits for the reset with its work saved" '[ "$RC" -eq 7 ] && [ "$(labels_of 1)" = "factory:ready-to-implement" ] && [ "$(rjq .reason_category)" = usage_limit ] && saved usage_limit && [ "$(calls verifier)" = 1 ]'
 check "what codex found in that pass is kept" '[ "$(jq -r "map(\"\(.id) \(.reviewer)\") | join(\"; \")" "$(last_run_dir)/findings.json")" = "F1 codex" ] && [ "$(rjq ".findings | length")" = 1 ] && [ "$(reviewed)" = "codex reviewed null; claude failed Claude AI usage limit reached|1999999999" ]'
 
-with_claude claude; echo 'MAX_COST_PER_RUN=0.4' >> "$ST/config.conf"; go good
-check "its cost counts: over the budget after the pass, handed back" '[ "$RC" -eq 6 ] && [ "$(rjq .reason_category)" = budget_exceeded ] && [ "$(reviewed)" = "claude reviewed null" ] && saved budget_exceeded && [ "$(calls reviewer) $(calls verifier)" = "1 0" ]'
+with_claude claude; echo 'MAX_COST_PER_RUN=0.6' >> "$ST/config.conf"; go good
+check "its cost counts: over the budget after the pass, handed back" '[ "$RC" -eq 6 ] && [ "$(rjq .reason_category)" = budget_exceeded ] && [ "$(reviewed)" = "claude reviewed null" ] && saved budget_exceeded && [ "$(calls reviewer) $(calls verifier)" = "1 1" ]'
 
 finish

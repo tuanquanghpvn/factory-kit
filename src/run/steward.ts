@@ -191,7 +191,7 @@ const what = (r: Run): string => (r.steward!.kind === 'conflict' ? `resolved the
 export function stewardReply(r: Run): string {
   const human = r.human!;
   const items = human.items.map((i) => `- **${i.id}** ${i.kind}\n  → ${human.answers.get(i.id) ?? 'no answer'}`);
-  const evidence = `${r.checks.gates}\n${r.checks.proof}\nFACTORY_VERIFY: verdict=accepted (fresh session, round ${r.round} of ${r.roundLimit})`;
+  const evidence = `${r.checks.gates}\n${r.checks.proof}\nFACTORY_VERIFY: verdict=accepted (fresh session, round ${r.round})`;
   return scrubSecrets(`${stewardMark(`round=${r.steward!.round} head=${headOf(r)} from=${human.head}`)}\n**The factory's steward ${what(r)}** (round ${r.steward!.round} of ${config.STEWARD_ROUNDS}).\n\n${items.join('\n')}\n\n`
     + `${r.merge ? `\`${r.base}\` (\`${sha12(r.merge.tip)}\`) is merged into the branch; nothing was rewritten.\n\n` : ''}**Evidence** (runner, not agent):\n\n${fence(evidence, 'text')}\n\n`
     + `- Whole PR: ${r.checks.diff}\n- This round: \`${sha12(human.head)}..${sha12(headOf(r))}\`\n- Run \`${r.id}\`\n`);

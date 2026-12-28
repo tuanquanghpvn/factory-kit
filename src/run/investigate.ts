@@ -51,7 +51,7 @@ async function untilAccepted(r: Run): Promise<void> {
     const name = `investigate-${r.round}.prompt.md`;
     const file = r.round === 1
       ? prompt(r, 'bug-investigate.md', name, { ...inputs, BUG_PATH: contextFile('bug.md'), GUIDANCE_PATH: contextFile('guidance.md'), PREVIOUS_NOTE: previousNote(r) })
-      : prompt(r, 'revise.md', name, { ...inputs, ROUND: r.round, FEEDBACK: r.agent.feedback,
+      : prompt(r, 'revise.md', name, { ...inputs, ROUND: r.round, SENT_BACK: `after round ${config.MAX_ROUNDS} the issue goes back to the human`, FEEDBACK: r.agent.feedback,
         INPUTS: `the bug report \`${contextFile('bug.md')}\` and the human's guidance \`${contextFile('guidance.md')}\`; only new test files and \`${contextFile('rootcause.md')}\` may change`,
         GATE_LEVEL: 'fast', GATE_NOTE: ' (types and lint only: the regression test is supposed to fail until the fix)', FINAL_LINES: FINAL_INVESTIGATE });
     const call = await agentTurn(r, 'investigator', file, inRun(r, `investigate-${r.round}.json`));

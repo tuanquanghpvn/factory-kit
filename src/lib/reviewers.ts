@@ -21,8 +21,10 @@ export function reviewerSource(name: string): string | null {
 }
 export const reviewerList = (): { name: string; source: string | null }[] => reviewerNames().map((name) => ({ name, source: reviewerSource(name) }));
 
-/** The first problem with the reviewer settings, or null. Without reviewers the others do not matter. */
+/** The first problem with the settings of the verifier's rounds and the reviewers, or null. Without reviewers theirs do
+ *  not matter. */
 export function reviewersProblem(): string | null {
+  if (!/^(0|[1-9][0-9]*)$/.test(config.VERIFIER_ROUNDS)) return `VERIFIER_ROUNDS must be a whole number of at least 0, not '${config.VERIFIER_ROUNDS}'`;
   const all = reviewerNames();
   if (!all.length) return null;
   for (const [i, name] of all.entries()) {

@@ -1,6 +1,5 @@
 The runner checked your work on GitHub issue #{{ISSUE}} "{{TITLE}}" and did not accept
-it yet. This is round {{ROUND}} of {{MAX_ROUNDS}}; after the last round the issue goes back
-to the human.
+it yet. This is round {{ROUND}}; {{SENT_BACK}}.
 
 ## What the runner found
 

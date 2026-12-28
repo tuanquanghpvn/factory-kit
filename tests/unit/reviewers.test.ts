@@ -24,6 +24,7 @@ const wrong: [name: string, settings: Settings, says: string][] = [
   ['a name is never taken for a file pattern', { REVIEWERS: '*' }, "'*'"],
   ['the name of the verifier, whose findings are in the same store', { REVIEWERS: 'verifier' }, "'verifier'"],
   ['no rounds', { REVIEWERS: 'claude', REVIEWER_ROUNDS: '0' }, 'REVIEWER_ROUNDS'],
+  ['no number of rounds for the verifier, also without reviewers', { REVIEWERS: '', VERIFIER_ROUNDS: '-1' }, 'VERIFIER_ROUNDS'],
   ['a timeout that is not a number', { REVIEWERS: 'claude', REVIEWER_TIMEOUT: 'abc' }, 'REVIEWER_TIMEOUT'],
   ['an effort that is no word', { REVIEWERS: 'codex', REVIEWER_CODEX_EFFORT: 'high; x' }, 'REVIEWER_CODEX_EFFORT'],
 ];
@@ -40,6 +41,7 @@ const right: [name: string, settings: Settings][] = [
   ['nor without reviewers', { REVIEWERS: '', REVIEWER_CLAUDE_LEVEL: 'max' }],
   ['claude with the default numbers', { REVIEWERS: 'claude' }],
   ["no effort: the model's own default", { REVIEWERS: 'codex', REVIEWER_CODEX_EFFORT: '' }],
+  ['a verifier that sends nothing back', { VERIFIER_ROUNDS: '0' }],
   ['without reviewers the rounds do not matter', { REVIEWERS: '', REVIEWER_ROUNDS: '0' }],
   ['nor does the timeout', { REVIEWERS: '', REVIEWER_TIMEOUT: 'abc' }],
 ];

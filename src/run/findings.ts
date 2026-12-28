@@ -4,6 +4,7 @@ import { isFile, readJsonLines, writeJson } from '../lib/files.ts';
 import { inData } from '../lib/kit.ts';
 import { askedBy, carriedFindings, findingsMarkdown, openFindings, readPasses, storedFindings, takeFindingAnswers, VERIFIER } from '../lib/reviewers.ts';
 import type { RunJson } from '../lib/run-json.ts';
+import { inertLine, quote } from '../lib/text.ts';
 import { removeIn, writeIn } from '../lib/worktree-files.ts';
 import { contextFile } from './inputs.ts';
 import { headOf, inContext, inRun, record, type Run } from './run.ts';
@@ -16,6 +17,15 @@ export const committedSinceReview = (r: Run): boolean => headOf(r) !== r.reviewe
 const which = (r: Run): { carried: boolean } => ({ carried: !r.steward });
 /** The numbers of the findings that the agent has to answer. */
 export const toAnswer = (r: Run): string[] => openFindings(r.reviewers.store, which(r));
+/** Those of them that the reviewers found, or opened again in a pass that began with BEFORE: what only the verifier left
+ *  open is not theirs. */
+export function foundByReviewers(r: Run, before: readonly string[]): string[] {
+  const verifiers = new Set(storedFindings(r.reviewers.store).filter((f) => f.reviewer === VERIFIER).map((f) => f.id));
+  return toAnswer(r).filter((id) => !verifiers.has(id) || !before.includes(id));
+}
+/** These findings, a line each, for a hand-back. */
+export const findingLines = (r: Run, ids: readonly string[]): string => storedFindings(r.reviewers.store).filter((f) => ids.includes(f.id))
+  .map((f) => `- ${f.id} [${f.severity}] ${f.path && `\`${inertLine(f.path.replaceAll('`', ''), 200)}${f.line > 0 ? `:${f.line}` : ''}\` `}(${f.reviewer}) ${inertLine(f.title, 200)}: ${inertLine(f.body, 500)}`).join('\n');
 /** Whose findings it had to answer so far, in words; '' without one. */
 export const askedOf = (r: Run): string => askedBy(r.reviewers.store, which(r));
 
@@ -61,6 +71,13 @@ export const findingsNote = (r: Run): string => (askedOf(r)
 
 - A finding without an answer (\`Answer so far: none\`) must be answered in this reply, on a line of its own: \`F1: fixed — <what changed, and where>\` or \`F2: declined — <the technical reason, with the evidence>\`. "fixed" needs a commit.
 - A new line for a finding you have answered replaces that answer. Write one when your answer is no longer true.` : '');
+
+/** For the agent that answers the reviewers of a commit: what the verifier, whose rounds are used up, has against it. */
+export function rejectedNote({ verdict }: Run): string {
+  if (verdict?.result !== 'rejected') return '';
+  return verdict.findings ? '**The verifier rejected this commit too.** What it found is in the same file: answer that as well.'
+    : `**The verifier rejected this commit too.** Its findings have no numbers, so this is its whole report. Fix what it names, or say in your note why it is wrong:\n\n${quote(verdict.report)}`;
+}
 
 /** For the verifier: r.notes.review, and what it has to know about the findings and the tester. */
 export function verifierNote(r: Run): string {

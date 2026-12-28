@@ -1,5 +1,4 @@
-// Those who read the work: the independent reviewers (REVIEWERS), between the checks and the verifier,
-// and the verifier.
+// Those who read the work: the verifier, after the checks, and the independent reviewers (REVIEWERS), last.
 import fs from 'node:fs';
 import path from 'node:path';
 import { config } from '../lib/config.ts';
@@ -8,11 +7,11 @@ import { log } from '../lib/io.ts';
 import { inKit } from '../lib/kit.ts';
 import { principlesNote } from '../lib/principles.ts';
 import { git, limitedCommand, signal, sleep, start, type Started } from '../lib/proc.ts';
-import { cleanText, mergeFindings, mergeVerdict, mustBeAnswered, parseFindings, readFindings, readPasses, reviewerNames, reviewerSource, type Report, type Severity } from '../lib/reviewers.ts';
+import { cleanText, mergeFindings, mergeVerdict, mustBeAnswered, parseFindings, readFindings, reviewerNames, reviewerSource, type Report, type Severity } from '../lib/reviewers.ts';
 import { superpowersFile } from '../lib/superpowers.ts';
 import { chomp, linesOf, replyBlock, sanitizeAgentText, withoutBlock, withoutJsonBlock } from '../lib/text.ts';
 import { writeIn } from '../lib/worktree-files.ts';
-import { containerOf, settleCommit, unlockGit } from '../container/container.ts';
+import { containerOf, unlockGit } from '../container/container.ts';
 import { callClaude, checkBudget, launch, prompt, readCall, stopForUsageLimit, type Call } from './agent.ts';
 import { committedSinceReview, giveFindings, passesFile, recordFindings } from './findings.ts';
 import { handBack } from './handback.ts';
@@ -42,21 +41,13 @@ export function resetWorktree(r: Run, sha: string): void {
 }
 
 // ---- the reviewers -----------------------------------------------------------------------------
-const roundsMax = (): number => Number(config.REVIEWER_ROUNDS);
-
-/** There are reviewers, passes are left, and none of this run saw this commit. After REVIEWER_ROUNDS
- *  passes there is one more, for the last fixes. A review round that changed nothing has nothing to
- *  read. */
+/** There are reviewers, and HEAD is not the commit of their last pass in this run, also when that pass failed. A
+ *  review round that changed nothing has nothing to read. */
 export function reviewersDue(r: Run): boolean {
-  if (!reviewerNames().length || r.reviewers.pass > roundsMax()) return false;
+  if (!reviewerNames().length) return false;
   return r.reviewers.pass > 0 ? committedSinceReview(r) : r.phase !== 'review' || headOf(r) !== r.human!.head;
 }
-/** The last commit that a reviewer of this run has read; a pass that failed read nothing. */
-const lastRead = (r: Run): string => readPasses(passesFile(r)).findLast((p) => p.status === 'reviewed')?.sha ?? '';
-/** REVIEWER_ROUNDS are used up, so the next pass reads only what no pass has seen. */
-const lastFixes = (r: Run): boolean => r.reviewers.pass >= roundsMax() && lastRead(r) !== '';
-export const passTitle = (r: Run): string => (lastFixes(r) ? 'the last fixes'
-  : r.reviewers.pass >= roundsMax() ? 'one more pass: none has read the change' : `pass ${r.reviewers.pass + 1}/${roundsMax()}`);
+export const passTitle = (r: Run): string => `pass ${r.reviewers.pass + 1}`;
 
 /** What a reviewer is told about earlier findings and the last pass. */
 function passNote(r: Run): string {
@@ -69,9 +60,7 @@ function passNote(r: Run): string {
 - Do not raise a declined finding again without new evidence. When there is some, set \`repeats\` to its number and say in \`new_evidence\` what is new.
 - Do not report any other finding from that file again, unless it is worse than the file says: then set \`repeats\` to its number.`);
   }
-  if (lastFixes(r)) {
-    parts.push(`**This pass is only for the last fixes.** The change itself has been read. Read only \`git diff ${lastRead(r)}..HEAD\`, and the code it touches: does each fix work, and does it break something? Report nothing else.`);
-  } else if (r.reviewers.sha) {
+  if (r.reviewers.sha) {
     parts.push(`The last pass was started at commit \`${r.reviewers.sha}\`: \`git diff ${r.reviewers.sha}..HEAD\` shows what changed since. You still judge the whole change.`);
   }
   return parts.join('\n\n');
@@ -100,7 +89,7 @@ async function sideForClaude(r: Run, sha: string, output: string): ReturnType<ty
  *  that fails stops nothing: it is recorded with the reason. Claude works in the side worktree and may run code
  *  there; in a container run it only reads, like the others, in the run's. Needs green checks before it: what is
  *  uncommitted then is only what the gates left behind, and it is removed. Ends the run when Claude is at
- *  its usage limit: the verifier would be too. */
+ *  its usage limit: the agent would be too. */
 export async function reviewPass(r: Run, inputs: string): Promise<void> {
   const sha = headOf(r);
   r.reviewers.reading = sha;
@@ -243,9 +232,11 @@ function readVerdict(line: string, reply: string): Verdict {
     report: chomp(sanitizeAgentText(findings ? withoutJsonBlock(said) : said)), summary: sanitizeAgentText(replyBlock('SUMMARY', reply)),
   };
 }
-/** A fresh session judges the change, and what it found goes to the store; hands back on anomalies. */
+/** A fresh session judges the change, and what it found goes to the store; hands back on anomalies. Needs green checks
+ *  before it, as reviewPass. */
 export async function verify(r: Run, template: string, values: Record<string, string>): Promise<Verdict> {
   const before = headOf(r);
+  if (uncommitted(r)) resetWorktree(r, before);
   const promptFile = prompt(r, template, `verify-${r.round}.prompt.md`, { REVIEW_CHECKLIST: reviewChecklist(r), ...values });
   let line = '';
   let reply = '';
@@ -274,7 +265,5 @@ export async function verify(r: Run, template: string, values: Record<string, st
   if (isFile(r.reviewers.store)) recordFindings(r);
   // The summary for the PR description is kept apart from the report.
   fs.writeFileSync(inRun(r, `summary-${r.round}.md`), verdict.summary + '\n');
-  // From here on this commit is what is pushed, whatever a process that is left in the container still does.
-  if (verdict.result === 'accepted') settleCommit();
   return verdict;
 }

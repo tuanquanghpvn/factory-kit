@@ -59,7 +59,7 @@ say_on 1 "Half up."; ready_again 1; says_in reply-extra-3 "F1: fixed — done"; 
 check "fixed without a commit since the last pass is no answer there either" 'accepted && [ "$(categories)" = "findings_unanswered," ] && [ "$(answers)" = "F1 declined not a defect" ]'
 check "the same commit is reviewed again in the new run" '[ "$(rjq ".reviewers | map(.pass) | join(\" \")")" = 1 ] && [ "$(calls codex)" = 2 ]'
 
-rv; echo 'MAX_COST_PER_RUN=0.30' >> "$ST/config.conf"; f important true null "" | result 1
+rv; echo 'MAX_COST_PER_RUN=0.60' >> "$ST/config.conf"; f important true null "" | result 1
 says_in findings-reply-1 "F1: declined — why"; touch "$C/findings-nocommit-1"; go good
 check "an answer in the reply that goes over the budget is saved" '[ "$RC" -eq 6 ] && [ "$(rjq .reason_category)" = budget_exceeded ] && [ "$(store)" = "F1 false declined why" ]'
 sed -i.bak '/^MAX_COST/d' "$ST/config.conf"; ready_again 1
@@ -87,7 +87,7 @@ check "one fixed, one declined: a line for the reviewer, the decline with its re
 check "an older problem is only under older problems" '[ "$(pr_body | grep -c "^- F3 ")" = 1 ] && pr_body | sed -n "/Older problems it noticed (1)/,\$p" | grep -q "^- F3 "'
 check "after the summary, with nothing left to fill in" 'pr_body | sed "1,/factory-summary:end/d" | grep -qx "## Reviewers" && ! pr_body | grep -q "factory-reviewers"'
 check "the notes of the first turn are kept, the answers are below them" 'notes | tr "\n" " " | grep -q "Changed src/math\.js.*Round 2.*F2: declined"'
-check "the verifier saw the answers: the pull request and its prompt say so" 'pr_body | grep -qF "$ONLY" && ! pr_body | grep -qF "$NEVER" && grep -qF "what they did, except the answers to the reviewers'"'"' findings. Judge" "$C/verifier-1.prompt"'
+check "the verifier saw the answers: the pull request and its prompt say so" 'pr_body | grep -qF "$ONLY" && ! pr_body | grep -qF "$NEVER" && grep -qF "what they did, except the answers to the reviewers'"'"' findings. Judge" "$C/verifier-2.prompt"'
 HIST="$ST/history/runs.jsonl"
 next_second; add_review me review "Please document mul."; next_second; request_changes; CALLS="$(calls codex)"
 { f important true '"F2"' ""; f important true null ""; } | result $((CALLS + 1)); go good
@@ -113,9 +113,9 @@ check "list: a turn that answers reviewers is no round" '[ "$("${B}factory-histo
 shared() { jq -s -c '[.[].findings[]? | .title, .reason] + [.[].reviewers[]?.reason] | map(select(.)) | unique' "$W/$1/repos/me__demo/runs.jsonl"; }
 check "share: no text of a finding, an answer or a failure, unless --with-text" '[ "$(shared share)" = "[]" ] && [ "$(shared text)" = "[\"done\",\"t\",\"the spec asks for this order\",\"usage limit reached\"]" ] && [ "$(jq -s "[.[].findings[]?] | length" "$W/share/repos/me__demo/runs.jsonl")" = 4 ]'
 
-rv; echo 'REVIEWER_ROUNDS=1' >> "$ST/config.conf"; f important true null "" | result 1; says_in reply-extra-1 "A ruling."; says_in reply-extra-3 "The overflow case."
-mkdir -p "$ST/prompts"; { echo "House rules apply."; cat "$KIT_SRC/prompts/pr-body-feature.md"; } > "$ST/prompts/pr-body-feature.md"; go reject-once
-check "no pass left for the last fixes: the section says so, in a data folder's own template too" 'accepted && in_pr "House rules apply." && in_pr "- \`codex\`: 2 passes, 1 finding fixed. Last saw \`$(rjq ".reviewers[1].sha[:12]")\`." && in_pr "$UNSEEN"'
+rv; f important true null "" | result 1; f critical true null "" | verify_result 2; touch "$C/extra-commit-3"; says_in reply-extra-1 "A ruling."; says_in reply-extra-3 "The overflow case."
+mkdir -p "$ST/prompts"; { echo "House rules apply."; cat "$KIT_SRC/prompts/pr-body-feature.md"; } > "$ST/prompts/pr-body-feature.md"; FAKE_CODEX=fail FAKE_CODEX_CALL=2 go good
+check "the last pass failed: the section says so, in a data folder's own template too" 'accepted && in_pr "House rules apply." && in_pr "- \`codex\`: 2 passes, 1 finding fixed, failed 1 time: usage limit reached. Last saw \`$(rjq ".reviewers[0].sha[:12]")\`." && in_pr "$UNSEEN"'
 check "rejected after that: the notes of every turn are there" 'notes | tr "\n" " " | grep -q "A ruling\..*Round 2.*F1: fixed.*Round 3.*The overflow case\."'
 
 rv; f important true null "" | result 1; says_in reply-extra-1 "$(for i in $(seq 197); do printf '%0100d\n' "$i"; done)"

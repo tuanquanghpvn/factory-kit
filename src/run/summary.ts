@@ -99,7 +99,7 @@ function howChecked(r: Run): string {
     ...(c.contract ? [`The task contract's verification commands, run by the runner: \`${c.contract}\``] : []),
     `The new tests fail without the change: \`${c.proof}\``,
     ...(r.tester.trial ? [`A tester, a fresh session, used ${r.tester.trial.withApp ? 'the running app' : 'it'} as a person would: ${trialLine(r.tester.trial)}`] : []),
-    `A separate verifier, which ${saw}, accepted it: fresh session, round ${r.round} of ${r.roundLimit}`,
+    `A separate verifier, which ${saw}, accepted it: fresh session, round ${r.round}`,
     ...(contract ? [`Task contract \`${contract.id}\` (risk: ${contract.content.risk}): the verifier checked each of its ${contract.content.acceptance.length} acceptance criteria`] : []),
     `Done when: ${doneWhen}`,
     `Diff: ${c.diff}`,

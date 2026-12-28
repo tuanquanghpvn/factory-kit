@@ -8,7 +8,7 @@
 //
 // Feature (created with factory-feature):
 //   implement the approved plan -> checks -> fresh verifier -> draft PR "feat: ..."
-//   (before the verifier: the reviewers and the tester, where they are on)
+//   (before the verifier the tester, after it the reviewers, where they are on)
 //   Handed back to you, it keeps its worktree: answer on the issue, put
 //   factory:ready-to-implement back, and the next run continues where it stopped.
 // Bug (created with factory-bug), two phases:

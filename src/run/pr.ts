@@ -70,7 +70,7 @@ export async function openPr(r: Run, b: Build): Promise<void> {
     r.pr = ghMust(['pr', 'create', '--draft', '--head', r.branch, ...fields]).trim();
     await stopPoint(r);
   }
-  await finish(r, headOf(r), r.round - r.reviewTurns, r.checks.diff);
+  await finish(r, headOf(r), r.round - r.sentBack.reviewers, r.checks.diff);
 }
 
 /** Where a stacked pull request goes, and what it says about that. */
@@ -214,7 +214,7 @@ function reviewReply(r: Run, human: HumanReview): string {
     return line.length > 120 ? `${line.slice(0, 117).join('')}...` : line.join('');
   };
   const items = human.items.map((i) => `- **${i.id}** ${i.kind}${i.by && ` by @${i.by}`}${i.where ? ` at \`${i.where}\`` : ''}: _${firstLine(i.body)}_\n  → ${human.answers.get(i.id) ?? 'no answer'}`);
-  const evidence = `${r.checks.gates}\n${r.checks.proof}\nFACTORY_VERIFY: verdict=accepted (fresh session, round ${r.round} of ${r.roundLimit})`;
+  const evidence = `${r.checks.gates}\n${r.checks.proof}\nFACTORY_VERIFY: verdict=accepted (fresh session, round ${r.round})`;
   const reviewers = [testerSection(r), reviewersSection(r)].filter(Boolean).join('\n\n');
   return `${responseMark(human.gathered, headOf(r))}\n**Factory addressed your review.**\n\n${items.join('\n')}\n\n**Evidence** (runner, not agent):\n\n${fence(evidence, 'text')}\n\n`
     + `- Whole PR: ${r.checks.diff}\n- This round: \`${sha12(human.head)}..${sha12(headOf(r))}\`\n- Run \`${r.id}\`\n\n`

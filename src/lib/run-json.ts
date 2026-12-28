@@ -14,9 +14,12 @@ export interface ClaudeCall {
   session_cost_usd?: number;   // of its session so far, earlier runs included; older versions: only cost_usd, the same
   turns: number; denied: string[]; transcript: string;
 }
+/** Who sends the code back to the agent. checks: also those on the current base, and the tester. */
+export type Sender = 'checks' | 'verifier' | 'reviewers';
 export interface Round {
   phase: string; round: number;
-  turn?: 'build' | 'findings';   // findings: the agent answered reviewers; that uses up no round
+  turn?: 'build' | 'findings';   // findings: the agent answered reviewers
+  sent_back_by?: Sender;         // what the round before ended with; none in the first
   agent: string;                 // the status on its last line
   checks: string; categories: string[]; gates: string; proof: string; repro: string; diff: string;
   base_checked?: string;         // the commit of the base with which the checks were green too
@@ -46,6 +49,7 @@ export interface RunJson {
   phases: string[];
   outcome: string | null; reason_category: string | null; reason: string | null;
   rounds: Round[];
+  sent_back?: Record<Sender, number>;   // how often, in this run
   claude: { calls: ClaudeCall[]; cost_usd: number; turns: number; denied: string[] };
   contract?: Contract & { path: string };
   tests_may_change?: { path: string; reason: string }[];

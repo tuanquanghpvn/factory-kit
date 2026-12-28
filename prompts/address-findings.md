@@ -13,6 +13,8 @@ it with the reason.
 - Done when: {{DONE_WHEN}}
 - The change so far: `git diff {{IMPL_BASE}}..HEAD`
 
+{{REJECTED_NOTE}}
+
 {{CONTRACT_NOTE}}
 
 {{TOOLS_NOTE}}

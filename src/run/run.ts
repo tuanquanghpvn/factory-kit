@@ -15,7 +15,7 @@ import { exit, log, say } from '../lib/io.ts';
 import { inData, inKit, kit, kitVersion } from '../lib/kit.ts';
 import type { Said } from '../lib/parked.ts';
 import { git, gitMust, run, sleep, start, type StartOptions, type Started } from '../lib/proc.ts';
-import type { Missing, RunJson } from '../lib/run-json.ts';
+import type { Missing, RunJson, Sender } from '../lib/run-json.ts';
 import { sameName } from '../lib/same-name.ts';
 import { endStarted } from '../lib/stop.ts';
 import { superpowers } from '../lib/superpowers.ts';
@@ -131,10 +131,9 @@ export interface Run {
   agent: { role: string; session: string; lastSession: string; question: string; feedback: string; summary: string; reason: string };
   /** What it says it did not have, and the calls refused in this run. */
   missing: { said: Missing[]; refused: Missing[] };
-  round: number; roundLimit: number; reviewTurns: number;
-  /** What the agent's turn is for: revise (checks, tester or verifier), findings (reviewers). A findings turn
-   *  uses up no round: it raises roundLimit by one. */
-  turn: 'first' | 'revise' | 'findings';
+  round: number;                      // the turns of the agent so far: shown, and no limit
+  sentBack: Record<Sender, number>;   // the limits count these (send-back.ts)
+  sentBackBy: Sender | null;          // what the agent's turn is for; null: its first
   checks: Checks;
   baseCheck: {
     tried: Map<string, BaseTry>;      // by "HEAD TIP"
@@ -190,6 +189,8 @@ function overrides(): { file: string; sha: string }[] {
   return ['prompts', 'settings', 'templates'].flatMap(files).map((f) => ({ file: f, sha: sha256(fs.readFileSync(inData(f))).slice(0, 12) }));
 }
 
+/** A setting that is checked later, as written when it is no number. */
+const numberOr = (text: string): number | string => (/^[0-9]+$/.test(text) ? Number(text) : text);
 function newRunJson(id: string): RunJson {
   const c = config;
   return {
@@ -200,7 +201,7 @@ function newRunJson(id: string): RunJson {
       MAX_REVIEW: c.MAX_REVIEW, BUG_FIX_REVIEW: c.BUG_FIX_REVIEW, SPEC_IN_PR: String(c.SPEC_IN_PR), REMOTE_CLAIM: String(c.REMOTE_CLAIM),
       TESTS_ARE_LOAD_BEARING: String(c.TESTS_ARE_LOAD_BEARING), IMPLEMENT_MODEL: c.IMPLEMENT_MODEL, VERIFY_MODEL: c.VERIFY_MODEL,
       IMPLEMENT_PERMISSION_MODE: c.IMPLEMENT_PERMISSION_MODE, IMPLEMENT_EFFORT: c.IMPLEMENT_EFFORT, VERIFY_EFFORT: c.VERIFY_EFFORT, REVIEWERS: c.REVIEWERS,
-      REVIEWER_ROUNDS: /^[0-9]+$/.test(c.REVIEWER_ROUNDS) ? Number(c.REVIEWER_ROUNDS) : c.REVIEWER_ROUNDS,
+      VERIFIER_ROUNDS: numberOr(c.VERIFIER_ROUNDS), REVIEWER_ROUNDS: numberOr(c.REVIEWER_ROUNDS),
       REVIEWER_CODEX_EFFORT: c.REVIEWER_CODEX_EFFORT, TESTER: c.TESTER, TESTER_MODEL: c.TESTER_MODEL, TESTER_EFFORT: c.TESTER_EFFORT, RUN_IN: c.RUN_IN,
     },
     superpowers: superpowers(),
@@ -245,7 +246,7 @@ export function newRun(dry: boolean): Run {
     human: null, steward: null, merge: null, leftLabels: [], pr: '',
     agent: { role: 'implementer', session: '', lastSession: '', question: '', feedback: '', summary: '', reason: '' },
     missing: { said: [], refused: [] },
-    round: 1, roundLimit: config.MAX_ROUNDS, reviewTurns: 0, turn: 'first',
+    round: 1, sentBack: { checks: 0, verifier: 0, reviewers: 0 }, sentBackBy: null,
     checks: noChecks(),
     baseCheck: { tried: new Map(), baseAlone: new Map(), checked: '', notes: [] },
     judgedSha: '', verdict: null,
