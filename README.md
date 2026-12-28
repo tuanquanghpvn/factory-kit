@@ -31,13 +31,16 @@ merge the result.
 2. **Claude writes the code**, in its own copy of your project.
 3. **Scripts check it:** types, lint, tests, and whether the new tests really fail without the change,
    and whether they still pass together with the base branch as it is now.
-4. **Fresh eyes read it:** [reviewers](docs/configuration.md#independent-reviewers) such as Codex if
-   you turned them on, [a tester](docs/configuration.md#the-tester) that uses the running app if your
-   project says how, then always a verifier, a Claude session that did not write the change.
+4. **Fresh eyes read it:** [a tester](docs/configuration.md#the-tester) that uses the running app if your
+   project says how, then always a verifier, a Claude session that did not write the change, and last
+   [reviewers](docs/configuration.md#independent-reviewers) such as Codex if you turned them on.
 5. **You review the draft pull request** and merge it, or ask for changes.
 
-Whatever fails goes back to Claude, at most 3 rounds. When Claude is stuck it asks you, and
-continues with your answer. For a bug it first finds the cause and waits for your approval.
+Whatever fails goes back to Claude, and then through steps 3 and 4 again. The checks, the verifier and the
+reviewers can each send it back [a few times](docs/configuration.md#how-often-a-change-is-sent-back). Red checks
+never reach a pull request; what the verifier or a reviewer still has against the change at the end stands at the
+top of it. When Claude is stuck, or the spec itself is the problem, it asks you, and continues with your
+answer. For a bug it first finds the cause and waits for your approval.
 
 ## What are the graph, the loop and the harness?
 
@@ -47,7 +50,7 @@ question about it.
 | Idea | The question it answers | An example | Where you meet it |
 |---|---|---|---|
 | **Graph** | Where can the work go next? | A bug is not fixed before you approved its cause | The label on the issue, and `/factory:status 12` |
-| **Loop** | What repeats, and when does it stop? | A test is red: Claude gets the output and tries again, at most 3 rounds, then it asks you | The round that `/factory:status` shows, `/factory:loop`, `/factory:improve` |
+| **Loop** | What repeats, and when does it stop? | A test is red: Claude gets the output and tries again. The third time the checks fail, it asks you | The round that `/factory:status` shows, `/factory:loop`, `/factory:improve` |
 | **Harness** | What does Claude get, and what may it do? | Claude works in a separate copy of your code, and cannot push or merge | `~/factory-worktrees/`, and the logs in `~/.factory-hub` |
 
 ### Graph: where the work can go next
@@ -69,8 +72,8 @@ question about it.
   | Loop | What repeats | It stops when |
   |---|---|---|
   | **L0 Agent** | Claude reads, edits, runs, looks at the result | Claude commits, or has a question |
-  | **L1 Verify** | Scripts check the commit: green or red | All is green, or 3 rounds are used (`MAX_ROUNDS`) |
-  | **L2 Review** | Reviewers, the tester, the verifier and you judge the change | They accept it, or the rounds are used |
+  | **L1 Verify** | Scripts check the commit: green or red | All is green, or the checks failed 3 times (`MAX_ROUNDS`) |
+  | **L2 Review** | The tester, the verifier, the reviewers and you judge the change | Nothing that matters is open, or they sent it back 3 times each (`VERIFIER_ROUNDS`, `REVIEWER_ROUNDS`): then the pull request lists what is open |
   | **L3 Continue later** | Work that stopped goes on with your answer | You answer, or start over |
   | **L4 Start by itself** | `/factory:loop` looks for work that is ready | You stop it, or 8 decisions wait for you (`MAX_REVIEW`) |
   | **L5 Improve** | `/factory:improve` reads the history and proposes changes | You approve a change, or not |
@@ -78,7 +81,7 @@ question about it.
 - **Why it exists.** The first try is seldom right, and work that repeats without a limit costs without
   end. So every loop has a judge that is not the author, and a stop.
 - **Where you meet it.** `/factory:status` shows the round (`8.2` is the checks, round 2). When the
-  rounds are used up, the issue comes back to you with a question. `/factory:loop start` turns L4 on.
+  checks fail too often, the issue comes back to you with a question. `/factory:loop start` turns L4 on.
 
 ### Harness: what Claude gets, and what it may do
 
@@ -228,7 +231,7 @@ You start both with `/factory:new` and a sentence. It says which kind it underst
 |---|---|---|
 | **[The tester](docs/configuration.md#the-tester)** | A fresh Claude session uses your running app like a person and tries every acceptance criterion | Commit the skill `.claude/skills/verify/SKILL.md`, which says how to use your app; `/factory:init` drafts it |
 | **[Principles documents](docs/configuration.md#principles-documents)** | Your product, design and security rules, read by the agents they matter to | Commit `docs/PRODUCT.md`, `docs/DESIGN.md` or `docs/THREAT_MODEL.md`; `/factory:init principles` drafts them |
-| **[Independent reviewers](docs/configuration.md#independent-reviewers)** | Another model, such as Codex, or a second Claude reads each change | `REVIEWERS="codex"` in the hub |
+| **[Independent reviewers](docs/configuration.md#independent-reviewers)** | Another model, such as Codex, or a second Claude reads each change last, once the verifier has judged it | `REVIEWERS="codex"` in the hub |
 | **[Pictures](docs/configuration.md#pictures)** | A diagram when a change alters a flow. It is on. Screenshots of the tester stay on your machine | `PR_PICTURES=true` in the hub shows the screenshots in pull requests of a private repository |
 | **[Explain a pull request](docs/running.md#a-page-that-explains-a-pull-request)** | One page about a pull request, only on your machine | "explain PR 57" |
 
@@ -330,7 +333,14 @@ one conversation. On macOS a notification appears, and you can get the same on a
 Answer it, and the same work continues: same branch, same code, nothing is lost. Answer in the Claude
 session that shows the question, with `factory batch answer 12 "your answer"` in a terminal, or with a
 comment on the issue and then the label `factory:ready-to-implement` put back
-([answering](docs/running.md#when-an-issue-needs-you-answering)).
+([answering](docs/running.md#when-an-issue-needs-you-answering)). A question about the spec that comes up on an open
+pull request stands at its top: answer it [there](docs/running.md#when-the-spec-is-the-cause).
+
+### What does "Still open" in a pull request mean?
+
+The verifier or a reviewer found something that Claude did not settle within its limits, or the spec leaves
+a question that only you can decide. Look at it before you merge, or comment and let the factory go on
+([what is still open](docs/running.md#what-is-still-open-in-a-pull-request)).
 
 ### The pull request is not what I wanted. What now?
 

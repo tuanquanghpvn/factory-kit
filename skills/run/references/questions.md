@@ -46,7 +46,9 @@ ANSWER
 - Say no more than the source does. If you have to interpret, weigh options or fill a gap, or two
   sources differ, it is a question for the human: step 3. So is one that comes back after you
   answered it.
-- Never for a test that must change, a root cause, or an issue that waits for approval.
+- Never for a test that must change, a root cause, an issue that waits for approval, or a question whose
+  `reason_category` is `spec_question`: that one asks what is right where the approved task is wrong or
+  silent, so it is never written already, and only a person decides it (the command refuses).
 - If the command refuses, do not look for another quote to get past it: ask the human.
 - Tell the human in one line what you answered, and from where.
 

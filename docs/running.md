@@ -48,7 +48,7 @@ on, the machine that builds picks them up by itself.
 | `factory:needs-info` | Handed back to you, with a comment saying why and what it needs from you. [Answer](#when-an-issue-needs-you-answering), and the same work continues | the runner, when it stops or cannot continue |
 | `factory:proposed` | A [routine](#routines-looking-for-work) proposes this and waits for you. A bug: put `factory:ready-to-implement` on. A feature: `/factory:new N`. Or close it, and it is not proposed again. It stays on beside the state label | the runner |
 | `factory:too-hard` | The factory gave this up once ([what was too hard](#what-was-too-hard)). It stays on beside the state label and changes nothing | the runner |
-| `factory:verified` (on the PR) | Passed the deterministic checks and the verifier | the runner |
+| `factory:verified` (on the PR) | The checks are green, the verifier accepted the final commit, and [nothing is open](#what-is-still-open-in-a-pull-request). Removed as soon as that is no longer so | the runner |
 | `factory:review-requested` (on any PR) | Review this PR ([code review](#code-review-factorycode-review)); removed once the review is posted | you, or anyone in `ALLOWED_AUTHORS` |
 
 - **What waits for you holds back new work.** Draft PRs, root causes and open questions count; at
@@ -133,9 +133,11 @@ for each issue, 3 worktree, 4 claim, 5 and 6 bug investigation and its checks, 7
 implementer or fixer, 8 deterministic checks, 9 fresh verifier, 10 draft PR. The number
 after the dot is the round (`8.2` = checks, round 2). `8a.1 checks on the current base` runs the gates on the change
 [together with the base branch as it is now](configuration.md#the-checks-on-the-current-base). With
-[independent reviewers](configuration.md#independent-reviewers), `8b.2 reviewers (pass 1/3)`
-comes between checks and verifier; `(the last fixes)` is the one more pass after those. With
-[the tester](configuration.md#the-tester), `8c.1 tester` is the last step before the verifier.
+[independent reviewers](configuration.md#independent-reviewers), `8b.2 reviewers (pass 1)`
+comes after the verifier, as the last step before the draft PR. With
+[the tester](configuration.md#the-tester), `8c.1 tester` is the last step before the verifier. The round goes up each time the
+agent is called; the counters beside it, `sent back: checks 0/3, verifier 1/3, reviewers 2/3`, are
+[the limits](configuration.md#how-often-a-change-is-sent-back).
 
 ## From a terminal: `factory loop`, `factory batch` and `factory run`
 
@@ -207,7 +209,7 @@ project's checks run. The log of a run (`factory batch log N`) shows each step a
 
 | Part | When | To make it shorter |
 |---|---|---|
-| **The agents** | Writing the change, each round of fixes, the reviewers, the tester, the verifier | Smaller issues. `IMPLEMENT_EFFORT` and `VERIFY_EFFORT`; fewer `REVIEWER_ROUNDS` |
+| **The agents** | Writing the change, each round of fixes, the tester, the verifier, the reviewers | Smaller issues. `IMPLEMENT_EFFORT` and `VERIFY_EFFORT`; a lower `VERIFIER_ROUNDS` or `REVIEWER_ROUNDS`: then more is left open for you |
 | **Your checks on the base branch** | Before a run starts, once for a commit: the next runs from the same commit with the same checks reuse a green result for a day (`BASELINE_REUSE`) | Nothing to do. `BASELINE_GATES=fast` checks less |
 | **Your checks on the change** | After each round: types, lint, tests, then the new tests without the change | `GATES_PARALLEL=true` runs types, lint and tests at the same time. A faster test suite helps every round |
 | **Your checks on the change and the current base** | After green checks, when the base branch has moved: the gates once more, and once a setup of the dependencies in [a second copy](configuration.md#the-checks-on-the-current-base) | `BASE_CHECK=false` in the hub leaves it out: a change that breaks together with newer work is then seen only later |
@@ -217,7 +219,7 @@ project's checks run. The log of a run (`factory batch log N`) shows each step a
 
 ## When an issue needs you: answering
 
-When an agent needs a decision, or the runner stops a run (out of rounds, over a limit,
+When an agent needs a decision, [the spec is the cause](#when-the-spec-is-the-cause), or the runner stops a run (the checks failed too often, over a limit,
 stopped by you), the issue goes to `factory:needs-info` with a comment: why it stopped and
 what it needs from you. Where the work stopped is saved on this machine ([or for every
 machine](#continuing-on-another-machine)). You answer, and
@@ -256,6 +258,8 @@ issue once it is ready again: its loop picks it up, or `/factory:run 12`, or `fa
 there. It gets the same commits and uncommitted files, your answers, and a fresh Claude session with
 the reason and the summary of the one before.
 
+- **The same version everywhere.** Update the plugin on all machines that take part: an older version can refuse work that a
+  newer one saved.
 - **One machine at a time.** A run claims the work on origin before it goes on. Of two that try at
   once one gets it; the other stops with exit 4 and changes nothing.
 - **The machine that had it before** notices with its next check that the work went on elsewhere, and
@@ -291,6 +295,34 @@ second time, the work still has your earlier answers. The draft PR lists them un
 "Answered during the run". A comment that someone outside `ALLOWED_AUTHORS` edited
 [does not count](security.md#who-can-make-the-factory-work).
 
+### When the spec is the cause
+
+Some problems cannot be fixed in the code: the approved task is wrong, or a user can meet a case that it does not
+decide, and the sensible answers differ. When the verifier or a reviewer finds such a `critical` or `important` problem,
+the factory asks you. The question says what goes wrong, with an example, and gives two or three options with a
+recommendation. It does not ask what the spec, the plan or an earlier answer already accepts.
+
+| When it comes up | What happens | How you answer |
+|---|---|---|
+| **Before there is a pull request** | The run stops at once (`spec_question`), with all such questions of that step in one comment on the issue. The work is saved | As [above](#when-an-issue-needs-you-answering): in the session, with `factory batch answer`, or in a comment on the issue and **then** `factory:ready-to-implement`. The same work continues. The label alone is not enough |
+| **In a round on your PR comments** | The round goes on: the rest is fixed and pushed, and the question stands first under [**Still open**](#what-is-still-open-in-a-pull-request) | In a comment on the pull request, then `factory:changes-requested` on the issue |
+| **In a round of [the steward](#the-steward-a-pull-request-stays-ready)** | It pushes nothing and hands back, with the question | On the pull request, then `factory:changes-requested` on the issue. That starts a round in which your answer is a review comment like any other |
+
+In the first two cases your answer is binding and wins over the spec, in that round and every later one, and the
+question is not asked again.
+
+**A person decides this one.** An [answer of the agent](#answers-by-the-agent) does not count here, whatever it quotes:
+`factory batch answer --by-agent` refuses it.
+
+**Which comment on a pull request settles a question:**
+
+- it is by a person in `ALLOWED_AUTHORS`, not by a bot, also when others' comments count as review;
+- nobody outside `ALLOWED_AUTHORS` edited it last;
+- the question was waiting already when the round began. What you wrote before it was asked cannot answer it.
+
+The agent says which comment answers which question, the verifier checks that it does, and the reply on the pull request
+shows it (`F7 settled by R2`). A question that no comment answers stays under **Still open**.
+
 ### Answers by the agent
 
 With `AGENT_ANSWERS=sourced` in the hub (default `off`), the agent of your conversation may answer a
@@ -307,15 +339,15 @@ factory batch answer 12 --by-agent --source "docs/PRODUCT.md: Amounts are rounde
 - **It is marked as the agent's** in the comment on the issue, and the draft PR lists it apart, under
   "Answered by the agent, not by a person", with the source and the quote.
 - **It decides nothing.** It wins over nothing, allows no test to change, and approves neither a root
-  cause nor an issue. It is refused where there is no question of an agent (a budget, a limit, three
-  failed fixes), for a fix whose root cause no person approved, and for an issue of
+  cause nor an issue. It is refused for [a question about the spec](#when-the-spec-is-the-cause), where there is no question of an
+  agent (a budget, a limit, three failed fixes), for a fix whose root cause no person approved, and for an issue of
   [the factory's account](#a-github-account-for-the-factory) that is not approved.
 - The machine that builds reads the setting too: where it is `off`, such an answer does not count.
 
 ### What else to know
 
-**Without an answer.** After a question of an agent (`agent_blocked`), a feature or a fix
-does not continue until there is one: the label alone brings a comment that says so. After
+**Without an answer.** After a question of an agent (`agent_blocked`) or [about the spec](#when-the-spec-is-the-cause)
+(`spec_question`), a feature or a fix does not continue until there is one: the label alone brings a comment that says so. After
 any other stop, putting the label back means "continue".
 
 **An existing test that must change** can be allowed in the answer, in the form the issue
@@ -375,13 +407,14 @@ to you with what was tried and what is missing.
    posts that on the PR first, unless a run works on it now), or the
    label `factory:changes-requested` on the issue. Only someone in `ALLOWED_AUTHORS` can.
 3. **The factory works on every comment** that the round before had not read yet, also when it came while that
-   round worked: it fixes it, or declines it with a reason. The checks, your [reviewers](configuration.md#independent-reviewers)
-   if you turned some on, and a fresh verifier then look at the whole PR.
+   round worked: it fixes it, or declines it with a reason. It also answers what the PR still lists as open. The checks, a fresh
+   verifier and, last, your [reviewers](configuration.md#independent-reviewers) if you turned some on then look at the whole PR.
 4. **It pushes to the same branch**, never by force, answers each comment on the PR and brings the
    description up to date. Commits you pushed yourself stay.
 
 By default every reviewer's comments count; on a public repository only collaborators'.
-`REVIEW_COMMENTS_FROM` and `REVIEW_BOTS` change that. Not happy yet? Comment again and put the label
+`REVIEW_COMMENTS_FROM` and `REVIEW_BOTS` change that. Only comments of people in `ALLOWED_AUTHORS`
+[settle a question about the spec](#when-the-spec-is-the-cause). Not happy yet? Comment again and put the label
 back.
 
 With `STEWARD=true` GitHub's own **Request changes**, by someone in `ALLOWED_AUTHORS`, starts the round at
@@ -391,6 +424,19 @@ The PR's description says what changed and why, what to check before you merge, 
 checked. The part between the `factory-summary` markers is rewritten each time; your edits outside
 them stay. When the change alters a flow, it shows the flow before and after
 ([pictures](configuration.md#pictures)).
+
+### What is still open in a pull request
+
+A draft PR can open although the verifier rejected the change to the end, or the reviewers found something in their last
+pass. Then its description starts with **Still open**:
+
+- **questions about the spec** that wait for your answer, first;
+- **each `critical` or `important` finding** that the factory did not settle: how bad it is, where, who found it and what goes
+  wrong. When the verifier's findings could not be read one by one, its whole report;
+- **a reviewer that did not read the final commit**, with the reason.
+
+With a question or a finding in it, the PR does not have the label `factory:verified`. Look at them before you merge. A round on your PR comments has to answer the findings, with a commit or with a reason; until
+then they stay listed. A round of the steward leaves them alone. Without this section, nothing `critical` or `important` is open.
 
 ### A page that explains a pull request
 
@@ -417,7 +463,7 @@ the factory until it is merged or closed:
 | It **passed when it ran again** | A comment says that it is flaky. Nothing is changed |
 | **Request changes** by someone in `ALLOWED_AUTHORS` | A [review round](#asking-for-changes-on-a-pull-request), without the label. It does not count as a round of the steward |
 
-- **A round is a full run:** checks, reviewers, tester and a fresh verifier look at the whole PR before anything is
+- **A round is a full run:** checks, tester, a fresh verifier and reviewers look at the whole PR before anything is
   pushed, never by force. A comment says what was done. It costs what a review round costs, and
   `MAX_REVIEW` does not hold it back.
 - **Nothing is pushed while a person reviews:** after a review or comment since the last push it waits,
@@ -426,7 +472,7 @@ the factory until it is merged or closed:
   conflict as well.
 - **At most `STEWARD_ROUNDS` (3) for a PR**, and one for each commit. Then it says once that the PR
   needs you. `factory steward 57` tries the same commit again, within that limit.
-- **When it cannot finish**, the issue goes to `factory:needs-info` with the reason, and the PR is as it was.
+- **When it cannot finish**, or finds something new that stays open or [is for you to decide](#when-the-spec-is-the-cause), the issue goes to `factory:needs-info` with the reason, and the PR is as it was.
   Say on the PR what you want and put `factory:changes-requested` on the issue, or repair the branch yourself and put
   `factory:awaiting-review` back.
 - **[The desk](#the-desk-every-repository-in-one-conversation)** shows a PR that needs you with the reason, and counts
@@ -706,7 +752,8 @@ prepare ──> Claude: /code-review high ──┐
    one line and goes on with Claude alone.
 3. **Assess.** The session opens the code for every finding of both, drops what is wrong,
    merges the ones that are the same problem, and gives each a priority (`critical`,
-   `important`, `minor`).
+   `important`, `minor`). It looks for the same things as the factory's own reviewers, and a finding that a PR of
+   the factory already lists under [**Still open**](#what-is-still-open-in-a-pull-request) is marked as known.
 4. **You choose.** Every finding is explained: priority, `file:line`, what is wrong, why it
    matters, a fix, who found it. Then you are asked which ones to post, every time.
    Nothing is posted before you answer, and Claude Code asks for permission once more
@@ -749,7 +796,7 @@ Claude session, with superpowers' `code-reviewer.md` checklist; it prints the re
 remove the label. To have it reviewed again after new commits, add the label again.
 
 Each review is recorded in the data folder (`reviews/<id>/`: `review.json` with the mode,
-how each reviewer ended, what was chosen and posted; the diff, Codex's log and findings,
+how each reviewer ended, what was chosen and posted, and how much of that was new; the diff, Codex's log and findings,
 the posted body). A review by the loop or the terminal also records its cost and counts
 toward the daily budget; one in your session is part of that session's usage.
 
@@ -767,7 +814,8 @@ toward the daily budget; one in your session is part of that session's usage.
   would cost on the API, not a bill: still the right measure of how much of the plan the
   factory takes.
 - **[Independent reviewers](configuration.md#independent-reviewers) make a run cost more**:
-  each pass is one more call per reviewer, and answering findings one more turn of the agent.
+  each pass is one more call per reviewer, and answering findings one more turn of the agent, with the checks and
+  the verifier after it.
   For the reviewer `claude`, a pass is a whole session of the `code-review` skill, at `REVIEWER_CLAUDE_LEVEL`.
   Claude's share counts in both budgets. What Codex uses does not: look at your OpenAI account.
 - **[The tester](configuration.md#the-tester)** is one more call each time it tries the app, and
@@ -891,6 +939,14 @@ factory history share DIR        # a copy to send: numbers only, or --with-text
 factory history prune --orphans  # data and worktrees nothing uses any more (it only lists them)
 ```
 
+**What you still find yourself.** The line `important findings by the human after the draft: N in M pull requests` in
+`factory history stats` counts the `critical` and `important` findings that you chose and posted with
+[`/factory:code-review`](#code-review-factorycode-review) on pull requests of the factory, without those that the pull request
+listed under **Still open**. The aim is 0. **M is not every pull request you looked at:** it counts only those with such a posted
+review, made by this version or a later one. A review in which you found nothing worth posting leaves no record, so the ratio
+looks worse than it is: compare N with the number of pull requests opened, too. Comments you write on GitHub yourself, and reviews by the loop or
+the terminal, are not counted.
+
 To read a transcript:
 
 ```bash
@@ -908,7 +964,7 @@ same for the kit itself, from what several repositories have in common.
 
 ## What was too hard
 
-When the factory gives an issue up because its rounds ran out (`rounds_exhausted`), the issue gets the label `factory:too-hard`, and the hand-back says which model wrote the code. Another
+When the factory gives an issue up because its checks failed too often (`rounds_exhausted`), the issue gets the label `factory:too-hard`, and the hand-back says which model wrote the code. Another
 model may manage it:
 
 ```bash
