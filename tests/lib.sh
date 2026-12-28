@@ -291,6 +291,7 @@ result() { jq -s -c '{findings: add}' > "$C/codex-result-$1"; }   # CALL < findi
 # with_claude REVIEWERS : a world with these reviewers.
 with_claude() { rv; echo "REVIEWERS=\"$1\"" >> "$ST/config.conf"; }
 claude_result() { jq -c '{findings: .}' > "$C/review-result-$1"; }   # CALL < findings of f
+verify_result() { jq -s -c '{findings: add}' > "$C/verify-result-$1"; }   # CALL < findings of f, for the verifier
 says_in() { printf '%s\n' "$2" > "$C/$1"; }                       # FILE TEXT : for the fake claude
 go() { run "$@"; RJ="$(last_run_dir)/run.json"; }
 calls() { cat "$C/$1.count" 2>/dev/null || echo 0; }              # ROLE or codex

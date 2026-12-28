@@ -3,14 +3,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { config } from '../lib/config.ts';
-import { names, readText, remove } from '../lib/files.ts';
+import { isFile, names, readText, remove } from '../lib/files.ts';
 import { log } from '../lib/io.ts';
 import { inKit } from '../lib/kit.ts';
 import { principlesNote } from '../lib/principles.ts';
 import { git, limitedCommand, signal, sleep, start, type Started } from '../lib/proc.ts';
-import { cleanText, mergeFindings, readFindings, readPasses, reviewerNames, reviewerSource, type Severity } from '../lib/reviewers.ts';
+import { cleanText, mergeFindings, mergeVerdict, mustBeAnswered, parseFindings, readFindings, readPasses, reviewerNames, reviewerSource, type Report, type Severity } from '../lib/reviewers.ts';
 import { superpowersFile } from '../lib/superpowers.ts';
-import { chomp, linesOf, replyBlock, sanitizeAgentText, withoutBlock } from '../lib/text.ts';
+import { chomp, linesOf, replyBlock, sanitizeAgentText, withoutBlock, withoutJsonBlock } from '../lib/text.ts';
 import { writeIn } from '../lib/worktree-files.ts';
 import { containerOf, settleCommit, unlockGit } from '../container/container.ts';
 import { callClaude, checkBudget, launch, prompt, readCall, stopForUsageLimit, type Call } from './agent.ts';
@@ -143,7 +143,7 @@ export async function reviewPass(r: Run, inputs: string): Promise<void> {
   const spoiled = worktreeState(r) !== before;
   if (spoiled) resetWorktree(r, sha);
   r.reviewers.reading = '';
-  r.reviewers.sha = sha;
+  r.reviewers.sha = r.judgedSha = sha;
   let call: Call | null = null;
   if (all.includes('claude') && !noSide) {
     call = readCall(r, 'reviewer', claudeOut, { alone: side !== null });
@@ -226,8 +226,24 @@ function reviewChecklist(r: Run): string {
   return `Also review against the checklist in \`${contextFile('code-reviewer.md')}\` (the code reviewer of \`superpowers:requesting-code-review\`). Use it as a checklist only: reply in the format below, and edit nothing.`;
 }
 
-export interface Verdict { accepted: boolean; findings: string; summary: string }
-/** A fresh session judges the change; hands back on anomalies. */
+/** report: its words, for people and the agent. findings: null when they cannot be read, or are none that a
+ *  rejection needs: then the report is all there is. question: with spec_question, which no prompt asks for yet. */
+export interface Verdict { result: 'accepted' | 'rejected' | 'spec_question'; report: string; findings: Report[] | null; question: string; summary: string }
+/** What a reply with this verdict line says. The findings decide where the two contradict each other. */
+function readVerdict(line: string, reply: string): Verdict {
+  const said = withoutBlock('SUMMARY', reply);
+  const accepted = line.includes('verdict=accepted');
+  const findings = parseFindings(said);
+  const blocks = findings?.some(mustBeAnswered) ?? false;
+  if (!findings) log('  its findings could not be read: only its report counts');
+  else if (accepted && blocks) log('  it accepted a change with a finding that has to be fixed first: this counts as rejected');
+  else if (!accepted && !blocks) log('  it rejected without a finding that has to be fixed: only its report counts');
+  return {
+    result: accepted && !blocks ? 'accepted' : 'rejected', findings: accepted || blocks ? findings : null, question: '',
+    report: chomp(sanitizeAgentText(findings ? withoutJsonBlock(said) : said)), summary: sanitizeAgentText(replyBlock('SUMMARY', reply)),
+  };
+}
+/** A fresh session judges the change, and what it found goes to the store; hands back on anomalies. */
 export async function verify(r: Run, template: string, values: Record<string, string>): Promise<Verdict> {
   const before = headOf(r);
   const promptFile = prompt(r, template, `verify-${r.round}.prompt.md`, { REVIEW_CHECKLIST: reviewChecklist(r), ...values });
@@ -251,10 +267,14 @@ export async function verify(r: Run, template: string, values: Record<string, st
     handBack(r, 'The verifier produced no verdict twice. See the logs.', 'verifier_no_verdict');
   }
   log(`  ${line}`);
-  // The summary for the PR description is kept apart from the findings.
-  const summary = sanitizeAgentText(replyBlock('SUMMARY', reply));
-  fs.writeFileSync(inRun(r, `summary-${r.round}.md`), summary + '\n');
+  const verdict = r.verdict = readVerdict(line, reply);
+  r.judgedSha = before;
+  mergeVerdict(r.reviewers.store, r.round, verdict.findings ?? []);
+  giveFindings(r);
+  if (isFile(r.reviewers.store)) recordFindings(r);
+  // The summary for the PR description is kept apart from the report.
+  fs.writeFileSync(inRun(r, `summary-${r.round}.md`), verdict.summary + '\n');
   // From here on this commit is what is pushed, whatever a process that is left in the container still does.
-  if (line.includes('verdict=accepted')) settleCommit();
-  return { accepted: line.includes('verdict=accepted'), findings: chomp(sanitizeAgentText(withoutBlock('SUMMARY', reply))), summary };
+  if (verdict.result === 'accepted') settleCommit();
+  return verdict;
 }

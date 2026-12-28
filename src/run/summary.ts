@@ -5,12 +5,12 @@ import path from 'node:path';
 import { config } from '../lib/config.ts';
 import { log } from '../lib/io.ts';
 import { flowDiagram } from '../lib/mermaid.ts';
-import { findingsAsked, notReviewedLines, readPasses, reviewerNames } from '../lib/reviewers.ts';
+import { notReviewedLines, readPasses, reviewerNames } from '../lib/reviewers.ts';
 import { trialLine } from '../lib/tester.ts';
 import { bullets, linesOf, PR_REGION, summarySection, summaryTitle } from '../lib/text.ts';
 import { readIn } from '../lib/worktree-files.ts';
 import type { Build } from './build.ts';
-import { passesFile } from './findings.ts';
+import { askedOf, passesFile } from './findings.ts';
 import { inRun, inWorktree, sha12, textOf, type Run } from './run.ts';
 import { sideAllowed } from './side.ts';
 
@@ -91,7 +91,7 @@ function outOfScope({ task, worktree }: Run): string {
 
 function howChecked(r: Run): string {
   const { checks: c, task: { contract, kind, doneWhen } } = r;
-  const saw = findingsAsked(r.reviewers.store) ? 'saw nothing of the author\'s reasoning but the answers to the reviewers\' findings' : 'never saw the author\'s reasoning';
+  const saw = askedOf(r) ? `saw nothing of the author's reasoning but the answers to ${askedOf(r)}` : 'never saw the author\'s reasoning';
   return [
     ...(kind === 'bug' ? [`Reproduced on the unfixed code: \`${r.bug.repro}\``] : []),
     `Gates, run by the runner (not the agent): \`${c.gates}\``,

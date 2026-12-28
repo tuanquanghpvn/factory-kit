@@ -70,7 +70,7 @@ they will read the next PR less carefully.
 
 {{> verifier-findings}}
 
-**When you accept**, also write the summary a human reviewer reads first, between these
+**Whether you accept or reject**, also write the summary a human reviewer reads first, between these
 two lines (exactly as shown, each on its own line). It is the top of the PR description.
 Write it for someone who has not read the spec: plain language, no praise, nothing you
 did not check. After a review, describe the whole change as it is now, not only

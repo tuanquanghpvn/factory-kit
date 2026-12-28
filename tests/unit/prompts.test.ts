@@ -3,6 +3,7 @@ import './world.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { kitFile } from '../../src/lib/kit.ts';
+import { mustBeAnswered, parseFindings } from '../../src/lib/reviewers.ts';
 import { withPartials } from '../../src/lib/text.ts';
 
 const reviews = ['review-change', 'review-change-claude', 'code-review', 'code-review-codex'];
@@ -20,6 +21,15 @@ test('reviews and verifiers share one meaning of the severities, and no part is 
     const text = rendered(name);
     assert.equal(text.split('A correct action of a user that can fail, or lose their data, is at least `important`').length, 2, name);
     assert.ok(!text.includes('{{>'), name);
+  }
+});
+test('a verifier gives its findings for the runner too, and the summary with every verdict', () => {
+  const example = parseFindings(rendered('partials/verifier-findings'));
+  assert.equal(example?.length, 1);
+  assert.ok(mustBeAnswered(example![0]!));
+  for (const name of ['verify-feature', 'verify-bug']) {
+    assert.deepEqual(parseFindings(rendered(name)), example, name);
+    assert.ok(rendered(name).includes('**Whether you accept or reject**, also write the summary'), name);
   }
 });
 test('the session of a code review reads both files as they are: nothing in them is left to fill in', () => {

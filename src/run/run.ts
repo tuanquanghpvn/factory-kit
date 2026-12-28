@@ -23,6 +23,7 @@ import type { Trial } from '../lib/tester.ts';
 import { linesOf, sha256 } from '../lib/text.ts';
 import { tools, type Tools } from '../lib/tools.ts';
 import { readIn } from '../lib/worktree-files.ts';
+import type { Verdict } from './review.ts';
 
 /** What a run that fails or is stopped has to tidy up:
  *    local    only a fresh local worktree and branch exist: they are removed
@@ -43,7 +44,7 @@ export interface Task {
  *  version saved fewer of them. */
 export const PARKED_KEYS = ['PARKED_PHASE', 'PARKED_RUN', 'PARKED_AT', 'FIRST_RUN', 'FIRST_AT', 'PARKED_SHA', 'PARKED_TREE', 'PARKED_REASON',
   'PARKED_SESSION', 'SAVED_BASE', 'SAVED_BASE_SHA', 'SAVED_IMPL_BASE', 'SAVED_TRUNK', 'SAVED_STACKED_ON', 'SAVED_STACKED_PR', 'SAVED_HASH',
-  'SAVED_SPEC_IN_PR', 'SAVED_ROOTCAUSE_STATUS', 'SAVED_HANDED_BACK_AT', 'SAVED_REVIEWED_SHA', 'INVESTIGATE_BASE'] as const;
+  'SAVED_SPEC_IN_PR', 'SAVED_ROOTCAUSE_STATUS', 'SAVED_HANDED_BACK_AT', 'SAVED_REVIEWED_SHA', 'SAVED_JUDGED_SHA', 'INVESTIGATE_BASE'] as const;
 export type Parked = Record<(typeof PARKED_KEYS)[number], string>;
 /** An accepted investigation: the keys of bugs/N/state.env. */
 export const INVESTIGATED_KEYS = ['INVESTIGATED_SHA', 'INVESTIGATED_AT', 'INVESTIGATE_BASE', 'SAVED_BASE_SHA', 'LOCKED_TESTS', 'REPRO_LINE',
@@ -141,8 +142,10 @@ export interface Run {
     checked: string;                  // the commit of the base with which the last try was green, else ''
     notes: string[];                  // of the last try, for "What to check"
   };
+  judgedSha: string;         // the commit that the verifier or a pass of the reviewers judged last: "fixed" needs another one
+  verdict: Verdict | null;   // the latest one of this run
   reviewers: {
-    store: string; pass: number;   // what they found, with the agent's answers; passes of this run so far
+    store: string; pass: number;   // what they and the verifier found, with the agent's answers; passes of this run so far
     sha: string;                   // the commit of their last pass, also one of the run that this one continues
     reading: string;               // while a pass goes on: its commit
     working: Set<Started>;
@@ -245,6 +248,7 @@ export function newRun(dry: boolean): Run {
     round: 1, roundLimit: config.MAX_ROUNDS, reviewTurns: 0, turn: 'first',
     checks: noChecks(),
     baseCheck: { tried: new Map(), baseAlone: new Map(), checked: '', notes: [] },
+    judgedSha: '', verdict: null,
     reviewers: { store: path.join(dir, 'findings.json'), pass: 0, sha: '', reading: '', working: new Set() },
     tester: { on: false, mcpArgs: [], count: 0, trial: null, baseStarts: null },
     notes: { testRule: '', lockedTestRule: '', testChanges: '', tools: '', review: '', spec: '' },

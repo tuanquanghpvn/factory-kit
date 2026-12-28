@@ -7,13 +7,13 @@ import { isFile } from '../lib/files.ts';
 import { log } from '../lib/io.ts';
 import { byAgent } from '../lib/parked.ts';
 import { principlesAt, principlesNote } from '../lib/principles.ts';
-import { addNotes, findingsAsked, openFindings, reviewerNames } from '../lib/reviewers.ts';
+import { addNotes, reviewerNames } from '../lib/reviewers.ts';
 import { linesOf, sanitizeAgentText } from '../lib/text.ts';
 import { writeIn } from '../lib/worktree-files.ts';
 import { agentTurn, checkBudget, prompt, recordRound, statusOf, stopBuild } from './agent.ts';
 import { baseCheck, baseCheckDue } from './base-check.ts';
 import { checkBuild, fix, isFatal, passes, stopWhenFatal } from './checks.ts';
-import { carryFindings, committedSinceReview, giveFindings, recordFindings, verifierNote } from './findings.ts';
+import { askedOf, carryFindings, committedSinceReview, giveFindings, recordFindings, toAnswer, verifierNote } from './findings.ts';
 import { handBack } from './handback.ts';
 import { answersPath, contextFile, giveAnswers, giveGuidance } from './inputs.ts';
 import { passTitle, reviewersDue, reviewPass, verify } from './review.ts';
@@ -44,7 +44,10 @@ export async function build(r: Run): Promise<Build> {
   log(`principles on the base commit: ${principlesAt(r.baseSha, r.worktree).map((p) => `${p.role} (${p.path})`).join(', ') || 'none'}`);
   b.values['PRINCIPLES_NOTE'] = principlesNote(b.role, r.baseSha, r.worktree);
   if (isResumedBuild(r)) continueWork(r, b);
-  if (r.phase === 'review') carryFindings(r);
+  if (r.human) {
+    r.judgedSha = r.human.head;   // what an earlier run left open was found up to there
+    carryFindings(r);
+  }
   noteAnswers(r);
   r.agent.feedback = '';
   giveFindings(r);
@@ -194,9 +197,10 @@ async function oneRound(r: Run, b: Build): Promise<'accepted' | 'revise' | 'find
 
   if (reviewersDue(r)) {
     await step(r, `8b.${n} reviewers (${passTitle(r)}): ${config.REVIEWERS}`);
+    const before = toAnswer(r);
     await reviewPass(r, b.reviewerInputs);
     checkBudget(r);
-    const open = openFindings(r.reviewers.store);
+    const open = toAnswer(r).filter((id) => !before.includes(id));   // what was open already is not theirs
     if (open.length) { log(`  to be answered: ${open.join(' ')}`); return 'findings'; }
   }
 
@@ -210,13 +214,14 @@ async function oneRound(r: Run, b: Build): Promise<'accepted' | 'revise' | 'find
 
   await step(r, `9.${n} fresh verifier`);
   const verdict = await verify(r, b.verifyPrompt, { ...b.values, GATES_LINE: r.checks.gates, PROOF_LINE: r.checks.proof, DIFF_STATS: r.checks.diff,
-    REPRO_LINE: r.bug.repro, PRINCIPLES_NOTE: principlesNote('verifier', r.baseSha, r.worktree), REVIEW_NOTE: verifierNote(r), ACCOUNT_EXCEPT: findingsAsked(r.reviewers.store) ? ', except the answers to the reviewers\' findings' : '' });
-  b.verdict = verdict.findings;
-  r.json.rounds.at(-1)!.verdict = verdict.accepted ? 'accepted' : 'rejected';
+    REPRO_LINE: r.bug.repro, PRINCIPLES_NOTE: principlesNote('verifier', r.baseSha, r.worktree), REVIEW_NOTE: verifierNote(r), ACCOUNT_EXCEPT: askedOf(r) && `, except the answers to ${askedOf(r)}` });
+  const accepted = verdict.result === 'accepted';
+  b.verdict = verdict.report;
+  r.json.rounds.at(-1)!.verdict = accepted ? 'accepted' : 'rejected';
   record(r);
-  if (!verdict.accepted) r.agent.feedback = `An independent verifier rejected the change. Its findings:\n\n${verdict.findings}`;
+  if (!accepted) r.agent.feedback = `An independent verifier rejected the change. Its findings:\n\n${verdict.report}`;
   checkBudget(r);   // a hand-back saves the feedback for the next run
-  return verdict.accepted ? 'accepted' : 'revise';
+  return accepted ? 'accepted' : 'revise';
 }
 
 function turnPrompt(r: Run, b: Build): string {
@@ -227,9 +232,9 @@ function turnPrompt(r: Run, b: Build): string {
     GATE_NOTE: ' until it reads `status=GREEN`', FINAL_LINES: FINAL_IMPLEMENT });
 }
 
-/** Every finding of the reviewers that asks for an answer has one. */
+/** Every finding of the reviewers and the verifier that asks for an answer has one. */
 function checkAnswers(r: Run): void {
-  const open = openFindings(r.reviewers.store);
+  const open = toAnswer(r);
   if (open.length) {
     fix(r.checks, 'findings_unanswered', `Answer every finding in \`${contextFile('findings.md')}\` in your reply, one line each (\`F1: fixed — ...\`, \`F2: declined — <reason>\`). "fixed" needs a commit. Missing: ${open.join(' ')}.`);
   }

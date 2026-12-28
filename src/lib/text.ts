@@ -140,20 +140,24 @@ export type ReplyBlock = 'SUMMARY' | 'QUESTION' | 'MISSING';
 export const replyBlock = (name: ReplyBlock, reply: string): string => [...reply.matchAll(blocks(name))].at(-1)?.[1] ?? '';
 export const withoutBlock = (name: ReplyBlock, reply: string): string => reply.replace(blocks(name), '');
 
-/** The last complete fenced json block; '' without one. */
-export function lastJsonBlock(reply: string): string {
-  let last = '';
-  let open: string[] | null = null;
-  for (const l of reply.split('\n')) {
-    if (/^```json\s*$/.test(l)) open = [];
-    else if (open && /^```\s*$/.test(l)) { last = open.join('\n'); open = null; }
-    else open?.push(l);
+/** The last complete fenced json block, and the reply without it; '' and all of the reply without one. */
+function jsonBlock(reply: string): { block: string; rest: string } {
+  const lines = reply.split('\n');
+  let last: [begin: number, end: number] | null = null;
+  let open = -1;
+  for (const [i, l] of lines.entries()) {
+    if (/^```json\s*$/.test(l)) open = i;
+    else if (open >= 0 && /^```\s*$/.test(l)) { last = [open, i]; open = -1; }
   }
-  return last;
+  if (!last) return { block: '', rest: reply };
+  const [begin, end] = last;
+  return { block: lines.slice(begin + 1, end).join('\n'), rest: [...lines.slice(0, begin), ...lines.slice(end + 1)].join('\n') };
 }
+export const lastJsonBlock = (reply: string): string => jsonBlock(reply).block;
+export const withoutJsonBlock = (reply: string): string => jsonBlock(reply).rest;
 
 // --- the PR summary -----------------------------------------------------------
-// An accepting verifier ends its reply with a summary for the human reviewer, in a fixed shape
+// The verifier ends its reply with a summary for the human reviewer, in a fixed shape
 // (FACTORY_SUMMARY). The runner puts what it builds from it between the region markers of the PR
 // body, and rebuilds that region after every review round.
 export const PR_REGION: readonly [string, string] = ['<!-- factory-summary:begin -->', '<!-- factory-summary:end -->'];

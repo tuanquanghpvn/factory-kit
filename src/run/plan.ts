@@ -77,6 +77,7 @@ function loadParked(r: Run, since?: string): void {
   r.handedBackAt = p.SAVED_HANDED_BACK_AT || handbackAt(r.source, p.PARKED_RUN);
   // The reviewers' passes start over; what they found and what was answered does not.
   r.reviewers.sha = p.SAVED_REVIEWED_SHA;
+  r.judgedSha = p.SAVED_JUDGED_SHA || p.SAVED_REVIEWED_SHA;   // an older version saved only that one
   const store = path.join(parkedDir(r), 'findings.json');
   if (isFile(store)) fs.copyFileSync(store, r.reviewers.store);
 }

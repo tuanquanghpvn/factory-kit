@@ -126,7 +126,7 @@ rv; f critical true null "" | jq -c '.[0] as $f | [range(50) | $f | .body = "x" 
 check "50 long findings: a whole description below GitHub's limit" 'accepted && [ "$(pr_body | wc -m)" -lt 65536 ] && [ "$(pr_body | grep -o "factory-summary:end -->" | wc -l | tr -d " ")" = 2 ] && [ "$(pr_body | grep -c "<!-- factory-summary:end -->")" = 1 ] && [ "$(pr_body | grep -o "<details>" | wc -l)" = "$(pr_body | grep -o "</details>" | wc -l)" ] && pr_body | grep -q "<!-- factory-pr:v1 impl_base=" && in_pr "- ... and 20 more in the run'"'"'s logs"'
 
 setup; C="$FAKE_CLAUDE_DIR"; says_in reply-extra-1 "A ruling."; go reject-once
-check "without REVIEWERS: no section, the notes of the last turn, the same words as ever" 'accepted && ! pr_body | grep -q "Reviewers" && ! notes | grep -q "A ruling" && pr_body | grep -qF "$NEVER" && grep -qx "You are deliberately not given the author'"'"'s account of what they did. Judge the code," "$C/verifier-1.prompt"'
+check "without REVIEWERS: no section, the notes of the last turn, and the verifier saw only the answers to the one before it" 'accepted && ! pr_body | grep -q "Reviewers" && ! notes | grep -q "A ruling" && pr_body | grep -qF "saw nothing of the author'"'"'s reasoning but the answers to the verifier'"'"'s earlier findings, accepted it" && grep -qx "You are deliberately not given the author'"'"'s account of what they did. Judge the code," "$C/verifier-1.prompt"'
 
 rv; f important true null "" | result 1; touch "$C/findings-nocommit-1"; says_in findings-reply-1 "F1: declined — why"$'\n'"$ASKS"; go good
 say_on 1 "Half up."; ready_again 1; go blocked

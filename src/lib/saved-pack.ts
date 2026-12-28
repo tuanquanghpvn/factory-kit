@@ -32,8 +32,10 @@ export const STATE_FORM = {
   PARKED_PHASE: /^(?:feature|fix|investigate)$/, PARKED_RUN: RUN, PARKED_AT: TIME, FIRST_RUN: RUN, FIRST_AT: TIME, PARKED_SHA: SHA,
   PARKED_TREE: /^[0-9a-f]{64}$/, PARKED_REASON: /^[a-z0-9_:]{1,80}$/, SAVED_BASE: or(BRANCH), SAVED_BASE_SHA: SHA, SAVED_IMPL_BASE: or(SHA),
   SAVED_TRUNK: or(BRANCH), SAVED_STACKED_ON: or(BRANCH), SAVED_STACKED_PR: /^$|^https:\/\/[\w./:-]+$/, SAVED_HASH: /^$|^[0-9a-f]{64}$/,
-  SAVED_SPEC_IN_PR: /^(?:|true|false)$/, SAVED_ROOTCAUSE_STATUS: LINE, SAVED_HANDED_BACK_AT: or(TIME), SAVED_REVIEWED_SHA: or(SHA), INVESTIGATE_BASE: or(SHA),
+  SAVED_SPEC_IN_PR: /^(?:|true|false)$/, SAVED_ROOTCAUSE_STATUS: LINE, SAVED_HANDED_BACK_AT: or(TIME), SAVED_REVIEWED_SHA: or(SHA), SAVED_JUDGED_SHA: or(SHA), INVESTIGATE_BASE: or(SHA),
 } as const;
+/** Keys that a state of an older version does not have. */
+const NEWER: readonly string[] = ['SAVED_JUDGED_SHA'];
 /** The keys of bugs/N/state.env: an accepted investigation. */
 export const BUG_FORM = {
   INVESTIGATED_SHA: SHA, INVESTIGATED_AT: TIME, INVESTIGATE_BASE: SHA, SAVED_BASE_SHA: SHA, LOCKED_TESTS: /^[^\0]{1,20000}$/, REPRO_LINE: /^REPRODUCE: [^\0-\x1f\x7f]{1,200}$/,
@@ -54,7 +56,7 @@ function formProblem(form: Record<string, RegExp>, values: unknown): string {
   const given = values as Record<string, unknown>;
   const extra = Object.keys(given).find((k) => !Object.hasOwn(form, k));
   if (extra !== undefined) return 'has a key that does not belong there';
-  const bad = Object.keys(form).find((k) => typeof given[k] !== 'string' || !form[k]!.test(given[k]));
+  const bad = Object.keys(form).find((k) => (given[k] !== undefined || !NEWER.includes(k)) && (typeof given[k] !== 'string' || !form[k]!.test(given[k])));
   return bad ? `has no valid ${bad}` : '';
 }
 const testPath = (p: string): boolean => /^[^-/\0-\x1f][^\0-\x1f]*$/.test(p) && p.split('/').every((part) => !['', '.', '..', '.git'].includes(sameName(part)));
@@ -80,14 +82,16 @@ export function stateProblem(s: unknown, n: number, branch: string): string {
 const commitsOf = ({ state, bug }: State): { head: string; base: string } => ({ head: state?.PARKED_SHA ?? bug!.INVESTIGATED_SHA, base: state?.SAVED_BASE_SHA ?? bug!.SAVED_BASE_SHA });
 function belongTogether(s: State): boolean {
   const { head, base } = commitsOf(s);
-  const older = [base, s.state?.SAVED_IMPL_BASE, s.state?.INVESTIGATE_BASE, s.state?.SAVED_REVIEWED_SHA, s.bug?.INVESTIGATED_SHA, s.bug?.INVESTIGATE_BASE];
+  const older = [base, s.state?.SAVED_IMPL_BASE, s.state?.INVESTIGATE_BASE, s.state?.SAVED_REVIEWED_SHA, s.state?.SAVED_JUDGED_SHA, s.bug?.INVESTIGATED_SHA, s.bug?.INVESTIGATE_BASE];
   return older.every((c) => !c || isAncestor(c, head));
 }
-function findingsProblem(text: string): string {
+/** Why this is no store of findings; '' when it is one. */
+export function findingsProblem(text: string): string {
   const all = parseJson<unknown>(text);
   const ok = Array.isArray(all) && all.every((f: Record<string, unknown> | null) => f && typeof f === 'object' && /^F[0-9]+$/.test(String(f['id']))
     && ['reviewer', 'severity', 'path', 'title', 'body', 'evidence'].every((k) => typeof f[k] === 'string')
     && ['pass', 'line', 'declines'].every((k) => typeof f[k] === 'number') && ['introduced', 'in_task', 'asked', 'open'].every((k) => typeof f[k] === 'boolean')
+    && [undefined, 'asked', 'settled'].includes(f['human'] as string | undefined) && ['undefined', 'string'].includes(typeof f['settled_by'])
     && (f['answer'] === null || (typeof f['answer'] === 'object' && typeof (f['answer'] as { text?: unknown }).text === 'string' && ['fixed', 'declined'].includes((f['answer'] as { status: string }).status))));
   return ok ? '' : 'its findings.json has another form';
 }
@@ -207,8 +211,8 @@ export function pack(n: number, branch: string, worktree: string): { tree: strin
   const wrong = stateProblem(saved, n, branch);
   if (wrong) return refused('state', `its saved state cannot be shared: ${wrong}`);
   const { head, base } = commitsOf(saved);
-  // A commit that the agent has replaced since: the reviewers start over there.
-  if (state?.SAVED_REVIEWED_SHA && !isAncestor(state.SAVED_REVIEWED_SHA, head)) state.SAVED_REVIEWED_SHA = '';
+  // A commit that the agent has replaced since: those who judge start over there.
+  for (const k of ['SAVED_REVIEWED_SHA', 'SAVED_JUDGED_SHA'] as const) if (state?.[k] && !isAncestor(state[k], head)) state[k] = '';
   if (!belongTogether(saved)) return refused('state', 'the commits of its saved state do not belong together');
 
   const work = snapshot(worktree);

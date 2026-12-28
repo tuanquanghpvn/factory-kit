@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { beforeEach, test } from 'node:test';
 import { config } from '../../src/lib/config.ts';
-import { BUG_FORM, filesProblem, isSecretFile, putFiles, secretIn, snapshot, STATE_FORM, stateProblem } from '../../src/lib/saved-pack.ts';
+import { BUG_FORM, filesProblem, findingsProblem, isSecretFile, putFiles, secretIn, snapshot, STATE_FORM, stateProblem } from '../../src/lib/saved-pack.ts';
 import { claimedBy, claimSaved, commitTree, dropSaved, isOurs, moveRef, pushProblem, recordOf, savedRef, savedTips, treeOf } from '../../src/lib/saved-ref.ts';
 import { looksSecret } from '../../src/lib/text.ts';
 import { INVESTIGATED_KEYS, PARKED_KEYS } from '../../src/run/run.ts';
@@ -27,19 +27,30 @@ const sha = 'a'.repeat(40);
 const state = { PARKED_PHASE: 'feature', PARKED_RUN: '20260101T000000Z-1', PARKED_AT: '2026-01-01T00:00:00Z', FIRST_RUN: '20260101T000000Z-1', FIRST_AT: '2026-01-01T00:00:00Z',
   PARKED_SHA: sha, PARKED_TREE: 'b'.repeat(64), PARKED_REASON: 'check:diff_too_large', SAVED_BASE: 'main', SAVED_BASE_SHA: sha, SAVED_IMPL_BASE: sha, SAVED_TRUNK: 'main',
   SAVED_STACKED_ON: 'factory/feat-3', SAVED_STACKED_PR: 'https://github.com/me/demo/pull/3', SAVED_HASH: 'c'.repeat(64), SAVED_SPEC_IN_PR: 'true', SAVED_ROOTCAUSE_STATUS: '',
-  SAVED_HANDED_BACK_AT: '', SAVED_REVIEWED_SHA: '', INVESTIGATE_BASE: '' };
+  SAVED_HANDED_BACK_AT: '', SAVED_REVIEWED_SHA: '', SAVED_JUDGED_SHA: '', INVESTIGATE_BASE: '' };
 const feature = (change: object = {}): object => ({ version: 1, issue: 1, branch: 'factory/feat-1', kind: 'feature', state: { ...state, ...change }, bug: null });
 test('a state has its form, or it is not read', () => {
   const problem = (s: unknown, branch = 'factory/feat-1'): string => stateProblem(s, 1, branch);
   assert.equal(problem(feature()), '');
+  const { SAVED_JUDGED_SHA: _, ...older } = state;
+  assert.equal(problem({ version: 1, issue: 1, branch: 'factory/feat-1', kind: 'feature', state: older, bug: null }), '', 'one of 9.2.0');
   for (const s of [null, [], 'x', {}, { ...feature(), version: 2 }, { ...feature(), issue: 2 }, { ...feature(), kind: 'fix' }, { ...feature(), state: null }, { ...feature(), bug: {} }]) assert.notEqual(problem(s), '');
-  for (const change of [{ SAVED_BASE: '-x' }, { SAVED_BASE: 'a..b' }, { SAVED_BASE: 'a b' }, { SAVED_BASE: '' }, { PARKED_SHA: 'HEAD' }, { PARKED_SHA: sha + '\n' }, { PARKED_RUN: '../../x' },
+  for (const change of [{ SAVED_BASE: '-x' }, { SAVED_BASE: 'a..b' }, { SAVED_BASE: 'a b' }, { SAVED_BASE: '' }, { PARKED_SHA: 'HEAD' }, { SAVED_JUDGED_SHA: 'HEAD' }, { PARKED_SHA: sha + '\n' }, { PARKED_RUN: '../../x' },
     { PARKED_REASON: '$(id)' }, { SAVED_STACKED_PR: 'https://x y' }, { SAVED_ROOTCAUSE_STATUS: 'a\nb' }, { PARKED_AT: 1 }, { PARKED_PHASE: 'fix' }, { PARKED_SESSION: 's' }, { __proto__x: '' }])
     assert.notEqual(problem(feature(change)), '', JSON.stringify(change));
   const bug = { INVESTIGATED_SHA: sha, INVESTIGATED_AT: state.PARKED_AT, INVESTIGATE_BASE: sha, SAVED_BASE_SHA: sha, LOCKED_TESTS: 'test/a.test.js\ntest/b c.test.js', REPRO_LINE: 'REPRODUCE: status=x', ASKED_RUN: '', ASKED_AT: '' };
   const cause = (change: object = {}): object => ({ version: 1, issue: 1, branch: 'factory/fix-1', kind: 'root-cause', state: null, bug: { ...bug, ...change } });
   assert.equal(problem(cause(), 'factory/fix-1'), '');
   for (const LOCKED_TESTS of ['', '/etc/passwd', '../a', 'a/../../b', '-rf', 'a\n', '.git/config', 'a/.GIT/x']) assert.notEqual(problem(cause({ LOCKED_TESTS }), 'factory/fix-1'), '', LOCKED_TESTS);
+});
+
+test('a store of 9.2.0 without the new fields is read and may travel', () => {
+  const old = { id: 'F1', reviewer: 'codex', pass: 1, severity: 'important', introduced: true, in_task: false, path: 'a.js', line: 1, title: 't', body: 'b', evidence: '',
+    asked: true, open: true, declines: 0, answer: null };
+  const problem = (change: object): string => findingsProblem(JSON.stringify([{ ...old, ...change }]));
+  assert.equal(problem({}), '');
+  for (const change of [{ human: 'asked' }, { human: 'settled', settled_by: 'yes' }]) assert.equal(problem(change), '');
+  for (const change of [{ human: 'x' }, { human: 1 }, { settled_by: 1 }, { open: 'yes' }]) assert.notEqual(problem(change), '', JSON.stringify(change));
 });
 
 test('what looks like a credential in code, and what does not', () => {

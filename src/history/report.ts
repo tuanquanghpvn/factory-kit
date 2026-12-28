@@ -1,6 +1,7 @@
 // factory history stats: the numbers of one repository, or of every one in the hub.
 import { outcomesOf, type History, type PrOutcome, type Run } from './records.ts';
 import { checksFailedIn, costOf, counts, deniedIn, grouped, mean, percent, present, rounded, roundsOf, sum, unique, withOutcome, type Count } from './numbers.ts';
+import { VERIFIER } from '../lib/reviewers.ts';
 
 const BEFORE_WORK = ['refused', 'invalid_issue', 'claimed_elsewhere', 'setup_failed', 'baseline_red', 'preflight_failed', 'queue_full', 'stopped', 'error'];
 
@@ -25,7 +26,7 @@ function reviewersIn(runs: readonly Run[]) {
   // A run that continues another one starts with its findings: those count once, in the last.
   const id = (repo?: string, run?: string): string => `${repo} ${run}`;
   const continued = new Set(runs.filter((r) => r.findings && r.resumed).map((r) => id(r.repo, r.resumed?.run)));
-  const findings = runs.filter((r) => !continued.has(id(r.repo, r.run_id))).flatMap((r) => r.findings ?? []);
+  const findings = runs.filter((r) => !continued.has(id(r.repo, r.run_id))).flatMap((r) => r.findings ?? []).filter((f) => f.reviewer !== VERIFIER);
   const passes = runs.flatMap((r) => r.reviewers ?? []);   // failed ones too
   return unique([...passes.map((p) => p.name), ...findings.map((f) => f.reviewer)]).map((name) => {
     const own = passes.filter((p) => p.name === name);
