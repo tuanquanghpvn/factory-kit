@@ -4,6 +4,14 @@ All notable changes, newest first. Versions follow [semver](https://semver.org/)
 version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 `factory--v<version>`.
 
+## Unreleased
+
+### Added
+
+- **Watch each issue in a tab of the Rex terminal** (`REX_TABS=true`, off by default). When the loop or a batch starts an issue, a tab
+  opens next to your session and shows the run's log, what the agents say and which tools they call. It is only to look at: closing the
+  tab does not stop the run, and it closes by itself when the run ends. Without Rex nothing changes.
+
 ## 10.0.0 - 2026-12-28
 
 ### Breaking
