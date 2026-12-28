@@ -31,7 +31,7 @@ const defaults = {
   APP_START_CMD: '', APP_READY_CMD: '', APP_READY_TIMEOUT: 120,
   TESTER: 'auto', TESTER_MODEL: '', TESTER_EFFORT: '', TESTER_TIMEOUT: 1800, TESTER_TOOLS: '',   // checked by testerProblem
   BEFORE_PICTURES: false, PR_PICTURES: false,
-  USE_CAFFEINATE: true, NOTIFY: true,
+  USE_CAFFEINATE: true, NOTIFY: true, REX_TABS: false,
   RUN_RETENTION_DAYS: 90,
   MAX_TEST_LINES: 800, MAX_DELETED_LINES: 2000, GENERATED_GLOBS: '**/__snapshots__/** **/*.snap',
   AUTO_SYNC: true, SYNC_SETTLE_DAYS: 30,

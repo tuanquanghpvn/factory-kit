@@ -1,5 +1,6 @@
 // The worker of a batch: a process of its own that runs the issues of the queue.
 import fs from 'node:fs';
+import { openRexTab } from '../commands/rex.ts';
 import { config } from '../lib/config.ts';
 import { onEnd, readJson, readJsonLines, readText, remove, utc } from '../lib/files.ts';
 import { hasLabel, viewIssue } from '../lib/github.ts';
@@ -148,6 +149,7 @@ function launch(w: Worker, n: number): void {
   if (has(w.batch, 'stop-now')) signalRuns(w.batch);
   remove(fileOf(w.batch, 'taken'));
   wlog(`start #${n} (pid ${pid ?? 'none'})`);
+  if (config.REX_TABS && pid) openRexTab(n, fileOf(w.batch, `issue-${n}.log`), pid);
 }
 function reap(w: Worker): void {
   for (const [n, { code }] of w.runs) {
