@@ -14,7 +14,7 @@ import { writeIn } from '../lib/worktree-files.ts';
 import { agentTurn, checkBudget, prompt, recordRound, statusOf, stopBuild } from './agent.ts';
 import { baseCheck, baseCheckDue } from './base-check.ts';
 import { checkBuild, fix, isFatal, passes, stopWhenFatal } from './checks.ts';
-import { askedOf, carryFindings, committedSinceReview, findingLines, foundByReviewers, giveFindings, recordFindings, rejectedNote, toAnswer, verifierNote } from './findings.ts';
+import { askedOf, carryFindings, committedSinceReview, findingLines, giveFindings, recordFindings, rejectedNote, toAnswer, verifierNote } from './findings.ts';
 import { handBack } from './handback.ts';
 import { answersPath, contextFile, giveAnswers, giveGuidance } from './inputs.ts';
 import { passTitle, reviewersDue, reviewPass, verify } from './review.ts';
@@ -221,10 +221,8 @@ async function oneRound(r: Run, b: Build): Promise<'again' | 'done'> {
 
   if (!reviewersDue(r)) return 'done';
   await step(r, `8b.${n} reviewers (${passTitle(r)}): ${config.REVIEWERS}`);
-  const before = toAnswer(r);
-  await reviewPass(r, b.reviewerInputs);
+  const found = await reviewPass(r, b.reviewerInputs);
   checkBudget(r);
-  const found = foundByReviewers(r, before);
   if (!found.length) return 'done';
   log(`  to be answered: ${found.join(' ')}`);
   return next(r, 'reviewers', `Independent reviewers read the change. Their findings:\n\n${findingLines(r, found)}`);

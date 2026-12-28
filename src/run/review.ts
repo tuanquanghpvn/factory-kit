@@ -13,7 +13,7 @@ import { chomp, linesOf, replyBlock, sanitizeAgentText, withoutBlock, withoutJso
 import { writeIn } from '../lib/worktree-files.ts';
 import { containerOf, unlockGit } from '../container/container.ts';
 import { callClaude, checkBudget, launch, prompt, readCall, stopForUsageLimit, type Call } from './agent.ts';
-import { committedSinceReview, giveFindings, passesFile, recordFindings } from './findings.ts';
+import { committedSinceReview, giveFindings, passesFile, recordFindings, toAnswer } from './findings.ts';
 import { handBack } from './handback.ts';
 import { contextFile } from './inputs.ts';
 import { headOf, inContext, inRun, lastLine, sha12, stopPoint, textOf, uncommitted, type Run } from './run.ts';
@@ -89,8 +89,9 @@ async function sideForClaude(r: Run, sha: string, output: string): ReturnType<ty
  *  that fails stops nothing: it is recorded with the reason. Claude works in the side worktree and may run code
  *  there; in a container run it only reads, like the others, in the run's. Needs green checks before it: what is
  *  uncommitted then is only what the gates left behind, and it is removed. Ends the run when Claude is at
- *  its usage limit: the agent would be too. */
-export async function reviewPass(r: Run, inputs: string): Promise<void> {
+ *  its usage limit: the agent would be too. Gives the numbers of the findings that this pass reported and the agent has
+ *  to answer; what only the verifier left open is not among them. */
+export async function reviewPass(r: Run, inputs: string): Promise<string[]> {
   const sha = headOf(r);
   r.reviewers.reading = sha;
   resetWorktree(r, sha);
@@ -142,13 +143,14 @@ export async function reviewPass(r: Run, inputs: string): Promise<void> {
   }
   // Code that claude ran in its copy can have reached the worktree of the run: then nobody can tell who changed it.
   const blame = side && !noSide ? 'the worktree of the run changed during the pass' : 'it changed the worktree';
-  for (const name of all) {
+  const reported = all.flatMap((name) => {
     const claude = name === 'claude';
-    takeReview(r, name, dir, sha, spoiled && !(claude && side) ? blame : '', claude ? call : null);
-  }
+    return takeReview(r, name, dir, sha, spoiled && !(claude && side) ? blame : '', claude ? call : null);
+  });
   giveFindings(r);
   recordFindings(r);
   if (call && !call.ok) stopForUsageLimit(r, claudeOut, `${claudeOut}.err`);
+  return toAnswer(r).filter((id) => reported.includes(id));
 }
 
 function startReviewer(r: Run, name: string, dir: string, promptFile: string, sha: string): Started {
@@ -162,8 +164,9 @@ function startReviewer(r: Run, name: string, dir: string, promptFile: string, sh
   } });
 }
 
-/** Adds what one reviewer found to the store, or records why it did not review. SPOILED: why its pass does not count, or ''. */
-function takeReview(r: Run, name: string, dir: string, sha: string, spoiled: string, call: Call | null): void {
+/** Adds what one reviewer found to the store, or records why it did not review. SPOILED: why its pass does not count, or ''.
+ *  Gives what mergeFindings gives. */
+function takeReview(r: Run, name: string, dir: string, sha: string, spoiled: string, call: Call | null): string[] {
   const pass = r.reviewers.pass;
   const [status = '1', taken = '0'] = (readText(path.join(dir, `${name}.status`)) ?? '').trim().split(' ').filter(Boolean);
   const seconds = Number(taken);
@@ -179,11 +182,12 @@ function takeReview(r: Run, name: string, dir: string, sha: string, spoiled: str
   }
   const found = reason ? [] : readFindings(path.join(dir, `${name}.json`));
   if (found === null) reason = 'its result was not valid';
-  else if (!reason) mergeFindings(r.reviewers.store, pass, name, found);
+  const due = reason || !found ? [] : mergeFindings(r.reviewers.store, pass, name, found);
   const count = (s: Severity): number => (found ?? []).filter((f) => f.severity === s).length;
   fs.appendFileSync(passesFile(r), JSON.stringify({ name, pass, sha, status: reason ? 'failed' : 'reviewed', reason: reason || null, seconds,
     findings: { critical: count('critical'), important: count('important'), minor: count('minor') } }) + '\n');
   log(reason ? `  ${name} did not review: ${reason}` : `  ${name}: ${found?.length ?? 0} finding(s), ${seconds} s`);
+  return due;
 }
 
 /** Ends the reviewers that still work, with their process groups: that is what src/limited.cjs does when

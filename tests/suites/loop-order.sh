@@ -48,6 +48,18 @@ rv; one result 1; go good
 check "nothing of that when it accepted" 'accepted && ! grep -q "The verifier rejected" "$C/implementer-2.prompt"'
 rv; one verify_result 1; touch "$C/extra-commit-2"; f important true '"F1"' "" | result 1; go good
 check "a reviewer finds one of the verifier's not fixed: that goes back" 'accepted && [ "$(calls codex) $(calls implementer)" = "2 3" ] && [ "$(sent)" = "0 1 1" ]'
+# Only what the pass itself reported is found by the reviewers, whoever found it first and whatever was open.
+none() { echo 'VERIFIER_ROUNDS=0' >> "$ST/config.conf"; }
+rv; none; { f important true null ""; f important true null ""; } | result 1; says_in findings-reply-1 $'F1: declined — why\nF2: fixed — done'; f important true '"F1"' "" | verify_result 2; go good
+check "the verifier opens one of a reviewer's again, and they find nothing: nothing goes back in their name" 'accepted && [ "$(calls implementer) $(calls verifier) $(calls codex)" = "2 2 2" ] && [ "$(sent)" = "0 0 1" ]'
+rv; none; one verify_result 1; one result 1; f important true '"F1"' "" | verify_result 2; f important true '"F1"' "still there" | result 2; go good
+check "a reviewer reports one that the verifier has just opened again: that goes back" 'accepted && [ "$(calls implementer) $(calls codex)" = "3 3" ] && [ "$(sent)" = "0 0 2" ] && grep -q "to be answered: F1$" <<<"$OUT"'
+rv; one result 1; says_in findings-reply-1 "FACTORY_IMPLEMENT: status=blocked reason=x"; go good; none
+say_on 1 "Go on."; ready_again 1; touch "$C/extra-commit-3"; says_in reply-extra-3 "F1: fixed — done"; f important true '"F1"' "" | verify_result 2; go good
+check "the same in a run that continues: only the verifier opens it again" 'accepted && [ "$(calls implementer) $(calls verifier) $(calls codex)" = "3 2 2" ] && [ "$(sent)" = "0 0 0" ]'
+rv; one verify_result 1; go reject-fail; none; N="$(calls implementer)"
+ready_again 1; touch "$C/extra-commit-$((N + 1))"; f important true '"F1"' "" | verify_result 2; f important true '"F1"' "still there" | result 1; go good
+check "and a reviewer reports it too" 'accepted && [ "$(calls implementer) $(calls codex)" = "$((N + 2)) 2" ] && [ "$(sent)" = "0 0 1" ]'
 
 echo "== the loop: other rounds, and the last look"
 rv; echo 'VERIFIER_ROUNDS=0' >> "$ST/config.conf"; go good; next_second; add_review me review "Please document mul."; next_second; request_changes; one verify_result 2; go good

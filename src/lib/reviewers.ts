@@ -113,20 +113,30 @@ function reported(r: Report) {
  *  that turns out to be that. One of an earlier run that is opened again is from then on a finding of
  *  this pass. A number that a reviewer first gave in this pass is one it cannot know, so that is no repeat.
  *  It has no answer yet; one with an answer comes from the run that this one continues, whose passes
- *  also began at 1. */
-export function mergeFindings(store: string, pass: number, reviewer: string, reports: readonly Report[]): void {
+ *  also began at 1. Gives the numbers of those that need an answer because of these reports: new, opened again, or
+ *  open already and reported once more. */
+export function mergeFindings(store: string, pass: number, reviewer: string, reports: readonly Report[]): string[] {
   const all = storedFindings(store);
+  const due = new Set<string>();
   for (const r of reports) {
     const report = reported(r);
     const old = all.find((f) => f.id === r.repeats && (f.reviewer === VERIFIER || f.pass !== pass || f.answer !== null));
-    if (!old) { all.push({ id: `F${all.length + 1}`, reviewer, pass, ...report, declines: 0, answer: null }); continue; }
+    if (!old) {
+      const id = `F${all.length + 1}`;
+      all.push({ id, reviewer, pass, ...report, declines: 0, answer: null });
+      if (report.open) due.add(id);
+      continue;
+    }
+    if (old.open) due.add(old.id);
     if (report.asked && !old.human && (!old.asked || (!old.open && !old.answer))) Object.assign(old, report);
     else if (old.answer?.status === 'fixed') Object.assign(old, { open: true, body: r.body, evidence: r.new_evidence });
     else if (old.answer?.status === 'declined' && !report.in_task && r.new_evidence.trim() && old.declines < 2) Object.assign(old, { open: true, evidence: r.new_evidence });
     else continue;
+    due.add(old.id);
     old.pass ||= pass;
   }
   writeJson(store, all);
+  return [...due];
 }
 /** Adds what the verifier found in this round. Only its latest verdict counts: what it found before and does
  *  not repeat is closed, with its answer. What it repeats is open again, whoever found it and however often it

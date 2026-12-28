@@ -17,12 +17,6 @@ export const committedSinceReview = (r: Run): boolean => headOf(r) !== r.reviewe
 const which = (r: Run): { carried: boolean } => ({ carried: !r.steward });
 /** The numbers of the findings that the agent has to answer. */
 export const toAnswer = (r: Run): string[] => openFindings(r.reviewers.store, which(r));
-/** Those of them that the reviewers found, or opened again in a pass that began with BEFORE: what only the verifier left
- *  open is not theirs. */
-export function foundByReviewers(r: Run, before: readonly string[]): string[] {
-  const verifiers = new Set(storedFindings(r.reviewers.store).filter((f) => f.reviewer === VERIFIER).map((f) => f.id));
-  return toAnswer(r).filter((id) => !verifiers.has(id) || !before.includes(id));
-}
 /** These findings, a line each, for a hand-back. */
 export const findingLines = (r: Run, ids: readonly string[]): string => storedFindings(r.reviewers.store).filter((f) => ids.includes(f.id))
   .map((f) => `- ${f.id} [${f.severity}] ${f.path && `\`${inertLine(f.path.replaceAll('`', ''), 200)}${f.line > 0 ? `:${f.line}` : ''}\` `}(${f.reviewer}) ${inertLine(f.title, 200)}: ${inertLine(f.body, 500)}`).join('\n');

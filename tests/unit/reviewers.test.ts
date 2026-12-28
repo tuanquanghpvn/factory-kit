@@ -55,7 +55,20 @@ beforeEach(() => fs.rmSync(S, { force: true }));
 
 const f = (severity: Severity, introduced: boolean, repeats: string | null = null, new_evidence = '', more: Partial<Report> = {}): Report =>
   ({ severity, introduced, path: 'src/a.js', line: 2, title: 't', body: 'b', repeats, new_evidence, ...more });
-const merge = (pass: number, reviewer: string, ...reports: Report[]): void => mergeFindings(S, pass, reviewer, reports);
+const merge = (pass: number, reviewer: string, ...reports: Report[]): void => { mergeFindings(S, pass, reviewer, reports); };
+test('what a pass reported and needs an answer: new, opened again, or open already; nothing else', () => {
+  const due = (pass: number, ...reports: Report[]): string[] => mergeFindings(S, pass, 'codex', reports);
+  assert.deepEqual(due(1, f('important', true), f('minor', true), f('critical', false)), ['F1']);
+  heard(() => takeFindingAnswers(S, true, 'F1: fixed — done'));
+  assert.deepEqual(due(2), []);
+  mergeVerdict(S, 2, [f('important', true, 'F1')]);
+  assert.deepEqual(due(2), [], 'the verifier alone opened it');
+  assert.deepEqual(due(2, f('minor', true, 'F1')), ['F1'], 'it is still there, and still has to be answered');
+  assert.deepEqual(due(2, f('important', true, 'F1', 'still there'), f('important', true, 'F1', 'and there')), ['F1'], 'open already');
+  heard(() => takeFindingAnswers(S, true, 'F1: declined — why'));
+  assert.deepEqual(due(3, f('important', true, 'F1')), [], 'declined, and nothing new');
+  assert.deepEqual(due(3, f('important', true, 'F1', 'a failing case')), ['F1']);
+});
 /** One finding of codex; a repeat comes in pass 2. */
 const found = (...report: Parameters<typeof f>): void => merge(report[2] ? 2 : 1, 'codex', f(...report));
 const replied = (reply: string, committed = true): void => { heard(() => takeFindingAnswers(S, committed, reply)); };
