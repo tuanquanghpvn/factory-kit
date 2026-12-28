@@ -10,7 +10,9 @@ Use `superpowers:receiving-code-review`:
 3. **Work through the accepted points one at a time.** A change in behavior starts with a
    failing test (`superpowers:test-driven-development`). Commit per point or small group,
    and start the message with its number (`F2: ...`, `R2: ...`).
-4. **Nothing beyond what the points ask.** No extra refactors, renames or formatting.
+4. **Fix the cause, not only the place a point names:** find the cause, then look for the same
+   mistake in the rest of this change and fix it there too. Nothing else, and nothing outside
+   this change: no extra refactors, renames or formatting.
 5. Before you report done, use `superpowers:verification-before-completion`: after a change,
    run `bash "{{GATES}}" {{GATE_LEVEL}}` until its last line reads `status=GREEN`, and claim
    only what the output shows. Leave a clean working tree.

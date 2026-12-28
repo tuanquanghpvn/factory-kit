@@ -79,6 +79,7 @@ check "accepted in round 2, told to undo product changes" '[ "$RC" -eq 0 ] && [ 
 
 echo "== bug: regression test passes on unfixed code -> fed back"
 setup; make_bug; run bug-test-passes 2
+check "an investigation fixes what is named, nothing else" 'grep -q "Fix exactly what is named above, nothing else\." "$FAKE_CLAUDE_DIR/investigator-2.prompt" && ! grep -q "{{" "$FAKE_CLAUDE_DIR/investigator-2.prompt"'
 check "accepted in round 2, told it does not reproduce" '[ "$RC" -eq 0 ] && grep -q "passes on the unfixed code" "$FAKE_CLAUDE_DIR/investigator-2.prompt"'
 
 echo "== bug: proposed fix touches a protected path -> handed back"

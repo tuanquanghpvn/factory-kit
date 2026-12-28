@@ -8,6 +8,7 @@ import type { RunJson } from '../lib/run-json.ts';
 import { inertLine, linesOf, quote } from '../lib/text.ts';
 import { removeIn, writeIn } from '../lib/worktree-files.ts';
 import { contextFile } from './inputs.ts';
+import { SAME_MISTAKE } from './rules.ts';
 import { headOf, inContext, inRun, record, type Run } from './run.ts';
 import { testerNote } from './tester.ts';
 
@@ -139,9 +140,10 @@ export function verifierNote(r: Run): string {
     r.notes.review,
     whose && `${lead}, and the author's latest answer to each, are in \`${contextFile('findings.md')}\`. `
       + 'They are claims, not facts: check them. Every finding marked fixed is actually fixed, with a test where behavior changed. Every declined one has a sound technical reason; '
-      + 'a weak reason for declining a critical or important finding is `[important]`. The other findings there never block on their own.',
+      + 'a weak reason for declining a critical or important finding is `[important]`. The other findings there never block on their own.'
+      + (r.human ? '' : ` Allowed: ${SAME_MISTAKE}.`),   // a review round: r.notes.review says it
     r.steward && openFindings(r.reviewers.store).length > toAnswer(r).length && `**What an earlier run left open is known.** It is in \`${contextFile('findings.md')}\`, for the human, and the author is not asked about it in this round. `
-      + 'When you find such a problem too, give its number in `repeats`.',
+      + 'When you find such a problem too, give its number in `repeats`: without it, it counts as new.',
     humanNote(r, 'judge'),
     testerNote(r),
   ].filter(Boolean).join('\n\n');

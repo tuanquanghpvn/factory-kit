@@ -22,6 +22,13 @@ FACTORY_INVESTIGATE: status=not_reproduced reason=<one line>
 FACTORY_INVESTIGATE: status=environmental reason=<one line>
 FACTORY_INVESTIGATE: status=blocked reason=<one line>`;
 
+/** FIX_RULE in revise.md: what is fixed when work comes back. For a build, as point 4 of partials/review-steps.md, */
+export const FIX_CAUSE = 'For each point above, find the cause, then look for the same mistake in the rest of this change and fix it there too. Nothing else, and nothing outside this change.';
+/** and for an investigation, which changes no product code. */
+export const FIX_NAMED = 'Fix exactly what is named above, nothing else.';
+/** What those who judge a fix are told is allowed. */
+export const SAME_MISTAKE = 'the same mistake fixed elsewhere in this change';
+
 /** How an agent that stops asks the human. */
 const QUESTION_NOTE = `**If you stop because you need the human**, put everything you need from them in one block,
 above the final line, as plain lines like these (no code fence around it):

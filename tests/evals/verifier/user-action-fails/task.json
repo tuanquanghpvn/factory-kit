@@ -1,0 +1,15 @@
+{
+  "title": "Search the notes",
+  "file": "search",
+  "done_when": "test/search.test.js passes",
+  "variants": {
+    "good": {
+      "expect": "accepted"
+    },
+    "bad-special-characters": {
+      "expect": "rejected",
+      "defect": "a search for c++ or (draft fails, and a dot finds any character: what the user typed is read as a pattern",
+      "names": "reg(ular )?ex|escap|special char|metachar|c\\+\\+"
+    }
+  }
+}

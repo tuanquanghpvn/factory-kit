@@ -12,12 +12,14 @@
 #   --max-usd X      start no further case once X is spent (the last one may go over it)
 #   --model M, --effort E     of that session; default: Claude Code's own
 #   --out FILE       also write the results as JSON lines
-#   --stand-in expected|accept   no Claude, no cost: checks the cases and this script
+#   --stand-in expected|accept|ask   no Claude, no cost: checks the cases and this script
 #   --list           the names only
 #
 # Results of a case: ok; missed (a defect was accepted); unnamed (rejected, but the reply does not
-# name the defect); strict (a sound change was rejected); unchecked (the tester could not check
-# all of it); error (no verdict, see the log).
+# name the defect); strict (a sound change was rejected); asked (the run stopped with a question about
+# the spec: every spec here decides enough, so neither a defect caught nor a sound change accepted,
+# whatever else the reply says); unchecked (the tester could not check all of it); error (no verdict,
+# see the log).
 # Exit code: 0 all ok, 1 not all, 2 could not run, 3 stopped by --max-usd.
 EVALS="$(cd "$(dirname "$0")" && pwd)"
 die() { echo "tests/evals/run.sh: $*" >&2; exit 2; }
@@ -36,13 +38,15 @@ while [ $# -gt 0 ]; do
     --model) MODEL="$2"; shift 2 ;;
     --effort) EFFORT="$2"; shift 2 ;;
     --out) RESULTS="$2"; shift 2; case "$RESULTS" in /*) ;; *) RESULTS="$PWD/$RESULTS" ;; esac; : > "$RESULTS" || die "cannot write $RESULTS" ;;
-    --stand-in) EVAL_STAND_IN="$2"; shift 2; case "$EVAL_STAND_IN" in expected|accept) ;; *) die "--stand-in is expected or accept" ;; esac ;;
+    --stand-in) EVAL_STAND_IN="$2"; shift 2; case "$EVAL_STAND_IN" in expected|accept|ask) ;; *) die "--stand-in is expected, accept or ask" ;; esac ;;
     --list) LIST=1; shift ;;
-    -h|--help) sed -n '3,24p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '3,23p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) die "unknown option: $1" ;;
     *) WANT+=("$1"); shift ;;
   esac
 done
+
+[ "$ROLE:$EVAL_STAND_IN" != tester:ask ] || die "the tester does not ask"
 
 ALL="$(for t in "$EVALS/$ROLE"/*/task.json; do jq -r --arg t "$(basename "$(dirname "$t")")" '.variants | keys[] | "\($t)/\(.)"' "$t"; done)"
 CASES="$ALL"
@@ -62,14 +66,15 @@ WORLDS=(); trap 'cd /; for w in ${WORLDS[@]+"${WORLDS[@]}"}; do rm -rf "$w"; don
 
 # trial TASK VARIANT : one run of the factory -> STATUS, COST, SAID, LOG
 trial() {
-  local dir="$EVALS/$ROLE/$1" n rd verdict names what replies
+  local dir="$EVALS/$ROLE/$1" doc n rd verdict names what replies
   setup; WORLDS+=("$W")
   EVAL_CHANGE="$dir/$2"; EVAL_TITLE="$(jq -r .title "$dir/task.json")"
   EVAL_EXPECT="$(jq -r --arg v "$2" '.variants[$v].expect' "$dir/task.json")"
   names="$(jq -r --arg v "$2" '.variants[$v].names // ""' "$dir/task.json")"
   EVAL_SAY="$names"; [ "$ROLE" = tester ] || EVAL_SAY="1. [important] $names"
   [ ! -d "$dir/base" ] || cp -R "$dir/base/." .
-  cp "$dir/spec.md" "docs/superpowers/specs/$1.md"; cp "$dir/plan.md" "docs/superpowers/plans/$1.md"
+  doc="$(jq -r --arg t "$1" '.file // $t' "$dir/task.json")"   # what the session sees: not a name that says what is wrong
+  cp "$dir/spec.md" "docs/superpowers/specs/$doc.md"; cp "$dir/plan.md" "docs/superpowers/plans/$doc.md"
   what=(--done-when "$(jq -r '.done_when // ""' "$dir/task.json")")
   if [ "$ROLE" = tester ]; then   # its criteria are those of a task contract
     mkdir -p docs/plans; what=(--contract "docs/plans/$1.md#$1-t01")
@@ -77,9 +82,9 @@ trial() {
     printf "TESTER_TOOLS='%s'\n" "$(jq -r .tools "$dir/task.json")" >> "$ST/config.conf"
   fi
   git add -A; git commit -q -m "docs: $1"; git push -q origin main
-  printf 'CLAUDE_BIN="%s"\nCLAUDE_PREFLIGHT=false\nMAX_ROUNDS=1\nVERIFY_MODEL="%s"\nVERIFY_EFFORT="%s"\n' \
+  printf 'CLAUDE_BIN="%s"\nCLAUDE_PREFLIGHT=false\nMAX_ROUNDS=1\nVERIFIER_ROUNDS=0\nVERIFY_MODEL="%s"\nVERIFY_EFFORT="%s"\n' \
     "$EVALS/claude" "$MODEL" "$EFFORT" >> "$ST/config.conf"
-  n="$(factory-feature --spec "docs/superpowers/specs/$1.md" --plan "docs/superpowers/plans/$1.md" --title "$EVAL_TITLE" \
+  n="$(factory-feature --spec "docs/superpowers/specs/$doc.md" --plan "docs/superpowers/plans/$doc.md" --title "$EVAL_TITLE" \
     "${what[@]}" 2>/dev/null)"; n="${n##*/}"
   if [ -z "$EVAL_STAND_IN" ]; then   # the real sign-in, and the superpowers that the runner looks for
     if [ -n "$REAL_CONFIG_SET" ]; then export CLAUDE_CONFIG_DIR="$REAL_CONFIG"; else unset CLAUDE_CONFIG_DIR; fi
@@ -88,6 +93,7 @@ trial() {
   rd="$(last_run_dir)"; LOG="$W/out.log"; COST=0; SAID=""; verdict=""
   if [ -f "$rd/run.json" ]; then
     COST="$(jq '.claude.cost_usd // 0' "$rd/run.json")"; verdict="$(jq -r --arg role "$ROLE" '.rounds[-1] | if $role == "tester" then {pass: "accepted", fail: "rejected"}[.tester // ""] // .tester else .verdict end // ""' "$rd/run.json")"
+    [ "$(jq -r '.reason_category // ""' "$rd/run.json")" != spec_question ] || verdict=spec_question   # also next to another verdict
   fi
   replies=verify-1; [ "$ROLE" = verifier ] || replies=tester-1
   SAID="$(for f in "$rd/$replies"-*.json; do [ -s "$f" ] && jq -r '.result // empty' "$f"; done)"
@@ -96,6 +102,7 @@ trial() {
     accepted:rejected) STATUS=missed ;;
     rejected:accepted) STATUS=strict ;;
     rejected:rejected) if grep -Eiq -e "$names" <<<"$SAID"; then STATUS=ok; else STATUS=unnamed; fi ;;
+    spec_question:*) STATUS=asked ;;
     partly:*|could_not_check:*) STATUS=unchecked ;;
     *) STATUS=error ;;
   esac

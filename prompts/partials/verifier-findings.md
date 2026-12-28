@@ -1,6 +1,8 @@
 A numbered list of findings, most severe first. Each one: its severity in brackets
 (`[critical]`, `[important]` or `[minor]`), `file:line`, what is wrong, and what would fix it.
-Scope creep is `[important]`, except what the checks above leave to the human.
+Scope: work that the task rules out (a non-goal) is `[important]`. Other work that it does not ask
+for is at most `[minor]` and never a reason to reject; a defect or a risk in it, such as a changed
+public API, counts like any other.
 
 Any `[critical]` or `[important]` finding means `rejected`, except an older
 problem and one that the approved task itself causes (`introduced` and `in_task` below). If you
@@ -27,8 +29,9 @@ fenced `json` block. Without findings it is `{"findings": []}`. Every key is req
 - `title`: the problem in one line.
 - `body`: what is wrong, when it shows, and what would fix it.
 - `repeats`: when earlier findings were named above, the number of the one that is the same
-  problem, such as `"F3"`: a fix that does not work, or a weak reason for declining. Else `null`.
-  An earlier finding of a verifier that you do not repeat counts as solved.
+  problem, such as `"F3"`: its fix does not work, the reason for declining it is weak, or it is
+  still open. Without the number it counts as new. Else `null`. An earlier finding of a verifier
+  that you do not repeat counts as solved.
 - `new_evidence`: for a repeated finding, why its answer does not hold; else `""`.
 
 **When the task itself is the cause, ask the human** instead of sending the author round in circles:

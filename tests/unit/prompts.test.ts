@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { kitFile } from '../../src/lib/kit.ts';
 import { mustBeAnswered, parseFindings } from '../../src/lib/reviewers.ts';
-import { withPartials } from '../../src/lib/text.ts';
+import { render, withPartials } from '../../src/lib/text.ts';
+import { FIX_CAUSE, FIX_NAMED } from '../../src/run/rules.ts';
 
 const reviews = ['review-change', 'review-change-claude', 'code-review', 'code-review-codex'];
 const rendered = (name: string): string => withPartials(kitFile(`prompts/${name}.md`));
@@ -31,6 +32,15 @@ test('a verifier gives its findings for the runner too, and the summary with eve
     assert.deepEqual(parseFindings(rendered(name)), example, name);
     assert.ok(rendered(name).includes('**Whether you accept or reject**, also write the summary'), name);
   }
+});
+test('who fixes looks for the cause and its repeats in this change; an investigation fixes what is named', () => {
+  const cause = 'find the cause, then look for the same mistake in the rest of this change and fix it there too';
+  const revise = (rule: string): string => render(kitFile('prompts/revise.md'), { FIX_RULE: rule }).replace(/\s+/g, ' ');
+  assert.ok(revise(FIX_CAUSE).includes(cause));
+  assert.ok(!revise(FIX_CAUSE).includes('Fix exactly what is named above'));
+  assert.ok(revise(FIX_NAMED).includes('Fix exactly what is named above, nothing else.'));
+  assert.ok(!revise(FIX_NAMED).includes(cause));
+  for (const name of ['partials/review-steps', 'address-findings', 'address-review', 'keep-ready']) assert.ok(rendered(name).replace(/\s+/g, ' ').includes(cause), name);
 });
 test('the session of a code review reads both files as they are: nothing in them is left to fill in', () => {
   for (const name of ['review-guide', 'severities']) assert.ok(!rendered(`partials/${name}`).includes('{{'), name);

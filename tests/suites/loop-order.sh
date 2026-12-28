@@ -16,6 +16,7 @@ check "nothing found: the verifier, then the reviewers, once each" 'accepted && 
 rv; one result 1; go good
 check "a reviewer's finding, fixed: judged and read again, and that commit is pushed" 'accepted && [ "$(calls verifier) $(calls codex) $(calls implementer)" = "2 2 2" ] && pushed_was_read && [ "$(sent)" = "0 0 1" ] && [ "$(by)" = "- reviewers" ]'
 rv; touch "$C/extra-commit-2"; go reject-once
+check "the agent is told to fix the cause and its repeats in this change" 'grep -q "look for the same mistake in the rest of this change" "$C/implementer-2.prompt" && ! grep -q "Fix exactly what is named" "$C/implementer-2.prompt" && ! grep -q "{{" "$C/implementer-2.prompt"'
 check "no reviewer reads a commit that the verifier rejected" 'accepted && [ "$(calls codex) $(calls verifier)" = "1 2" ] && pushed_was_read && [ "$(by)" = "- verifier" ]'
 setup; C="$FAKE_CLAUDE_DIR"; go good
 check "without reviewers the verifier is the last step" 'accepted && [[ "$(steps)" == *"8a.1 9.1 "* ]] && ! grep -q "8b\." <<<"$OUT"'
@@ -44,6 +45,10 @@ rv; echo 'VERIFIER_ROUNDS=0' >> "$ST/config.conf"; one verify_result 1; one resu
 check "the agent that answers a reviewer gets it too" 'accepted && grep -q "The verifier rejected this commit too" "$C/implementer-2.prompt" && ! grep -q "{{" "$C/implementer-2.prompt" && [ "$(rjq ".findings | map(\"\(.id) \(.reviewer) \(.answer)\") | join(\"; \")")" = "F1 verifier fixed; F2 codex fixed" ]'
 rv; echo 'VERIFIER_ROUNDS=0' >> "$ST/config.conf"; says_in verify-result-1 "no JSON"; one result 1; go good
 check "one without numbers: its whole report" 'accepted && grep -q "^> 1\. What I found is in the block below" "$C/implementer-2.prompt"'
+mkdir -p "$ST/prompts"; grep -v REJECTED_NOTE "$KIT_SRC/prompts/address-findings.md" > "$ST/prompts/address-findings.md"
+rm -f "$C"/*.count; says_in verify-result-1 "no JSON"; one result 1
+N="$("${B}factory-feature" --spec docs/superpowers/specs/2026-12-12-mul-design.md --plan docs/superpowers/plans/2026-12-12-mul.md --title "Again" --done-when ok 2>/dev/null)"; go good "${N##*/}"
+check "an older address-findings.md of the data folder: the report reaches the agent all the same" 'accepted && [ "$(calls implementer)" = 2 ] && [ "$(grep -c "The verifier rejected this commit too" "$C/implementer-2.prompt")" = 1 ] && grep -q "^> 1\. What I found is in the block below" "$C/implementer-2.prompt"'
 rv; one result 1; go good
 check "nothing of that when it accepted" 'accepted && ! grep -q "The verifier rejected" "$C/implementer-2.prompt"'
 rv; one verify_result 1; touch "$C/extra-commit-2"; f important true '"F1"' "" | result 1; go good
@@ -70,6 +75,11 @@ sw VERIFIER_ROUNDS=0; C="$FAKE_CLAUDE_DIR"; ci "$H" "unit tests" failure; stewar
 check "a round of the steward does not: the verifier's limit hands it back" 'not_pushed && [ "$(calls verifier)" = 1 ]'
 sw REVIEWERS=codex REVIEWER_ROUNDS=1; C="$FAKE_CLAUDE_DIR"; ci "$H" "unit tests" failure; steward; one result 1; one result 2; go good
 check "so does that of the reviewers, with what they found" 'not_pushed && [ "$(calls codex)" = 2 ] && grep -q "F2 \[important\]" <<<"$(rjq .reason)$(last_of 1)"'
+check "its verifier and its reviewers know that a wider fix of the same mistake is allowed" 'grep -q "the same mistake fixed elsewhere in this change" "$C/verifier-1.prompt" && grep -q "the same mistake fixed elsewhere in this change" "$C/codex-1.prompt"'
+rv; one result 1; go good
+check "so does the verifier of a build that answered findings; its agent is told to look for them" 'grep -q "the same mistake fixed elsewhere in this change" "$C/verifier-2.prompt" && ! grep -q "the same mistake fixed elsewhere in this change" "$C/verifier-1.prompt" && grep -q "Fix the cause, not only the place a point names" "$C/implementer-2.prompt"'
+next_second; add_review me comment "Explain mul."; request_changes; rm -f "$C"/*.count; go good
+check "and those of a review round" '[ "$RC" -eq 0 ] && [ "$(grep -c "the same mistake fixed elsewhere in this change" "$C/verifier-1.prompt")" = 1 ] && grep -q "the same mistake fixed elsewhere in this change" "$C/codex-1.prompt"'
 rv; mkdir "$ST/reviewers"; echo 'mkdir stuck; echo x > stuck/x; chmod 555 stuck; echo "{\"findings\": []}" > "$FACTORY_REVIEW_OUT"' > "$ST/reviewers/codex.sh"; go good
 check "a file that cannot be put away after the last look: nothing is pushed" '[ "$RC" -eq 6 ] && [ "$(rjq .reason_category)" = verifier_changed_branch ] && [ ! -e "$FAKE_GH_DIR/prs/body.md" ]'
 chmod 755 "$WTD/feat-1/stuck"

@@ -6,10 +6,11 @@ import { settleCommit } from '../container/container.ts';
 import { config } from '../lib/config.ts';
 import { isFile } from '../lib/files.ts';
 import { log } from '../lib/io.ts';
+import { kitFile } from '../lib/kit.ts';
 import { byAgent } from '../lib/parked.ts';
 import { principlesAt, principlesNote } from '../lib/principles.ts';
 import { addNotes, askHuman, questions, questionText, reviewerNames, toAskHuman } from '../lib/reviewers.ts';
-import { linesOf, sanitizeAgentText } from '../lib/text.ts';
+import { linesOf, sanitizeAgentText, withPartials } from '../lib/text.ts';
 import { writeIn } from '../lib/worktree-files.ts';
 import { agentTurn, checkBudget, prompt, recordRound, statusOf, stopBuild } from './agent.ts';
 import { baseCheck, baseCheckDue } from './base-check.ts';
@@ -18,7 +19,7 @@ import { askedOf, committedSinceReview, findingLines, foundNew, giveFindings, re
 import { handBack } from './handback.ts';
 import { answersPath, contextFile, giveAnswers, giveGuidance } from './inputs.ts';
 import { passTitle, reviewersDue, reviewPass, verify } from './review.ts';
-import { FINAL_IMPLEMENT } from './rules.ts';
+import { FINAL_IMPLEMENT, FIX_CAUSE, SAME_MISTAKE } from './rules.ts';
 import { sendBack, sentBackText, type Sender } from './send-back.ts';
 import { stewardNote } from './steward.ts';
 import { testerDue, tryApp } from './tester.ts';
@@ -116,10 +117,10 @@ function planAnswers(r: Run, human: HumanReview): Build {
   if (answerCount(r)) whatFor += `; and ${answersInput(r, answersPath(r))}`;
   const points = r.steward ? 'what keeps the PR from being ready,' : 'the review comments';
   r.notes.testRule += ` Test files this PR added (absent at \`${sha12(r.baseSha)}\`) may be changed where the ${r.steward ? 'points below ask' : 'review asks'}.`;
-  r.notes.review = r.steward ? `${stewardNote(r)} What was found is in \`${review}\`, and the author's one-line response to each item in \`${contextFile('review-responses.md')}\`. Nothing may change beyond that. `
+  r.notes.review = r.steward ? `${stewardNote(r)} What was found is in \`${review}\`, and the author's one-line response to each item in \`${contextFile('review-responses.md')}\`. Nothing may change beyond that, except ${SAME_MISTAKE}. `
     + `Review the whole PR (\`git diff ${r.implBase}..HEAD\`), not only this round (\`git diff ${human.head}..HEAD\`).`
     : `**This change addresses the human's review of the draft PR.** Their comments are in \`${review}\`, and the author's one-line response to each in \`${contextFile('review-responses.md')}\` (the only part of the author's account you get, so you can judge what was declined). `
-    + 'Also check: every item marked fixed is actually fixed, correctly, with a test where behavior changed; every item declined has a sound technical reason, and a weak reason for not doing what the human asked is `[important]`; nothing changed beyond what the comments ask. '
+    + `Also check: every item marked fixed is actually fixed, correctly, with a test where behavior changed; every item declined has a sound technical reason, and a weak reason for not doing what the human asked is \`[important]\`; nothing changed beyond what the comments ask, except ${SAME_MISTAKE}. `
     + `Review the whole PR (\`git diff ${r.implBase}..HEAD\`), not only this round (\`git diff ${human.head}..HEAD\`).`;
   return {
     role: bug ? 'fixer' : 'implementer', firstPrompt: r.steward ? 'keep-ready.md' : 'address-review.md', verifyPrompt: bug ? 'verify-bug.md' : 'verify-feature.md', notes: '', verdict: '', method: '',
@@ -257,10 +258,16 @@ const notAccepted = (r: Run): never => handBack(r, `Not accepted after ${r.round
 function turnPrompt(r: Run, b: Build): string {
   const name = `${b.role}-${r.round}.prompt.md`;
   if (!r.sentBackBy) return prompt(r, b.firstPrompt, name, b.values);
-  // REJECTED_NOTE last: nothing is filled in inside a report.
-  if (r.sentBackBy === 'reviewers') return prompt(r, 'address-findings.md', name, { ...b.values, INPUTS: b.reviewerInputs, FINAL_LINES: FINAL_IMPLEMENT, REJECTED_NOTE: rejectedNote(r) });
+  if (r.sentBackBy === 'reviewers') {
+    const note = rejectedNote(r);
+    // REJECTED_NOTE last: nothing is filled in inside a report.
+    const file = prompt(r, 'address-findings.md', name, { ...b.values, INPUTS: b.reviewerInputs, FINAL_LINES: FINAL_IMPLEMENT, REJECTED_NOTE: note });
+    // An older template of the data folder has no place for it: the report would never reach the agent.
+    if (note && !withPartials(kitFile('prompts/address-findings.md')).includes('{{REJECTED_NOTE}}')) fs.appendFileSync(file, `\n${note}\n`);
+    return file;
+  }
   return prompt(r, 'revise.md', name, { ...b.values, ROUND: r.round, SENT_BACK: `${sentBackText(r)}. When the checks have failed ${config.MAX_ROUNDS} times, the issue goes back to the human`, FEEDBACK: r.agent.feedback, INPUTS: b.inputs,
-    GATE_NOTE: ' until it reads `status=GREEN`', FINAL_LINES: FINAL_IMPLEMENT });
+    FIX_RULE: FIX_CAUSE, GATE_NOTE: ' until it reads `status=GREEN`', FINAL_LINES: FINAL_IMPLEMENT });
 }
 
 /** Every finding of the reviewers and the verifier that asks for an answer has one. */

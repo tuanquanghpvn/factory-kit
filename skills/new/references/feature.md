@@ -7,7 +7,7 @@ approved design and plan as one GitHub issue that the factory builds unattended.
 
 - 0. Design and plan with superpowers
 - 1. Find the two files
-- 2. Trace removals, then estimate the size
+- 2. Find gaps, trace removals, then estimate the size
 - 3. Write the task contracts
 - 4. Draft the handoff fields
 - 5. Wait for approval
@@ -21,7 +21,7 @@ Copy into the task list:
 ```
 - [ ] 0. Design and plan with superpowers (skip if both are already approved)
 - [ ] 1. Find the spec and the plan
-- [ ] 2. Trace removals; estimate the size; propose a split if it is too large
+- [ ] 2. Find gaps in the spec; trace removals; estimate the size; propose a split if it is too large
 - [ ] 3. Write the task contract(s) in docs/plans/ and validate them
 - [ ] 4. Draft title, gate, execution (done_when comes from the contract)
 - [ ] 5. Human approves the contracts and the draft
@@ -61,6 +61,8 @@ against it, and let the human decide:
 - change the principle first, in a pull request of their own. Leave it out of the plan: these
   files are protected, so a run that changes one is handed back.
 
+**Gaps:** before the design is approved, also go through step 2, Gaps, so that the spec decides them.
+
 **Removing something** (a function, endpoint, feature, integration)? Before the design is
 approved, trace what it leaves unused (step 2, Removals) so the spec says whether that goes
 too or stays for later. Settling it here saves a re-plan.
@@ -75,10 +77,17 @@ worktree). Otherwise look, newest first, in `docs.specs` and `docs.plans` from
 `factory-status --paths`, then in `docs/superpowers/specs/` and `docs/superpowers/plans/`.
 Show both paths.
 
-## 2. Trace removals, then estimate the size
+## 2. Find gaps, trace removals, then estimate the size
 
 Do this before anything is built. A run that grows past a limit, or that leaves code the
 verifier calls dead, is handed back only after the agent has done the work.
+
+### Gaps
+
+For each value the change produces or accepts: what happens when it is missing, malformed or
+unexpected? Ask what the spec does not decide, or write it down as accepted. The answers go into
+the spec, and into the plan where they change it, and the human approves the changed text. A gap
+that is left can stop the run with a question.
 
 ### Removals
 

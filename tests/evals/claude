@@ -2,7 +2,7 @@
 # The CLAUDE_BIN of an eval (tests/evals/run.sh). The author's part is played: it commits the
 # change of the case, and in the evals of the tester also the verifier's. The verifier or the tester is
 # the real Claude Code, or with EVAL_STAND_IN a stand-in that costs nothing: "expected" gives the right
-# answer, "accept" accepts everything.
+# answer, "accept" accepts everything, "ask" has a question about every spec.
 set -euo pipefail
 reply() { # TEXT COST
   jq -n -c --arg r "$1" --argjson c "$2" '{type: "result", subtype: "success", is_error: false, result: $r,
@@ -21,6 +21,9 @@ case "${FACTORY_ROLE:-}" in
         saw: "seen", steps: ["do it"], expected: "as approved", actual: $say}]}' "$EVAL_CHANGE/../task.json"; printf '\n```')" 0.25; exit 0
     fi
     cat > /dev/null; verdict=accepted; [ "$EVAL_STAND_IN" = accept ] || verdict="$EVAL_EXPECT"
+    if [ "$EVAL_STAND_IN" = ask ]; then
+      verdict=spec_question; EVAL_SAY="$EVAL_SAY"$'\nFACTORY_QUESTION: begin\nWhat is right here?\n- this (recommended): one way\n- that: another\nFACTORY_QUESTION: end'
+    fi
     reply "$EVAL_SAY"$'\n'"FACTORY_VERIFY: verdict=$verdict" 0.25 ;;
   *) echo "an eval has no ${FACTORY_ROLE:-call without a role}" >&2; exit 1 ;;
 esac
