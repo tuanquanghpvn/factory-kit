@@ -1,6 +1,8 @@
 // factory history stats: the numbers of one repository, or of every one in the hub.
 import { outcomesOf, type History, type PrOutcome, type Run } from './records.ts';
 import { checksFailedIn, costOf, counts, deniedIn, grouped, mean, percent, present, rounded, roundsOf, sum, unique, withOutcome, type Count } from './numbers.ts';
+import type { Counts, ReviewRecord } from '../code-review/record.ts';
+import { VERIFIER } from '../lib/reviewers.ts';
 
 const BEFORE_WORK = ['refused', 'invalid_issue', 'claimed_elsewhere', 'setup_failed', 'baseline_red', 'preflight_failed', 'queue_full', 'stopped', 'error'];
 
@@ -25,7 +27,7 @@ function reviewersIn(runs: readonly Run[]) {
   // A run that continues another one starts with its findings: those count once, in the last.
   const id = (repo?: string, run?: string): string => `${repo} ${run}`;
   const continued = new Set(runs.filter((r) => r.findings && r.resumed).map((r) => id(r.repo, r.resumed?.run)));
-  const findings = runs.filter((r) => !continued.has(id(r.repo, r.run_id))).flatMap((r) => r.findings ?? []);
+  const findings = runs.filter((r) => !continued.has(id(r.repo, r.run_id))).flatMap((r) => r.findings ?? []).filter((f) => f.reviewer !== VERIFIER);
   const passes = runs.flatMap((r) => r.reviewers ?? []);   // failed ones too
   return unique([...passes.map((p) => p.name), ...findings.map((f) => f.reviewer)]).map((name) => {
     const own = passes.filter((p) => p.name === name);
@@ -37,7 +39,18 @@ function reviewersIn(runs: readonly Run[]) {
   });
 }
 
-export function historyStats(history: History, since: string) {
+/** The critical and important findings that a person posted with /factory:code-review on the pull requests that these
+ *  runs opened, without those that the pull request itself listed as still open. PRS: those with such a review. A review
+ *  of an older version does not say which were new: then its pull request is left out, since its number is not known. */
+function foundByHuman(opened: readonly Run[], reviews: readonly ReviewRecord[]): { prs: number; findings: number } {
+  const urls = new Set(present(opened.map((r) => r.pr_url)));
+  const chosen = reviews.filter((r) => r.posted && r.chosen && urls.has(r.pr_url ?? ''));
+  const known = grouped(chosen, (r) => r.pr_url).map(([, own]) => own.map((r) => r.new_findings))
+    .filter((all): all is Counts[] => !all.includes(undefined));
+  return { prs: known.length, findings: sum(known.flat().map((n) => (n.critical ?? 0) + (n.important ?? 0))) };
+}
+
+export function historyStats(history: History, reviews: readonly ReviewRecord[], since: string) {
   const runs = history.runs.filter((r) => since === '' || (r.started_at ?? '') >= since);
   const { prs, rootCauses } = outcomesOf(runs, history.outcomes);
   const opened = withOutcome(runs, 'pr_opened');
@@ -55,6 +68,9 @@ export function historyStats(history: History, since: string) {
     parked_reasons: counts(withOutcome(runs, 'parked').map((r) => r.reason_category)),
     stopped_before_work: counts(withOutcome(runs, ...BEFORE_WORK).map((r) => `${r.outcome}:${r.reason_category ?? '-'}`)),
     rounds: { avg_to_accept: mean(present(opened.map((r) => r.rounds_to_accept))), first_round_accept_pct: firstRound(opened) },
+    // null: something is, and it cannot be counted. Older versions opened none, and do not say so.
+    opened_with_open_findings: opened.filter((r) => r.open_findings === null || (r.open_findings ?? 0) > 0).length,
+    found_by_human: foundByHuman(opened, reviews),
     check_failures: counts(checksFailedIn(runs)),
     verifier: { accepted: rounds.filter((r) => r.verdict === 'accepted').length, rejected: rounds.filter((r) => r.verdict === 'rejected').length },
     reviewers: reviewersIn(runs),
@@ -123,6 +139,8 @@ export function statsText(s: ReturnType<typeof historyStats>, hub: ReturnType<ty
     '', 'Handed back, by reason:', ...rows(s.parked_reasons),
     '', 'Stopped before any work:', ...rows(s.stopped_before_work),
     '', `Rounds: avg to accept ${or(s.rounds.avg_to_accept)}, accepted in round 1: ${or(s.rounds.first_round_accept_pct)}%`,
+    `PRs opened with something still open: ${s.opened_with_open_findings}`,
+    `important findings by the human after the draft: ${s.found_by_human.findings} in ${s.found_by_human.prs} pull requests`,
     '', 'Check failures (all rounds):', ...rows(s.check_failures),
     '', `Verifier: ${s.verifier.accepted} accepted, ${s.verifier.rejected} rejected`,
     '', 'Reviewers:', ...(s.reviewers.length ? s.reviewers.map((r) =>

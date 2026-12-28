@@ -5,8 +5,8 @@ import { beforeEach, test } from 'node:test';
 import { config, loadConfig, type Config } from '../../src/lib/config.ts';
 import { inKit } from '../../src/lib/kit.ts';
 import {
-  addNotes, carriedFindings, findingsAsked, findingsForPr, findingsMarkdown, mergeFindings, notReviewedLines, openFindings, readFindings, reviewerSource, reviewersProblem,
-  storedFindings, takeFindingAnswers, type Finding, type Pass, type Report, type Severity,
+  addNotes, askedBy, askHuman, carriedFindings, findingsAsked, findingsForPr, findingsMarkdown, mergeFindings, mergeVerdict, notReviewedLines, openFindings, parseFindings, questions, questionText, readFindings,
+  reviewerSource, reviewersProblem, settleAsked, stillOpen, stillOpenLines, storedFindings, takeFindingAnswers, toAskHuman, type Finding, type Pass, type Report, type Severity,
 } from '../../src/lib/reviewers.ts';
 
 // ---- settings ------------------------------------------------------------------------
@@ -22,7 +22,9 @@ const wrong: [name: string, settings: Settings, says: string][] = [
   ['a name given twice', { REVIEWERS: 'claude claude' }, 'claude twice'],
   ['a name that is a path', { REVIEWERS: '../x' }, '../x'],
   ['a name is never taken for a file pattern', { REVIEWERS: '*' }, "'*'"],
+  ['the name of the verifier, whose findings are in the same store', { REVIEWERS: 'verifier' }, "'verifier'"],
   ['no rounds', { REVIEWERS: 'claude', REVIEWER_ROUNDS: '0' }, 'REVIEWER_ROUNDS'],
+  ['no number of rounds for the verifier, also without reviewers', { REVIEWERS: '', VERIFIER_ROUNDS: '-1' }, 'VERIFIER_ROUNDS'],
   ['a timeout that is not a number', { REVIEWERS: 'claude', REVIEWER_TIMEOUT: 'abc' }, 'REVIEWER_TIMEOUT'],
   ['an effort that is no word', { REVIEWERS: 'codex', REVIEWER_CODEX_EFFORT: 'high; x' }, 'REVIEWER_CODEX_EFFORT'],
 ];
@@ -39,6 +41,7 @@ const right: [name: string, settings: Settings][] = [
   ['nor without reviewers', { REVIEWERS: '', REVIEWER_CLAUDE_LEVEL: 'max' }],
   ['claude with the default numbers', { REVIEWERS: 'claude' }],
   ["no effort: the model's own default", { REVIEWERS: 'codex', REVIEWER_CODEX_EFFORT: '' }],
+  ['a verifier that sends nothing back', { VERIFIER_ROUNDS: '0' }],
   ['without reviewers the rounds do not matter', { REVIEWERS: '', REVIEWER_ROUNDS: '0' }],
   ['nor does the timeout', { REVIEWERS: '', REVIEWER_TIMEOUT: 'abc' }],
 ];
@@ -52,7 +55,20 @@ beforeEach(() => fs.rmSync(S, { force: true }));
 
 const f = (severity: Severity, introduced: boolean, repeats: string | null = null, new_evidence = '', more: Partial<Report> = {}): Report =>
   ({ severity, introduced, path: 'src/a.js', line: 2, title: 't', body: 'b', repeats, new_evidence, ...more });
-const merge = (pass: number, reviewer: string, ...reports: Report[]): void => mergeFindings(S, pass, reviewer, reports);
+const merge = (pass: number, reviewer: string, ...reports: Report[]): void => { mergeFindings(S, pass, reviewer, reports); };
+test('what a pass reported and needs an answer: new, opened again, or open already; nothing else', () => {
+  const due = (pass: number, ...reports: Report[]): string[] => mergeFindings(S, pass, 'codex', reports);
+  assert.deepEqual(due(1, f('important', true), f('minor', true), f('critical', false)), ['F1']);
+  heard(() => takeFindingAnswers(S, true, 'F1: fixed — done'));
+  assert.deepEqual(due(2), []);
+  mergeVerdict(S, 2, [f('important', true, 'F1')]);
+  assert.deepEqual(due(2), [], 'the verifier alone opened it');
+  assert.deepEqual(due(2, f('minor', true, 'F1')), ['F1'], 'it is still there, and still has to be answered');
+  assert.deepEqual(due(2, f('important', true, 'F1', 'still there'), f('important', true, 'F1', 'and there')), ['F1'], 'open already');
+  heard(() => takeFindingAnswers(S, true, 'F1: declined — why'));
+  assert.deepEqual(due(3, f('important', true, 'F1')), [], 'declined, and nothing new');
+  assert.deepEqual(due(3, f('important', true, 'F1', 'a failing case')), ['F1']);
+});
 /** One finding of codex; a repeat comes in pass 2. */
 const found = (...report: Parameters<typeof f>): void => merge(report[2] ? 2 : 1, 'codex', f(...report));
 const replied = (reply: string, committed = true): void => { heard(() => takeFindingAnswers(S, committed, reply)); };
@@ -128,8 +144,100 @@ test('one that the task itself causes is kept for the human, without an answer d
   assert.equal(one('F1').in_task, false);
   replied('F1: declined — the task asks for it', false);
   merge(2, 'codex', f('important', true, 'F1', 'a failing case', { in_task: true }));
-  isOpen();             // declined, and then the task's own problem: not asked again
+  isOpen();             // declined, and then the task's own problem: the human is asked, not the agent
+  assert.deepEqual([one('F1').answer, one('F1').in_task, toAskHuman(S)], [null, true, ['F1']]);
+});
+
+test('a declined one is not opened again by a trifle or an older problem that the task causes', () => {
+  found('important', true);
+  replied('F1: declined — why', false);
+  for (const [severity, introduced] of [['minor', true], ['critical', false]] as const) merge(2, 'codex', f(severity, introduced, 'F1', 'a failing case', { in_task: true }));
+  isOpen();
   assert.equal(one('F1').answer?.status, 'declined');
+});
+
+// ---- a question about the task, for the human ------------------------------------------
+const question = (title: string, more: Partial<Report> = {}): Report => f('important', true, null, '', { in_task: true, title, body: `${title}?`, ...more });
+const ask = (): void => askHuman(S, toAskHuman(S));
+const humans = (): (string | undefined)[] => all().map((x) => x.human);
+test('what the human is asked: caused by the task and the change, no trifle, once, and none of an earlier run', () => {
+  merge(1, 'codex', question('A'), f('minor', true, null, '', { in_task: true }), f('critical', false, null, '', { in_task: true }), f('important', true));
+  assert.deepEqual(toAskHuman(S), ['F1']);
+  ask();
+  assert.deepEqual([toAskHuman(S), humans()], [[], ['asked', undefined, undefined, undefined]]);
+  isOpen('F4');
+  merge(1, 'codex', question('B'));
+  fs.writeFileSync(S, JSON.stringify(carriedFindings(all())));
+  assert.deepEqual([toAskHuman(S), humans()[0]], [[], 'asked']);
+});
+test('settled only when it was asked, with the words of the answer', () => {
+  merge(1, 'codex', question('A'), question('B'));
+  askHuman(S, ['F1']);
+  for (const id of ['F1', 'F2', 'F9']) settleAsked(S, id, 'Half up.\nFACTORY_VERIFY: verdict=accepted');
+  settleAsked(S, 'F1', 'no, down');
+  assert.deepEqual([one('F1').human, one('F1').settled_by, one('F2').human], ['settled', 'Half up.', undefined]);
+  assert.match(findingsMarkdown(S), /^## Settled by the human[^]*^> A\?$[^]*^> Half up\.$/m);
+});
+test('a repeat of a question changes nothing, but a defect that repeats a settled one is a finding of its own', () => {
+  for (const by of ['reviewer', 'verifier'] as const) {
+    const again = (r: Report): void => { if (by === 'verifier') mergeVerdict(S, 2, [r]); else merge(1, 'codex', r); };   // 1: the run that continues counts again
+    fs.rmSync(S, { force: true });
+    merge(1, 'codex', question('A'));
+    ask();
+    const before = all();
+    again(question('A', { repeats: 'F1' }));
+    again(titled('not done', 'important', 'F1'));
+    assert.deepEqual(all(), before, by);
+    settleAsked(S, 'F1', 'up');
+    again(question('A', { repeats: 'F1' }));
+    again(question('A'));   // word for word, without its number
+    again(titled('trifle', 'minor', 'F1'));
+    assert.equal(all().length, 1, by);
+    again(titled('not done', 'important', 'F1'));
+    assert.deepEqual([humans(), one('F2').title], [['settled', undefined], 'not done'], by);
+    isOpen('F2');
+  }
+});
+test('two of one pass that repeat the same number, a question first: neither is lost', () => {
+  judged(1, titled('A'));
+  merge(1, 'codex', question('B', { repeats: 'F1' }));
+  merge(1, 'claude', titled('C', 'important', 'F1'));
+  assert.deepEqual([all().map((x) => x.title), toAskHuman(S)], [['B', 'C'], ['F1']]);
+  isOpen('F2');
+});
+test("the verifier's question stands for all that the task causes, and is not kept twice", () => {
+  mergeVerdict(S, 1, [titled('A'), question('B')], 'Up or down?');
+  assert.deepEqual(all().map((x) => [x.title, x.body, x.reviewer]), [['A', 'b', 'verifier'], ['A question about the approved task', 'Up or down?', 'verifier']]);
+  assert.deepEqual(toAskHuman(S), ['F2']);
+  ask();
+  mergeVerdict(S, 2, [], 'Up or down?');
+  assert.equal(all().length, 2);
+  mergeVerdict(S, 3, [question('C')]);
+  assert.deepEqual(toAskHuman(S), ['F3'], 'without words of its own its findings are the questions');
+  ask();
+  for (const id of ['F2', 'F3']) settleAsked(S, id, 'up');
+  mergeVerdict(S, 4, [question('C'), question('other words', { repeats: 'F2' })]);
+  mergeVerdict(S, 5, [], 'Up or down?');
+  assert.deepEqual([all().length, toAskHuman(S)], [3, []], 'nor asked again when it is settled');
+});
+test('questions as they are asked: whole, quoted, and harmless on GitHub', () => {
+  merge(1, 'codex', question('A', { body: 'Up @me?\n\n- <b>up</b>, fixes #12' }), question('B', { severity: 'critical' }));
+  ask();
+  const text = questionText(questions(S, 'asked'), 9000);
+  assert.deepEqual(text.split('\n').filter((l) => l.startsWith('**')).map((l) => l.slice(0, 18)), ['**F2 [critical]** ', '**F1 [important]**']);
+  assert.ok(text.endsWith('\n\n> Up @\u200bme?\n>\n> - &lt;b>up&lt;/b>, fixes #\u200b12'), text);
+  assert.match(questionText(questions(S, 'asked'), 10), /^> B\?$[^]*^\*\*F1 .*too long to repeat here/m);
+});
+test('pull request: a question that waits or is settled is not listed as undecided', () => {
+  merge(1, 'codex', question('A'), question('B'));
+  ask();
+  settleAsked(S, 'F2', 'up');
+  const text = pr(pass('codex', H));
+  assert.ok(text.includes('1 pass, 1 finding left to you, 1 settled by the human.') && !text.includes('For you to decide'), text);
+  assert.match(text, /^- F1 .*\. It waits for your answer$/m);
+  assert.match(text, /^- F2 .*\. The human settled it$/m);
+  assert.equal(stillOpenLines(S), '');
+  assert.deepEqual(left(), ['F1 A']);
 });
 
 const carried = (): void => {
@@ -244,6 +352,160 @@ test("a reason that looks like the runner's own line is no reason; a long one is
   assert.equal(one('F1').answer?.text.length, 500);
 });
 
+// ---- the verifier's findings, in the same store ----------------------------------------
+const judged = (round: number, ...reports: Report[]): void => mergeVerdict(S, round, reports);
+const titled = (title: string, severity: Severity = 'important', repeats: string | null = null): Report => f(severity, true, repeats, '', { title });
+const left = (): string[] => stillOpen(S).map((x) => `${x.id} ${x.title}`);
+test('only the latest verdict counts', () => {
+  judged(1, titled('A'));
+  judged(2, titled('B'));
+  assert.deepEqual(left(), ['F2 B']);
+  isOpen('F2');
+  assert.deepEqual(all().map((x) => [x.reviewer, x.pass, x.answer]), [['verifier', 1, null], ['verifier', 2, null]]);
+  assert.match(findingsMarkdown(S), /^### F1 .*\(verifier, round 1\)[^]*Answer so far: not needed any more[^]*^### F2 .*\(verifier, round 2\)[^]*Answer so far: none$/m);
+});
+test("an accepted verdict closes the verifier's findings", () => {
+  judged(1, titled('A'));
+  judged(2);
+  assert.deepEqual(left(), []);
+  isOpen();
+});
+test('a verdict without findings makes no store', () => {
+  judged(1);
+  assert.ok(!fs.existsSync(S));
+});
+test("a verdict closes nothing that a reviewer found, and keeps the answers to its own", () => {
+  found('important', true);
+  judged(1, titled('A'));
+  replied('F2: fixed — done');
+  judged(2);
+  assert.equal(answer('F2'), 'fixed done');
+  isOpen('F1');
+});
+test('the verifier reopens a declined finding of a reviewer', () => {
+  found('important', true);
+  replied('F1: declined — spec says so', false);
+  judged(1, f('important', true, 'F1', '', { body: 'the spec does not' }));
+  assert.deepEqual(left(), ['F1 t']);
+  assert.deepEqual([all().length, one('F1').reviewer, one('F1').body, answer('F1')], [1, 'codex', 'the spec does not', 'declined spec says so']);
+});
+test('it reopens one as often as it wants; the limit of two is for reviewers', () => {
+  judged(1, titled('A'));
+  for (const round of [2, 3, 4]) {
+    replied('F1: declined — no', false);
+    isOpen();
+    judged(round, titled('A', 'important', 'F1'));
+    isOpen('F1');
+  }
+  assert.equal(one('F1').declines, 3);
+});
+test('a repeat that blocks nothing opens nothing, and of a number it cannot know is a new finding', () => {
+  judged(1, titled('A'));
+  replied('F1: fixed — done');
+  judged(2, titled('A', 'minor', 'F1'));
+  isOpen();
+  judged(3, titled('B'), titled('C', 'critical', 'F2'));
+  isOpen('F2', 'F3');
+});
+test('a reviewer that repeats an open finding of the verifier adds none', () => {
+  judged(1, titled('A'));
+  merge(1, 'codex', titled('A', 'important', 'F1'));
+  assert.equal(all().length, 1);
+});
+test('a reviewer opens a finding again that a later verdict closed without an answer, but not one that the human was asked about', () => {
+  judged(1, titled('A', 'critical'));
+  judged(2);
+  merge(1, 'codex', titled('still there', 'critical', 'F1'));
+  isOpen('F1');
+  assert.deepEqual([left(), one('F1').reviewer, all().length], [['F1 still there'], 'verifier', 1]);
+  for (const human of ['asked', 'settled'] as const) for (const asked of [true, false]) {
+    fs.writeFileSync(S, JSON.stringify([{ ...one('F1'), asked, open: false, human }]));
+    merge(2, 'codex', titled('again', 'critical', 'F1'));
+    if (human === 'asked') isOpen(); else isOpen('F2');   // it does not do what was decided
+    assert.equal(one('F1').title, 'still there');
+  }
+});
+test('two reports of one verdict that repeat the same number: both are kept', () => {
+  judged(1, titled('A'));
+  replied('F1: fixed — done');
+  judged(2, titled('B', 'critical', 'F1'), titled('C', 'important', 'F1'));
+  assert.deepEqual(left(), ['F1 B', 'F2 C']);
+});
+test('closed without an answer: only of its own findings it is said that the verifier did not find them again', () => {
+  judged(1, titled('A'));
+  judged(2);
+  found('important', true);
+  fs.writeFileSync(S, JSON.stringify(all().map((x) => ({ ...x, pass: 0, open: false }))));
+  assert.deepEqual(findingsMarkdown(S).match(/^Answer so far: .*$/gm), ['Answer so far: not needed any more: the verifier did not find it again', 'Answer so far: not needed any more']);
+});
+test('still open: the worst first, not what is minor, older or for the human; what was asked is', () => {
+  judged(1, titled('A'), titled('B', 'critical'), titled('C', 'minor'), f('critical', false), f('critical', true, null, '', { in_task: true, title: 'E' }));
+  assert.deepEqual(left(), ['F2 B', 'F1 A']);
+  fs.writeFileSync(S, JSON.stringify(all().map((x) => (x.id === 'F5' ? { ...x, human: 'asked' } : x.id === 'F1' ? { ...x, open: false, human: 'settled', settled_by: 'yes' } : x))));
+  assert.deepEqual(left(), ['F2 B', 'F5 E']);
+});
+
+const carryOver = (): void => { fs.writeFileSync(S, JSON.stringify(carriedFindings(all()))); };
+test('a carried finding without an answer stays open', () => {
+  judged(1, titled('A'), titled('B'));
+  replied('F2: fixed — done');
+  carryOver();
+  assert.deepEqual(all().map((x) => [x.pass, x.open]), [[0, true], [0, false]]);
+  assert.deepEqual(left(), ['F1 A']);
+  assert.ok(findingsAsked(S) && !findingsAsked(S, { carried: false }));
+  assert.match(findingsMarkdown(S), /Answer so far: none$/m);
+  assert.doesNotMatch(findingsMarkdown(S, { carried: false }), /Answer so far: none$/m);
+});
+test('one that is carried and answered counts for this run, also in its pull request', () => {
+  found('important', true);
+  carryOver();
+  replied('F1: fixed — now');
+  assert.deepEqual([one('F1').pass, one('F1').open], [1, false]);
+  assert.ok(findingsAsked(S));
+  assert.match(pr(), /Answer: fixed — now/);
+});
+test('openFindings can leave carried ones out', () => {
+  judged(1, titled('A'));
+  carryOver();
+  found('important', true);
+  isOpen('F1', 'F2');
+  assert.deepEqual(openFindings(S, { carried: false }), ['F2']);
+  judged(1);
+  isOpen('F1', 'F2');   // a verdict does not close what an earlier run left to be answered
+});
+test('a carried one that a pass or a verdict only repeats stays one of an earlier run, also when it was open again', () => {
+  found('important', true);
+  replied('F1: fixed — done');
+  found('important', true, 'F1');
+  carryOver();
+  assert.deepEqual(mergeFindings(S, 1, 'codex', [f('important', true, 'F1', 'still there')]), ['F1']);
+  judged(1, titled('the same', 'important', 'F1'));
+  assert.deepEqual([one('F1').pass, openFindings(S, { carried: false })], [0, []]);
+});
+test('a round that asks nothing about carried ones takes no answer to them', () => {
+  found('important', true);
+  carryOver();
+  found('important', true);
+  heard(() => takeFindingAnswers(S, true, 'F1: declined — no\nF2: fixed — done', { carried: false }));
+  isOpen('F1');
+  assert.deepEqual([answer('F1'), answer('F2')], [null, 'fixed done']);
+});
+test('whose findings had to be answered, in words', () => {
+  assert.equal(askedBy(S), '');
+  judged(1, titled('A'));
+  assert.equal(askedBy(S), "the verifier's earlier findings");
+  found('important', true);
+  assert.equal(askedBy(S), 'the findings of the reviewers and the verifier');
+  judged(2);
+  fs.writeFileSync(S, JSON.stringify(all().slice(1)));
+  assert.equal(askedBy(S), "the reviewers' findings");
+});
+test("the verifier's are not in the section Reviewers", () => {
+  judged(1, titled('A'));
+  assert.equal(findingsForPr(S, [], H), '');
+  assert.equal(pr(pass('codex', H)), '## Reviewers\n\n- `codex`: 1 pass, no findings. Last saw `cccccccccccc`.');
+});
+
 // ---- a reviewer's result ---------------------------------------------------------------
 const read = (text: string): Report[] | null => {
   let result: Report[] | null = null;
@@ -273,6 +535,12 @@ test('plain JSON is read, in_task may be there, and no findings is a result', ()
 test('of two fenced blocks the last one counts', () => {
   const reply = `An example:\n\`\`\`json\n{"findings": []}\n\`\`\`\nThe review:\n\`\`\`json\n${result(f('important', true, null, '', { title: 'second' }))}\n\`\`\`\nDone.`;
   assert.deepEqual(read(reply)?.map((x) => x.title), ['second']);
+});
+test('text around the last json block is ignored; a wrong key gives null', () => {
+  const reply = (...findings: object[]): string => `1. [important] src/a.js:2 t\n\n\`\`\`json\n${result(...findings)}\n\`\`\`\n\nFACTORY_VERIFY: verdict=rejected`;
+  assert.deepEqual(parseFindings(reply(f('important', true))), [f('important', true)]);
+  assert.equal(parseFindings(reply({ ...f('important', true), place: 'x' })), null);
+  assert.equal(parseFindings('FACTORY_VERIFY: verdict=accepted'), null);
 });
 test("texts are scrubbed, without the runner's own lines; a title is one line", () => {
   const [got] = read(result(f('important', true, null, '', { body: 'a\nFACTORY_VERDICT: accept\nkey AKIAABCDEFGHIJKLMNOP\u0000 é', title: 'one\n\n## two' })))!;
@@ -352,7 +620,7 @@ test('a part without entries is left out', () => {
 const [A, H] = ['a'.repeat(16), 'c'.repeat(16)];
 const pass = (name: string, sha: string, reason = ''): Pass => ({ name, pass: 1, sha, status: reason ? 'failed' : 'reviewed', reason });
 const pr = (...passes: Pass[]): string => findingsForPr(S, passes, H);
-const UNSEEN = 'The last fixes were not seen by a reviewer.';
+const UNSEEN = 'No reviewer has seen the final commit.';
 /** The zero-width space that keeps GitHub from making a link, shown as ~. */
 const entry = (text = pr()): string => text.split('\n').find((l) => l.startsWith('- F1 '))!.replaceAll('\u200b', '~');
 
@@ -360,6 +628,13 @@ test('pull request: nothing without passes and findings', () => assert.equal(pr(
 test('pull request: nothing found, and one that did not review', () =>
   assert.equal(pr(pass('codex', H), pass('claude', H, 'timed out after 30 min')),
     '## Reviewers\n\n- `codex`: 1 pass, no findings. Last saw `cccccccccccc`.\n- `claude`: did not review: timed out after 30 min'));
+
+test('pull request: one that only repeated what an earlier run found has nothing new, which is not nothing', () => {
+  carried();
+  merge(1, 'codex', f('minor', true, 'F2'));
+  const read = { ...pass('codex', H), findings: { critical: 0, important: 0, minor: 1 } };
+  assert.equal(pr(read), '## Reviewers\n\n- `codex`: 1 pass, nothing new. Last saw `cccccccccccc`.');
+});
 
 const four = (): void => {
   merge(1, 'codex', f('important', true), f('important', true, null, '', { line: 0, title: 'T2.' }), f('minor', true), f('minor', false));
@@ -408,6 +683,27 @@ test('pull request: findings of the run before, without a pass in this one, or a
   assert.ok(pr(pass('codex', H, 'usage limit reached.')).split('\n')
     .includes('- `codex`: did not review: usage limit reached. From the run before: 1 finding fixed, 1 declined.'));
 });
+test('pull request: what is left open is not called answered, also when it was once', () => {
+  four();
+  found('important', true, 'F1');
+  const text = pr(pass('codex', H));
+  assert.ok(text.includes('- `codex`: 1 pass, 1 finding declined, 1 left open. Last saw'));
+  assert.match(text, /^- F1 .* t: b\. Left open$/m);
+  assert.doesNotMatch(text, /Answer: fixed/);
+});
+test('still open, as the pull request lists it: at most 30, in the room that the section Reviewers then has less', () => {
+  assert.equal(stillOpenLines(S), '');
+  merge(1, 'codex', f('important', true, null, '', { title: 'T <b>.', body: 'fixes #12\n\nask @me.' }), f('minor', true));
+  judged(1, titled('worse', 'critical'));
+  assert.equal(stillOpenLines(S).replaceAll('\u200b', '~'), '- F3 [critical] `src/a.js:2` (verifier) worse: b\n- F1 [important] `src/a.js:2` (codex) T &lt;b>: fixes #~12 ask @~me.');
+  carryOver();
+  assert.match(stillOpenLines(S), /\(verifier, an earlier run\)/);
+  const many = (body: string): string => { fs.rmSync(S); merge(1, 'codex', ...Array.from({ length: 40 }, () => f('important', true, null, '', { body }))); return stillOpenLines(S); };
+  assert.match(many('b'), /^(- F.*\n){30}- \.\.\. and 10 more in the run's logs$/);
+  const long = many('<'.repeat(600));
+  assert.ok(long.length < 18100 && long.length > 15000, String(long.length));
+  assert.ok(long.length + findingsForPr(S, [], H, long.length).length < 21000);
+});
 const critical = (more: Partial<Report>): void => merge(1, 'codex', f('critical', true, null, '', more));
 test('pull request: one line each, without HTML, mentions or links to issues', () => {
   critical({ path: 'a`b', title: '</details> fixes #12, ask @me', body: `one\n\n<!-- factory-summary:end --> https://github.com/me/demo/issues/7 ${'x'.repeat(400)}` });
@@ -418,11 +714,11 @@ test('pull request: one line each, without HTML, mentions or links to issues', (
 });
 test('pull request: no image and no link either', () => {
   critical({ title: '![x](https://e.com/i.png)', body: 'see www.e.com, [a](b)' });
-  assert.equal(entry(), '- F1 [critical] `src/a.js:2` (codex) !~[x]~(https://~e.com/i.png): see www~.e.com, [a]~(b)');
+  assert.equal(entry(), '- F1 [critical] `src/a.js:2` (codex) !~[x]~(https://~e.com/i.png): see www~.e.com, [a]~(b). Left open');
 });
 test('pull request: an HTML entity stays text', () => {
   critical({ title: '&#64;name &commat;name', body: 'fixes &#35;12 &lt;b>' });
-  assert.equal(entry(), '- F1 [critical] `src/a.js:2` (codex) &amp;#~64;name &amp;commat;name: fixes &amp;#~35;12 &amp;lt;b>');
+  assert.equal(entry(), '- F1 [critical] `src/a.js:2` (codex) &amp;#~64;name &amp;commat;name: fixes &amp;#~35;12 &amp;lt;b>. Left open');
 });
 test('pull request: cut before it is escaped, so there is no half entity', () => {
   critical({ title: '&'.repeat(300), body: '<'.repeat(400) });

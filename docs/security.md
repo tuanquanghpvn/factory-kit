@@ -213,6 +213,11 @@ that this machine shared before the setting changed, and by `factory release --c
   only. What was answered during a bug's investigation also reaches the fixer, the verifier
   and the PR, but allows no test to change and approves nothing. A fix continues only after
   one of them has put `factory:ready-to-implement` back.
+- **A question about the approved spec is decided by a person.** On the issue as above, but never by an
+  [answer of the agent](running.md#answers-by-the-agent). On a pull request only a comment by someone in `ALLOWED_AUTHORS`
+  settles it, never one of a bot, whatever `REVIEW_COMMENTS_FROM` and `REVIEW_BOTS` say, nor one that somebody else
+  edited last, nor one from before the question. Which comment answers what is the agent's reading: the verifier checks it, and the
+  reply on the pull request shows it ([when the spec is the cause](running.md#when-the-spec-is-the-cause)).
 - **A comment that someone else edited does not count.** On GitHub, people with write access
   can edit your comments. The runner, and `factory batch answer` in its checks, ask who last
   edited each edited issue comment that could count as an answer, as guidance for a bug, or
@@ -323,7 +328,8 @@ keeps the first rule, and is weaker on the other two. Know what you take on:
 - **`claude` may run code**, to check what it suspects. It may run what the author of the change may
   already run for the same issue, less what installs and what writes to the branch. Of the package managers it may
   run only the script and test commands (`npm run`, `npm test`, and the same of `pnpm`, `yarn` and `bun`),
-  so it cannot install with them. It has no tool to edit files, and cannot commit or push. The code it
+  so it cannot install with them. It has no tool to edit files, and cannot commit or push. A command such as `node`,
+  `npx tsx`, `sed` or `awk` can write files, in its copy (below). The code it
   runs was written by the factory's own agent.
   - **It works in a second copy of the code**, a worktree beside that of the run, with dependencies of
     its own. Nothing it leaves there can be committed, and `codex`, which reads the run's worktree at
@@ -441,7 +447,8 @@ It runs without root and cannot gain rights, and the kit with its guard and chec
   that name in the worktree. When the file is another one, the run stops, and the original comes back before you or a later run gets the
   worktree. A worktree that a container had is never worked in with `RUN_IN=host`. Another machine that continues
   [shared work](#saved-work-on-origin) may use either: its worktree is new, made from what git checked.
-- **What was checked is what is pushed:** once the verifier has accepted, no later commit comes out.
+- **What was checked is what is pushed:** the commit that was judged last. A later one, or a file left behind, ends the
+  run instead.
 - **Few rights:** your user id and not root, no capabilities, no new privileges, limits for processors,
   memory and processes.
 - **An internal network** without a way out, not even to the machine. Next to it a proxy, in a container of its own, opens

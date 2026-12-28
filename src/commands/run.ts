@@ -8,7 +8,7 @@
 //
 // Feature (created with factory-feature):
 //   implement the approved plan -> checks -> fresh verifier -> draft PR "feat: ..."
-//   (before the verifier: the reviewers and the tester, where they are on)
+//   (before the verifier the tester, after it the reviewers, where they are on)
 //   Handed back to you, it keeps its worktree: answer on the issue, put
 //   factory:ready-to-implement back, and the next run continues where it stopped.
 // Bug (created with factory-bug), two phases:
@@ -41,6 +41,7 @@ import { leaveClaudeSession, requireCommands, run, start, succeeds, which } from
 import { claudeDir, SUPERPOWERS, superpowersInstalled } from '../lib/superpowers.ts';
 import { build } from '../run/build.ts';
 import { end } from '../run/end.ts';
+import { carryFindings } from '../run/findings.ts';
 import { writeInputs } from '../run/inputs.ts';
 import { investigate } from '../run/investigate.ts';
 import { mergeBase } from '../run/merge.ts';
@@ -113,6 +114,7 @@ async function work(r: Run, issue: string): Promise<void> {
   await claim(r);
   if (r.finishOnly) return finishOpenPr(r);
 
+  if (r.phase === 'review') carryFindings(r);   // before the inputs: a comment can answer a question among them
   writeInputs(r);
   writeSettings(r);
   writeNotes(r);

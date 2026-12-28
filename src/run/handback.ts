@@ -177,7 +177,7 @@ function saveInvestigation(r: Run, category: string): boolean {
 
 /** Where a handed-back feature or fix continues. False when nothing is saved: a review round, nothing
  *  built yet, or a worktree that cannot be trusted (then an older state must not resume it either). The
- *  findings go last: without the latest ones the reviewers repeat themselves, but no answer is there
+ *  findings go last: without the latest ones their judges repeat themselves, but no answer is there
  *  without its commit. */
 export function saveParked(r: Run, category: string): boolean {
   if (r.phase === 'review' || !r.implBase) return false;
@@ -188,11 +188,11 @@ export function saveParked(r: Run, category: string): boolean {
     // And that of a container ended with it.
     PARKED_SESSION: category === 'auto_mode_stopped' || inContainers() ? '' : parkedSession(r), SAVED_BASE: r.base, SAVED_BASE_SHA: r.baseSha, SAVED_IMPL_BASE: r.implBase, SAVED_TRUNK: r.trunk,
     SAVED_STACKED_ON: r.stackedOn, SAVED_STACKED_PR: r.stackedPr, SAVED_HASH: r.task.hash, SAVED_SPEC_IN_PR: String(config.SPEC_IN_PR),
-    SAVED_ROOTCAUSE_STATUS: r.bug.status, SAVED_HANDED_BACK_AT: r.handedBackAt, SAVED_REVIEWED_SHA: r.reviewers.sha,
+    SAVED_ROOTCAUSE_STATUS: r.bug.status, SAVED_HANDED_BACK_AT: r.handedBackAt, SAVED_REVIEWED_SHA: r.reviewers.sha, SAVED_JUDGED_SHA: r.judgedSha,
   });
   const store = readText(r.reviewers.store);
   if (saved && store !== null) {
-    try { writeAtomic(path.join(dir, 'findings.json'), store); } catch { log(`could not save the reviewers' findings in ${dir}`); }
+    try { writeAtomic(path.join(dir, 'findings.json'), store); } catch { log(`could not save the findings in ${dir}`); }
   }
   if (saved) shareWork(r, category === 'worktree_tampered' ? 'its `.git` file was replaced, so look at it here first' : '');
   return saved;

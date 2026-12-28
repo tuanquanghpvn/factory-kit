@@ -28,7 +28,9 @@ export interface ReviewRecord {
   verdict?: VerdictName; findings?: Counts;
   reviewers?: { codex: CodexRecord };
   posted?: boolean; posted_url?: string; inline_comments?: number;
-  label?: 'changes-requested' | 'unchanged' | null; chosen?: Counts;
+  label?: 'changes-requested' | 'unchanged' | null;
+  chosen?: Counts;         // by a person; a review without one, of the loop or the terminal, has none
+  new_findings?: Counts;   // those of them that the pull request did not list as still open; older versions did not say
 }
 
 /** What the steps after "prepare" need to know of a review. */

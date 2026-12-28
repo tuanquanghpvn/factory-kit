@@ -7,11 +7,11 @@
       "Bash(git ls-files:*)", "Bash(git rev-parse:*)", "Bash(git merge-base:*)",
       "Bash(npm run:*)", "Bash(npm test:*)", "Bash(pnpm run:*)", "Bash(pnpm test:*)",
       "Bash(yarn run:*)", "Bash(yarn test:*)", "Bash(bun run:*)", "Bash(bun test:*)",
-      "Bash(npx tsc:*)", "Bash(npx vitest:*)", "Bash(npx jest:*)", "Bash(npx eslint:*)",
+      "Bash(npx tsc:*)", "Bash(npx tsx:*)", "Bash(npx vitest:*)", "Bash(npx jest:*)", "Bash(npx eslint:*)",
       "Bash(npx prettier:*)", "Bash(npx biome:*)", "Bash(npx playwright test:*)",
       "Bash(node:*)", "Bash(ls:*)", "Bash(cat:*)", "Bash(head:*)", "Bash(tail:*)",
       "Bash(wc:*)", "Bash(grep:*)", "Bash(rg:*)", "Bash(find:*)",
-      "Bash(sort:*)", "Bash(diff:*)", "Bash(echo:*)", "Bash(pwd)"
+      "Bash(sed:*)", "Bash(awk:*)", "Bash(sort:*)", "Bash(diff:*)", "Bash(echo:*)", "Bash(pwd)"
     ],
     "deny": [
       "Edit", "Write", "MultiEdit", "NotebookEdit",

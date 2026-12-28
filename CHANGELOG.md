@@ -4,6 +4,59 @@ All notable changes, newest first. Versions follow [semver](https://semver.org/)
 version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 `factory--v<version>`.
 
+## Unreleased
+
+### Breaking
+
+- **A verifier that rejects to the end no longer hands the issue back.** The draft pull request opens and says at its top, under
+  **Still open**, what the verifier has against it ([what is still open](docs/running.md#what-is-still-open-in-a-pull-request)). Only
+  failed checks still end in `rounds_exhausted`. A round of the steward hands back as before, and pushes nothing.
+- **`MAX_ROUNDS` counts failed checks only.** The verifier has a limit of its own, `VERIFIER_ROUNDS` (3, new, only in the hub: the
+  repository's `.factory/config.conf` cannot set it). `REVIEWER_ROUNDS` (3) is how often the reviewers may send a change back; then they
+  read it once more ([the three limits](docs/configuration.md#how-often-a-change-is-sent-back)). So a run can take more rounds than
+  before, and cost more: at most 7 calls of the agent with the defaults, failed checks aside.
+- **`factory:verified` means more:** the verifier accepted the final commit, and nothing `critical` or `important` is open. It is taken off
+  when that is no longer so.
+- **With `SAVED_WORK=remote`, update every machine.** 9.2.0 refuses work that this version has shared. The other way round works.
+- `verifier` is refused as a name in `REVIEWERS`.
+- **Your own copies of prompts in the hub** need a look. Compare them with the kit's:
+  - `verify-feature.md` and `verify-bug.md` need the line `{{> severities}}`: what each severity means is no longer in
+    `{{> verifier-findings}}`;
+  - `pr-body-feature.md` and `pr-body-bug.md` should use `{{VERDICT_LINE}}`. The old line `FACTORY_VERIFY: verdict=accepted` is corrected
+    for you; other words of yours that say it was accepted are not;
+  - `revise.md` should use `{{FIX_RULE}}`, else the agent is still told to fix only what is named. It should no longer say
+    `of {{MAX_ROUNDS}}` after the round: that is only the limit of failed checks now, so an old copy can say "round 5 of 3";
+  - `keep-ready.md` should use `{{FINDINGS_NOTE}}`, else the agent of a round of the steward is not told what you have settled;
+  - `address-findings.md` should use `{{REJECTED_NOTE}}`. Without it that note stands at the end of the prompt.
+
+### Added
+
+- **The factory asks when the spec is the cause.** When the verifier or a reviewer finds that the approved task is wrong, or does not
+  decide a case that a user can meet, the run stops with one question (`spec_question`), an example and two or three options. Answer it on the
+  issue, as any other. In a round on your PR comments the question stands at the top of the pull request instead, and a comment there by
+  someone in `ALLOWED_AUTHORS` settles it. So does one after a round of the steward that ended with a question. Your answer wins over
+  the spec and is not asked for again. An answer of the agent (`--by-agent`) is refused
+  ([how to answer](docs/running.md#when-the-spec-is-the-cause)).
+- **`factory history stats` shows what you still find yourself:** `important findings by the human after the draft: N in M pull requests`,
+  from the findings you post with `/factory:code-review`, without those that the pull request already listed. M counts only pull requests
+  with such a posted review made by this version, not all that you looked at
+  ([what it means](docs/running.md#history-and-improving)). `PRs opened with something still open` is new too.
+- `/factory:new` looks for gaps before you approve: what happens when a value is missing, malformed or unexpected.
+
+### Changed
+
+- **The verifier judges first, the reviewers read last.** Whatever sends a change back, it goes through the checks, the verifier and the
+  reviewers again. The commit in the pull request was judged by the verifier and given to every reviewer, and nothing was changed after
+  that. The extra pass that read only the last fixes is gone: every pass reads the whole change.
+- **The log and `/factory:status` show why a round began:** `(round 4; sent back: checks 0/3, verifier 1/3, reviewers 2/3)`. The round
+  only goes up and is no limit.
+- **A finding without an answer stays open** for the next round on your PR comments, which has to answer it, also one of the verifier.
+- **The agent fixes the cause, and the same mistake elsewhere in its change,** not only the place that was named.
+- The verifier, the reviewers and `/factory:code-review` share one meaning of the severities, and the last two one guide on what to look
+  for. A correct action of a user that can fail, or lose their data, is at least `important`.
+- The reviewer `claude` may also run `npx tsx`, `sed` and `awk`, in its own copy of the code.
+- A reviewer that did not review is named under **Still open**, no longer under **What to check**.
+
 ## 9.2.0 - 2026-12-26
 
 ### Added

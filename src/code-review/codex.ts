@@ -85,12 +85,15 @@ function whereItReads(r: Review): { cwd: string; diff: string; filesNote: string
 
 async function runCodex(r: Review, bin: string, cwd: string): Promise<{ code: number; seconds: number }> {
   const status = inReview(r.id, 'codex.status');
-  const args = ['exec', '-s', 'read-only', '--ephemeral', '--ignore-user-config', '--skip-git-repo-check', '--color', 'never',
-    '--output-schema', inKit('reviewers', 'findings.schema.json'), '-o', inReview(r.id, 'codex-out.json'),
-    ...(config.REVIEWER_CODEX_EFFORT ? ['-c', `model_reasoning_effort=${config.REVIEWER_CODEX_EFFORT}`] : []),
-    ...(config.REVIEWER_CODEX_MODEL ? ['-m', config.REVIEWER_CODEX_MODEL] : []), '-'];
-  await runLong(...limitedCommand(config.REVIEWER_TIMEOUT, status, [bin, ...args]),
-    { cwd, stdin: inReview(r.id, 'codex-prompt.md'), stdout: inReview(r.id, 'codex.log') });
+  // Always the kit's own script, never one of the data folder: that may run outside any sandbox, and
+  // a pull request may be a stranger's.
+  const command = limitedCommand(config.REVIEWER_TIMEOUT, status, ['bash', inKit('reviewers', 'codex.sh')]);
+  await runLong(...command, { cwd, stdout: inReview(r.id, 'codex.log'), env: {
+    FACTORY_CODEX_BIN: bin, FACTORY_REVIEW_NO_REPO: '1',
+    FACTORY_REVIEW_PROMPT: inReview(r.id, 'codex-prompt.md'), FACTORY_REVIEW_OUT: inReview(r.id, 'codex-out.json'),
+    FACTORY_REVIEW_SCHEMA: inKit('reviewers', 'findings.schema.json'),
+    FACTORY_REVIEW_MODEL: config.REVIEWER_CODEX_MODEL, FACTORY_REVIEW_EFFORT: config.REVIEWER_CODEX_EFFORT,
+  } });
   const [code = '1', seconds = '0'] = (readText(status) ?? '1 0').trim().split(' ');
   return { code: Number(code), seconds: Number(seconds) };
 }

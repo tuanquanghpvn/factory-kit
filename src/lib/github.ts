@@ -82,11 +82,11 @@ export function issueEdit(issue: number | string): Edit | null {
   const found = r?.data?.repository?.issue;
   return found ? { by: found.editor?.login ?? '', at: found.lastEditedAt ?? '', title: found.title ?? '', body: found.body ?? '' } : null;
 }
-/** Who last edited an issue comment (its GraphQL id); '' when GitHub names nobody, null when it
- *  cannot be read. */
+/** Who last edited a comment on an issue or a pull request, or a review (its GraphQL id); '' when GitHub names nobody,
+ *  null when it cannot be read. */
 export function commentEditor(id: string): string | null {
   const r = ghJson<{ data: { node: { editor?: Login | null } | null } }>(['api', 'graphql',
-    '-f', 'query=query($id:ID!){node(id:$id){... on IssueComment{editor{login}}}}', '-f', `id=${id}`], { stderr: 'show' });
+    '-f', 'query=query($id:ID!){node(id:$id){... on Comment{editor{login}}}}', '-f', `id=${id}`], { stderr: 'show' });
   const node = r?.data?.node;
   return node && typeof node === 'object' ? (node.editor?.login ?? '') : null;
 }

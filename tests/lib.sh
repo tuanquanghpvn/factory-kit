@@ -142,14 +142,15 @@ until_running() { # count [step prefix]: wait up to 20s for that many runs (at t
 }
 # add_review WHO KIND TEXT [ASSOCIATION] : a review item on PR 100, written now.
 # KIND: review | inline | comment. ASSOCIATION as GitHub reports it (default: OWNER for
-# me, NONE for anyone else). A login ending in [bot] is a bot.
+# me, NONE for anyone else). A login ending in [bot] is a bot. EDITED_BY: who changed a comment since.
 add_review() {
   local P="$FAKE_GH_DIR/prs.json" t a; t="${REVIEW_AT:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}"
   a="${4:-}"; [ -n "$a" ] || { if [ "$1" = me ]; then a=OWNER; else a=NONE; fi; }
   case "$2" in
     review)  jq --arg w "$1" --arg b "$3" --arg t "$t" --arg a "$a" '(.[] | select(.number == 100) | .reviews) += [{state: "CHANGES_REQUESTED", body: $b, author: {login: $w}, authorAssociation: $a, submittedAt: $t}]' "$P" ;;
     inline)  jq --arg w "$1" --arg b "$3" --arg t "$t" --arg a "$a" '(.[] | select(.number == 100) | .review_comments) += [{id: 1, path: "src/math.js", line: 2, body: $b, user: {login: $w, type: (if ($w | endswith("[bot]")) then "Bot" else "User" end)}, author_association: $a, created_at: $t, diff_hunk: "@@ -1,2 +1,3 @@"}]' "$P" ;;
-    comment) jq --arg w "$1" --arg b "$3" --arg t "$t" --arg a "$a" '(.[] | select(.number == 100) | .comments) += [{author: {login: $w}, authorAssociation: $a, body: $b, createdAt: $t}]' "$P" ;;
+    comment) jq --arg w "$1" --arg b "$3" --arg t "$t" --arg a "$a" --arg e "${EDITED_BY:-}" '(.[] | select(.number == 100) | .comments) |= . + [{author: {login: $w}, authorAssociation: $a, body: $b, createdAt: $t}
+      + if $e == "" then {} else {id: "PRC_\(length)", includesCreatedEdit: true, editor: $e} end]' "$P" ;;
   esac > "$P.tmp" && mv "$P.tmp" "$P"
 }
 request_changes() { # [actor]
@@ -291,6 +292,7 @@ result() { jq -s -c '{findings: add}' > "$C/codex-result-$1"; }   # CALL < findi
 # with_claude REVIEWERS : a world with these reviewers.
 with_claude() { rv; echo "REVIEWERS=\"$1\"" >> "$ST/config.conf"; }
 claude_result() { jq -c '{findings: .}' > "$C/review-result-$1"; }   # CALL < findings of f
+verify_result() { jq -s -c '{findings: add}' > "$C/verify-result-$1"; }   # CALL < findings of f, for the verifier
 says_in() { printf '%s\n' "$2" > "$C/$1"; }                       # FILE TEXT : for the fake claude
 go() { run "$@"; RJ="$(last_run_dir)/run.json"; }
 calls() { cat "$C/$1.count" 2>/dev/null || echo 0; }              # ROLE or codex
@@ -300,7 +302,7 @@ accepted() { [ "$RC" -eq 0 ] && [ "$(rjq .outcome)" = pr_opened ]; }
 reviewed() { rjq '.reviewers | map("\(.name) \(.status) \(.reason)") | join("; ")'; }
 # unfinished_run : run good, stopped right after it opened the pull request.
 unfinished_run() {
-  local P="$PATH"; mkdir "$W/bin"
+  local P="$PATH"; mkdir -p "$W/bin"
   cat > "$W/bin/gh" <<SH
 #!/usr/bin/env bash
 case "\$*" in "issue edit "*"--add-label factory:awaiting-review"*) kill -TERM "\$PPID"; exit 0 ;; esac

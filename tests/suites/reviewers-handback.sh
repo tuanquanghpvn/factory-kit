@@ -59,7 +59,7 @@ say_on 1 "Half up."; ready_again 1; says_in reply-extra-3 "F1: fixed — done"; 
 check "fixed without a commit since the last pass is no answer there either" 'accepted && [ "$(categories)" = "findings_unanswered," ] && [ "$(answers)" = "F1 declined not a defect" ]'
 check "the same commit is reviewed again in the new run" '[ "$(rjq ".reviewers | map(.pass) | join(\" \")")" = 1 ] && [ "$(calls codex)" = 2 ]'
 
-rv; echo 'MAX_COST_PER_RUN=0.30' >> "$ST/config.conf"; f important true null "" | result 1
+rv; echo 'MAX_COST_PER_RUN=0.60' >> "$ST/config.conf"; f important true null "" | result 1
 says_in findings-reply-1 "F1: declined — why"; touch "$C/findings-nocommit-1"; go good
 check "an answer in the reply that goes over the budget is saved" '[ "$RC" -eq 6 ] && [ "$(rjq .reason_category)" = budget_exceeded ] && [ "$(store)" = "F1 false declined why" ]'
 sed -i.bak '/^MAX_COST/d' "$ST/config.conf"; ready_again 1
@@ -76,7 +76,7 @@ echo "== reviewers: pull request and history"
 pr_section() { pr_body | awk '/^## /{ s = 0 } /^## Reviewers$/ { s = 1 } /^<!-- factory-pr/ { s = 0 } s'; }
 in_pr() { pr_body | grep -qxF -- "$1"; }   # LINE
 notes() { pr_body | sed -n "/own account: weigh it/,/^<\/details>/p"; }
-UNSEEN="The last fixes were not seen by a reviewer."
+UNSEEN="No reviewer has seen the final commit."
 NEVER="never saw the author's reasoning, accepted it"
 ONLY="saw nothing of the author's reasoning but the answers to the reviewers' findings, accepted it"
 head12() { rjq '.head_sha[:12]'; }
@@ -87,7 +87,7 @@ check "one fixed, one declined: a line for the reviewer, the decline with its re
 check "an older problem is only under older problems" '[ "$(pr_body | grep -c "^- F3 ")" = 1 ] && pr_body | sed -n "/Older problems it noticed (1)/,\$p" | grep -q "^- F3 "'
 check "after the summary, with nothing left to fill in" 'pr_body | sed "1,/factory-summary:end/d" | grep -qx "## Reviewers" && ! pr_body | grep -q "factory-reviewers"'
 check "the notes of the first turn are kept, the answers are below them" 'notes | tr "\n" " " | grep -q "Changed src/math\.js.*Round 2.*F2: declined"'
-check "the verifier saw the answers: the pull request and its prompt say so" 'pr_body | grep -qF "$ONLY" && ! pr_body | grep -qF "$NEVER" && grep -qF "what they did, except the answers to the reviewers'"'"' findings. Judge" "$C/verifier-1.prompt"'
+check "the verifier saw the answers: the pull request and its prompt say so" 'pr_body | grep -qF "$ONLY" && ! pr_body | grep -qF "$NEVER" && grep -qF "what they did, except the answers to the reviewers'"'"' findings. Judge" "$C/verifier-2.prompt"'
 HIST="$ST/history/runs.jsonl"
 next_second; add_review me review "Please document mul."; next_second; request_changes; CALLS="$(calls codex)"
 { f important true '"F2"' ""; f important true null ""; } | result $((CALLS + 1)); go good
@@ -104,7 +104,7 @@ check "the next round knows both runs" 'updated && [ "$(grep -c "^### F[124] " "
 check "a review round that changed nothing has nothing to read" 'updated && [ "$(calls codex)" = "$CALLS" ]'
 cp "$W/two-runs" "$HIST"
 N="$(new_feature "Another")"; FAKE_CODEX=fail go good "$N"
-check "a reviewer that failed: why, and no word on the last fixes" 'accepted && in_pr "- \`codex\`: did not review: usage limit reached" && ! in_pr "$UNSEEN" && pr_body | grep -qF "$NEVER"'
+check "a reviewer that failed: why, and no word on the final commit" 'accepted && in_pr "- \`codex\`: did not review: usage limit reached" && ! in_pr "$UNSEEN" && pr_body | grep -qF "$NEVER"'
 jq -c 'if .reviewers then .reviewers[].seconds = 90 else . end' "$HIST" > "$W/h" && cp "$W/h" "$HIST"
 check "stats: the numbers per reviewer; what a review round knew from before counts once" '[ "$("${B}factory-history" stats --json | jq -c .reviewers)" = "[{\"name\":\"codex\",\"passes\":5,\"failed\":1,\"minutes\":7.5,\"fixed\":2,\"declined\":1}]" ]'
 check "stats: as text, after the verifier" '"${B}factory-history" stats | grep -A 3 "^Verifier:" | grep -qx "  codex: 5 pass(es), 1 failed, 7.5 min, 2 finding(s) fixed, 1 declined"'
@@ -113,9 +113,9 @@ check "list: a turn that answers reviewers is no round" '[ "$("${B}factory-histo
 shared() { jq -s -c '[.[].findings[]? | .title, .reason] + [.[].reviewers[]?.reason] | map(select(.)) | unique' "$W/$1/repos/me__demo/runs.jsonl"; }
 check "share: no text of a finding, an answer or a failure, unless --with-text" '[ "$(shared share)" = "[]" ] && [ "$(shared text)" = "[\"done\",\"t\",\"the spec asks for this order\",\"usage limit reached\"]" ] && [ "$(jq -s "[.[].findings[]?] | length" "$W/share/repos/me__demo/runs.jsonl")" = 4 ]'
 
-rv; echo 'REVIEWER_ROUNDS=1' >> "$ST/config.conf"; f important true null "" | result 1; says_in reply-extra-1 "A ruling."; says_in reply-extra-3 "The overflow case."
-mkdir -p "$ST/prompts"; { echo "House rules apply."; cat "$KIT_SRC/prompts/pr-body-feature.md"; } > "$ST/prompts/pr-body-feature.md"; go reject-once
-check "no pass left for the last fixes: the section says so, in a data folder's own template too" 'accepted && in_pr "House rules apply." && in_pr "- \`codex\`: 2 passes, 1 finding fixed. Last saw \`$(rjq ".reviewers[1].sha[:12]")\`." && in_pr "$UNSEEN"'
+rv; f important true null "" | result 1; f critical true null "" | verify_result 2; touch "$C/extra-commit-3"; says_in reply-extra-1 "A ruling."; says_in reply-extra-3 "The overflow case."
+mkdir -p "$ST/prompts"; { echo "House rules apply."; cat "$KIT_SRC/prompts/pr-body-feature.md"; } > "$ST/prompts/pr-body-feature.md"; FAKE_CODEX=fail FAKE_CODEX_CALL=2 go good
+check "the last pass failed: the section says so, in a data folder's own template too" 'accepted && in_pr "House rules apply." && in_pr "- \`codex\`: 2 passes, 1 finding fixed, failed 1 time: usage limit reached. Last saw \`$(rjq ".reviewers[0].sha[:12]")\`." && in_pr "$UNSEEN"'
 check "rejected after that: the notes of every turn are there" 'notes | tr "\n" " " | grep -q "A ruling\..*Round 2.*F1: fixed.*Round 3.*The overflow case\."'
 
 rv; f important true null "" | result 1; says_in reply-extra-1 "$(for i in $(seq 197); do printf '%0100d\n' "$i"; done)"
@@ -126,7 +126,7 @@ rv; f critical true null "" | jq -c '.[0] as $f | [range(50) | $f | .body = "x" 
 check "50 long findings: a whole description below GitHub's limit" 'accepted && [ "$(pr_body | wc -m)" -lt 65536 ] && [ "$(pr_body | grep -o "factory-summary:end -->" | wc -l | tr -d " ")" = 2 ] && [ "$(pr_body | grep -c "<!-- factory-summary:end -->")" = 1 ] && [ "$(pr_body | grep -o "<details>" | wc -l)" = "$(pr_body | grep -o "</details>" | wc -l)" ] && pr_body | grep -q "<!-- factory-pr:v1 impl_base=" && in_pr "- ... and 20 more in the run'"'"'s logs"'
 
 setup; C="$FAKE_CLAUDE_DIR"; says_in reply-extra-1 "A ruling."; go reject-once
-check "without REVIEWERS: no section, the notes of the last turn, the same words as ever" 'accepted && ! pr_body | grep -q "Reviewers" && ! notes | grep -q "A ruling" && pr_body | grep -qF "$NEVER" && grep -qx "You are deliberately not given the author'"'"'s account of what they did. Judge the code," "$C/verifier-1.prompt"'
+check "without REVIEWERS: no section, the notes of the last turn, and the verifier saw only the answers to the one before it" 'accepted && ! pr_body | grep -q "Reviewers" && ! notes | grep -q "A ruling" && pr_body | grep -qF "saw nothing of the author'"'"'s reasoning but the answers to the verifier'"'"'s earlier findings, accepted it" && grep -qx "You are deliberately not given the author'"'"'s account of what they did. Judge the code," "$C/verifier-1.prompt"'
 
 rv; f important true null "" | result 1; touch "$C/findings-nocommit-1"; says_in findings-reply-1 "F1: declined — why"$'\n'"$ASKS"; go good
 say_on 1 "Half up."; ready_again 1; go blocked

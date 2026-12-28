@@ -81,13 +81,15 @@ python3 tests/docs/check-links.py
 ```
 
 **A changed prompt or model is measured, not guessed.** `bash tests/evals/run.sh` gives the real
-verifier 22 changes that pass every deterministic check, 11 with a known defect and 11 sound, and
-counts what it catches and what it rejects wrongly. It calls Claude on your account, at most about $5
+verifier 24 changes that pass every deterministic check, 12 with a known defect and 12 sound, and
+counts what it catches and what it rejects wrongly. A run that stops with a question about the spec is
+`asked`: neither caught nor accepted, since every spec there decides enough. It calls Claude on your account, at most about $5
 unless `--max-usd` says otherwise, so run it by hand: before and after a change to
 `prompts/verify-feature.md`, with `--trials 3` before you trust a difference. A case is a folder in
 `tests/evals/verifier/`; when the verifier misses something in real work, add it there in a small,
-made-up form, never with code or data of a private repository. CI checks the cases with a stand-in and
-never calls Claude. `--role tester` does the same for the tester, after a change to
+made-up form, never with code or data of a private repository. When the folder's name would tell the verifier the answer,
+give another one with `file` in `task.json`. The suite `evals` checks the cases with a stand-in and
+never calls Claude; by hand: `--stand-in expected`, `accept` or `ask` (always a question; not for the tester). `--role tester` does the same for the tester, after a change to
 `prompts/try-app.md`: 5 cases in `tests/evals/tester/`, 3 with a defect that only shows in use.
 
 **After a change to `docker/`, or to how a restart is noticed:** `bash tests/docker/run.sh`, with Docker

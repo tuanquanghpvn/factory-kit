@@ -47,7 +47,8 @@ comment on the issue (where one is needed) and then `factory:ready-to-implement`
 | Reason | What to do |
 |---|---|
 | `agent_blocked`, `agent_blocked_architecture` | The agent needs a decision: answer its question, and it continues. When the answer changes most of the work, write a new issue instead |
-| `rounds_exhausted` | Read the last findings in the comment; the plan may be ambiguous or the task too large. Continue with guidance, or without: it gets up to `MAX_ROUNDS` new rounds |
+| `spec_question` | The approved task is wrong, or does not decide a case that a user can meet. Decide it: [answer the question](running.md#when-the-spec-is-the-cause), and the same work continues. Only a person can answer this one, and the label alone does not continue it. From a round of the steward: answer on the pull request |
+| `rounds_exhausted` | The checks failed `MAX_ROUNDS` times ([what counts](configuration.md#how-often-a-change-is-sent-back)), or a round of the steward could not settle something new. Read the last findings in the comment; the plan may be ambiguous or the task too large. Continue with guidance, or without: all counters start at 0 again |
 | `investigation_not_reproduced` | Answer with reproduction steps or data: the investigation resumes |
 | `investigation_blocked`, `investigation_environmental` | Answer the open questions: the investigation resumes |
 | `rounds_exhausted` with `name_clash` | A new file has the name of one that is there but for upper and lower case, such as `Test/a.ts` next to `test/`. On macOS and Windows they are one file. Continue with guidance on which spelling is right |
@@ -88,7 +89,7 @@ comments why, keeps what was saved, and leaves the issue in `factory:needs-info`
 
 | Reason | What it means, and what to do |
 |---|---|
-| `no_answer` | The agent had asked something, the label is back, and nobody in `ALLOWED_AUTHORS` has answered since its last question. Answer. The comment says so when an answer was left out because someone else edited it, or because it was the agent's and `AGENT_ANSWERS` is off here |
+| `no_answer` | The agent had asked something, the label is back, and nobody in `ALLOWED_AUTHORS` has answered since its last question. Answer. The comment says so when an answer was left out because someone else edited it, or because it was the agent's and `AGENT_ANSWERS` is off here, or the question is [about the spec](running.md#when-the-spec-is-the-cause), which only a person answers |
 | `worktree_changed` | The worktree is not as the hand-back left it: files changed, or other commits. Undo that (the comment says what), then put the label back. Also when a deleted worktree cannot be made again from its branch |
 | `setup_failed` | The worktree was deleted, and installing its dependencies again failed. Fix the cause, then put the label back |
 | `approval_missing` | A bug's fix: the label was put back by someone who is not in `ALLOWED_AUTHORS`. One of them puts it back. Or the saved root cause is not the one last shown on the issue, or its comment was deleted or edited by someone else: start over |
@@ -155,7 +156,7 @@ To skip this check, set `CLAUDE_PREFLIGHT=false`.
 | `cannot continue` (exit 6) | Saved work that cannot go on: [the reasons](#run-it-again) |
 | Setup left files behind (exit 5) | Commit the lockfile, ignore build output |
 | Preflight failed (exit 5) | A read-only tool's login expired, for example `aws sso login` |
-| `reviewer settings: ...` (exit 5) | A name in `REVIEWERS` has no script, is given twice or is not a valid name, or a number is wrong. Correct it in the hub's `config.conf`; `factory status --paths` shows where each reviewer comes from |
+| `reviewer settings: ...` (exit 5) | A name in `REVIEWERS` has no script, is given twice, is `verifier` or is not a valid name, or a number is wrong (`VERIFIER_ROUNDS` too, also without reviewers). Correct it in the hub's `config.conf`; `factory status --paths` shows where each reviewer comes from |
 | Already claimed (exit 4) | Another run or machine holds the issue. A lock left by a run that was killed is taken over by the next run that continues saved work, once that process and everything it started are gone. For an issue without saved work, or a lock that does not say whose it is (from an older version), `factory release N` removes it, with the work. With `SAVED_WORK=remote`, a claim of a machine that is gone: `factory release N --claim` |
 | Waits for the tasks it depends on (exit 8) | Its task contract depends on a task without a pull request yet, closed, or merged into another factory branch. Nothing was claimed; it runs once that PR opens ([stacked PRs](running.md#dependent-tasks-and-stacked-pull-requests)) |
 | The task contract is not valid | `factory plan validate` on the plan names the problem; fix it, then create the issue again |
@@ -185,7 +186,7 @@ Later, a command of your project fails that works on your machine:
 
 ## A reviewer did not review
 
-The PR says so under **What to check**, with the reason, and so does the run's log. The run went on without it.
+The PR says so under [**Still open**](running.md#what-is-still-open-in-a-pull-request), with the reason, and so does the run's log. The run went on without it.
 
 | Reason | What to do |
 |---|---|

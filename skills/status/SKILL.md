@@ -46,9 +46,10 @@ Answer in this order, leaving out what is empty:
    and time on it, then the queue. The steps: 3 worktree, 4 claim, 5 and 6 bug
    investigation and its checks, 7 implementer or fixer, 8 deterministic checks, 9 fresh
    verifier, 10 draft PR; the number after the dot is the round (`8.2` = checks, round 2).
-   `8a` is the checks on the change merged with the base branch as it is now,
-   `8b` is the independent reviewers, when the repository has some, and `8c` the tester, which
-   uses the running app.
+   After 8 come `8a`, the checks on the change merged with the base branch as it is now, and `8c`, the
+   tester, which uses the running app; after 9, as the last step before 10, `8b`, the independent
+   reviewers, when the repository has some. The round goes up each time the agent is called, and is no
+   limit: those are the counters beside it (`sent back: checks 0/3, verifier 1/3, reviewers 2/3`).
 3. **The loop:** on or off in this repository; if on, paused or not (and why), its last
    check here and what it started, and the Claude cost of the last 24 hours against
    `MAX_COST_PER_DAY`. On here (the entry of `.repositories` whose `key` is `.here`) but its

@@ -44,18 +44,23 @@ You are deliberately not given the fixer's account of what they did{{ACCOUNT_EXC
 3. **Done when.** Is it literally true? Run the narrowest command that shows it. You may
    run tests and `bash "{{GATES}}" full`. You may not edit, commit or install anything.
 4. **Minimal.** One fix. No unrelated changes, no refactoring, no leftover diagnostic
-   logging or instrumentation. Never reject for work beyond the fix: code the fix leaves
-   unused is at most `[minor]`, worded as a follow-up for the human.
+   logging or instrumentation. Never reject for work beyond the fix, except what the report
+   says must not change (`[important]`). Code the fix leaves unused is at most `[minor]`,
+   worded as a follow-up for the human.
 5. **Blast radius.** Other callers of the changed code; anything the report flagged.
 6. **Data.** No production data (personal data, tokens, real payloads) committed.
 
 Standing bias: **reject when uncertain.**
 
+## Severities
+
+{{> severities}}
+
 ## Your reply
 
 {{> verifier-findings}}
 
-**When you accept**, also write the summary a human reviewer reads first, between these
+**Whether you accept or reject**, also write the summary a human reviewer reads first, between these
 two lines (exactly as shown, each on its own line). It is the top of the PR description.
 Write it for someone who has not read the bug report: plain language, no praise, nothing you
 did not check. After a review, describe the whole change as it is now, not only
@@ -79,3 +84,4 @@ Then, as the very last line, exactly one of:
 
 FACTORY_VERIFY: verdict=accepted
 FACTORY_VERIFY: verdict=rejected
+FACTORY_VERIFY: verdict=spec_question

@@ -44,20 +44,26 @@ codex_review FAKE_CODEX=fail
 check "codex: its failure is passed on" '[ "$RC" -eq 1 ] && [ "$OUT" = "usage limit reached" ]'
 codex_review PATH=/usr/bin:/bin
 check "codex: not installed" '[ "$RC" -eq 1 ] && [ "$OUT" = "codex is not installed" ] && [ "$(cat "$T/codex.count")" = 4 ]'
+codex_review FACTORY_REVIEW_NO_REPO=1
+check "codex: for a folder that is no repository, when asked" '[ "$RC" -eq 0 ] && [ "$(cat "$T/codex-5.args")" = "exec -s read-only --ephemeral --ignore-user-config --color never --output-schema $T/schema.json -o $T/result.json --skip-git-repo-check -" ]'
+cp "$(command -v codex)" "$T/my-codex"; codex_review PATH=/usr/bin:/bin FACTORY_CODEX_BIN="$T/my-codex"
+check "codex: another program in its place" '[ "$RC" -eq 0 ] && [ "$(cat "$T/codex.count")" = 6 ]'
+codex_review FACTORY_CODEX_BIN=no-such-codex
+check "codex: the other program is not installed" '[ "$RC" -eq 1 ] && [ "$OUT" = "no-such-codex is not installed" ] && [ "$(cat "$T/codex.count")" = 6 ]'
 rm -r "$T"
 
 echo "== reviewers: the pull request says when one did not review"
-to_check() { section "What to check" | grep -qxF -- "- $1"; }   # LINE
-all_read() { ! section "What to check" | grep -q "reviewer read\|did not review\|last read"; }
+is_open() { section "Still open" | grep -qxF -- "- $1"; }   # LINE
+all_read() { ! pr_body | grep -q "reviewer read\|did not review\|last read"; }
 rv; FAKE_CODEX=fail go good
-check "the only one failed: no reviewer read it" 'accepted && to_check "No reviewer read this change: \`codex\`: usage limit reached." && [ "$(calls verifier)" = 1 ]'
+check "the only one failed: no reviewer read it" 'accepted && is_open "No reviewer read this change: \`codex\`: usage limit reached." && [ "$(calls verifier)" = 1 ]'
 check "what the verifier flagged is still there" 'section "What to check" | grep -q "no overflow handling"'
 : > "$C/review-nocommit"; next_second; add_review me review "Why mul?"; next_second; request_changes; go good
-check "a review round that changed nothing: no pass, and no line" '[ "$RC" -eq 0 ] && [ "$(rjq .outcome)" = pr_updated ] && [ "$(calls codex)" = 1 ] && pr_body | grep -q "Updated after review" && all_read'
+check "a review round that changed nothing: no pass, and still nobody has read this commit" '[ "$RC" -eq 0 ] && [ "$(rjq .outcome)" = pr_updated ] && [ "$(calls codex)" = 1 ] && pr_body | grep -q "Updated after review" && is_open "No reviewer read this change: \`codex\`: usage limit reached."'
 with_claude "codex claude"; FAKE_CODEX=fail go good
-check "one of two failed: which one, why, and who did" 'accepted && to_check "\`codex\` did not review this change: usage limit reached. Only \`claude\` did."'
+check "one of two failed: which one, why, and who did" 'accepted && is_open "\`codex\` did not review this change: usage limit reached. Only \`claude\` did."'
 rv; f important true null "" | result 1; FAKE_CODEX=fail FAKE_CODEX_CALL=2 go good
-check "it failed in the last pass only: the commit it read last" 'accepted && [ "$(calls codex)" = 2 ] && to_check "\`codex\` last read \`$(rjq ".reviewers[0].sha[:12]")\` and not what came after it: usage limit reached."'
+check "it failed in the last pass only: the commit it read last" 'accepted && [ "$(calls codex)" = 2 ] && is_open "\`codex\` last read \`$(rjq ".reviewers[0].sha[:12]")\` and not what came after it: usage limit reached."'
 rv; f important true null "" | result 1; go good
 check "every pass reviewed: nothing is said" 'accepted && [ "$(calls codex)" = 2 ] && all_read'
 

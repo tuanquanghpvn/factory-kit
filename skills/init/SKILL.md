@@ -96,10 +96,10 @@ straight to it:
 9. **Codex as a reviewer (optional).** Only when `command -v codex` finds it, and
    `.reviewers` in `factory-status --paths` is empty (else say which reviewers are in use,
    and go on). Ask whether Codex should review every change the factory makes in this
-   repository, before its verifier. Say with the question:
+   repository, after its verifier. Say with the question:
    - **the code then goes to OpenAI**, under the human's own Codex account;
-   - it costs: each pass (3 at most, and one for the last fixes) is one more Codex call, and one more turn of the agent
-     when there is something to fix. What Codex uses does not count in `MAX_COST_PER_RUN`.
+   - it costs: each pass (4 at most) is one more Codex call, and one more turn of the agent, with the checks and
+     the verifier after it, when there is something to fix. What Codex uses does not count in `MAX_COST_PER_RUN`.
 
    On a yes, set `REVIEWERS="codex"` in `config.conf` in the data folder (uncomment the
    example line when it is there), never in the repository, and check that

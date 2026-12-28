@@ -1,20 +1,19 @@
-// Those who read the work: the independent reviewers (REVIEWERS), between the checks and the verifier,
-// and the verifier.
+// Those who read the work: the verifier, after the checks, and the independent reviewers (REVIEWERS), last.
 import fs from 'node:fs';
 import path from 'node:path';
 import { config } from '../lib/config.ts';
-import { names, readText, remove } from '../lib/files.ts';
+import { isFile, names, readText, remove } from '../lib/files.ts';
 import { log } from '../lib/io.ts';
 import { inKit } from '../lib/kit.ts';
 import { principlesNote } from '../lib/principles.ts';
 import { git, limitedCommand, signal, sleep, start, type Started } from '../lib/proc.ts';
-import { cleanText, mergeFindings, readFindings, readPasses, reviewerNames, reviewerSource, type Severity } from '../lib/reviewers.ts';
+import { cleanText, isQuestion, isSettled, mergeFindings, mergeVerdict, mustBeAnswered, parseFindings, questions, readFindings, reviewerNames, reviewerSource, type Finding, type Report, type Severity } from '../lib/reviewers.ts';
 import { superpowersFile } from '../lib/superpowers.ts';
-import { chomp, linesOf, replyBlock, sanitizeAgentText, withoutBlock } from '../lib/text.ts';
+import { chomp, linesOf, replyBlock, sanitizeAgentText, withoutBlock, withoutJsonBlock } from '../lib/text.ts';
 import { writeIn } from '../lib/worktree-files.ts';
-import { containerOf, settleCommit, unlockGit } from '../container/container.ts';
+import { containerOf, unlockGit } from '../container/container.ts';
 import { callClaude, checkBudget, launch, prompt, readCall, stopForUsageLimit, type Call } from './agent.ts';
-import { committedSinceReview, giveFindings, passesFile, recordFindings } from './findings.ts';
+import { committedSinceReview, giveFindings, humanNote, passesFile, recordFindings, sentBackFor, toAnswer } from './findings.ts';
 import { handBack } from './handback.ts';
 import { contextFile } from './inputs.ts';
 import { headOf, inContext, inRun, lastLine, sha12, stopPoint, textOf, uncommitted, type Run } from './run.ts';
@@ -42,21 +41,13 @@ export function resetWorktree(r: Run, sha: string): void {
 }
 
 // ---- the reviewers -----------------------------------------------------------------------------
-const roundsMax = (): number => Number(config.REVIEWER_ROUNDS);
-
-/** There are reviewers, passes are left, and none of this run saw this commit. After REVIEWER_ROUNDS
- *  passes there is one more, for the last fixes. A review round that changed nothing has nothing to
- *  read. */
+/** There are reviewers, and HEAD is not the commit of their last pass in this run, also when that pass failed. A
+ *  review round that changed nothing has nothing to read. */
 export function reviewersDue(r: Run): boolean {
-  if (!reviewerNames().length || r.reviewers.pass > roundsMax()) return false;
+  if (!reviewerNames().length) return false;
   return r.reviewers.pass > 0 ? committedSinceReview(r) : r.phase !== 'review' || headOf(r) !== r.human!.head;
 }
-/** The last commit that a reviewer of this run has read; a pass that failed read nothing. */
-const lastRead = (r: Run): string => readPasses(passesFile(r)).findLast((p) => p.status === 'reviewed')?.sha ?? '';
-/** REVIEWER_ROUNDS are used up, so the next pass reads only what no pass has seen. */
-const lastFixes = (r: Run): boolean => r.reviewers.pass >= roundsMax() && lastRead(r) !== '';
-export const passTitle = (r: Run): string => (lastFixes(r) ? 'the last fixes'
-  : r.reviewers.pass >= roundsMax() ? 'one more pass: none has read the change' : `pass ${r.reviewers.pass + 1}/${roundsMax()}`);
+export const passTitle = (r: Run): string => `pass ${r.reviewers.pass + 1}`;
 
 /** What a reviewer is told about earlier findings and the last pass. */
 function passNote(r: Run): string {
@@ -69,9 +60,13 @@ function passNote(r: Run): string {
 - Do not raise a declined finding again without new evidence. When there is some, set \`repeats\` to its number and say in \`new_evidence\` what is new.
 - Do not report any other finding from that file again, unless it is worse than the file says: then set \`repeats\` to its number.`);
   }
-  if (lastFixes(r)) {
-    parts.push(`**This pass is only for the last fixes.** The change itself has been read. Read only \`git diff ${lastRead(r)}..HEAD\`, and the code it touches: does each fix work, and does it break something? Report nothing else.`);
-  } else if (r.reviewers.sha) {
+  const settled = humanNote(r, 'judge');
+  if (settled) parts.push(settled);
+  const places = sentBackFor(r);
+  if (places.length) {
+    parts.push(`**For ${places.map((p) => `\`${p}\``).join(', ')} the reviewers have sent the code back before.** Before a finding there sends it back again, ask first whether the task decides what is right. When it does not, or when it is wrong there, the finding is a question for the human (\`in_task: true\`), and not one more fix.`);
+  }
+  if (r.reviewers.sha) {
     parts.push(`The last pass was started at commit \`${r.reviewers.sha}\`: \`git diff ${r.reviewers.sha}..HEAD\` shows what changed since. You still judge the whole change.`);
   }
   return parts.join('\n\n');
@@ -100,8 +95,9 @@ async function sideForClaude(r: Run, sha: string, output: string): ReturnType<ty
  *  that fails stops nothing: it is recorded with the reason. Claude works in the side worktree and may run code
  *  there; in a container run it only reads, like the others, in the run's. Needs green checks before it: what is
  *  uncommitted then is only what the gates left behind, and it is removed. Ends the run when Claude is at
- *  its usage limit: the verifier would be too. */
-export async function reviewPass(r: Run, inputs: string): Promise<void> {
+ *  its usage limit: the agent would be too. Gives the numbers of the findings that this pass reported and the agent has
+ *  to answer; what only the verifier left open is not among them. */
+export async function reviewPass(r: Run, inputs: string): Promise<string[]> {
   const sha = headOf(r);
   r.reviewers.reading = sha;
   resetWorktree(r, sha);
@@ -143,7 +139,7 @@ export async function reviewPass(r: Run, inputs: string): Promise<void> {
   const spoiled = worktreeState(r) !== before;
   if (spoiled) resetWorktree(r, sha);
   r.reviewers.reading = '';
-  r.reviewers.sha = sha;
+  r.reviewers.sha = r.judgedSha = sha;
   let call: Call | null = null;
   if (all.includes('claude') && !noSide) {
     call = readCall(r, 'reviewer', claudeOut, { alone: side !== null });
@@ -153,13 +149,14 @@ export async function reviewPass(r: Run, inputs: string): Promise<void> {
   }
   // Code that claude ran in its copy can have reached the worktree of the run: then nobody can tell who changed it.
   const blame = side && !noSide ? 'the worktree of the run changed during the pass' : 'it changed the worktree';
-  for (const name of all) {
+  const reported = all.flatMap((name) => {
     const claude = name === 'claude';
-    takeReview(r, name, dir, sha, spoiled && !(claude && side) ? blame : '', claude ? call : null);
-  }
+    return takeReview(r, name, dir, sha, spoiled && !(claude && side) ? blame : '', claude ? call : null);
+  });
   giveFindings(r);
   recordFindings(r);
   if (call && !call.ok) stopForUsageLimit(r, claudeOut, `${claudeOut}.err`);
+  return toAnswer(r).filter((id) => reported.includes(id));
 }
 
 function startReviewer(r: Run, name: string, dir: string, promptFile: string, sha: string): Started {
@@ -173,8 +170,9 @@ function startReviewer(r: Run, name: string, dir: string, promptFile: string, sh
   } });
 }
 
-/** Adds what one reviewer found to the store, or records why it did not review. SPOILED: why its pass does not count, or ''. */
-function takeReview(r: Run, name: string, dir: string, sha: string, spoiled: string, call: Call | null): void {
+/** Adds what one reviewer found to the store, or records why it did not review. SPOILED: why its pass does not count, or ''.
+ *  Gives what mergeFindings gives. */
+function takeReview(r: Run, name: string, dir: string, sha: string, spoiled: string, call: Call | null): string[] {
   const pass = r.reviewers.pass;
   const [status = '1', taken = '0'] = (readText(path.join(dir, `${name}.status`)) ?? '').trim().split(' ').filter(Boolean);
   const seconds = Number(taken);
@@ -190,11 +188,12 @@ function takeReview(r: Run, name: string, dir: string, sha: string, spoiled: str
   }
   const found = reason ? [] : readFindings(path.join(dir, `${name}.json`));
   if (found === null) reason = 'its result was not valid';
-  else if (!reason) mergeFindings(r.reviewers.store, pass, name, found);
+  const due = reason || !found ? [] : mergeFindings(r.reviewers.store, pass, name, found);
   const count = (s: Severity): number => (found ?? []).filter((f) => f.severity === s).length;
   fs.appendFileSync(passesFile(r), JSON.stringify({ name, pass, sha, status: reason ? 'failed' : 'reviewed', reason: reason || null, seconds,
     findings: { critical: count('critical'), important: count('important'), minor: count('minor') } }) + '\n');
   log(reason ? `  ${name} did not review: ${reason}` : `  ${name}: ${found?.length ?? 0} finding(s), ${seconds} s`);
+  return due;
 }
 
 /** Ends the reviewers that still work, with their process groups: that is what src/limited.cjs does when
@@ -226,10 +225,48 @@ function reviewChecklist(r: Run): string {
   return `Also review against the checklist in \`${contextFile('code-reviewer.md')}\` (the code reviewer of \`superpowers:requesting-code-review\`). Use it as a checklist only: reply in the format below, and edit nothing.`;
 }
 
-export interface Verdict { accepted: boolean; findings: string; summary: string }
-/** A fresh session judges the change; hands back on anomalies. */
+/** report: its words, for people and the agent. findings: null when they cannot be read, or are none that a
+ *  rejection needs: then the report is all there is. question: what it asks the human, with spec_question; '' when only
+ *  its findings say that. */
+export interface Verdict { result: 'accepted' | 'rejected' | 'spec_question'; report: string; findings: Report[] | null; question: string; summary: string }
+/** What a reply with this verdict line says. The findings decide where the two contradict each other. SETTLED: the questions
+ *  that the human has answered. One of them is not asked again: without a new one the verdict is a rejection, and the
+ *  agent gets the question with the report. */
+function readVerdict(line: string, reply: string, settled: readonly Finding[]): Verdict {
+  const all = withoutBlock('SUMMARY', reply);
+  const said = withoutBlock('QUESTION', all);
+  const question = cleanText(replyBlock('QUESTION', all).trim(), 4000);
+  const asks = question !== '' || line.includes('verdict=spec_question');
+  const accepted = line.includes('verdict=accepted');
+  const findings = parseFindings(said);
+  const blocks = findings?.some(mustBeAnswered) ?? false;
+  const report = chomp(sanitizeAgentText(findings ? withoutJsonBlock(said) : said));
+  const summary = sanitizeAgentText(replyBlock('SUMMARY', reply));
+  const only = '  its findings could not be read: only its report counts';
+  if (asks) {
+    if (!findings) log(only);
+    const inFindings = findings?.filter(isQuestion) ?? [];
+    const words = question || (inFindings.length ? '' : cleanText(report, 4000) || 'The verifier has a question about the approved task, but did not write it down. Its report is in the logs of the run.');
+    const fresh = inFindings.filter((f) => !isSettled(settled, f));
+    // Its own words stand for its findings: when those only name what is settled, so do the words.
+    const known = isSettled(settled, { body: words }) || (inFindings.length > 0 && !fresh.length);
+    if ((words && !known) || fresh.length) return { result: 'spec_question', findings, report, summary, question: known ? '' : words };
+    log('  it asks only what the human has settled: this counts as rejected');
+    return { result: 'rejected', findings: blocks ? findings : null, question: '', report: chomp(sanitizeAgentText(findings ? withoutJsonBlock(all) : all)), summary };
+  }
+  if (!findings) log(only);
+  else if (accepted && blocks) log('  it accepted a change with a finding that has to be fixed first: this counts as rejected');
+  else if (!accepted && !blocks) log('  it rejected without a finding that has to be fixed: only its report counts');
+  return {
+    result: accepted && !blocks ? 'accepted' : 'rejected', findings: accepted || blocks ? findings : null, question: '',
+    report, summary,
+  };
+}
+/** A fresh session judges the change, and what it found goes to the store; hands back on anomalies. Needs green checks
+ *  before it, as reviewPass. */
 export async function verify(r: Run, template: string, values: Record<string, string>): Promise<Verdict> {
   const before = headOf(r);
+  if (uncommitted(r)) resetWorktree(r, before);
   const promptFile = prompt(r, template, `verify-${r.round}.prompt.md`, { REVIEW_CHECKLIST: reviewChecklist(r), ...values });
   let line = '';
   let reply = '';
@@ -251,10 +288,12 @@ export async function verify(r: Run, template: string, values: Record<string, st
     handBack(r, 'The verifier produced no verdict twice. See the logs.', 'verifier_no_verdict');
   }
   log(`  ${line}`);
-  // The summary for the PR description is kept apart from the findings.
-  const summary = sanitizeAgentText(replyBlock('SUMMARY', reply));
-  fs.writeFileSync(inRun(r, `summary-${r.round}.md`), summary + '\n');
-  // From here on this commit is what is pushed, whatever a process that is left in the container still does.
-  if (line.includes('verdict=accepted')) settleCommit();
-  return { accepted: line.includes('verdict=accepted'), findings: chomp(sanitizeAgentText(withoutBlock('SUMMARY', reply))), summary };
+  const verdict = r.verdict = readVerdict(line, reply, questions(r.reviewers.store, 'settled'));
+  r.judgedSha = before;
+  mergeVerdict(r.reviewers.store, r.round, verdict.findings ?? [], verdict.question);
+  giveFindings(r);
+  if (isFile(r.reviewers.store)) recordFindings(r);
+  // The summary for the PR description is kept apart from the report.
+  fs.writeFileSync(inRun(r, `summary-${r.round}.md`), verdict.summary + '\n');
+  return verdict;
 }

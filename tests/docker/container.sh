@@ -139,6 +139,12 @@ check "the tester saw the app with the change; a link is no picture" '[ "$(cat "
 check "the picture that it names, of the app before the change too, and not the link" '[ "$(rjq ".tester[0].pictures | [.after, .before] | join(\" \")")" = "1 1" ] && grep -aq "before 123" "$(last_run_dir)/tester/1/before/list.png" && grep -aq "after 1234" "$(last_run_dir)/tester/1/screenshots/list.png"'
 check "what it left is gone, in ignored files too" '[ ! -e "$WTD/fix-$BUG_N/left.db" ] && ! git show "factory/fix-$BUG_N:src/math.js" | grep -q "// x"'
 
+echo "== container: a fix after a review"
+world fix good REVIEWERS=claude; f important true null "" | jq -c '{findings: .}' > "$W/state/review-result-1"; image fix good; run good 1
+check "what the agent fixed after the verifier had accepted is judged, read and pushed" '[ "$RC" -eq 0 ] && [ "$(rjq "[(.rounds | map(.verdict) | join(\",\")), (.reviewers | length), .sent_back.reviewers] | join(\" \")")" = "accepted,accepted 2 1" ] && git -C "$ORIGIN" show factory/feat-1:src/math.js | grep -qx "// review 1" && [ "$(head_of factory/feat-1)" = "$(rjq ".reviewers[-1].sha")" ]'
+[ "$RC" -eq 0 ] || echo "$OUT" | tail -n 25
+check "nothing of it is left" none_left
+
 echo "== container: the steward"
 world steward good STEWARD=true REMOVE_WORKTREE_ON_SUCCESS=true; run good 1; H="$(head_of factory/feat-1)"
 [ "$RC" -eq 0 ] || echo "$OUT" | tail -n 25

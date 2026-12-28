@@ -6,7 +6,8 @@ import type { Counts, Review } from './record.ts';
 const SEVERITIES = ['critical', 'important', 'minor'] as const satisfies readonly Severity[];
 const FINDERS = { claude: 'Claude', codex: 'Codex' } as const;
 type Finder = keyof typeof FINDERS;
-export interface Finding { severity: Severity; path: string; line: number; body: string; found_by: Finder[] }
+/** KNOWN: the pull request already lists it as still open. */
+export interface Finding { severity: Severity; path: string; line: number; body: string; found_by: Finder[]; known: boolean }
 export interface Findings { summary: string; findings: Finding[] }
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -31,6 +32,7 @@ export function normalize(raw: RawFindings): Findings {
         line: Number(textOf(f['line'])) || 0,
         body: scrubSecrets(cut(textOf(f['body']), 2000), { quiet: true }).replace(/\n+$/, ''),
         found_by: (['claude', 'codex'] as const).filter((name) => by.includes(name)),
+        known: textOf(f['known']) === 'true',
       };
     }),
   };

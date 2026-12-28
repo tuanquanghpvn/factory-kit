@@ -11,16 +11,11 @@ decides which findings reach the author. Find what is wrong with it.
 
 ## What to report
 
-- **What this change breaks, misses or makes unsafe**: wrong behavior, a requirement that is
-  not met, an edge case or error path the code ignores, unsafe input handling, injection, a
-  secret, a public interface changed silently, a migration or concurrency problem, a test
-  that would let a plausible bug through.
-- Read the code around each changed line before you report: who calls it, what it calls,
-  what the tests cover. Report only what you checked in the code.
-- A problem that was there before this change has `introduced: false`. At most five of them,
-  and only serious ones.
-- No praise. Style and naming only as `minor`.
-- Say where it is, when it goes wrong, and what would fix it.
+{{> review-guide}}
+
+## Severities
+
+{{> severities}}
 
 ## Rules
 
@@ -39,14 +34,13 @@ Exactly one JSON object. Without findings it is `{"findings": []}`. Every key is
   "title": "One line", "body": "What is wrong, when, and a fix", "repeats": null, "new_evidence": ""}]}
 ```
 
-- `severity`: `critical` is wrong behavior, data loss or a security problem. `important` is a
-  real defect or gap the author should fix before merging. `minor` is style, naming, a small
-  improvement.
+- `severity`: `critical`, `important` or `minor`, as above.
 - `introduced`: `true` when this change brings the problem, `false` when it is older.
 - `in_task`: `true` when the change does what the approved spec says and the spec itself is the
-  cause; else `false`.
+  cause, or does not decide what is right; else `false`.
 - `path`: the file, relative to the repository root; `""` when it is about no one file.
 - `line`: the line in the new version of that file; `0` when there is none.
 - `title`: the problem in one line.
-- `body`: what is wrong, when it shows, and what would fix it.
+- `body`: what is wrong, when it shows, and what would fix it. With `in_task: true`: what goes wrong,
+  an example, two or three options, and which one you recommend.
 - `repeats`: always `null`. `new_evidence`: always `""`.

@@ -73,7 +73,7 @@ export function finishReview(r: Review, verdict: Verdict, post: boolean): void {
 export function postChosen(r: Review, requestChanges: boolean): number {
   const chosen = inReview(r.id, 'chosen.json');
   const raw = readJson(chosen);
-  if (!hasFindings(raw)) die(`write what the human chose to ${chosen} first: {"summary": "...", "findings": [{severity, path, line, body, found_by}]}`);
+  if (!hasFindings(raw)) die(`write what the human chose to ${chosen} first: {"summary": "...", "findings": [{severity, path, line, body, found_by, known}]}`);
   const choice = normalize(raw);
   const { findings } = choice;
   if (!findings.length) {
@@ -97,6 +97,7 @@ export function postChosen(r: Review, requestChanges: boolean): number {
   updateRecord(r.id, {
     outcome: 'reviewed', posted: true, posted_url: posted.url, inline_comments: posted.inline, finished_at: utc(),
     label: requestChanges ? askForChanges(r.specIssue, login ?? '') : null, chosen: countBySeverity(findings),
+    new_findings: countBySeverity(findings.filter((f) => !f.known)),
   });
   discardReview(r.id);   // its worktree and its hold; the outcome stays
   const words = plural(findings.length, 'finding');

@@ -121,6 +121,8 @@ When the human has reviewed a draft PR and wants the factory to address their co
 
 The agent works through the comments with `superpowers:receiving-code-review`: each one is
 fixed, declined with a technical reason, or answered. The runner checks the whole PR
-again, a fresh verifier checks that the comments were really addressed, the commits go to
-the same PR, and the runner posts one comment on the PR answering each item. The issue goes
+again, a fresh verifier checks that the comments were really addressed, reviewers read it when there are some,
+the commits go to the same PR, and the runner posts one comment on the PR answering each item. What is left
+open, with a question about the spec first, stands there and at the top of the PR's description (**Still
+open**): show it to the human. They answer such a question in a comment on the PR, never you for them. The issue goes
 back to `factory:awaiting-review`.

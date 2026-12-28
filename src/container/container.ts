@@ -311,7 +311,8 @@ export function wasTampered(): boolean { if (box) box.ending = true; return box?
 export function mustHaveContainer(): void { if (box) { lookAtGit(box); mustRun(box); } }
 /** Commits that the prompts name. */
 export function giveCommits(commits: readonly string[]): void { if (box && !box.lost) sendCommits(asExec(box), commits, box.head); }
-/** The change is accepted: what is pushed is the commit that was checked, whatever still happens in there. */
+/** The loop has ended: what is pushed is the commit that was judged last, whatever still happens in there. Nothing that
+ *  is committed in there after this comes back. */
 export function settleCommit(): void { if (box) box.settled = true; }
 /** The lock that a killed git leaves behind. */
 export function unlockGit(): void { if (box) exec(box, ['sh', '-c', 'rm -f "$(git rev-parse --absolute-git-dir)/index.lock"']); }

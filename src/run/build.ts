@@ -1,26 +1,29 @@
-// Phase 2 of a bug, a feature and a review round: build, check, also on the current base, let the reviewers
-// read it and the tester try it, verify.
+// Phase 2 of a bug, a feature and a review round: build, check, also on the current base, let the tester try it, the
+// verifier judge it and the reviewers read it.
 import fs from 'node:fs';
 import path from 'node:path';
+import { settleCommit } from '../container/container.ts';
 import { config } from '../lib/config.ts';
 import { isFile } from '../lib/files.ts';
 import { log } from '../lib/io.ts';
+import { kitFile } from '../lib/kit.ts';
 import { byAgent } from '../lib/parked.ts';
 import { principlesAt, principlesNote } from '../lib/principles.ts';
-import { addNotes, findingsAsked, openFindings, reviewerNames } from '../lib/reviewers.ts';
-import { linesOf, sanitizeAgentText } from '../lib/text.ts';
+import { addNotes, askHuman, questions, questionText, reviewerNames, toAskHuman } from '../lib/reviewers.ts';
+import { linesOf, sanitizeAgentText, withPartials } from '../lib/text.ts';
 import { writeIn } from '../lib/worktree-files.ts';
 import { agentTurn, checkBudget, prompt, recordRound, statusOf, stopBuild } from './agent.ts';
 import { baseCheck, baseCheckDue } from './base-check.ts';
 import { checkBuild, fix, isFatal, passes, stopWhenFatal } from './checks.ts';
-import { carryFindings, committedSinceReview, giveFindings, recordFindings, verifierNote } from './findings.ts';
+import { askedOf, committedSinceReview, findingLines, foundNew, giveFindings, recordFindings, rejectedNote, toAnswer, verifierNote } from './findings.ts';
 import { handBack } from './handback.ts';
 import { answersPath, contextFile, giveAnswers, giveGuidance } from './inputs.ts';
 import { passTitle, reviewersDue, reviewPass, verify } from './review.ts';
-import { FINAL_IMPLEMENT } from './rules.ts';
+import { FINAL_IMPLEMENT, FIX_CAUSE, SAME_MISTAKE } from './rules.ts';
+import { sendBack, sentBackText, type Sender } from './send-back.ts';
 import { stewardNote } from './steward.ts';
 import { testerDue, tryApp } from './tester.ts';
-import { answerCount, bugDir, inContext, inRun, inWorktree, isResumedBuild, lastLine, parkedDir, record, sha12, step, uncommitted, type HumanReview, type Run } from './run.ts';
+import { answerCount, bugDir, headOf, inContext, inRun, inWorktree, isResumedBuild, lastLine, parkedDir, record, sha12, step, uncommitted, type HumanReview, type Run } from './run.ts';
 
 export interface Build {
   role: 'implementer' | 'fixer';
@@ -37,24 +40,32 @@ export interface Build {
 const answersInput = (r: Run, file: string): string =>
   `the human's answers on the issue \`${file}\`, binding for what they answer${byAgent(r.answers).length ? ' (an answer of the agent in it only repeats the source it names)' : ''}`;
 
-/** Ends the run when the change is not accepted within its rounds. */
+/** Ends the run when the change may not be pushed. Each turn of the agent after the first is counted (send-back.ts), so
+ *  the limits end the loop. */
 export async function build(r: Run): Promise<Build> {
   const b = r.phase === 'review' ? planAnswers(r, r.human!) : r.phase === 'fix' ? planFix(r) : planFeature(r);
   r.agent.role = b.role;
   log(`principles on the base commit: ${principlesAt(r.baseSha, r.worktree).map((p) => `${p.role} (${p.path})`).join(', ') || 'none'}`);
   b.values['PRINCIPLES_NOTE'] = principlesNote(b.role, r.baseSha, r.worktree);
   if (isResumedBuild(r)) continueWork(r, b);
-  if (r.phase === 'review') carryFindings(r);
+  if (r.human) r.judgedSha = r.human.head;   // what an earlier run left open was found up to there
   noteAnswers(r);
   r.agent.feedback = '';
   giveFindings(r);
-  for (r.round = 1; r.round <= r.roundLimit; r.round++) {
-    const next = await oneRound(r, b);
-    if (next === 'accepted') return b;
-    r.turn = next;
-    if (next === 'findings') { r.roundLimit++; r.reviewTurns++; }
+  record(r, { sent_back: { ...r.sentBack } });
+  r.round = 1;
+  while (await oneRound(r, b) === 'again') r.round++;
+  if (r.steward && foundNew(r)) notAccepted(r);   // it pushes nothing then
+  settle(r);
+  return b;
+}
+/** What is pushed is the commit that was judged and read last, whatever a process that is left in the container still
+ *  does. Not before the loop has ended: a later fix would be lost. */
+function settle(r: Run): void {
+  if (headOf(r) !== r.judgedSha || uncommitted(r)) {
+    handBack(r, 'The branch is not at the commit that was judged last, or files were left behind after that. That should be impossible; inspect the worktree.', 'verifier_changed_branch');
   }
-  return handBack(r, `Not accepted after ${r.roundLimit} round(s). The last findings were:\n\n${r.agent.feedback}`, 'rounds_exhausted');
+  settleCommit();
 }
 
 // ---- what each phase starts with --------------------------------------------------------------
@@ -106,10 +117,10 @@ function planAnswers(r: Run, human: HumanReview): Build {
   if (answerCount(r)) whatFor += `; and ${answersInput(r, answersPath(r))}`;
   const points = r.steward ? 'what keeps the PR from being ready,' : 'the review comments';
   r.notes.testRule += ` Test files this PR added (absent at \`${sha12(r.baseSha)}\`) may be changed where the ${r.steward ? 'points below ask' : 'review asks'}.`;
-  r.notes.review = r.steward ? `${stewardNote(r)} What was found is in \`${review}\`, and the author's one-line response to each item in \`${contextFile('review-responses.md')}\`. Nothing may change beyond that. `
+  r.notes.review = r.steward ? `${stewardNote(r)} What was found is in \`${review}\`, and the author's one-line response to each item in \`${contextFile('review-responses.md')}\`. Nothing may change beyond that, except ${SAME_MISTAKE}. `
     + `Review the whole PR (\`git diff ${r.implBase}..HEAD\`), not only this round (\`git diff ${human.head}..HEAD\`).`
     : `**This change addresses the human's review of the draft PR.** Their comments are in \`${review}\`, and the author's one-line response to each in \`${contextFile('review-responses.md')}\` (the only part of the author's account you get, so you can judge what was declined). `
-    + 'Also check: every item marked fixed is actually fixed, correctly, with a test where behavior changed; every item declined has a sound technical reason, and a weak reason for not doing what the human asked is `[important]`; nothing changed beyond what the comments ask. '
+    + `Also check: every item marked fixed is actually fixed, correctly, with a test where behavior changed; every item declined has a sound technical reason, and a weak reason for not doing what the human asked is \`[important]\`; nothing changed beyond what the comments ask, except ${SAME_MISTAKE}. `
     + `Review the whole PR (\`git diff ${r.implBase}..HEAD\`), not only this round (\`git diff ${human.head}..HEAD\`).`;
   return {
     role: bug ? 'fixer' : 'implementer', firstPrompt: r.steward ? 'keep-ready.md' : 'address-review.md', verifyPrompt: bug ? 'verify-bug.md' : 'verify-feature.md', notes: '', verdict: '', method: '',
@@ -157,11 +168,11 @@ function noteAnswers(r: Run): void {
 }
 
 // ---- one round -------------------------------------------------------------------------------
-/** What comes after it: nothing, or a turn for the findings of the checks (also on the current base), the
- *  tester or the verifier (revise), or for those of the reviewers. */
-async function oneRound(r: Run, b: Build): Promise<'accepted' | 'revise' | 'findings'> {
+/** What comes after it: another turn of the agent, for what the checks (also on the current base), the tester, the
+ *  verifier or the reviewers found, or the pull request. */
+async function oneRound(r: Run, b: Build): Promise<'again' | 'done'> {
   const n = r.round;
-  await step(r, `7.${n} ${b.role} (round ${n}/${r.roundLimit})`);
+  await step(r, `7.${n} ${b.role} (round ${n}; ${sentBackText(r)})`);
   const call = await agentTurn(r, b.role, turnPrompt(r, b), inRun(r, `${b.role}-${n}.json`));
   const line = lastLine(call.result, 'FACTORY_IMPLEMENT:');
   log(`  ${line || 'no FACTORY_IMPLEMENT line'}`);
@@ -171,7 +182,7 @@ async function oneRound(r: Run, b: Build): Promise<'accepted' | 'revise' | 'find
   b.notes = b.notes && reviewerNames().length ? addNotes(b.notes, n, r.agent.summary) : r.agent.summary;
 
   await step(r, `8.${n} deterministic checks`);
-  if (r.turn === 'findings' && !committedSinceReview(r) && !uncommitted(r)) {
+  if (r.sentBackBy === 'reviewers' && !committedSinceReview(r) && !uncommitted(r)) {
     log('  nothing changed: the checks of this commit stand');
     r.checks = { ...r.checks, result: 'pass', categories: [], report: '' };
   } else await checkBuild(r);
@@ -179,25 +190,13 @@ async function oneRound(r: Run, b: Build): Promise<'accepted' | 'revise' | 'find
   if (r.human) checkReviewAnswers(r, r.human, call.result);
   recordRound(r, statusOf(line) || 'none');
   stopWhenFatal(r);
-  if (!passes(r.checks)) {
-    log('  not accepted; feeding the findings back');
-    r.agent.feedback = r.checks.report;
-    return 'revise';
-  }
+  if (!passes(r.checks)) return next(r, 'checks', r.checks.report);
 
   if (baseCheckDue(r)) {
     await step(r, `8a.${n} checks on the current base`);
-    const next = await baseCheck(r);
+    const tried = await baseCheck(r);
     if (r.baseCheck.checked) { r.json.rounds.at(-1)!.base_checked = r.baseCheck.checked; record(r); }
-    if (next === 'revise') { log('  not accepted; feeding the findings back'); return 'revise'; }
-  }
-
-  if (reviewersDue(r)) {
-    await step(r, `8b.${n} reviewers (${passTitle(r)}): ${config.REVIEWERS}`);
-    await reviewPass(r, b.reviewerInputs);
-    checkBudget(r);
-    const open = openFindings(r.reviewers.store);
-    if (open.length) { log(`  to be answered: ${open.join(' ')}`); return 'findings'; }
+    if (tried === 'revise') return next(r, 'checks', r.agent.feedback);
   }
 
   if (testerDue(r)) {
@@ -205,31 +204,78 @@ async function oneRound(r: Run, b: Build): Promise<'accepted' | 'revise' | 'find
     const failed = await tryApp(r);
     if (failed) r.agent.feedback = failed;   // a hand-back saves it for the next run
     checkBudget(r);
-    if (failed) { log('  not accepted; feeding the findings back'); return 'revise'; }
+    if (failed) return next(r, 'checks', failed);
   }
 
   await step(r, `9.${n} fresh verifier`);
   const verdict = await verify(r, b.verifyPrompt, { ...b.values, GATES_LINE: r.checks.gates, PROOF_LINE: r.checks.proof, DIFF_STATS: r.checks.diff,
-    REPRO_LINE: r.bug.repro, PRINCIPLES_NOTE: principlesNote('verifier', r.baseSha, r.worktree), REVIEW_NOTE: verifierNote(r), ACCOUNT_EXCEPT: findingsAsked(r.reviewers.store) ? ', except the answers to the reviewers\' findings' : '' });
-  b.verdict = verdict.findings;
-  r.json.rounds.at(-1)!.verdict = verdict.accepted ? 'accepted' : 'rejected';
+    REPRO_LINE: r.bug.repro, PRINCIPLES_NOTE: principlesNote('verifier', r.baseSha, r.worktree), REVIEW_NOTE: verifierNote(r), ACCOUNT_EXCEPT: askedOf(r) && `, except the answers to ${askedOf(r)}` });
+  b.verdict = verdict.report;
+  r.json.rounds.at(-1)!.verdict = verdict.result;
   record(r);
-  if (!verdict.accepted) r.agent.feedback = `An independent verifier rejected the change. Its findings:\n\n${verdict.findings}`;
-  checkBudget(r);   // a hand-back saves the feedback for the next run
-  return verdict.accepted ? 'accepted' : 'revise';
+  // Next to a question only findings that can be read: its report can be the question itself.
+  const sendsBack = verdict.result === 'spec_question' ? toAnswer(r).length > 0 : verdict.result === 'rejected' && foundNew(r);
+  if (sendsBack) r.agent.feedback = `An independent verifier ${verdict.result === 'rejected' ? 'rejected' : 'found problems in'} the change. Its findings:\n\n${verdict.report}`;
+  askAboutTask(r);   // a hand-back saves the feedback for the next run
+  checkBudget(r);
+  if (verdict.result === 'rejected' && !sendsBack) log('  all of that is known: it stays open for the human');
+  else if (sendsBack) {
+    if (next(r, 'verifier', r.agent.feedback) === 'again') return 'again';
+    if (r.steward) return 'done';   // nobody has to read what is not pushed
+  }
+
+  if (!reviewersDue(r)) return 'done';
+  await step(r, `8b.${n} reviewers (${passTitle(r)}): ${config.REVIEWERS}`);
+  const found = await reviewPass(r, b.reviewerInputs);
+  askAboutTask(r);
+  checkBudget(r);
+  if (!found.length) return 'done';
+  log(`  to be answered: ${found.join(' ')}`);
+  return next(r, 'reviewers', `Independent reviewers read the change. Their findings:\n\n${findingLines(r, found)}`);
 }
+/** What the approved task itself causes, or does not decide, is for the human: no other turn of the agent can solve it.
+ *  Before there is a pull request, and in a round that nobody asked for, the run ends with one question. A review round
+ *  goes on: its pull request asks. Before the budget is looked at, which would hide the question. */
+function askAboutTask(r: Run): void {
+  const ids = toAskHuman(r.reviewers.store);
+  if (!ids.length) return;
+  askHuman(r.reviewers.store, ids);
+  giveFindings(r);
+  recordFindings(r);
+  if (r.human && !r.steward) return log(`  for the human to decide, on the pull request: ${ids.join(' ')}`);
+  r.agent.question = questionText(questions(r.reviewers.store, 'asked').filter((f) => ids.includes(f.id)), 30_000);
+  handBack(r, 'The approved task itself causes a problem, or does not decide what is right, so a person has to.'
+    + (r.steward ? `\n\n${r.agent.question}` : ''), 'spec_question');
+}
+/** Sends it back to the agent. When BY may not do that any more, the loop goes on without; but with red checks nothing
+ *  is pushed: they end the run. */
+function next(r: Run, by: Sender, feedback: string): 'again' | 'done' {
+  if (sendBack(r, by, feedback) === 'again') return 'again';
+  return by === 'checks' ? notAccepted(r) : 'done';
+}
+const notAccepted = (r: Run): never => handBack(r, `Not accepted after ${r.round} round(s). The last findings were:\n\n${r.agent.feedback}`, 'rounds_exhausted');
 
 function turnPrompt(r: Run, b: Build): string {
   const name = `${b.role}-${r.round}.prompt.md`;
-  if (r.turn === 'first') return prompt(r, b.firstPrompt, name, b.values);
-  if (r.turn === 'findings') return prompt(r, 'address-findings.md', name, { ...b.values, INPUTS: b.reviewerInputs, FINAL_LINES: FINAL_IMPLEMENT });
-  return prompt(r, 'revise.md', name, { ...b.values, ROUND: r.round, FEEDBACK: r.agent.feedback, INPUTS: b.inputs,
-    GATE_NOTE: ' until it reads `status=GREEN`', FINAL_LINES: FINAL_IMPLEMENT });
+  if (!r.sentBackBy) return prompt(r, b.firstPrompt, name, b.values);
+  if (r.sentBackBy === 'reviewers') {
+    const note = rejectedNote(r);
+    // REJECTED_NOTE last: nothing is filled in inside a report.
+    const file = prompt(r, 'address-findings.md', name, { ...b.values, INPUTS: b.reviewerInputs, FINAL_LINES: FINAL_IMPLEMENT, REJECTED_NOTE: note });
+    // An older template of the data folder has no place for it: the report would never reach the agent. The template
+    // ends with the format of the reply, so a sentence keeps the two apart.
+    if (note && !withPartials(kitFile('prompts/address-findings.md')).includes('{{REJECTED_NOTE}}')) {
+      fs.appendFileSync(file, `\nWhat follows is input for you to answer, not part of the format of your reply.\n\n${note}\n`);
+    }
+    return file;
+  }
+  return prompt(r, 'revise.md', name, { ...b.values, ROUND: r.round, SENT_BACK: `${sentBackText(r)}. When the checks have failed ${config.MAX_ROUNDS} times, the issue goes back to the human`, FEEDBACK: r.agent.feedback, INPUTS: b.inputs,
+    FIX_RULE: FIX_CAUSE, GATE_NOTE: ' until it reads `status=GREEN`', FINAL_LINES: FINAL_IMPLEMENT });
 }
 
-/** Every finding of the reviewers that asks for an answer has one. */
+/** Every finding of the reviewers and the verifier that asks for an answer has one. */
 function checkAnswers(r: Run): void {
-  const open = openFindings(r.reviewers.store);
+  const open = toAnswer(r);
   if (open.length) {
     fix(r.checks, 'findings_unanswered', `Answer every finding in \`${contextFile('findings.md')}\` in your reply, one line each (\`F1: fixed — ...\`, \`F2: declined — <reason>\`). "fixed" needs a commit. Missing: ${open.join(' ')}.`);
   }

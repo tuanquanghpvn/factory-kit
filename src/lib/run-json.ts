@@ -14,14 +14,17 @@ export interface ClaudeCall {
   session_cost_usd?: number;   // of its session so far, earlier runs included; older versions: only cost_usd, the same
   turns: number; denied: string[]; transcript: string;
 }
+/** Who sends the code back to the agent. checks: also those on the current base, and the tester. */
+export type Sender = 'checks' | 'verifier' | 'reviewers';
 export interface Round {
   phase: string; round: number;
-  turn?: 'build' | 'findings';   // findings: the agent answered reviewers; that uses up no round
+  turn?: 'build' | 'findings';   // findings: the agent answered reviewers
+  sent_back_by?: Sender;         // what the round before ended with; none in the first
   agent: string;                 // the status on its last line
   checks: string; categories: string[]; gates: string; proof: string; repro: string; diff: string;
   base_checked?: string;         // the commit of the base with which the checks were green too
   tester?: TrialResult;          // when one tried the app in this round
-  verdict: 'accepted' | 'rejected' | null;
+  verdict: 'accepted' | 'rejected' | 'spec_question' | null;
 }
 /** One try of the running app; the whole report is in the run's folder, tester/<n>/report.json. */
 export interface RunTrial {
@@ -33,6 +36,7 @@ export interface RunTrial {
 export interface RunFinding {
   id: string; reviewer: string; severity: Severity; introduced: boolean; in_task: boolean; path: string; line: number; title: string;
   answer: NonNullable<Finding['answer']>['status'] | null; reason: string | null;
+  human?: Finding['human'];      // the human was asked about it, or has answered
 }
 /** by runner: a call that Claude Code refused. */
 export interface Missing { kind: 'information' | 'permission'; what: string; by: 'agent' | 'runner' }
@@ -46,6 +50,7 @@ export interface RunJson {
   phases: string[];
   outcome: string | null; reason_category: string | null; reason: string | null;
   rounds: Round[];
+  sent_back?: Record<Sender, number>;   // how often, in this run
   claude: { calls: ClaudeCall[]; cost_usd: number; turns: number; denied: string[] };
   contract?: Contract & { path: string };
   tests_may_change?: { path: string; reason: string }[];
@@ -63,6 +68,7 @@ export interface RunJson {
   tester?: RunTrial[];
   pictures_ref?: string;     // where the pictures of the pull request are on origin (PR_PICTURES)
   tests_changed?: { change: string; path: string; reason: string }[];
+  open_findings?: number | null;   // in the pull request, under "Still open"; null: the verifier rejected it, and its findings cannot be counted
   head_sha?: string; rounds_to_accept?: number | null; diff?: string;
   exit_code?: number; ended_at?: string; duration_s?: number;
 }

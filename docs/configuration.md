@@ -9,6 +9,7 @@ Every setting, where the factory keeps its data, and how to fit it to one projec
 - [Languages](#languages)
 - [Principles documents](#principles-documents)
 - [The checks on the current base](#the-checks-on-the-current-base)
+- [How often a change is sent back](#how-often-a-change-is-sent-back)
 - [Independent reviewers](#independent-reviewers)
 - [A reviewer of your own](#a-reviewer-of-your-own)
 - [The tester](#the-tester)
@@ -33,7 +34,8 @@ for machine settings such as `WORKTREE_ROOT`, in `~/.factory-hub/config.conf`.
 | `MAX_TEST_LINES` | 800 | Changed lines of tests in files that are added or changed; looser, since tests are easier to review and every feature must add them |
 | `MAX_DELETED_LINES` | 2000 | Lines in files deleted whole, code and tests together. Reviewing a deleted file is checking that nothing still uses it, which the gates do, so removals get their own, larger limit |
 | `GENERATED_GLOBS` | `**/__snapshots__/** **/*.snap` | Generated files not counted in either limit (lockfiles and binary files never are) |
-| `MAX_ROUNDS` | 3 | Rounds per phase |
+| `MAX_ROUNDS` | 3 | How often the checks of one run may fail, also those on the current base and the tester's; the last failure hands the issue back ([the three limits](#how-often-a-change-is-sent-back)). A bug's investigation gets as many rounds of its own |
+| `VERIFIER_ROUNDS` | 3 | How often the verifier may send a change back in one run; `0`: never. What it rejects after that is listed in the draft PR. Only in the hub |
 | `BUG_FIX_REVIEW` | `human` | `human`: stop for root cause approval. `auto`: fix right away |
 | `ALLOWED_AUTHORS` | your `gh` account | Who may write and edit issues, approve root causes, steer fixes and [answer](running.md#when-an-issue-needs-you-answering). `FACTORY_ACCOUNT` is never one of them |
 | `FACTORY_ACCOUNT` | empty | The login of the GitHub account that only the factory uses ([an account of its own](running.md#a-github-account-for-the-factory)). It decides nothing; `ALLOWED_AUTHORS` must then name the people. A user account, not a GitHub App. Empty: the factory runs as you |
@@ -62,14 +64,14 @@ for machine settings such as `WORKTREE_ROOT`, in `~/.factory-hub/config.conf`.
 | `IMPLEMENT_MODEL` / `VERIFY_MODEL` | empty | For example, the strongest model for the verifier |
 | `IMPLEMENT_EFFORT` / `VERIFY_EFFORT` | empty | How hard the agents think: `low`, `medium`, `high`, `xhigh` or `max`; empty: Claude Code's default. The reviewer `claude` and code reviews use `VERIFY_EFFORT` |
 | `IMPLEMENT_PERMISSION_MODE` | `dontAsk` | How the agents that write code (investigator, implementer, fixer) get permission. `dontAsk`: only what the allowlist names runs. `auto`: Claude Code's [auto mode](security.md#auto-mode) decides about the rest; **use it only inside a container**. The verifier, the tester and the reviewers always keep `dontAsk`. Only in the hub |
-| `REVIEWERS` | empty (none) | [Independent reviewers](#independent-reviewers) that read every change before the verifier: `codex` (your code goes to OpenAI), `claude`, or the name of your own script; several separated by spaces. Only in the hub: the repository's shared settings cannot turn one on |
-| `REVIEWER_ROUNDS` | 3 | Reviewer passes over the whole change per run, at most; then one more reads only the last fixes, when no pass has seen them. Each is one more call per reviewer, and one more turn of the agent when there is something to answer |
+| `REVIEWERS` | empty (none) | [Independent reviewers](#independent-reviewers) that read every change last, once the verifier has judged it: `codex` (your code goes to OpenAI), `claude`, or the name of your own script; several separated by spaces. Only in the hub: the repository's shared settings cannot turn one on |
+| `REVIEWER_ROUNDS` | 3 | How often the reviewers may send a change back in one run. Then they read it once more, and what they find is listed in the PR. So at most one pass more than this number, each one call per reviewer |
 | `REVIEWER_TIMEOUT` | 1800 | Seconds one reviewer may take in one pass; then it is stopped and the run goes on without it |
 | `REVIEWER_CODEX_MODEL` | empty | Model for `codex`; empty: Codex's own default, since your Codex settings are not read |
 | `REVIEWER_CODEX_EFFORT` | `high` | How much `codex` thinks, also in a code review: `low`, `medium`, `high`, `xhigh` or what your model knows. Lower is faster and cheaper, and overlooks more. Empty: the model's own default |
 | `REVIEWER_CLAUDE_MODEL` | empty | Model for `claude`; empty: as `VERIFY_MODEL` |
 | `REVIEWER_CLAUDE_LEVEL` | `high` | How deep `claude` looks: the level of Claude Code's `code-review` skill, which it uses in every pass. `low`, `medium`, `high` or `xhigh`; lower is faster and cheaper, and overlooks more. Not used with `RUN_IN=container`. Only in the hub |
-| `BASE_CHECK` | `true` | Before the reviewers read a change, its gates also run on the change [together with the base branch as it is now](#the-checks-on-the-current-base). `false`: never. Only in the hub |
+| `BASE_CHECK` | `true` | Before the verifier judges a change, its gates also run on the change [together with the base branch as it is now](#the-checks-on-the-current-base). `false`: never. Only in the hub |
 | `TESTER` | `auto` | [The tester](#the-tester), a session that uses the running app before the verifier. `auto`: on when the base commit has `.claude/skills/verify/SKILL.md`; `off`: never |
 | `APP_START_CMD` / `APP_READY_CMD` | empty | How the tester's app starts, in the foreground and on `$PORT`, and a command that gives 0 once it is ready. Without the second: ready once something listens on that port. Never a deploy |
 | `APP_READY_TIMEOUT` | 120 | Seconds until the app must be ready |
@@ -133,7 +135,7 @@ machine:
 
 Any other key is ignored with a note: who may queue work (`ALLOWED_AUTHORS`),
 which account is the factory's and whether an agent may answer (`FACTORY_ACCOUNT`, `AGENT_ANSWERS`), whose review
-comments count, tools, reviewers, what the tester may do, budgets, models, the permission mode, where a run works and what it may reach (`RUN_IN`, `NETWORK_ALLOW`), the loop, the steward and which routines are on stay in
+comments count, tools, reviewers, how often the verifier may send a change back (`VERIFIER_ROUNDS`), what the tester may do, budgets, models, the permission mode, where a run works and what it may reach (`RUN_IN`, `NETWORK_ALLOW`), the loop, the steward and which routines are on stay in
 each person's hub, so a commit to the repository cannot widen what the factory trusts. `PROTECTED_GLOBS` there
 **adds** paths to the kit's protected list; it cannot remove one. The agents never change
 `.factory/**` (a protected path): a person does, in a normal pull request. The file is read
@@ -214,7 +216,7 @@ on (`BASE_CHECK=true`), and runs in features, bug fixes and rounds on your PR co
 |---|---|
 | The base branch has nothing new | Nothing to try: the run goes on |
 | Green | The run goes on. The PR says under **How it was checked** with which commit of the base it is green |
-| Red, and the base branch alone is green | The change and the base do not fit. The agent gets the output and changes its branch so that both are green. This uses one of `MAX_ROUNDS`, and the next round tries again |
+| Red, and the base branch alone is green | The change and the base do not fit. The agent gets the output and changes its branch so that both are green. This counts as one of `MAX_ROUNDS`, and the next round tries again |
 | Red, and the base branch alone is red too | Not the fault of the change. The run goes on, and the PR says under **What to check** which gates fail on the base |
 | A conflict | The run goes on, and **What to check** names the files |
 | It cannot be told (the base cannot be fetched, the second copy cannot be made, its setup fails) | The run goes on, and **What to check** gives the reason. A later round tries again |
@@ -231,10 +233,35 @@ on (`BASE_CHECK=true`), and runs in features, bug fixes and rounds on your PR co
 - A [stacked pull request](running.md#dependent-tasks-and-stacked-pull-requests) is not tried:
   `factory restack` brings it up to date.
 
+## How often a change is sent back
+
+A change goes through the same steps every time: the agent builds or fixes, the checks, [the tester](#the-tester)
+where there is one, the verifier, and last your [reviewers](#independent-reviewers). Whatever sends it
+back starts all of them again. So the commit in the pull request is one that the verifier has judged and that every
+reviewer was given to read, with nothing changed after that. Three counters end this:
+
+| Setting | Default | It counts | At the limit |
+|---|---|---|---|
+| `MAX_ROUNDS` | 3 | Failed checks: gates, limits, the test proof, the current base, a `fail` of the tester, a finding or a review comment that the agent left without an answer | The third failure hands the issue back (`rounds_exhausted`). No pull request opens with red checks |
+| `VERIFIER_ROUNDS` | 3 | Times the verifier sent the change back | It sends nothing back any more. The reviewers still read, and what it rejects is listed in the draft pull request. It still judges every later commit, and only its latest verdict counts |
+| `REVIEWER_ROUNDS` | 3 | Times the reviewers sent the change back | They read once more. What they find then is listed in the draft pull request, and nothing is changed after that |
+
+- **The round number only goes up:** by one each time the agent is called, whatever the cause. It is no limit. The log and
+  `/factory:status` show it with the counters:
+  `7.4 implementer (round 4; sent back: checks 0/3, verifier 1/3, reviewers 2/3)`.
+- **No counter goes back to 0 during a run.** A run that continues after your answer, and a round on your PR
+  comments, start at 0.
+- **With the defaults** the agent is called at most 7 times, and up to twice more for failed checks.
+- **A bug's investigation** has no verifier and no reviewers. It gets `MAX_ROUNDS` rounds of its own.
+- **A round of [the steward](running.md#the-steward-a-pull-request-stays-ready)** pushes nothing while something new is
+  open: at any of the three limits it hands back.
+
+What the pull request then says: [still open](running.md#what-is-still-open-in-a-pull-request).
+
 ## Independent reviewers
 
-Off by default. Another model, or a script of your own, reads each change after the checks are
-green and before the verifier judges it. One line in the repository's `config.conf` in the hub
+Off by default. Another model, or a script of your own, reads each change last: after the checks are
+green and the verifier has judged it. One line in the repository's `config.conf` in the hub
 turns it on:
 
 ```bash
@@ -250,14 +277,15 @@ REVIEWERS="codex"     # or "claude", or "codex claude", or the name of your own 
 - **The agent answers every `critical` or `important` finding this change brought:** it fixes it
   with a commit, or declines it with a reason. A requirement of the task that is still not met
   counts as brought by the change, also when older code is the cause. Minor and older problems
-  are only listed in the PR. An open finding costs a round; answering costs none.
-- **When the approved task itself is wrong, you decide.** A reviewer also reports what goes wrong
-  although the change does what the spec says. The agent does not leave the spec for it: the PR
-  lists it under **For you to decide**.
-- **The change is read again** until nothing new turns up, the agent declined everything, or
-  `REVIEWER_ROUNDS` passes (3) are used. After those, one more pass reads only the last fixes;
-  what it finds is answered, and not read again. A declined finding comes back once, and only
-  with new evidence. Then the verifier judges the change and the answers.
+  are only listed in the PR. A finding without an answer counts as a failed check.
+- **When the approved task itself is wrong, or does not decide what is right, you decide.** The agent does not
+  leave the spec for such a finding, and the factory [asks you](running.md#when-the-spec-is-the-cause) when it is
+  `critical` or `important`.
+- **After every answer the change goes through all steps again:** the checks, the verifier, who also judges the
+  answers, and the reviewers, who read the whole change. When the agent declined everything and committed
+  nothing, the reviewers do not read the same commit twice. They may send a change back
+  [`REVIEWER_ROUNDS` times](#how-often-a-change-is-sent-back) (3). A declined finding comes back once, and only
+  with new evidence.
 - **Features, bug fixes and rounds on your PR comments are read.** Such a round knows the findings
   and answers of the run before it, and its reply on the PR says what the reviewers found. Not
   read: a bug's investigation, and a round that changed nothing.
@@ -269,21 +297,27 @@ REVIEWERS="codex"     # or "claude", or "codex claude", or the name of your own 
   Two things do stop a run: a wrong setting, before anything is claimed, and a Claude usage limit in
   the `claude` reviewer.
 
+**Both at once** (`REVIEWERS="codex claude"`) is an option when your own review still finds bugs in the drafts: two models
+overlook different things. They read at the same time, so a pass takes as long as the slower one. It costs both, up to 4
+times in a run: with `claude` that is up to 4 sessions of [2 to 4 USD each](#the-reviewer-claude) of your Claude plan, and each
+finding is one more round of everything before it. `MAX_COST_PER_RUN` limits it.
+
 All of them are told the same facts: the approved task, your answers, the commits to compare, and the
 earlier findings with the agent's answers. The prompt is `prompts/review-change.md`; `claude` has its
-own, `prompts/review-change-claude.md`, except in a container run. `factory history stats`
+own, `prompts/review-change-claude.md`, except in a container run. What to look for, and what each severity means, is
+the same for all of them and for `/factory:code-review`: `prompts/partials/review-guide.md` and `severities.md`. `factory history stats`
 shows for each reviewer how many findings were fixed and declined: many declined and few fixed
 are a sign that it is not worth it here.
 
 ### The reviewer `claude`
 
-It reads the change the way `/factory:code-review` does: every pass, also the one for the last fixes,
+It reads the change the way `/factory:code-review` does: every pass
 calls Claude Code's own `code-review` skill at `REVIEWER_CLAUDE_LEVEL` (`high`).
 
 - **Where it works:** in the [second copy of the code](#the-checks-on-the-current-base), at the commit under
   review. Nothing it leaves there reaches the branch.
 - **What it may do:** read, and run code to check a suspicion: the gates, the tests, the scripts of the
-  project, `node`. Of `npm`, `pnpm`, `yarn` and `bun` it may run only the script and test commands, so it
+  project, `node`, `npx tsx`, `sed` and `awk`. Of `npm`, `pnpm`, `yarn` and `bun` it may run only the script and test commands, so it
   cannot install with them. It has no tool to edit files or to use the web, and may not commit or push.
   It gets none of your MCP servers and none of the [read-only tools](#read-only-tools) you granted. What it may run is in `settings/reviewer.json`
   ([Security](security.md#independent-reviewers)).
@@ -291,8 +325,8 @@ calls Claude Code's own `code-review` skill at `REVIEWER_CLAUDE_LEVEL` (`high`).
   JavaScript tools, as `settings/implementer.json` does: to widen it, copy the kit's `settings/reviewer.json` to
   `settings/` in the repository's [data folder](#per-repository-overrides) and add your commands, such as `Bash(make:*)`.
 - **What it costs:** one session of the skill per pass, from your Claude plan. It counts in
-  `MAX_COST_PER_RUN`. A lower level or fewer `REVIEWER_ROUNDS` make it cheaper. One measurement, to give
-  an idea: a pass at `high` over a change of about 1,100 lines took 7.5 minutes and cost 3.87 USD.
+  `MAX_COST_PER_RUN`. A lower level or fewer `REVIEWER_ROUNDS` make it cheaper. Measured, to give
+  an idea: a pass at `high` took 3 to 8 minutes and cost 2 to 4 USD (3.87 USD over a change of about 1,100 lines).
 - **When the second copy cannot be made, or its setup fails,** `claude` does not review in that pass. It
   does not fall back to only reading.
 - **With `RUN_IN=container`** there is no second copy. `claude` then only reads, in the worktree of the
@@ -301,8 +335,8 @@ calls Claude Code's own `code-review` skill at `REVIEWER_CLAUDE_LEVEL` (`high`).
 
 ### When a reviewer did not review
 
-When the latest pass of a reviewer failed, the PR says so at the top, under **What to check**, with the
-reason:
+When the latest pass of a reviewer failed, the PR says so at the top, under
+[**Still open**](running.md#what-is-still-open-in-a-pull-request), with the reason:
 
 | What happened | The line says |
 |---|---|
@@ -310,14 +344,14 @@ reason:
 | It read an earlier commit, and failed after that | The commit that `codex` last read, and that it did not read what came after it |
 | No reviewer read the change | No reviewer read this change, with the reason of each |
 
-The run still goes on to the verifier. The line goes away when the reviewer reads the change in a later
-round of the same run. A reviewer that only used up its passes gets no such line. What to do about a
-reason: [A reviewer did not review](troubleshooting.md#a-reviewer-did-not-review).
+The pull request still opens. The line goes away when the reviewer reads the change in a later round of the same run. It is
+no finding: it does not count as one that is open, and alone does not take the label `factory:verified` away. What to do
+about a reason: [A reviewer did not review](troubleshooting.md#a-reviewer-did-not-review).
 
 ## A reviewer of your own
 
 Put a script in `~/.factory-hub/repos/<owner__repo>/reviewers/<name>.sh` and its name in
-`REVIEWERS`. A name has small letters, digits and `-` only. `claude` is taken; a script named
+`REVIEWERS`. A name has small letters, digits and `-` only. `claude` and `verifier` are taken; a script named
 `codex.sh` replaces the kit's. For a command-line tool that reads a prompt and prints its
 answer, this is the whole script:
 
@@ -339,8 +373,7 @@ any sandbox**, and gets:
 | `FACTORY_REVIEW_MODEL`, `FACTORY_REVIEW_EFFORT` | `REVIEWER_CODEX_MODEL` and `REVIEWER_CODEX_EFFORT` for `codex`, else empty |
 
 It has reviewed when it exits with 0 and the result is valid: the JSON below, alone or in the
-last fenced `json` block of a longer text. Every key is required, except `in_task` (the
-approved task itself is the cause; left out: `false`), and no other is allowed; the first 50
+last fenced `json` block of a longer text. Every key is required, except `in_task` (left out: `false`), and no other is allowed; the first 50
 findings count.
 
 ```json
@@ -351,6 +384,9 @@ findings count.
 
 - `severity` is `critical`, `important` or `minor`. `introduced` is `false` for a problem that
   is older than this change. `line` is 0 and `path` is `""` when there is none.
+- `in_task` is `true` when the approved task itself is the cause, or does not decide what is right. A `critical` or
+  `important` one that this change brings is a [question for you](running.md#when-the-spec-is-the-cause) and stops a first
+  build. So write in `body` what goes wrong, an example, and two or three options with the one you recommend.
 - `repeats` names an earlier finding (`"F3"`) when it is the same one, and `new_evidence` says
   what is new about it. A problem reported again without its number counts as a new one, so the
   agent has to answer it again.
@@ -365,7 +401,7 @@ findings count.
 ## The tester
 
 Tests show that the code does what its author thought of. The tester uses the app as a person would:
-after green checks and the reviewers, before the verifier, a fresh Claude session tries every
+after green checks, before the verifier, a fresh Claude session tries every
 acceptance criterion in the running app. It is off until your base branch has the skill
 `.claude/skills/verify/SKILL.md`, which says how to use the app, which test data there is and what
 never to do. `/factory:init` drafts it with you, and the start command in `.factory/config.conf`:
@@ -391,7 +427,7 @@ TESTER_TOOLS="Bash(curl:*) mcp__playwright"
   the skill.
 - **What is right comes from the approved spec and criteria**, never from the code. For each criterion
   it reports `pass`, `fail` with the steps to see it again, or `could_not_check` with the reason.
-- **Only a `fail` goes back to the agent**, and uses one of `MAX_ROUNDS`. The next try is a fresh
+- **Only a `fail` goes back to the agent**, and counts as one of `MAX_ROUNDS`. The next try is a fresh
   session and tries everything again. `could_not_check` never blocks; neither does a tester that
   fails, or takes too long.
 - **An app that does not start** is a `fail` only when it does start on the base commit.
@@ -400,7 +436,7 @@ TESTER_TOOLS="Bash(curl:*) mcp__playwright"
   `could_not_check`; a `fail` still counts.
 - **Each try starts with the same files**: afterwards the worktree is put back, a local database that git
   ignores too ([what is not](security.md#the-tester)).
-- **It looks again when the code changed** after it, for example because the verifier rejected it. The
+- **It looks again when the code changed** after it, for example because the verifier or a reviewer sent it back. The
   verifier gets its report, and the PR has it as **Tried in the running app**. Screenshots stay in
   `runs/<run-id>/tester/<n>/`, with what the app printed ([pictures](#pictures)).
 - **It costs** one more call per try, which counts in `MAX_COST_PER_RUN`.
@@ -575,7 +611,8 @@ Overrides survive plugin updates. After an update, compare them with the new kit
 override replaces the whole file, so it does not pick up the kit's improvements.
 
 A line such as `{{> hard-rules}}` in a prompt puts in `prompts/partials/hard-rules.md`. Keep these
-lines in your copy: those parts then still follow the plugin, or your override of the part.
+lines in your copy: those parts then still follow the plugin, or your override of the part. A copy from before a release can lack
+one that the kit's file has now: the [changelog](../CHANGELOG.md) names them.
 
 Start a template override from a copy of the kit's file, so it keeps the placeholders the
 scripts need ([the issue: templates](running.md#issues-and-task-contracts)); the scripts

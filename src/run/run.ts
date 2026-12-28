@@ -15,7 +15,7 @@ import { exit, log, say } from '../lib/io.ts';
 import { inData, inKit, kit, kitVersion } from '../lib/kit.ts';
 import type { Said } from '../lib/parked.ts';
 import { git, gitMust, run, sleep, start, type StartOptions, type Started } from '../lib/proc.ts';
-import type { Missing, RunJson } from '../lib/run-json.ts';
+import type { Missing, RunJson, Sender } from '../lib/run-json.ts';
 import { sameName } from '../lib/same-name.ts';
 import { endStarted } from '../lib/stop.ts';
 import { superpowers } from '../lib/superpowers.ts';
@@ -23,6 +23,7 @@ import type { Trial } from '../lib/tester.ts';
 import { linesOf, sha256 } from '../lib/text.ts';
 import { tools, type Tools } from '../lib/tools.ts';
 import { readIn } from '../lib/worktree-files.ts';
+import type { Verdict } from './review.ts';
 
 /** What a run that fails or is stopped has to tidy up:
  *    local    only a fresh local worktree and branch exist: they are removed
@@ -43,7 +44,7 @@ export interface Task {
  *  version saved fewer of them. */
 export const PARKED_KEYS = ['PARKED_PHASE', 'PARKED_RUN', 'PARKED_AT', 'FIRST_RUN', 'FIRST_AT', 'PARKED_SHA', 'PARKED_TREE', 'PARKED_REASON',
   'PARKED_SESSION', 'SAVED_BASE', 'SAVED_BASE_SHA', 'SAVED_IMPL_BASE', 'SAVED_TRUNK', 'SAVED_STACKED_ON', 'SAVED_STACKED_PR', 'SAVED_HASH',
-  'SAVED_SPEC_IN_PR', 'SAVED_ROOTCAUSE_STATUS', 'SAVED_HANDED_BACK_AT', 'SAVED_REVIEWED_SHA', 'INVESTIGATE_BASE'] as const;
+  'SAVED_SPEC_IN_PR', 'SAVED_ROOTCAUSE_STATUS', 'SAVED_HANDED_BACK_AT', 'SAVED_REVIEWED_SHA', 'SAVED_JUDGED_SHA', 'INVESTIGATE_BASE'] as const;
 export type Parked = Record<(typeof PARKED_KEYS)[number], string>;
 /** An accepted investigation: the keys of bugs/N/state.env. */
 export const INVESTIGATED_KEYS = ['INVESTIGATED_SHA', 'INVESTIGATED_AT', 'INVESTIGATE_BASE', 'SAVED_BASE_SHA', 'LOCKED_TESTS', 'REPRO_LINE',
@@ -60,6 +61,7 @@ export interface HumanReview {
   markImplBase: string; markBaseSha: string;
   /** Its latest answer to each item: "R1: fixed ...". */
   answers: Map<string, string>;
+  settled: Map<string, string>;              // the questions that it answers, as the agent says: F7 -> R2
 }
 
 /** A review round that nobody asked for: the steward found a conflict with the base, or failed checks. */
@@ -130,10 +132,9 @@ export interface Run {
   agent: { role: string; session: string; lastSession: string; question: string; feedback: string; summary: string; reason: string };
   /** What it says it did not have, and the calls refused in this run. */
   missing: { said: Missing[]; refused: Missing[] };
-  round: number; roundLimit: number; reviewTurns: number;
-  /** What the agent's turn is for: revise (checks, tester or verifier), findings (reviewers). A findings turn
-   *  uses up no round: it raises roundLimit by one. */
-  turn: 'first' | 'revise' | 'findings';
+  round: number;                      // the turns of the agent so far: shown, and no limit
+  sentBack: Record<Sender, number>;   // the limits count these (send-back.ts)
+  sentBackBy: Sender | null;          // what the agent's turn is for; null: its first
   checks: Checks;
   baseCheck: {
     tried: Map<string, BaseTry>;      // by "HEAD TIP"
@@ -141,8 +142,10 @@ export interface Run {
     checked: string;                  // the commit of the base with which the last try was green, else ''
     notes: string[];                  // of the last try, for "What to check"
   };
+  judgedSha: string;         // the commit that the verifier or a pass of the reviewers judged last: "fixed" needs another one
+  verdict: Verdict | null;   // the latest one of this run
   reviewers: {
-    store: string; pass: number;   // what they found, with the agent's answers; passes of this run so far
+    store: string; pass: number;   // what they and the verifier found, with the agent's answers; passes of this run so far
     sha: string;                   // the commit of their last pass, also one of the run that this one continues
     reading: string;               // while a pass goes on: its commit
     working: Set<Started>;
@@ -187,6 +190,8 @@ function overrides(): { file: string; sha: string }[] {
   return ['prompts', 'settings', 'templates'].flatMap(files).map((f) => ({ file: f, sha: sha256(fs.readFileSync(inData(f))).slice(0, 12) }));
 }
 
+/** A setting that is checked later, as written when it is no number. */
+const numberOr = (text: string): number | string => (/^[0-9]+$/.test(text) ? Number(text) : text);
 function newRunJson(id: string): RunJson {
   const c = config;
   return {
@@ -197,7 +202,7 @@ function newRunJson(id: string): RunJson {
       MAX_REVIEW: c.MAX_REVIEW, BUG_FIX_REVIEW: c.BUG_FIX_REVIEW, SPEC_IN_PR: String(c.SPEC_IN_PR), REMOTE_CLAIM: String(c.REMOTE_CLAIM),
       TESTS_ARE_LOAD_BEARING: String(c.TESTS_ARE_LOAD_BEARING), IMPLEMENT_MODEL: c.IMPLEMENT_MODEL, VERIFY_MODEL: c.VERIFY_MODEL,
       IMPLEMENT_PERMISSION_MODE: c.IMPLEMENT_PERMISSION_MODE, IMPLEMENT_EFFORT: c.IMPLEMENT_EFFORT, VERIFY_EFFORT: c.VERIFY_EFFORT, REVIEWERS: c.REVIEWERS,
-      REVIEWER_ROUNDS: /^[0-9]+$/.test(c.REVIEWER_ROUNDS) ? Number(c.REVIEWER_ROUNDS) : c.REVIEWER_ROUNDS,
+      VERIFIER_ROUNDS: numberOr(c.VERIFIER_ROUNDS), REVIEWER_ROUNDS: numberOr(c.REVIEWER_ROUNDS),
       REVIEWER_CODEX_EFFORT: c.REVIEWER_CODEX_EFFORT, TESTER: c.TESTER, TESTER_MODEL: c.TESTER_MODEL, TESTER_EFFORT: c.TESTER_EFFORT, RUN_IN: c.RUN_IN,
     },
     superpowers: superpowers(),
@@ -242,9 +247,10 @@ export function newRun(dry: boolean): Run {
     human: null, steward: null, merge: null, leftLabels: [], pr: '',
     agent: { role: 'implementer', session: '', lastSession: '', question: '', feedback: '', summary: '', reason: '' },
     missing: { said: [], refused: [] },
-    round: 1, roundLimit: config.MAX_ROUNDS, reviewTurns: 0, turn: 'first',
+    round: 1, sentBack: { checks: 0, verifier: 0, reviewers: 0 }, sentBackBy: null,
     checks: noChecks(),
     baseCheck: { tried: new Map(), baseAlone: new Map(), checked: '', notes: [] },
+    judgedSha: '', verdict: null,
     reviewers: { store: path.join(dir, 'findings.json'), pass: 0, sha: '', reading: '', working: new Set() },
     tester: { on: false, mcpArgs: [], count: 0, trial: null, baseStarts: null },
     notes: { testRule: '', lockedTestRule: '', testChanges: '', tools: '', review: '', spec: '' },

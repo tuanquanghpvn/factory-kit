@@ -62,11 +62,15 @@ not commit messages or comments that describe it.
 Standing bias: **reject when uncertain.** A false accept spends the human's trust, and
 they will read the next PR less carefully.
 
+## Severities
+
+{{> severities}}
+
 ## Your reply
 
 {{> verifier-findings}}
 
-**When you accept**, also write the summary a human reviewer reads first, between these
+**Whether you accept or reject**, also write the summary a human reviewer reads first, between these
 two lines (exactly as shown, each on its own line). It is the top of the PR description.
 Write it for someone who has not read the spec: plain language, no praise, nothing you
 did not check. After a review, describe the whole change as it is now, not only
@@ -91,3 +95,4 @@ Then, as the very last line, exactly one of:
 
 FACTORY_VERIFY: verdict=accepted
 FACTORY_VERIFY: verdict=rejected
+FACTORY_VERIFY: verdict=spec_question

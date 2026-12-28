@@ -19,6 +19,8 @@ GitHub fail because of it. Make it ready again on branch `{{BRANCH}}`, in this w
 
 {{PRINCIPLES_NOTE}}
 
+{{FINDINGS_NOTE}}
+
 ## How
 
 A merge that is under way comes first: resolve it and commit it. Then:

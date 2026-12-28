@@ -37,7 +37,7 @@ export function prompt(r: Run, template: string, name: string, values: Record<st
   fs.writeFileSync(file, render(kitFile(`prompts/${template}`), {
     ISSUE: r.issue, TITLE: r.title, DONE_WHEN: r.task.doneWhen, BRANCH: r.branch, IMPL_BASE: r.implBase, BASE_SHA: r.baseSha,
     GATES, GATE_LEVEL: r.task.gateLevel, TEST_RULE: r.notes.testRule, TEST_CHANGES_NOTE: r.notes.testChanges, PROTECTED: protectedGlobs(),
-    MAX_LINES: codeLimit(r), MAX_TEST_LINES: config.MAX_TEST_LINES, MAX_DELETED_LINES: config.MAX_DELETED_LINES, MAX_ROUNDS: r.roundLimit,
+    MAX_LINES: codeLimit(r), MAX_TEST_LINES: config.MAX_TEST_LINES, MAX_DELETED_LINES: config.MAX_DELETED_LINES, MAX_ROUNDS: config.MAX_ROUNDS,
     CONTEXT_DIR: config.CONTEXT_DIR, TOOLS_NOTE: r.notes.tools, PRINCIPLES_NOTE: '', CONTRACT_NOTE: contractNote(r), QUESTION_NOTE: questionNote(r),
     CHECKS_NOTE: r.checks.note, FINDINGS_NOTE: findingsNote(r), LOCKED_CSV: r.bug.locked.join(','), ...values,
   }));
@@ -199,7 +199,8 @@ export async function agentTurn(r: Run, role: Role, promptFile: string, out: str
 /** One entry per round in run.json. */
 export function recordRound(r: Run, status: string): void {
   const c = r.checks;
-  r.json.rounds.push({ phase: r.phase, round: r.round, turn: r.turn === 'findings' ? 'findings' : 'build', agent: status, checks: c.result,
+  r.json.rounds.push({ phase: r.phase, round: r.round, turn: r.sentBackBy === 'reviewers' ? 'findings' : 'build',
+    ...(r.sentBackBy ? { sent_back_by: r.sentBackBy } : {}), agent: status, checks: c.result,
     categories: [...c.categories], gates: c.gates, proof: c.proof, repro: r.bug.repro, diff: c.diff, verdict: null });
   record(r);
 }

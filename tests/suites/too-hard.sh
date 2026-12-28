@@ -9,7 +9,7 @@ list() { "${B}factory-status" --too-hard --json "$@" 2>/dev/null; }
 hard() { jq -e --arg l factory:too-hard --argjson n "$1" 'any(.[]; .number == $n and any(.labels[]; .name == $l))' "$FAKE_GH_DIR/issues.json" >/dev/null; }
 tick() { "${B}factory-watch" tick >/dev/null 2>&1; }
 told() { grep -c "could be tried again" "$ST/news.jsonl" 2>/dev/null; }
-give_up() { echo MAX_ROUNDS=1 >> "$ST/config.conf"; FAKE_MODEL=claude-old-1 run reject-once "${1:-1}"; }
+give_up() { echo MAX_ROUNDS=1 >> "$ST/config.conf"; FAKE_MODEL=claude-old-1 run dirty "${1:-1}"; }
 
 echo "== too hard: what counts"
 setup; run ask
