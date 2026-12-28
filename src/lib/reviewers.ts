@@ -106,8 +106,8 @@ function reported(r: Report) {
 
 /** Adds what this reviewer found in this pass. A repeat of an earlier finding is never a new one: it
  *  opens that finding again when the answer was "fixed", or when there is new evidence against the
- *  first "declined". One that needed no answer (minor, or older than the change) becomes what the new
- *  report says, when that needs one. What the task itself causes needs none, nor does a declined one
+ *  first "declined". One that needed no answer (minor, or older than the change), or that a later verdict
+ *  closed without one, becomes what the new report says, when that needs one; not one that the human was asked about. What the task itself causes needs none, nor does a declined one
  *  that turns out to be that. One of an earlier run that is opened again is from then on a finding of
  *  this pass. A number that a reviewer first gave in this pass is one it cannot know, so that is no repeat.
  *  It has no answer yet; one with an answer comes from the run that this one continues, whose passes
@@ -118,7 +118,7 @@ export function mergeFindings(store: string, pass: number, reviewer: string, rep
     const report = reported(r);
     const old = all.find((f) => f.id === r.repeats && (f.reviewer === VERIFIER || f.pass !== pass || f.answer !== null));
     if (!old) { all.push({ id: `F${all.length + 1}`, reviewer, pass, ...report, declines: 0, answer: null }); continue; }
-    if (report.asked && !old.asked) Object.assign(old, report);
+    if (report.asked && !old.human && (!old.asked || (!old.open && !old.answer))) Object.assign(old, report);
     else if (old.answer?.status === 'fixed') Object.assign(old, { open: true, body: r.body, evidence: r.new_evidence });
     else if (old.answer?.status === 'declined' && !report.in_task && r.new_evidence.trim() && old.declines < 2) Object.assign(old, { open: true, evidence: r.new_evidence });
     else continue;
@@ -136,8 +136,9 @@ export function mergeVerdict(store: string, round: number, reports: readonly Rep
   const again = new Set<Finding>();
   for (const r of reports) {
     const old = known.get(r.repeats ?? '');
-    if (!old) { all.push({ id: `F${all.length + 1}`, reviewer: VERIFIER, pass: round, ...reported(r), declines: 0, answer: null }); continue; }
-    if (!mustBeAnswered(r)) continue;
+    if (old && !mustBeAnswered(r)) continue;
+    // A second report with the same number is a finding of its own, so that neither is lost.
+    if (!old || again.has(old)) { all.push({ id: `F${all.length + 1}`, reviewer: VERIFIER, pass: round, ...reported(r), declines: 0, answer: null }); continue; }
     again.add(old);
     if (!old.open) old.pass ||= round;
     Object.assign(old, reported(r));
@@ -206,7 +207,7 @@ export function findingsMarkdown(store: string, { carried = true }: Which = {}):
   const seen = (f: Finding): string => (f.pass === 0 ? 'an earlier run' : `${f.reviewer === VERIFIER ? 'round' : 'pass'} ${f.pass}`);
   const answer = (f: Finding): string => {
     if (f.open && f.pass === 0 && !carried) return 'not asked in this round: it stays open for the human';
-    if (!f.answer) return f.open ? 'none' : 'not needed any more: the verifier did not find it again';
+    if (!f.answer) return f.open ? 'none' : `not needed any more${f.reviewer === VERIFIER ? ': the verifier did not find it again' : ''}`;
     const given = f.answer.status + (f.answer.text ? ` — ${f.answer.text}` : '');
     return f.open ? `none since it was raised again (before: ${given})` : given;
   };

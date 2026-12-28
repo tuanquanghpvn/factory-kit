@@ -305,6 +305,32 @@ test('a reviewer that repeats an open finding of the verifier adds none', () => 
   merge(1, 'codex', titled('A', 'important', 'F1'));
   assert.equal(all().length, 1);
 });
+test('a reviewer opens a finding again that a later verdict closed without an answer, but none that the human was asked about', () => {
+  judged(1, titled('A', 'critical'));
+  judged(2);
+  merge(1, 'codex', titled('still there', 'critical', 'F1'));
+  isOpen('F1');
+  assert.deepEqual([left(), one('F1').reviewer, all().length], [['F1 still there'], 'verifier', 1]);
+  for (const human of ['asked', 'settled'] as const) for (const asked of [true, false]) {
+    fs.writeFileSync(S, JSON.stringify([{ ...one('F1'), asked, open: false, human }]));
+    merge(2, 'codex', titled('again', 'critical', 'F1'));
+    isOpen();
+    assert.equal(all().length, 1);
+  }
+});
+test('two reports of one verdict that repeat the same number: both are kept', () => {
+  judged(1, titled('A'));
+  replied('F1: fixed — done');
+  judged(2, titled('B', 'critical', 'F1'), titled('C', 'important', 'F1'));
+  assert.deepEqual(left(), ['F1 B', 'F2 C']);
+});
+test('closed without an answer: only of its own findings it is said that the verifier did not find them again', () => {
+  judged(1, titled('A'));
+  judged(2);
+  found('important', true);
+  fs.writeFileSync(S, JSON.stringify(all().map((x) => ({ ...x, pass: 0, open: false }))));
+  assert.deepEqual(findingsMarkdown(S).match(/^Answer so far: .*$/gm), ['Answer so far: not needed any more: the verifier did not find it again', 'Answer so far: not needed any more']);
+});
 test('still open: the worst first, not what is minor, older or for the human; what was asked is', () => {
   judged(1, titled('A'), titled('B', 'critical'), titled('C', 'minor'), f('critical', false), f('critical', true, null, '', { in_task: true, title: 'E' }));
   assert.deepEqual(left(), ['F2 B', 'F1 A']);
