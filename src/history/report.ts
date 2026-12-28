@@ -140,7 +140,7 @@ export function statsText(s: ReturnType<typeof historyStats>, hub: ReturnType<ty
     '', 'Stopped before any work:', ...rows(s.stopped_before_work),
     '', `Rounds: avg to accept ${or(s.rounds.avg_to_accept)}, accepted in round 1: ${or(s.rounds.first_round_accept_pct)}%`,
     `PRs opened with something still open: ${s.opened_with_open_findings}`,
-    `  important findings by the human after the draft: ${s.found_by_human.findings} in ${s.found_by_human.prs} pull requests`,
+    `important findings by the human after the draft: ${s.found_by_human.findings} in ${s.found_by_human.prs} pull requests`,
     '', 'Check failures (all rounds):', ...rows(s.check_failures),
     '', `Verifier: ${s.verifier.accepted} accepted, ${s.verifier.rejected} rejected`,
     '', 'Reviewers:', ...(s.reviewers.length ? s.reviewers.map((r) =>

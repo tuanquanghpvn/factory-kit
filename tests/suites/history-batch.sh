@@ -90,7 +90,7 @@ reviewed() { mkdir -p "$ST/reviews/$1"; jq -n --arg u "https://github.com/me/dem
 by_human() { "${B}factory-history" stats --json "$@" | jq -c '.found_by_human | [.findings, .prs]'; }
 check "stats: no posted review, nothing to count" '[ "$(by_human)" = "[0,0]" ]'
 reviewed a 100 '{chosen: {important: 2, minor: 1}, new_findings: {important: 1, minor: 1}}'
-check "stats: what the human still found, critical and important only; a pull request without a posted review does not count" '[ "$(by_human)" = "[1,1]" ] && "${B}factory-history" stats | grep -qx "  important findings by the human after the draft: 1 in 1 pull requests"'
+check "stats: what the human still found, critical and important only; a pull request without a posted review does not count" '[ "$(by_human)" = "[1,1]" ] && "${B}factory-history" stats | grep -qx "important findings by the human after the draft: 1 in 1 pull requests"'
 reviewed b 100 '{chosen: {critical: 1}, new_findings: {critical: 1}}'
 check "stats: two reviews of one pull request add up, and it counts once" '[ "$(by_human)" = "[2,1]" ]'
 reviewed c 300 '{chosen: {critical: 1}, new_findings: {critical: 1}}'; reviewed d 100 '{posted: false, outcome: "discarded", chosen: {critical: 1}, new_findings: {critical: 1}}'
