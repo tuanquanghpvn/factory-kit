@@ -400,7 +400,7 @@ export function findingsForPr(store: string, passes: readonly Pass[], head: stri
     return `- \`${n}\`: ${why ? `did not review: ${why}` : 'no pass in this run'}${own.length ? `. From the run before: ${answers(own)}.` : ''}`;
   }).join('\n')];
   const seen = passes.filter((p) => p.status === 'reviewed');
-  if (seen.length && seen.every((p) => p.sha !== head)) text.push('The last fixes were not seen by a reviewer.');
+  if (seen.length && seen.every((p) => p.sha !== head)) text.push('No reviewer has seen the final commit.');
 
   // What the task itself causes, unless the agent has answered it and it is listed with that. A question that waits is
   // under "Still open".

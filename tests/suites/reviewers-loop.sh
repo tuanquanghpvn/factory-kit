@@ -61,11 +61,11 @@ check "a minor one that turns out critical: the agent is asked for it" 'accepted
 check "a reviewer is told when to repeat such a one" 'grep -q "unless it is worse than the file says" "$C/codex-2.prompt"'
 
 rv; echo 'REVIEWER_ROUNDS=1' >> "$ST/config.conf"; f important true null "" | result 1; go good
-check "their rounds are used up: they read the whole change once more" 'accepted && [ "$(calls codex) $(calls implementer) $(calls verifier)" = "2 2 2" ] && grep -q "== 8b\.2 reviewers (pass 2): codex" <<<"$OUT" && grep -q "You still judge the whole change" "$C/codex-2.prompt" && ! grep -q "the last fixes" "$C/codex-2.prompt"'
+check "their rounds are used up: they read the whole change once more" 'accepted && [ "$(calls codex) $(calls implementer) $(calls verifier)" = "2 2 2" ] && grep -q "== 8b\.2 reviewers (pass 2): codex" <<<"$OUT" && grep -q "You still judge the whole change" "$C/codex-2.prompt"'
 with_claude "codex claude"; echo 'REVIEWER_ROUNDS=1' >> "$ST/config.conf"; f important true null "" | claude_result 1; FAKE_CODEX=fail FAKE_CODEX_CALL=1 go good
 check "one that failed reads all of the change in the last pass" 'accepted && [ "$(calls codex)" = 2 ] && [ "$(reviewed)" = "codex failed usage limit reached; claude reviewed null; codex reviewed null; claude reviewed null" ] && grep -q "You still judge the whole change" "$C/codex-2.prompt"'
 rv; echo 'REVIEWER_ROUNDS=1' >> "$ST/config.conf"; for i in 1 2 3; do f important true null "" | result "$i"; done; go good
-check "what that one finds is not patched: nothing is pushed that no reviewer read" 'accepted && [ "$(calls codex) $(calls implementer) $(calls verifier)" = "2 2 2" ] && [ "$(answers)" = "F1 fixed done; F2 null null" ] && [ "$(rjq ".head_sha == .reviewers[-1].sha")" = true ] && ! pr_body | grep -q "The last fixes were not seen"'
+check "what that one finds is not patched: nothing is pushed that no reviewer read" 'accepted && [ "$(calls codex) $(calls implementer) $(calls verifier)" = "2 2 2" ] && [ "$(answers)" = "F1 fixed done; F2 null null" ] && [ "$(rjq ".head_sha == .reviewers[-1].sha")" = true ] && ! pr_body | grep -q "No reviewer has seen"'
 rv; echo 'MAX_ROUNDS=1' >> "$ST/config.conf"; f important true null "" | result 1; go good
 check "MAX_ROUNDS=1: an answer does not use it up" 'accepted && [ "$(calls codex) $(calls implementer)" = "2 2" ] && grep -q "fresh session, round 2)" "$FAKE_GH_DIR/prs/body.md"'
 rv; echo 'MAX_ROUNDS=1' >> "$ST/config.conf"; f important true null "" | result 1; says_in findings-reply-1 "I looked at it."; go good

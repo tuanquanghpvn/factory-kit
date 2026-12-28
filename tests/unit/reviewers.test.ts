@@ -620,7 +620,7 @@ test('a part without entries is left out', () => {
 const [A, H] = ['a'.repeat(16), 'c'.repeat(16)];
 const pass = (name: string, sha: string, reason = ''): Pass => ({ name, pass: 1, sha, status: reason ? 'failed' : 'reviewed', reason });
 const pr = (...passes: Pass[]): string => findingsForPr(S, passes, H);
-const UNSEEN = 'The last fixes were not seen by a reviewer.';
+const UNSEEN = 'No reviewer has seen the final commit.';
 /** The zero-width space that keeps GitHub from making a link, shown as ~. */
 const entry = (text = pr()): string => text.split('\n').find((l) => l.startsWith('- F1 '))!.replaceAll('\u200b', '~');
 

@@ -76,7 +76,7 @@ echo "== reviewers: pull request and history"
 pr_section() { pr_body | awk '/^## /{ s = 0 } /^## Reviewers$/ { s = 1 } /^<!-- factory-pr/ { s = 0 } s'; }
 in_pr() { pr_body | grep -qxF -- "$1"; }   # LINE
 notes() { pr_body | sed -n "/own account: weigh it/,/^<\/details>/p"; }
-UNSEEN="The last fixes were not seen by a reviewer."
+UNSEEN="No reviewer has seen the final commit."
 NEVER="never saw the author's reasoning, accepted it"
 ONLY="saw nothing of the author's reasoning but the answers to the reviewers' findings, accepted it"
 head12() { rjq '.head_sha[:12]'; }
@@ -104,7 +104,7 @@ check "the next round knows both runs" 'updated && [ "$(grep -c "^### F[124] " "
 check "a review round that changed nothing has nothing to read" 'updated && [ "$(calls codex)" = "$CALLS" ]'
 cp "$W/two-runs" "$HIST"
 N="$(new_feature "Another")"; FAKE_CODEX=fail go good "$N"
-check "a reviewer that failed: why, and no word on the last fixes" 'accepted && in_pr "- \`codex\`: did not review: usage limit reached" && ! in_pr "$UNSEEN" && pr_body | grep -qF "$NEVER"'
+check "a reviewer that failed: why, and no word on the final commit" 'accepted && in_pr "- \`codex\`: did not review: usage limit reached" && ! in_pr "$UNSEEN" && pr_body | grep -qF "$NEVER"'
 jq -c 'if .reviewers then .reviewers[].seconds = 90 else . end' "$HIST" > "$W/h" && cp "$W/h" "$HIST"
 check "stats: the numbers per reviewer; what a review round knew from before counts once" '[ "$("${B}factory-history" stats --json | jq -c .reviewers)" = "[{\"name\":\"codex\",\"passes\":5,\"failed\":1,\"minutes\":7.5,\"fixed\":2,\"declined\":1}]" ]'
 check "stats: as text, after the verifier" '"${B}factory-history" stats | grep -A 3 "^Verifier:" | grep -qx "  codex: 5 pass(es), 1 failed, 7.5 min, 2 finding(s) fixed, 1 declined"'
