@@ -8,7 +8,7 @@ import { LABEL } from '../lib/kit.ts';
 import { flowDiagram } from '../lib/mermaid.ts';
 import { FINDINGS_ROOM, fitting, notReviewedLines, questions, questionText, readPasses, reviewerNames, stillOpen, stillOpenLines } from '../lib/reviewers.ts';
 import { trialLine } from '../lib/tester.ts';
-import { bullets, inertLine, linesOf, PR_REGION, quote, summarySection, summaryTitle } from '../lib/text.ts';
+import { bullets, inertLine, linesOf, PR_REGION, quote, STILL_OPEN, summarySection, summaryTitle } from '../lib/text.ts';
 import { readIn } from '../lib/worktree-files.ts';
 import type { Build } from './build.ts';
 import { askedOf, onlyReport, passesFile, passesOnHead } from './findings.ts';
@@ -35,7 +35,7 @@ export function stillOpenSection(r: Run): string {
     ...(report ? [`The verifier ${r.verdict!.result === 'rejected' ? 'rejected this change' : 'has a question about the approved task'}, and its findings could not be listed one by one. Its report:\n\n${report}`] : []),
     notReviewedLines(reviewerNames(), passesOnHead(r)).map((l) => `- ${l}`).join('\n'),
   ].filter(Boolean);
-  return parts.length ? `## Still open\n\n${parts.join('\n\n')}\n` : '';
+  return parts.length ? `${STILL_OPEN}\n\n${parts.join('\n\n')}\n` : '';
 }
 
 // ---- the summary ---------------------------------------------------------------------------------

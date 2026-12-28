@@ -211,6 +211,18 @@ export function replaceRegion(body: string, region: string): string | null {
   return b < 0 || e < b ? null : body.slice(0, b) + region + body.slice(e + PR_REGION[1].length);
 }
 
+/** The heading of what is still open. That section is the first of the region, or it is not there. */
+export const STILL_OPEN = '## Still open';
+/** That section in the description BODY of a pull request, with its heading; '' without one. No other line in it
+ *  begins a heading: what models wrote is quoted, or one line of a list. */
+export function stillOpenIn(body: string): string {
+  const text = body.replaceAll('\r\n', '\n');   // as GitHub gives one that was edited there
+  const b = text.indexOf(PR_REGION[0]);
+  const e = text.indexOf(PR_REGION[1]);
+  const region = b < 0 || e < b ? '' : text.slice(b + PR_REGION[0].length, e).trimStart();
+  return region.startsWith(`${STILL_OPEN}\n`) ? chomp(region.split(/\n(?=## )/)[0]!) : '';
+}
+
 /** A collapsed block; the empty lines keep markdown inside it working. */
 export const detailsBlock = (summary: string, body: string): string => `<details><summary>${summary}</summary>\n\n${body}\n\n</details>`;
 /** Text as a markdown quote, so that no line of it passes for one of the kit's own. */

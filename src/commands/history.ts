@@ -14,7 +14,8 @@
 //                                            text, overrides with a diff, scrubbed)
 //   factory history stats [--hub] [--since DATE] [--json]
 //                                            success rates, rounds, PRs opened with something still
-//                                            open, failure categories,
+//                                            open, important findings that you still made in
+//                                            /factory:code-review, failure categories,
 //                                            verifier rejections, reviewers, denied tools, cost,
 //                                            time to merge, rework, reverts;
 //                                            --hub: every repo in the hub, by repo,
@@ -34,6 +35,7 @@
 // And at the hub's top: kit-decisions.md, changes made to the kit itself (/factory:improve kit).
 import fs from 'node:fs';
 import path from 'node:path';
+import type { ReviewRecord } from '../code-review/record.ts';
 import { config, loadConfig } from '../lib/config.ts';
 import { isDir, isFile, names, readJson, readText, remove } from '../lib/files.ts';
 import { die, log, out, say, usage } from '../lib/io.ts';
@@ -41,7 +43,7 @@ import { enterRepo, inData, kit } from '../lib/kit.ts';
 import { git, requireCommands, succeeds } from '../lib/proc.ts';
 import { plural } from '../lib/text.ts';
 import { rounded } from '../history/numbers.ts';
-import { hubHistories, readHistory, runsFile, type History } from '../history/records.ts';
+import { hubHistories, readHistory, readReviews, runsFile, type History } from '../history/records.ts';
 import { historyStats, hubStats, statsText } from '../history/report.ts';
 import { share } from '../history/share.ts';
 import { sync } from '../history/sync.ts';
@@ -153,16 +155,19 @@ function stats(args: string[]): void {
     else die(`unknown argument: ${a}`);
   }
   let history: History;
+  let reviews: ReviewRecord[];
   if (everywhere) {
     const all = hubHistories().filter((h) => h.runs.length);
     history = { runs: all.flatMap((h) => h.runs), outcomes: all.flatMap((h) => h.outcomes) };
+    reviews = all.flatMap((h) => readReviews(h.data));
     if (!history.runs.length) { say(`the hub ${kit.hub} has no runs yet`); return; }
   } else {
     if (!kit.data) die('not inside a repository (use --hub for every repository)');
     history = readHistory();
+    reviews = readReviews();
     if (!history.runs.length) { say('no runs recorded yet'); return; }
   }
-  const numbers = historyStats(history, since);
+  const numbers = historyStats(history, reviews, since);
   const compared = everywhere ? hubStats(history, since) : null;
   if (json) { say(JSON.stringify({ ...numbers, ...compared }, null, 2)); return; }
   say(statsText(numbers, compared));

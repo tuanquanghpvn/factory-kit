@@ -85,6 +85,25 @@ check "stats: outcomes, merged PRs, reverts" '[ "$(jq .runs <<<"$S")" = 2 ] && [
 check "stats: check failures, verifier rejections, denied tools" 'jq -e ".check_failures | map(.key) | index(\"existing_test_changed\")" <<<"$S" >/dev/null && [ "$(jq .verifier.rejected <<<"$S")" -ge 1 ] && jq -e ".denied_tools | map(.key) | index(\"Bash(aws s3 ls)\")" <<<"$S" >/dev/null'
 REPORT="$("${B}factory-history" stats; "${B}factory-history" list; "${B}factory-history" show "$(jq -r .run_id "$RJ")")"
 check "stats, list and show are readable" 'grep -q "Check failures" <<<"$REPORT" && grep -q "existing_test_changed" <<<"$REPORT" && grep -q "pr_opened" <<<"$REPORT" && grep -q "\"outcome\"" <<<"$REPORT"'
+# What the human still found: ID PR and what else its record has.
+reviewed() { mkdir -p "$ST/reviews/$1"; jq -n --arg u "https://github.com/me/demo/pull/$2" "{schema: 1, outcome: \"reviewed\", posted: true, pr_url: \$u} + $3" > "$ST/reviews/$1/review.json"; }
+by_human() { "${B}factory-history" stats --json "$@" | jq -c '.found_by_human | [.findings, .prs]'; }
+check "stats: no posted review, nothing to count" '[ "$(by_human)" = "[0,0]" ]'
+reviewed a 100 '{chosen: {important: 2, minor: 1}, new_findings: {important: 1, minor: 1}}'
+check "stats: what the human still found, critical and important only; a pull request without a posted review does not count" '[ "$(by_human)" = "[1,1]" ] && "${B}factory-history" stats | grep -qx "  important findings by the human after the draft: 1 in 1 pull requests"'
+reviewed b 100 '{chosen: {critical: 1}, new_findings: {critical: 1}}'
+check "stats: two reviews of one pull request add up, and it counts once" '[ "$(by_human)" = "[2,1]" ]'
+reviewed c 300 '{chosen: {critical: 1}, new_findings: {critical: 1}}'; reviewed d 100 '{posted: false, outcome: "discarded", chosen: {critical: 1}, new_findings: {critical: 1}}'
+reviewed e 100 '{findings: {critical: 1}, verdict: "needs_changes"}'; mkdir -p "$ST/reviews/f"; echo '{"posted": tr' > "$ST/reviews/f/review.json"
+check "stats: not one of somebody else's pull request, not posted, without a human, or that cannot be read" '[ "$(by_human)" = "[2,1]" ]'
+check "stats: the same over the hub, and only of the runs since a date" '[ "$(by_human --hub)" = "[2,1]" ] && [ "$(by_human --since 2099-01-01)" = "[0,0]" ]'
+reviewed g 101 '{chosen: {important: 3}}'
+check "stats: a review of an older version does not say what is new: its pull request is left out, not counted as 0" '[ "$(by_human)" = "[2,1]" ]'
+reviewed h 101 '{chosen: {important: 1}, new_findings: {important: 1}}'
+check "stats: also when a later review of it does say it" '[ "$(by_human)" = "[2,1]" ]'
+reviewed g 101 '{chosen: {minor: 1}, new_findings: {}}'; reviewed h 101 '{chosen: {minor: 1}, new_findings: {minor: 1}}'
+check "stats: a posted review with nothing new and important counts its pull request with 0" '[ "$(by_human)" = "[2,2]" ]'
+rm -r "$ST/reviews"
 DASH="$("${B}factory-stats" 2>&1)"; DRC=$?
 check "dashboard: now, delivered, GitHub results, usage, top problems, next" '[ "$DRC" -eq 0 ] && for h in "Now" "Waiting for you" "Delivered" "Draft PRs opened" "On GitHub" "Merged" "Usage (Claude Code estimate)" "Top problems" "Next"; do grep -q "$h" <<<"$DASH" || exit 1; done'
 check "dashboard numbers: merged PR, reverts, rework, cost, denied tool" 'grep -q "Merged  *1 of 1 closed (100%)" <<<"$DASH" && grep -q "reverted 1" <<<"$DASH" && grep -q "You added commits  *1 PR" <<<"$DASH" && grep -q "Cost  *\$1.75" <<<"$DASH" && grep -q "Bash(aws s3 ls) ×3" <<<"$DASH" && grep -q "existing_test_changed ×1" <<<"$DASH"'

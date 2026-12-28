@@ -1,7 +1,8 @@
 // The factory's history on disk (<data>/history/): runs.jsonl, one line per run, and outcomes.jsonl,
 // what happened on GitHub afterwards.
 import path from 'node:path';
-import { names, readJsonLines } from '../lib/files.ts';
+import type { ReviewRecord } from '../code-review/record.ts';
+import { names, readJson, readJsonLines } from '../lib/files.ts';
 import { kit } from '../lib/kit.ts';
 import type { RunJson } from '../lib/run-json.ts';
 import { scrubSecrets } from '../lib/text.ts';
@@ -31,6 +32,10 @@ export interface History { runs: Run[]; outcomes: Outcome[] }
 export const runsFile = (data = kit.data): string => path.join(data, 'history', 'runs.jsonl');
 export const outcomesFile = (data = kit.data): string => path.join(data, 'history', 'outcomes.jsonl');
 export const readHistory = (data = kit.data): History => ({ runs: readJsonLines<Run>(runsFile(data)), outcomes: readJsonLines<Outcome>(outcomesFile(data)) });
+
+/** The records of the code reviews in the data folder; what cannot be read is left out. */
+export const readReviews = (data = kit.data): ReviewRecord[] =>
+  names(path.join(data, 'reviews')).flatMap((id) => readJson<ReviewRecord>(path.join(data, 'reviews', id, 'review.json')) ?? []);
 
 /** The history of each repository in the hub, its records naming that repository. */
 export function hubHistories(): (History & { repo: string; data: string })[] {

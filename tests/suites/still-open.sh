@@ -43,8 +43,10 @@ setup; C="$FAKE_CLAUDE_DIR"; go good
 check "nothing open: no such section, and the label" 'accepted && nothing_open && verified && [ "$(rjq .open_findings)" = 0 ] && [ "$("${B}factory-history" stats --json | jq .opened_with_open_findings)" = 0 ]'
 no_rounds; one verify_result 2; review_round
 check "it leaves something open: the label goes, the description and the answer say it" 'updated && opens_with_it && ! verified && [ "$(rjq "[.open_findings, .rounds_to_accept] | tostring")" = "[1,null]" ] && pr_says | grep -qx "FACTORY_VERIFY: verdict=rejected (fresh session, round 1)" && ! pr_says | grep -q "verdict=accepted" && pr_says | grep -qx "## Still open"'
+still_open() { "${B}factory-code-review" 100 --prepare 2>/dev/null | tail -n 1 | jq -r .still_open; }
+check "a review by the human is told exactly that, although the description was replaced" '[ "$(still_open)" = "$(section "Still open")" ] && still_open | grep -q "^- F1 \[important\]"'
 review_round "And sub."
-check "the next one answers it: all of that is gone, and the label is back" 'updated && nothing_open && verified && [ "$(rjq .open_findings)" = 0 ] && [ "$(answers)" = "F1 fixed done" ]'
+check "the next one answers it: all of that is gone, and the label is back" 'updated && nothing_open && verified && [ -z "$(still_open)" ] && [ "$(rjq .open_findings)" = 0 ] && [ "$(answers)" = "F1 fixed done" ]'
 
 rv; one result 1; says_in findings-reply-1 "F1: declined — why"; go good; f important true '"F1"' "" | result "$(($(calls codex) + 1))"; review_round
 check "a reviewer that only repeats what is known from before found nothing new" 'updated && pr_says | grep -q "^- .codex.: 1 pass, nothing new\. Last saw"'

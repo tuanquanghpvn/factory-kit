@@ -45,6 +45,17 @@ check "prepare, a fork: Codex would get the diff only" '[ "$(pj .mode)" = read-o
 add_pr 303 me false "Closes #1"; gh issue edit 1 --add-label factory:awaiting-review >/dev/null
 prep 303 --prepare
 check "prepare: the factory issue waits for review, so its label may be offered" '[ "$(pj .can_request_changes)" = true ]'
+# described N BRANCH : its description lists what is still open, as the factory writes it.
+described() {
+  jq --argjson n "$1" --arg h "$2" 'map(if .number == $n then .headRefName = $h | .body = "Closes #1\n\n<!-- factory-summary:begin -->\n## Still open\n\nLook at these before you merge: the factory did not settle them.\n\n- F1 [important] `src/math.js:2` (codex) no test: b\n\n## What & why\n\nx\n<!-- factory-summary:end -->\n" else . end)' "$FAKE_GH_DIR/prs.json" > "$W/p" && mv "$W/p" "$FAKE_GH_DIR/prs.json"
+}
+check "prepare: nothing is still open when the description says nothing of it" 'jq -e ".still_open == \"\"" <<<"$PJSON" >/dev/null'
+described 303 factory/feat-1; prep 303 --prepare
+check "...else exactly that section, with its heading" '[ "$(pj .still_open)" = "$(printf "## Still open\n\nLook at these before you merge: the factory did not settle them.\n\n- F1 [important] \140src/math.js:2\140 (codex) no test: b")" ]'
+described 303 pr-303; prep 303 --prepare
+check "...but not for a pull request that is not the factory's" '[ "$PREP_RC" -eq 0 ] && jq -e ".still_open == \"\"" <<<"$PJSON" >/dev/null'
+described 302 factory/feat-1; prep 302 --prepare
+check "...nor for a fork whose branch has such a name" '[ "$PREP_RC" -eq 0 ] && jq -e ".still_open == \"\"" <<<"$PJSON" >/dev/null'
 add_pr 304 me false ""; jq 'map(if .number == 304 then .state = "CLOSED" else . end)' "$FAKE_GH_DIR/prs.json" > "$W/p" && mv "$W/p" "$FAKE_GH_DIR/prs.json"
 prep 304 --prepare
 check "prepare: a PR that is not open is refused (exit 6), and holds nothing" '[ "$PREP_RC" -eq 6 ] && [ ! -e "$ST/reviews/active/304" ]'
@@ -130,6 +141,13 @@ echo '{"summary": "", "findings": [{"severity": "minor", "path": "src/math.js", 
 FAKE_GH_REVIEW_422=1 post "$ID" --changes-requested
 check "no factory issue waits for review: posted, and it says the label was left" '[ "$POST_RC" -eq 0 ] && grep -q "label" <<<"$POST_OUT" && jq -e ".label == \"unchanged\"" "$ST/reviews/$ID/review.json" >/dev/null'
 check "inline comments refused (422): posted without them" 'jq -e ".comments == []" "$FAKE_GH_DIR/prs/review-322-1.json" >/dev/null && jq -r .body "$FAKE_GH_DIR/prs/review-322-1.json" | grep -q "src/math.js:2"'
+add_pr 324 me false ""; prep 324 --prepare; ID="$(pj .review_id)"
+three | jq '.findings += [{severity: "important", path: "src/math.js", line: 2, body: "listed already", known: true, found_by: ["claude"]}] | del(.findings[0])' | chosen "$ID"; post "$ID"
+check "the record counts the new ones apart: not what the pull request lists as still open" '[ "$POST_RC" -eq 0 ] && jq -e ".chosen == {important: 2, minor: 1} and .new_findings == {important: 1, minor: 1}" "$ST/reviews/$ID/review.json" >/dev/null'
+check "...and that one is posted like the others" 'jq -r .body "$FAKE_GH_DIR/prs/review-324-1.json" | grep -q "listed already (found by Claude)"'
+add_pr 325 me false ""; prep 325 --prepare; ID="$(pj .review_id)"
+three | jq '.findings |= map(.known = true)' | chosen "$ID"; post "$ID"
+check "all of them known: none is new, and the record says so" 'jq -e ".chosen == {important: 1, minor: 2} and .new_findings == {}" "$ST/reviews/$ID/review.json" >/dev/null'
 add_pr 323 me false ""; prep 323 --prepare; ID="$(pj .review_id)"
 echo '{"summary": "", "findings": [{"severity": "minor", "path": "src/math.js", "line": 2, "body": "name it multiply", "found_by": ["claude"]}]}' | chosen "$ID"
 jq 'map(if .number == 323 then .headRefOid = "0000000000000000000000000000000000000000" else . end)' "$FAKE_GH_DIR/prs.json" > "$W/p" && mv "$W/p" "$FAKE_GH_DIR/prs.json"
