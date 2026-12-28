@@ -81,7 +81,7 @@ trial() {
     { echo '```yaml'; jq -r --arg id "$1-t01" '"- id: \($id)\n  goal: \(.title | tojson)\n  spec_refs: []\n  depends_on: []\n  non_goals: []\n  acceptance: \(.acceptance | tojson)\n  verification: []\n  risk: low"' "$dir/task.json"; echo '```'; } > "docs/plans/$1.md"
     printf "TESTER_TOOLS='%s'\n" "$(jq -r .tools "$dir/task.json")" >> "$ST/config.conf"
   fi
-  git add -A; git commit -q -m "docs: $1"; git push -q origin main
+  git add -A; git commit -q -m "docs: $doc"; git push -q origin main
   printf 'CLAUDE_BIN="%s"\nCLAUDE_PREFLIGHT=false\nMAX_ROUNDS=1\nVERIFIER_ROUNDS=0\nVERIFY_MODEL="%s"\nVERIFY_EFFORT="%s"\n' \
     "$EVALS/claude" "$MODEL" "$EFFORT" >> "$ST/config.conf"
   n="$(factory-feature --spec "docs/superpowers/specs/$doc.md" --plan "docs/superpowers/plans/$doc.md" --title "$EVAL_TITLE" \

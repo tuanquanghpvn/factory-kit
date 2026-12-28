@@ -33,6 +33,11 @@ test('a verifier gives its findings for the runner too, and the summary with eve
     assert.ok(rendered(name).includes('**Whether you accept or reject**, also write the summary'), name);
   }
 });
+test('both verifiers say the same about scope: what the task rules out blocks, other work does not', () => {
+  const text = (name: string): string => rendered(name).replace(/\s+/g, ' ');
+  for (const name of ['verify-feature', 'verify-bug']) assert.ok(text(name).includes('work that the task rules out (a non-goal) is `[important]`'), name);
+  assert.ok(text('verify-bug').includes('Never reject for work beyond the fix, except what the report says must not change'));
+});
 test('who fixes looks for the cause and its repeats in this change; an investigation fixes what is named', () => {
   const cause = 'find the cause, then look for the same mistake in the rest of this change and fix it there too';
   const revise = (rule: string): string => render(kitFile('prompts/revise.md'), { FIX_RULE: rule }).replace(/\s+/g, ' ');

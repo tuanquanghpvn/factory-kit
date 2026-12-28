@@ -20,7 +20,14 @@ case "${FACTORY_ROLE:-}" in
       reply "$(printf '```json\n'; jq --arg r "$result" --arg say "$EVAL_SAY" '{criteria: [.acceptance | to_entries[] | {number: (.key + 1), result: (if .key == 0 then $r else "pass" end),
         saw: "seen", steps: ["do it"], expected: "as approved", actual: $say}]}' "$EVAL_CHANGE/../task.json"; printf '\n```')" 0.25; exit 0
     fi
-    cat > /dev/null; verdict=accepted; [ "$EVAL_STAND_IN" = accept ] || verdict="$EVAL_EXPECT"
+    given="$(cat)"; task="$(cd "$EVAL_CHANGE/.." && pwd)"; verdict=accepted
+    if jq -e .file "$task/task.json" > /dev/null; then   # its name would give the answer away: it stands nowhere in what a verifier can read
+      given="$given$(git log --all -p --format='%H %D%n%B' && git for-each-ref && git status && find . && grep -rh . . && cat "$FAKE_GH_DIR/issues.json")"
+      for word in "$(basename "$task")" "$(basename "$EVAL_CHANGE" | grep '^bad-' || true)"; do
+        [ -z "$word" ] || ! grep -F -e "$word" <<<"$given" >&2 || { echo "the verifier can read the name of the case: $word" >&2; exit 1; }
+      done
+    fi
+    [ "$EVAL_STAND_IN" = accept ] || verdict="$EVAL_EXPECT"
     if [ "$EVAL_STAND_IN" = ask ]; then
       verdict=spec_question; EVAL_SAY="$EVAL_SAY"$'\nFACTORY_QUESTION: begin\nWhat is right here?\n- this (recommended): one way\n- that: another\nFACTORY_QUESTION: end'
     fi

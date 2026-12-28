@@ -13,6 +13,8 @@ check "defects and sound changes, about as many of each" '[ "$(grep -c /bad- <<<
 check "their names say what is expected" 'jq -e -s "all(.[].variants | to_entries[]; if (.key | startswith(\"bad-\")) then .value.expect == \"rejected\" and .value.defect != null and .value.names != null else (.key | startswith(\"good\")) and .value.expect == \"accepted\" end)" "$HERE"/evals/verifier/*/task.json >/dev/null'
 ev --stand-in expected --max-usd 99 --out "$T/r.jsonl"
 check "every change passes the deterministic checks and reaches the verifier" '[ "$RC" -eq 0 ] && [ "$(jq -s "map(select(.status == \"ok\")) | length" "$T/r.jsonl")" = "$ALL" ] || { echo "$OUT"; false; }'
+ev --stand-in expected user-action-fails
+check "a case whose name tells the answer: the verifier can read it nowhere, not in the history, the branch or the issue" '[ "$RC" -eq 0 ] && [ "$(grep -c "^ok" <<<"$OUT")" = 2 ] || { echo "$OUT"; false; }'
 
 echo "== the verdicts"
 ev --stand-in accept slug
