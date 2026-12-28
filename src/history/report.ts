@@ -56,6 +56,8 @@ export function historyStats(history: History, since: string) {
     parked_reasons: counts(withOutcome(runs, 'parked').map((r) => r.reason_category)),
     stopped_before_work: counts(withOutcome(runs, ...BEFORE_WORK).map((r) => `${r.outcome}:${r.reason_category ?? '-'}`)),
     rounds: { avg_to_accept: mean(present(opened.map((r) => r.rounds_to_accept))), first_round_accept_pct: firstRound(opened) },
+    // null: something is, and it cannot be counted. Older versions opened none, and do not say so.
+    opened_with_open_findings: opened.filter((r) => r.open_findings === null || (r.open_findings ?? 0) > 0).length,
     check_failures: counts(checksFailedIn(runs)),
     verifier: { accepted: rounds.filter((r) => r.verdict === 'accepted').length, rejected: rounds.filter((r) => r.verdict === 'rejected').length },
     reviewers: reviewersIn(runs),
@@ -124,6 +126,7 @@ export function statsText(s: ReturnType<typeof historyStats>, hub: ReturnType<ty
     '', 'Handed back, by reason:', ...rows(s.parked_reasons),
     '', 'Stopped before any work:', ...rows(s.stopped_before_work),
     '', `Rounds: avg to accept ${or(s.rounds.avg_to_accept)}, accepted in round 1: ${or(s.rounds.first_round_accept_pct)}%`,
+    `PRs opened with something still open: ${s.opened_with_open_findings}`,
     '', 'Check failures (all rounds):', ...rows(s.check_failures),
     '', `Verifier: ${s.verifier.accepted} accepted, ${s.verifier.rejected} rejected`,
     '', 'Reviewers:', ...(s.reviewers.length ? s.reviewers.map((r) =>

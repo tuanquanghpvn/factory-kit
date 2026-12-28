@@ -14,7 +14,7 @@ Closes #{{ISSUE}}{{ORIGIN_LINE}}
 {{REPRO_LINE}}
 {{GATES_LINE}}
 {{PROOF_LINE}}
-FACTORY_VERIFY: verdict=accepted (fresh session, round {{ROUND}})
+{{VERDICT_LINE}}
 ```
 
 - Regression tests (added before the fix, locked while fixing): {{LOCKED_TESTS}}

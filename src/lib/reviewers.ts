@@ -127,13 +127,14 @@ export function mergeFindings(store: string, pass: number, reviewer: string, rep
       if (report.open) due.add(id);
       continue;
     }
-    if (old.open) due.add(old.id);
+    const known = old.open;
+    if (known) due.add(old.id);
     if (report.asked && !old.human && (!old.asked || (!old.open && !old.answer))) Object.assign(old, report);
     else if (old.answer?.status === 'fixed') Object.assign(old, { open: true, body: r.body, evidence: r.new_evidence });
     else if (old.answer?.status === 'declined' && !report.in_task && r.new_evidence.trim() && old.declines < 2) Object.assign(old, { open: true, evidence: r.new_evidence });
     else continue;
     due.add(old.id);
-    old.pass ||= pass;
+    if (!known) old.pass ||= pass;
   }
   writeJson(store, all);
   return [...due];
@@ -175,8 +176,8 @@ export const stillOpen = (store: string): Finding[] => {
  *  also as items of a list. The last line for a number wins, and a later reply can change an answer.
  *  Not an answer: "declined" without a reason, and "fixed" without a commit since the finding was judged
  *  (COMMITTED), for an open or a declined finding. One that an earlier run left open is this run's once it
- *  has its answer: its judges and its pull request get it. */
-export function takeFindingAnswers(store: string, committed: boolean, reply: string): void {
+ *  has its answer: its judges and its pull request get it. Without CARRIED it takes none for those. */
+export function takeFindingAnswers(store: string, committed: boolean, reply: string, { carried = true }: Which = {}): void {
   const last = new Map<string, { status: 'fixed' | 'declined'; text: string }>();
   for (const l of reply.split('\n')) {
     const m = /^(?:[-*] )?(F[0-9]+): (fixed|declined)( .*)?$/.exec(l.replace(/\r$/, ''));
@@ -186,7 +187,7 @@ export function takeFindingAnswers(store: string, committed: boolean, reply: str
   const all = storedFindings(store);
   for (const f of all) {
     const given = last.get(f.id);
-    if (!given || !f.asked) continue;
+    if (!given || !f.asked || (!carried && f.open && f.pass === 0)) continue;
     const answer = { status: given.status, text: cleanText(given.text, 500) };
     if (answer.status === 'fixed' && !committed && (f.open || f.answer?.status === 'declined')) continue;
     if (answer.status === 'declined' && !answer.text) continue;
@@ -265,6 +266,28 @@ export const readPasses = (file: string): Pass[] => readJsonLines<Pass>(file);
 /** A text of a reviewer as one harmless line, without its full stop, since the text goes on after it; several become one sign. */
 const sentence = (t: string, max: number): string => inertLine(t, max).replace(/\.\.+$/, '…').replace(/\.$/, '');
 
+/** Where a finding is, for a pull request or an issue, after a space; '' when it is about no one file. */
+export const placeOf = (f: Finding): string => (f.path ? ` \`${inertLine(f.path.replaceAll('`', ''), 200)}${f.line > 0 ? `:${f.line}` : ''}\`` : '');
+/** How many characters of findings a pull request gets, in all its lists, since GitHub limits a description. */
+export const FINDINGS_ROOM = 18000;
+/** Gives of each list the lines that fit, at most COUNT, and how many those are; ROOM is for all its lists. */
+export function fitting(room: number, count = 30): (lines: readonly string[]) => { text: string; shown: number } {
+  let left = room;
+  return (lines) => {
+    const kept: string[] = [];
+    for (const l of lines) {
+      if (kept.length === count || l.length > left) break;
+      kept.push(l);
+      left -= l.length;
+    }
+    const more = lines.length - kept.length;
+    return { text: [...kept, ...(more ? [`- ... and ${more} more in the run's logs`] : [])].join('\n'), shown: kept.length };
+  };
+}
+/** What is still open, a line each: the severity, the place, who found it and what goes wrong. '' when nothing is. */
+export const stillOpenLines = (store: string): string => fitting(FINDINGS_ROOM)(stillOpen(store).map((f) =>
+  `- ${f.id} [${f.severity}]${placeOf(f)} (${f.reviewer}${f.pass === 0 ? ', an earlier run' : ''}) ${sentence(f.title, 200)}: ${inertLine(f.body, 500)}`)).text;
+
 /** What a person has to know about the reviewers NAMES whose latest pass failed, one line each. PASSES are those of
  *  this run, in order. One without a pass had nothing to read. */
 export function notReviewedLines(names: readonly string[], passes: readonly Pass[]): string[] {
@@ -287,30 +310,19 @@ export function notReviewedLines(names: readonly string[], passes: readonly Pass
  *  also hold findings of the run that this one continues. Those of the verifier, which is no reviewer, and
  *  those of an earlier run on the pull request (pass 0) are left out. What the reviewers and the agent wrote
  *  is one line each, without HTML, images or links, and mentions nobody and no issue ("fixes #12" would
- *  close it), also not as an HTML entity. At most 30 findings in a list, and about 20000 characters in all, since GitHub limits a description. */
-export function findingsForPr(store: string, passes: readonly Pass[], head: string): string {
+ *  close it), also not as an HTML entity. At most 30 findings in a list, and about 20000 characters in all, less what
+ *  is TAKEN by the list of what is still open. */
+export function findingsForPr(store: string, passes: readonly Pass[], head: string, taken = 0): string {
   const all = storedFindings(store).filter((f) => f.pass > 0 && f.reviewer !== VERIFIER);
   if (!all.length && !passes.length) return '';
-  const place = (f: Finding): string => (f.path ? ` \`${inertLine(f.path.replaceAll('`', ''), 200)}${f.line > 0 ? `:${f.line}` : ''}\`` : '');
-  const answered = (list: readonly Finding[], status: 'fixed' | 'declined'): Finding[] => list.filter((f) => f.answer?.status === status);
+  // One that was raised again after its answer has none.
+  const answered = (list: readonly Finding[], status: 'fixed' | 'declined'): Finding[] => list.filter((f) => !f.open && f.answer?.status === status);
   const answers = (list: readonly Finding[]): string => {
-    const [fixed, declined] = [answered(list, 'fixed').length, answered(list, 'declined').length];
     if (!list.length) return 'no findings';
-    if (!fixed && !declined) return 'no findings to answer';
-    return [...(fixed ? [`${plural(fixed, 'finding')} fixed`] : []), ...(declined ? [fixed ? `${declined} declined` : `${plural(declined, 'finding')} declined`] : [])].join(', ');
+    const said = ([[answered(list, 'fixed').length, 'fixed'], [answered(list, 'declined').length, 'declined'], [list.filter((f) => f.open).length, 'left open']] as const).filter(([n]) => n);
+    return said.map(([n, what], i) => `${i ? n : plural(n, 'finding')} ${what}`).join(', ') || 'no findings to answer';
   };
-  let left = 18000;
-  /** The lines that fit, and how many do not. */
-  const limited = (lines: readonly string[]): { text: string; shown: number } => {
-    const kept: string[] = [];
-    for (const l of lines) {
-      if (kept.length === 30 || l.length > left) break;
-      kept.push(l);
-      left -= l.length;
-    }
-    const more = lines.length - kept.length;
-    return { text: [...kept, ...(more ? [`- ... and ${more} more in the run's logs`] : [])].join('\n'), shown: kept.length };
-  };
+  const limited = fitting(FINDINGS_ROOM - taken);
 
   const names = [...new Set([...passes.map((p) => p.name), ...all.map((f) => f.reviewer)])];
   const text = ['## Reviewers', names.map((n) => {
@@ -329,14 +341,14 @@ export function findingsForPr(store: string, passes: readonly Pass[], head: stri
   const human = all.filter((f) => f.in_task && !f.answer && f.severity !== 'minor');
   const above = new Set<string>();   // whose reason for "declined" is listed above
   const entry = (f: Finding): string => {
-    const given = !f.answer ? '' : f.answer.status === 'declined' ? `. Answer: declined${above.has(f.id) ? ', see above' : ''}`
+    const given = f.open ? '. Left open' : !f.answer ? '' : f.answer.status === 'declined' ? `. Answer: declined${above.has(f.id) ? ', see above' : ''}`
       : `. Answer: fixed${f.answer.text ? ` — ${inertLine(f.answer.text, 500)}` : ''}`;
-    return `- ${f.id} [${f.severity}]${place(f)} (${f.reviewer}) ${sentence(f.title, 200)}: ${sentence(f.body, 300)}${given}`;
+    return `- ${f.id} [${f.severity}]${placeOf(f)} (${f.reviewer}) ${sentence(f.title, 200)}: ${sentence(f.body, 300)}${given}`;
   };
   if (human.length) text.push('**For you to decide:** the approved task itself causes these, so the factory did not change them.', limited(human.map(entry)).text);
   const declined = answered(all, 'declined');
   if (declined.length) {
-    const list = limited(declined.map((f) => `- ${f.id} [${f.severity}]${place(f)} ${sentence(f.title, 200)}. Reason: ${inertLine(f.answer!.text, 500)}`));
+    const list = limited(declined.map((f) => `- ${f.id} [${f.severity}]${placeOf(f)} ${sentence(f.title, 200)}. Reason: ${inertLine(f.answer!.text, 500)}`));
     declined.slice(0, list.shown).forEach((f) => above.add(f.id));
     text.push('**Declined findings:**', list.text);
   }

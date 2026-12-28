@@ -14,7 +14,7 @@ import { writeIn } from '../lib/worktree-files.ts';
 import { agentTurn, checkBudget, prompt, recordRound, statusOf, stopBuild } from './agent.ts';
 import { baseCheck, baseCheckDue } from './base-check.ts';
 import { checkBuild, fix, isFatal, passes, stopWhenFatal } from './checks.ts';
-import { askedOf, carryFindings, committedSinceReview, findingLines, giveFindings, recordFindings, rejectedNote, toAnswer, verifierNote } from './findings.ts';
+import { askedOf, carryFindings, committedSinceReview, findingLines, foundNew, giveFindings, recordFindings, rejectedNote, toAnswer, verifierNote } from './findings.ts';
 import { handBack } from './handback.ts';
 import { answersPath, contextFile, giveAnswers, giveGuidance } from './inputs.ts';
 import { passTitle, reviewersDue, reviewPass, verify } from './review.ts';
@@ -57,6 +57,7 @@ export async function build(r: Run): Promise<Build> {
   record(r, { sent_back: { ...r.sentBack } });
   r.round = 1;
   while (await oneRound(r, b) === 'again') r.round++;
+  if (r.steward && foundNew(r)) notAccepted(r);   // it pushes nothing then
   settle(r);
   return b;
 }
@@ -217,7 +218,11 @@ async function oneRound(r: Run, b: Build): Promise<'again' | 'done'> {
   record(r);
   if (!accepted) r.agent.feedback = `An independent verifier rejected the change. Its findings:\n\n${verdict.report}`;
   checkBudget(r);   // a hand-back saves the feedback for the next run
-  if (!accepted && next(r, 'verifier', r.agent.feedback) === 'again') return 'again';
+  if (!accepted && r.steward && !foundNew(r)) log('  all of that is known from an earlier run: it stays open for the human');
+  else if (!accepted) {
+    if (next(r, 'verifier', r.agent.feedback) === 'again') return 'again';
+    if (r.steward) return 'done';   // nobody has to read what is not pushed
+  }
 
   if (!reviewersDue(r)) return 'done';
   await step(r, `8b.${n} reviewers (${passTitle(r)}): ${config.REVIEWERS}`);
@@ -228,12 +233,12 @@ async function oneRound(r: Run, b: Build): Promise<'again' | 'done'> {
   return next(r, 'reviewers', `Independent reviewers read the change. Their findings:\n\n${findingLines(r, found)}`);
 }
 /** Sends it back to the agent. When BY may not do that any more, the loop goes on without; but with red checks nothing
- *  is pushed, and a round of the steward pushes nothing that is not accepted: they end the run. */
+ *  is pushed: they end the run. */
 function next(r: Run, by: Sender, feedback: string): 'again' | 'done' {
   if (sendBack(r, by, feedback) === 'again') return 'again';
-  if (by === 'checks' || r.steward) handBack(r, `Not accepted after ${r.round} round(s). The last findings were:\n\n${feedback}`, 'rounds_exhausted');
-  return 'done';
+  return by === 'checks' ? notAccepted(r) : 'done';
 }
+const notAccepted = (r: Run): never => handBack(r, `Not accepted after ${r.round} round(s). The last findings were:\n\n${r.agent.feedback}`, 'rounds_exhausted');
 
 function turnPrompt(r: Run, b: Build): string {
   const name = `${b.role}-${r.round}.prompt.md`;

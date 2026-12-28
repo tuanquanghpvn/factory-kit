@@ -1,4 +1,4 @@
-// The end of an accepted change: the draft pull request, or the answers on the one that was reviewed.
+// The end of a change that was judged and read: the draft pull request, or the answers on the one that was reviewed.
 import fs from 'node:fs';
 import { config } from '../lib/config.ts';
 import { readJson, remove } from '../lib/files.ts';
@@ -23,13 +23,20 @@ import { endLabel, sayMove, type Ended } from './labels.ts';
 import { sharedPictures } from './pictures.ts';
 import { openPrs } from './plan.ts';
 import { notPushed, stewardReply, stillWanted } from './steward.ts';
-import { summaryRegion } from './summary.ts';
+import { roundsToAccept } from './send-back.ts';
+import { openCount, stillOpenSection, summaryRegion, verdictLine } from './summary.ts';
 import { answerCount, bugDir, headOf, inContext, inRun, outcome, record, removeWorktree, sha12, step, stopPoint, textOf, type HumanReview, type Run } from './run.ts';
 
-const reviewersSection = (r: Run): string => findingsForPr(r.reviewers.store, readPasses(passesFile(r)), headOf(r));
+/** What is still open is in the same text, and they share its room. */
+const reviewersSection = (r: Run): string => findingsForPr(r.reviewers.store, readPasses(passesFile(r)), headOf(r), stillOpenSection(r).length);
 /** Can push its pictures (PR_PICTURES): once for a pull request or an answer. */
 const testerSection = (r: Run): string => (r.tester.trial ? trialForPr(r.tester.trial, sharedPictures(r, r.tester.trial)) : '');
-const markVerified = (r: Run): boolean => gh(['pr', 'edit', r.pr, '--add-label', LABEL.verified], { stderr: 'drop' }) !== null;
+/** Only when the verifier accepted this commit and nothing is OPEN; else the label goes. */
+function markVerified(r: Run, accepted: boolean, open: number | null | undefined): void {
+  const [option, what] = accepted && open === 0 ? ['--add-label', 'add'] : ['--remove-label', 'remove'];
+  if (gh(['pr', 'edit', r.pr, option, LABEL.verified], { stderr: 'drop' }) === null) log(`  (could not ${what} the label ${LABEL.verified} of the PR)`);
+}
+const accepted = (r: Run): boolean => r.verdict?.result === 'accepted';
 /** GitHub shows that it is the human's turn. A stop that comes meanwhile hands the issue back, and the
  *  next run finishes. */
 async function toReview(r: Run): Promise<Ended> {
@@ -45,6 +52,7 @@ async function toReview(r: Run): Promise<Ended> {
 // ---- the draft pull request ----------------------------------------------------------------------
 export async function openPr(r: Run, b: Build): Promise<void> {
   await step(r, '10. draft pull request');
+  record(r, { open_findings: openCount(r) });   // before it is there: a run that only finishes reads it
   // A run before this one may have opened it: GitHub takes one open pull request for a branch, so that
   // one is updated. Its description goes first and the push last: with this commit on it, the next run
   // would take it for finished (r.finishOnly).
@@ -70,7 +78,8 @@ export async function openPr(r: Run, b: Build): Promise<void> {
     r.pr = ghMust(['pr', 'create', '--draft', '--head', r.branch, ...fields]).trim();
     await stopPoint(r);
   }
-  await finish(r, headOf(r), r.round - r.sentBack.reviewers, r.checks.diff);
+  markVerified(r, accepted(r), openCount(r));
+  await finish(r, headOf(r), roundsToAccept(r), r.checks.diff);
 }
 
 /** Where a stacked pull request goes, and what it says about that. */
@@ -108,17 +117,19 @@ function prBody(r: Run, b: Build, region: string, stackNote: string): string {
     ...(reviewers ? [REVIEWERS] : []),
   ];
   const file = prompt(r, `pr-body-${task.kind}.md`, 'pr-body.md', {
-    ...b.values, ROUND: r.round, GATES_LINE: c.gates, PROOF_LINE: c.proof, DIFF_STATS: c.diff, REPRO_LINE: r.bug.repro,
+    ...b.values, ROUND: r.round, VERDICT_LINE: verdictLine(r), GATES_LINE: c.gates, PROOF_LINE: c.proof, DIFF_STATS: c.diff, REPRO_LINE: r.bug.repro,
     ORIGIN_LINE: task.origin && `\nFixes #${task.origin}`, SPEC_NOTE: r.notes.spec,
     ROOTCAUSE: bug ? sanitizeAgentText(textOf(inContext(r, 'rootcause.md'))).replace(/^#/gm, '##') : '',
-    RUN_ID: r.id, RUN_DIR: r.dir, VERIFY_FINDINGS: b.verdict, IMPL_SUMMARY: b.notes || '_(none)_', SUMMARY_REGION: region,
+    RUN_ID: r.id, RUN_DIR: r.dir, VERIFY_FINDINGS: b.verdict, IMPL_SUMMARY: b.notes || '_(none)_',
+    SUMMARY_REGION: region.replaceAll('{{', '{\u200b{'),   // nothing is filled in inside a finding
     CONTRACT_DETAILS: task.contract ? detailsBlock(`Task contract <code>${task.contract.id}</code> (<code>${task.contract.path}</code>)`, fence(task.contract.yaml, 'yaml', 20_000)) : '',
     CONTRACT_LINE: c.contract, STACK_NOTE: stackNote, TRUNK: r.trunk, STACKED_ON: r.stackedOn,
     // Last: nothing is filled in inside a reason, which can be the human's words.
     TEST_CHANGES: sections.join('\n\n'),
   });
   // The answers, the reviewers' findings and the tester's report go in at the end: nothing is filled in or squeezed in them.
-  const body = scrubSecrets(textOf(file).replace(/\n{3,}/g, '\n\n')
+  // An older template of the data folder has a verdict of its own. No agent can write such a line (sanitizeAgentText).
+  const body = scrubSecrets(textOf(file).replace(/^FACTORY_VERIFY: verdict=.*$/gm, () => verdictLine(r)).replace(/\n{3,}/g, '\n\n')
     .replace(/^<!-- factory-(answers|agent-answers|reviewers|tester) -->$/gm, (mark, name) =>
       (name === 'answers' ? answers ?? mark : name === 'agent-answers' ? agentAnswers ?? mark : name === 'tester' ? tester : reviewers)));
   if (!answerCount(r)) return body;
@@ -143,7 +154,6 @@ ${r.checks.approved.map((a) => `| \`${a.path}\` | ${a.change} | ${a.reason.repla
 /** Everything after the pull request is open. A run that ends before the stage is "done" is continued by
  *  one that does only this (finishOpenPr). */
 async function finish(r: Run, head: string, rounds: number | null, diff: string): Promise<void> {
-  if (!markVerified(r)) log(`  (could not add ${LABEL.verified} to the PR)`);
   const ended = await toReview(r);
   dropParked(r.issue);
   finishSaved(r.issue, r.pr);
@@ -167,10 +177,21 @@ export async function finishOpenPr(r: Run): Promise<void> {
   }
   // How the work got there is in the run that opened it. Turns that answered reviewers do not count as
   // rounds.
-  const rounds = readJson<Partial<RunJson>>(inData('runs', p.PARKED_RUN, 'run.json'))?.rounds ?? [];
+  const { rounds = [], ...before } = readJson<Partial<RunJson>>(inData('runs', p.PARKED_RUN, 'run.json')) ?? {};
   const last = rounds.at(-1);
-  const count = last?.round ? last.round - rounds.filter((x) => x.turn === 'findings').length : null;
-  await finish(r, p.PARKED_SHA, count, last?.diff ?? '');
+  // One that only finished too, and was stopped at it, has no rounds: it noted this here.
+  const count = !last ? before.rounds_to_accept ?? null : last.verdict === 'accepted' ? last.round - rounds.filter((x) => x.turn === 'findings').length : null;
+  // An older version opened none with something open.
+  const open = before.open_findings === undefined && count !== null ? 0 : before.open_findings;
+  const diff = last?.diff ?? before.diff ?? '';
+  // Saved work can come from another machine, and the run that judged it stayed there.
+  if (!last && before.rounds_to_accept === undefined) {
+    log(`  (the verdict on it is not known here: the label ${LABEL.verified} stays as it is)`);
+    return finish(r, p.PARKED_SHA, null, diff);
+  }
+  record(r, { rounds_to_accept: count, diff, ...(open === undefined ? {} : { open_findings: open }) });
+  markVerified(r, count !== null, open);
+  await finish(r, p.PARKED_SHA, count, diff);
 }
 
 // ---- after a review round --------------------------------------------------------------------------
@@ -178,22 +199,23 @@ export async function updatePr(r: Run, b: Build): Promise<void> {
   await step(r, '10. update the pull request');
   const human = r.human!;
   if (r.steward) await stillWanted(r);
+  record(r, { open_findings: openCount(r) });
   const push = run('git', ['push', '-q', 'origin', `HEAD:refs/heads/${r.branch}`], { cwd: r.worktree, ...(r.steward ? { stderr: 'keep' } : {}) });
   if (push.code !== 0) {
     await stopPoint(r);
     if (r.steward) notPushed(r, push.stderr);
     handBack(r, `Could not push to \`${r.branch}\`: it moved on origin while the factory worked (someone pushed to the PR). The PR is unchanged. To retry: \`${fcmd('release')} ${r.issue}\` (keeps the PR), then put \`${LABEL.changes}\` back.`, 'branch_moved');
   }
+  markVerified(r, accepted(r), openCount(r));
   await stopPoint(r);
   const reply = inRun(r, 'review-reply.md');
   fs.writeFileSync(reply, r.steward ? stewardReply(r) : scrubSecrets(reviewReply(r, human)));   // keeps its marker: never read back as review
   if (gh(['pr', 'comment', r.pr, '--body-file', reply]) === null) log('  (could not comment on the PR)');
-  markVerified(r);
   updateDescription(r, b);
   const ended = await toReview(r);
   recordApprovedChanges(r);
   const count = (what: string): number => [...human.answers.values()].filter((t) => t.startsWith(what)).length;
-  record(r, { head_sha: headOf(r), rounds_to_accept: r.round, diff: r.checks.diff,
+  record(r, { head_sha: headOf(r), rounds_to_accept: roundsToAccept(r), diff: r.checks.diff,
     review: { items: human.items.length, fixed: count('fixed'), declined: count('declined'), answered: count('answered') } });
   outcome(r, 'pr_updated', 'none', r.pr);
   if (config.REMOVE_WORKTREE_ON_SUCCESS) removeWorktree(r);
@@ -214,9 +236,10 @@ function reviewReply(r: Run, human: HumanReview): string {
     return line.length > 120 ? `${line.slice(0, 117).join('')}...` : line.join('');
   };
   const items = human.items.map((i) => `- **${i.id}** ${i.kind}${i.by && ` by @${i.by}`}${i.where ? ` at \`${i.where}\`` : ''}: _${firstLine(i.body)}_\n  → ${human.answers.get(i.id) ?? 'no answer'}`);
-  const evidence = `${r.checks.gates}\n${r.checks.proof}\nFACTORY_VERIFY: verdict=accepted (fresh session, round ${r.round})`;
+  const evidence = `${r.checks.gates}\n${r.checks.proof}\n${verdictLine(r)}`;
+  const open = stillOpenSection(r);
   const reviewers = [testerSection(r), reviewersSection(r)].filter(Boolean).join('\n\n');
-  return `${responseMark(human.gathered, headOf(r))}\n**Factory addressed your review.**\n\n${items.join('\n')}\n\n**Evidence** (runner, not agent):\n\n${fence(evidence, 'text')}\n\n`
+  return `${responseMark(human.gathered, headOf(r))}\n**Factory addressed your review.**\n\n${items.join('\n')}\n\n${open && `${open}\n`}**Evidence** (runner, not agent):\n\n${fence(evidence, 'text')}\n\n`
     + `- Whole PR: ${r.checks.diff}\n- This round: \`${sha12(human.head)}..${sha12(headOf(r))}\`\n- Run \`${r.id}\`\n\n`
     + `If this settles your review, approve or merge as usual. If not, comment again and put \`${LABEL.changes}\` back.\n${reviewers && `\n${reviewers}\n`}`;
 }

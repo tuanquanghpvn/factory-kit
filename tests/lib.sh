@@ -301,7 +301,7 @@ accepted() { [ "$RC" -eq 0 ] && [ "$(rjq .outcome)" = pr_opened ]; }
 reviewed() { rjq '.reviewers | map("\(.name) \(.status) \(.reason)") | join("; ")'; }
 # unfinished_run : run good, stopped right after it opened the pull request.
 unfinished_run() {
-  local P="$PATH"; mkdir "$W/bin"
+  local P="$PATH"; mkdir -p "$W/bin"
   cat > "$W/bin/gh" <<SH
 #!/usr/bin/env bash
 case "\$*" in "issue edit "*"--add-label factory:awaiting-review"*) kill -TERM "\$PPID"; exit 0 ;; esac

@@ -79,7 +79,7 @@ check "the pull request says both, once" '[ "$(notes)" = "- This run worked in a
 : > "$C/review-nocommit"; next_second; add_review me review "Why mul?"; next_second; request_changes; export NODE_OPTIONS="--import $HOOK"; run good 1; unset NODE_OPTIONS
 check "a review round without a pass: nothing about claude" '[ "$RC" -eq 0 ] && [ "$(calls reviewer)" = 1 ] && pr_body | grep -q "Updated after review" && [ "$(notes)" = "- This run worked in a container: the change was not tried on the current base." ]'
 SAYS="Looks good." contained 'REVIEWERS="claude"'
-check "its pass failed: only the line about that" '[ "$RC" -eq 0 ] && [ "$(calls reviewer)" = 1 ] && [ "$(notes)" = "- This run worked in a container: the change was not tried on the current base." ] && section "What to check" | grep -qxF -- "- No reviewer read this change: \`claude\`: its result was not valid."'
+check "its pass failed: only the line about that" '[ "$RC" -eq 0 ] && [ "$(calls reviewer)" = 1 ] && [ "$(notes)" = "- This run worked in a container: the change was not tried on the current base." ] && section "Still open" | grep -qxF -- "- No reviewer read this change: \`claude\`: its result was not valid."'
 contained; check "without the reviewer claude: only the base" '[ "$RC" -eq 0 ] && [ "$(notes)" = "- This run worked in a container: the change was not tried on the current base." ]'
 contained BASE_CHECK=false 'REVIEWERS="claude"'; check "BASE_CHECK=false: only the reviewer" '[ "$RC" -eq 0 ] && [ "$(notes)" = "- This run worked in a container: \`claude\` reviewed without running code." ]'
 contained BASE_CHECK=false; check "neither: nothing" '[ "$RC" -eq 0 ] && [ -z "$(notes)" ]'

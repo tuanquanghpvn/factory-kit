@@ -22,9 +22,12 @@ export function sendBack(r: Run, by: Sender, feedback: string): 'again' | 'used_
     return 'used_up';
   }
   r.sentBackBy = by;
-  log(`  not accepted: the ${by} send it back`);
+  log(`  not accepted: sent back by the ${by}`);
   return 'again';
 }
+
+/** The rounds until the verifier accepted, without those that only answered reviewers; null when it did not. */
+export const roundsToAccept = (r: Run): number | null => (r.verdict?.result === 'accepted' ? r.round - r.sentBack.reviewers : null);
 
 /** How often each has sent it back in this run, and may: for the log and the agent. */
 export const sentBackText = (r: Run): string => `sent back: ${SENDERS.map((by) => `${by} ${r.sentBack[by]}/${limitOf(by)}`).join(', ')}`;

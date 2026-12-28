@@ -48,7 +48,7 @@ function summary({ runs: all, outcomes }: History, { since, until }: Period) {
     opened: opened.length, updated: withOutcome(runs, 'pr_updated').filter((r) => !r.steward).length, root_causes: withOutcome(runs, 'root_cause_posted').length,
     handed_back: back.length, handed_back_pct: percent(back.length, worked.length),
     first_round_pct: percent(opened.filter((r) => r.rounds_to_accept === 1).length, opened.length),
-    avg_rounds: mean(opened.map((r) => r.rounds_to_accept ?? 1)),
+    avg_rounds: mean(present(opened.map((r) => r.rounds_to_accept))),
     avg_minutes: mean(worked.map((r) => (r.duration_s ?? 0) / 60), 0),
     merged: merged.length, closed, merge_pct: percent(merged.length, closed),
     hours_to_merge: mean(merged.map((p) => p.hours_to_merge ?? 0)),

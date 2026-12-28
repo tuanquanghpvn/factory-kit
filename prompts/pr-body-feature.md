@@ -16,7 +16,7 @@ Closes #{{ISSUE}}
 {{GATES_LINE}}
 {{PROOF_LINE}}
 {{CONTRACT_LINE}}
-FACTORY_VERIFY: verdict=accepted (fresh session, round {{ROUND}})
+{{VERDICT_LINE}}
 ```
 
 - Diff: {{DIFF_STATS}}

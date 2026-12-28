@@ -6,7 +6,7 @@ import { config, loadConfig, type Config } from '../../src/lib/config.ts';
 import { inKit } from '../../src/lib/kit.ts';
 import {
   addNotes, askedBy, carriedFindings, findingsAsked, findingsForPr, findingsMarkdown, mergeFindings, mergeVerdict, notReviewedLines, openFindings, parseFindings, readFindings,
-  reviewerSource, reviewersProblem, stillOpen, storedFindings, takeFindingAnswers, type Finding, type Pass, type Report, type Severity,
+  reviewerSource, reviewersProblem, stillOpen, stillOpenLines, storedFindings, takeFindingAnswers, type Finding, type Pass, type Report, type Severity,
 } from '../../src/lib/reviewers.ts';
 
 // ---- settings ------------------------------------------------------------------------
@@ -381,6 +381,23 @@ test('openFindings can leave carried ones out', () => {
   judged(1);
   isOpen('F1', 'F2');   // a verdict does not close what an earlier run left to be answered
 });
+test('a carried one that a pass or a verdict only repeats stays one of an earlier run, also when it was open again', () => {
+  found('important', true);
+  replied('F1: fixed — done');
+  found('important', true, 'F1');
+  carryOver();
+  assert.deepEqual(mergeFindings(S, 1, 'codex', [f('important', true, 'F1', 'still there')]), ['F1']);
+  judged(1, titled('the same', 'important', 'F1'));
+  assert.deepEqual([one('F1').pass, openFindings(S, { carried: false })], [0, []]);
+});
+test('a round that asks nothing about carried ones takes no answer to them', () => {
+  found('important', true);
+  carryOver();
+  found('important', true);
+  heard(() => takeFindingAnswers(S, true, 'F1: declined — no\nF2: fixed — done', { carried: false }));
+  isOpen('F1');
+  assert.deepEqual([answer('F1'), answer('F2')], [null, 'fixed done']);
+});
 test('whose findings had to be answered, in words', () => {
   assert.equal(askedBy(S), '');
   judged(1, titled('A'));
@@ -567,6 +584,27 @@ test('pull request: findings of the run before, without a pass in this one, or a
   assert.ok(pr(pass('codex', H, 'usage limit reached.')).split('\n')
     .includes('- `codex`: did not review: usage limit reached. From the run before: 1 finding fixed, 1 declined.'));
 });
+test('pull request: what is left open is not called answered, also when it was once', () => {
+  four();
+  found('important', true, 'F1');
+  const text = pr(pass('codex', H));
+  assert.ok(text.includes('- `codex`: 1 pass, 1 finding declined, 1 left open. Last saw'));
+  assert.match(text, /^- F1 .* t: b\. Left open$/m);
+  assert.doesNotMatch(text, /Answer: fixed/);
+});
+test('still open, as the pull request lists it: at most 30, in the room that the section Reviewers then has less', () => {
+  assert.equal(stillOpenLines(S), '');
+  merge(1, 'codex', f('important', true, null, '', { title: 'T <b>.', body: 'fixes #12\n\nask @me.' }), f('minor', true));
+  judged(1, titled('worse', 'critical'));
+  assert.equal(stillOpenLines(S).replaceAll('\u200b', '~'), '- F3 [critical] `src/a.js:2` (verifier) worse: b\n- F1 [important] `src/a.js:2` (codex) T &lt;b>: fixes #~12 ask @~me.');
+  carryOver();
+  assert.match(stillOpenLines(S), /\(verifier, an earlier run\)/);
+  const many = (body: string): string => { fs.rmSync(S); merge(1, 'codex', ...Array.from({ length: 40 }, () => f('important', true, null, '', { body }))); return stillOpenLines(S); };
+  assert.match(many('b'), /^(- F.*\n){30}- \.\.\. and 10 more in the run's logs$/);
+  const long = many('<'.repeat(600));
+  assert.ok(long.length < 18100 && long.length > 15000, String(long.length));
+  assert.ok(long.length + findingsForPr(S, [], H, long.length).length < 21000);
+});
 const critical = (more: Partial<Report>): void => merge(1, 'codex', f('critical', true, null, '', more));
 test('pull request: one line each, without HTML, mentions or links to issues', () => {
   critical({ path: 'a`b', title: '</details> fixes #12, ask @me', body: `one\n\n<!-- factory-summary:end --> https://github.com/me/demo/issues/7 ${'x'.repeat(400)}` });
@@ -577,11 +615,11 @@ test('pull request: one line each, without HTML, mentions or links to issues', (
 });
 test('pull request: no image and no link either', () => {
   critical({ title: '![x](https://e.com/i.png)', body: 'see www.e.com, [a](b)' });
-  assert.equal(entry(), '- F1 [critical] `src/a.js:2` (codex) !~[x]~(https://~e.com/i.png): see www~.e.com, [a]~(b)');
+  assert.equal(entry(), '- F1 [critical] `src/a.js:2` (codex) !~[x]~(https://~e.com/i.png): see www~.e.com, [a]~(b). Left open');
 });
 test('pull request: an HTML entity stays text', () => {
   critical({ title: '&#64;name &commat;name', body: 'fixes &#35;12 &lt;b>' });
-  assert.equal(entry(), '- F1 [critical] `src/a.js:2` (codex) &amp;#~64;name &amp;commat;name: fixes &amp;#~35;12 &amp;lt;b>');
+  assert.equal(entry(), '- F1 [critical] `src/a.js:2` (codex) &amp;#~64;name &amp;commat;name: fixes &amp;#~35;12 &amp;lt;b>. Left open');
 });
 test('pull request: cut before it is escaped, so there is no half entity', () => {
   critical({ title: '&'.repeat(300), body: '<'.repeat(400) });

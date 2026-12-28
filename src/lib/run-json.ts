@@ -67,6 +67,7 @@ export interface RunJson {
   tester?: RunTrial[];
   pictures_ref?: string;     // where the pictures of the pull request are on origin (PR_PICTURES)
   tests_changed?: { change: string; path: string; reason: string }[];
+  open_findings?: number | null;   // in the pull request, under "Still open"; null: the verifier rejected it, and its findings cannot be counted
   head_sha?: string; rounds_to_accept?: number | null; diff?: string;
   exit_code?: number; ended_at?: string; duration_s?: number;
 }

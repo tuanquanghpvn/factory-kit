@@ -258,6 +258,11 @@ case "$1 ${2:-}" in
       n="$(printf '%s' "$3" | sed -E 's|.*/pull/([0-9]+)$|\1|')"; cp "$bf" "$S/prs/body-edit-$n.md"
       jq --argjson n "$n" --rawfile b "$bf" 'map(if .number == $n then .body = $b else . end)' "$P" > "$P.tmp" && mv "$P.tmp" "$P"
     fi
+    al="$(opt add-label "$@" || true)"
+    if [ -n "$al" ] && [ -f "$P" ]; then
+      n="$(printf '%s' "$3" | sed -E 's|.*/pull/([0-9]+)$|\1|')"
+      jq --argjson n "$n" --arg l "$al" 'map(if .number == $n then .labels = ((.labels // []) | map(select(.name != $l))) + [{name: $l}] else . end)' "$P" > "$P.tmp" && mv "$P.tmp" "$P"
+    fi
     rl="$(opt remove-label "$@" || true)"; P="$S/prs.json"
     if [ -n "$rl" ] && [ -f "$P" ]; then
       n="$(printf '%s' "$3" | sed -E 's|.*/pull/([0-9]+)$|\1|')"

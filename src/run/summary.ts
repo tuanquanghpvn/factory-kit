@@ -5,28 +5,50 @@ import path from 'node:path';
 import { config } from '../lib/config.ts';
 import { log } from '../lib/io.ts';
 import { flowDiagram } from '../lib/mermaid.ts';
-import { notReviewedLines, readPasses, reviewerNames } from '../lib/reviewers.ts';
+import { FINDINGS_ROOM, fitting, notReviewedLines, readPasses, reviewerNames, stillOpen, stillOpenLines } from '../lib/reviewers.ts';
 import { trialLine } from '../lib/tester.ts';
-import { bullets, linesOf, PR_REGION, summarySection, summaryTitle } from '../lib/text.ts';
+import { bullets, inertLine, linesOf, PR_REGION, quote, summarySection, summaryTitle } from '../lib/text.ts';
 import { readIn } from '../lib/worktree-files.ts';
 import type { Build } from './build.ts';
-import { askedOf, passesFile } from './findings.ts';
+import { askedOf, onlyReport, passesFile, passesOnHead } from './findings.ts';
 import { inRun, inWorktree, sha12, textOf, type Run } from './run.ts';
 import { sideAllowed } from './side.ts';
 
 const REPORT = 'the verifier\'s report below';
 
+// ---- what is still open ------------------------------------------------------------------------
+/** How many critical and important findings nobody has settled; null when the verifier rejected it without any that can
+ *  be counted. */
+export const openCount = (r: Run): number | null => (onlyReport(r) ? null : stillOpen(r.reviewers.store).length);
+/** The latest verdict, as the pull request quotes it. */
+export const verdictLine = (r: Run): string => `FACTORY_VERIFY: verdict=${r.verdict?.result ?? 'none'} (fresh session, round ${r.round})`;
+/** What the factory did not settle, and which reviewer did not read the commit; '' when there is neither. The texts are
+ *  those of models. */
+export function stillOpenSection(r: Run): string {
+  const found = stillOpenLines(r.reviewers.store);
+  const report = onlyReport(r) ? quote(fitting(FINDINGS_ROOM - found.length, Infinity)(linesOf(r.verdict!.report).map((l) => inertLine(l, 1000))).text) : '';
+  const parts = [
+    ...(found ? [`Look at these before you merge: the factory did not settle them.\n\n${found}`] : []),
+    ...(report ? [`The verifier rejected this change, and its findings could not be listed one by one. Its report:\n\n${report}`] : []),
+    notReviewedLines(reviewerNames(), passesOnHead(r)).map((l) => `- ${l}`).join('\n'),
+  ].filter(Boolean);
+  return parts.length ? `## Still open\n\n${parts.join('\n\n')}\n` : '';
+}
+
+// ---- the summary ---------------------------------------------------------------------------------
 /** TITLE is '' without a usable summary. */
 export function summaryRegion(r: Run, b: Build, note = ''): { title: string; region: string } {
   const s = written(r) ?? fromDiff(r, b, note);
   const scope = outOfScope(r);
   const section = (name: string, text: string): string => `## ${name}\n\n${text}\n`;
+  const open = stillOpenSection(r);
   const region = [PR_REGION[0], [
+    ...(open ? [open] : []),
     section('What & why', s.why),
     section('Changes', s.changes),
     ...(s.flow ? [section('How the flow changes', s.flow)] : []),
     ...(scope ? [section('Out of scope', scope)] : []),
-    section('What to check', [s.check, ...runnerNotes(r).map((n) => `- ${n}`)].filter(Boolean).join('\n') || 'Nothing flagged.'),
+    section('What to check', [s.check, ...runnerNotes(r).map((n) => `- ${n}`)].filter(Boolean).join('\n') || (open ? 'What is still open, above.' : 'Nothing flagged.')),
     section('How it was checked', howChecked(r)),
     ...(s.note ?? note ? [`<sub>${s.note ?? note}</sub>\n`] : []),
   ].join('\n') + PR_REGION[1]].join('\n');
@@ -34,8 +56,7 @@ export function summaryRegion(r: Run, b: Build, note = ''): { title: string; reg
 }
 
 /** What the runner itself has to say under "What to check", after the verifier's points. */
-export const runnerNotes = (r: Run): string[] =>
-  [...r.baseCheck.notes, ...notReviewedLines(reviewerNames(), readPasses(passesFile(r))), ...containerNote(r)];
+const runnerNotes = (r: Run): string[] => [...r.baseCheck.notes, ...containerNote(r)];
 /** What a container run leaves out, since it has no side worktree. */
 function containerNote(r: Run): string[] {
   if (sideAllowed(r)) return [];
@@ -99,7 +120,7 @@ function howChecked(r: Run): string {
     ...(c.contract ? [`The task contract's verification commands, run by the runner: \`${c.contract}\``] : []),
     `The new tests fail without the change: \`${c.proof}\``,
     ...(r.tester.trial ? [`A tester, a fresh session, used ${r.tester.trial.withApp ? 'the running app' : 'it'} as a person would: ${trialLine(r.tester.trial)}`] : []),
-    `A separate verifier, which ${saw}, accepted it: fresh session, round ${r.round}`,
+    `A separate verifier, which ${saw}, ${r.verdict?.result === 'accepted' ? 'accepted' : 'rejected'} it: fresh session, round ${r.round}`,
     ...(contract ? [`Task contract \`${contract.id}\` (risk: ${contract.content.risk}): the verifier checked each of its ${contract.content.acceptance.length} acceptance criteria`] : []),
     `Done when: ${doneWhen}`,
     `Diff: ${c.diff}`,

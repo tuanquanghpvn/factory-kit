@@ -45,7 +45,7 @@ echo "SETUP_CMD='case \$PWD in *-side) echo no network; exit 1 ;; esac'" >> "$ST
 check "its worktree cannot be set up: failed with the reason, and what codex found counts" 'accepted && [ "$(calls reviewer)" = 0 ] && [ "$(answers)" = "F1 fixed done" ] && [ "$(reviewed)" = "codex reviewed null; claude failed the setup of the side worktree failed (side-setup.log); codex reviewed null; claude failed the setup of the side worktree failed (side-setup.log)" ]'
 check "what the setup said is kept" 'grep -q "no network" "$(last_run_dir)/reviewers/1/side-setup.log"'
 with_claude claude; echo "SETUP_CMD='case \$PWD in *-side) exit 1 ;; esac'" >> "$ST/config.conf"; go good
-check "without another reviewer: the pull request says that none read it, and the verifier is asked" 'accepted && [ "$(calls reviewer) $(calls verifier)" = "0 1" ] && section "What to check" | grep -qxF -- "- No reviewer read this change: \`claude\`: the setup of the side worktree failed (side-setup.log)."'
+check "without another reviewer: the pull request says that none read it, and the verifier is asked" 'accepted && [ "$(calls reviewer) $(calls verifier)" = "0 1" ] && section "Still open" | grep -qxF -- "- No reviewer read this change: \`claude\`: the setup of the side worktree failed (side-setup.log)."'
 
 # The gates run before the reviewers: they leave a file in the context folder that cannot be read.
 with_claude "codex claude"; f important true null "" | result 1

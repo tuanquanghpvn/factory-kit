@@ -13,7 +13,8 @@
 //                                            only, unless --with-text (titles, review
 //                                            text, overrides with a diff, scrubbed)
 //   factory history stats [--hub] [--since DATE] [--json]
-//                                            success rates, rounds, failure categories,
+//                                            success rates, rounds, PRs opened with something still
+//                                            open, failure categories,
 //                                            verifier rejections, reviewers, denied tools, cost,
 //                                            time to merge, rework, reverts;
 //                                            --hub: every repo in the hub, by repo,

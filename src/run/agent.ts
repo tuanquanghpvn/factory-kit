@@ -199,7 +199,8 @@ export async function agentTurn(r: Run, role: Role, promptFile: string, out: str
 /** One entry per round in run.json. */
 export function recordRound(r: Run, status: string): void {
   const c = r.checks;
-  r.json.rounds.push({ phase: r.phase, round: r.round, turn: r.sentBackBy === 'reviewers' ? 'findings' : 'build', ...(r.sentBackBy ? { sent_back_by: r.sentBackBy } : {}), agent: status, checks: c.result,
+  r.json.rounds.push({ phase: r.phase, round: r.round, turn: r.sentBackBy === 'reviewers' ? 'findings' : 'build',
+    ...(r.sentBackBy ? { sent_back_by: r.sentBackBy } : {}), agent: status, checks: c.result,
     categories: [...c.categories], gates: c.gates, proof: c.proof, repro: r.bug.repro, diff: c.diff, verdict: null });
   record(r);
 }
