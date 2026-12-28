@@ -16,6 +16,7 @@ prep 300 --prepare
 check "prepare, trusted PR: worktree, gates, spec, no Claude call" '[ "$PREP_RC" -eq 0 ] && [ "$(pj .mode)" = ran-gates ] && [ -e "$(pj .files)/.git" ] && grep -q "^FACTORY_GATES:" <<<"$(pj .gates_line)" && [ "$(pj .spec_issue)" = 1 ] && [ -f "$(pj ".spec_files[0]")" ] && [ -s "$(pj .diff)" ] && [ ! -e "$FAKE_CLAUDE_DIR/reviewer.count" ]'
 check "...Codex is off by default, and nothing was posted" '[ "$(pj .codex)" = off ] && [ ! -e "$FAKE_GH_DIR/prs/review-300-1.json" ]'
 check "...what was said on the PR and its issue is there to read" 'grep -q "Please keep add() as it is." "$(pj .comments)"'
+check "...and the review guide, both files of it" '[ "$(pj ".guide | map(split(\"/\") | last) | join(\" \")")" = "review-guide.md severities.md" ] && grep -q "Check each finding in the code" "$(pj ".guide[0]")" && grep -q "at least .important." "$(pj ".guide[1]")"'
 check "...the worktree and the lock stay after the script ended" '[ -d "$WTD/review-pr-300" ] && grep -q "^$(pj .review_id) [0-9][0-9]*$" "$ST/reviews/active/300/prepared"'
 OLD="$(pj .review_id)"
 "${B}factory-code-review" 300 >/dev/null 2>&1; RC=$?
@@ -23,7 +24,9 @@ check "a prepared review holds its PR: the old command is refused (exit 6)" '[ "
 echo 'WATCH=true' >> "$ST/config.conf"
 "${B}factory-watch" tick >/dev/null 2>&1
 check "...and the loop starts no review of it" 'jq -e ".repos[0].started | index(\"code review #300\") | not" "$FACTORY_HUB_DIR/watch/last-tick.json" >/dev/null'
-prep 300 --prepare
+mkdir -p "$ST/prompts/partials"; echo "Ours." > "$ST/prompts/partials/review-guide.md"
+prep 300 --prepare; rm "$ST/prompts/partials/review-guide.md"
+check "an override of the guide counts for the session too" '[ "$(pj ".guide[0]")" = "$ST/prompts/partials/review-guide.md" ] && [ "$(pj ".guide[1]")" != "$ST/prompts/partials/severities.md" ]'
 check "a second prepare replaces the first, and says so" '[ "$PREP_RC" -eq 0 ] && [ "$(pj .review_id)" != "$OLD" ] && grep -q "$OLD" <<<"$PREP_OUT" && jq -e ".outcome == \"discarded\"" "$ST/reviews/$OLD/review.json" >/dev/null'
 echo "$(pj .review_id) 1" > "$ST/reviews/active/300/prepared"
 FAKE_SCENARIO=review "${B}factory-code-review" 300 >/dev/null 2>&1; RC=$?

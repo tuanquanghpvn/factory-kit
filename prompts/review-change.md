@@ -25,21 +25,11 @@ messages or comments that describe it.
 
 ## What to report
 
-- **What this change breaks, misses or makes unsafe**: wrong behavior, a requirement of the
-  task that is not met, an error path the task names but the code ignores, unsafe input
-  handling, a secret, a test that would let a plausible bug through.
-- **What this change meets outside the diff.** Read the code around each changed line: who calls
-  it, what it calls, and what existing code does with the new values (validation, limits, caches,
-  clients, other formats and languages). Code that was right for the old values can be wrong for
-  the new ones; then this change brings the problem.
-- **What goes wrong although the change does what the task says**, with `in_task: true`. Only what
-  fails for a user or in production, not another design you would prefer, and not what the task or
-  the human already names and accepts.
-- A problem that was there before this change has `introduced: false`. At most five of them,
-  and only serious ones. But a requirement of the task or a "done when" that is still not met is
-  `introduced: true`, also when older code is the cause: this change had to solve it.
-- No praise. Style and naming only as `minor`.
-- Only what you checked in the code. Say where it is, when it goes wrong, and what would fix it.
+{{> review-guide}}
+
+## Severities
+
+{{> severities}}
 
 ## Rules
 
@@ -60,9 +50,7 @@ enforced. Without findings it is `{"findings": []}`. Every key is required:
   "title": "One line", "body": "What is wrong, when, and a fix", "repeats": null, "new_evidence": ""}]}
 ```
 
-- `severity`: `critical` is wrong behavior, data loss, a security problem, or "done when" not
-  true. `important` is a real defect or gap that must be fixed before a human reviews the
-  change. `minor` is style, naming, a small improvement.
+- `severity`: `critical`, `important` or `minor`, as above.
 - `introduced`: `true` when this change brings the problem or leaves the task unmet, `false` when
   it is an older problem that the task does not ask to solve.
 - `in_task`: `true` when the approved task itself is the cause, so that a fix would have to go

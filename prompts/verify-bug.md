@@ -51,6 +51,10 @@ You are deliberately not given the fixer's account of what they did{{ACCOUNT_EXC
 
 Standing bias: **reject when uncertain.**
 
+## Severities
+
+{{> severities}}
+
 ## Your reply
 
 {{> verifier-findings}}

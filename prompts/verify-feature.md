@@ -62,6 +62,10 @@ not commit messages or comments that describe it.
 Standing bias: **reject when uncertain.** A false accept spends the human's trust, and
 they will read the next PR less carefully.
 
+## Severities
+
+{{> severities}}
+
 ## Your reply
 
 {{> verifier-findings}}

@@ -4,7 +4,7 @@ import path from 'node:path';
 import { config } from '../lib/config.ts';
 import { ghJson, hasLabel, pages, repoVisibility, viewIssue, type Comment, type Login } from '../lib/github.ts';
 import { log, say } from '../lib/io.ts';
-import { LABEL } from '../lib/kit.ts';
+import { kitFile, LABEL } from '../lib/kit.ts';
 import { inReview, keepHold, reviewDir, savePrepared, updateRecord, type Review } from './record.ts';
 import type { Subject } from './subject.ts';
 
@@ -25,6 +25,7 @@ export function prepare(s: Subject, workplace: Review): void {
     files: s.readOnly ? path.join(review.work, 'code') : review.work,
     spec_issue: s.specIssue ? Number(s.specIssue) : null, spec_files: s.specFiles.map((f) => inReview(s.id, f)),
     comments: inReview(s.id, 'pr-comments.md'), gates_line: review.gatesLine || null,
+    guide: ['review-guide', 'severities'].map((name) => kitFile(`prompts/partials/${name}.md`)),   // what every reviewer of the factory is told
     codex: config.CODE_REVIEW_CODEX ? 'on' : 'off', codex_scope: review.codexScope,
     can_request_changes: s.specIssue !== '' && issue !== null && hasLabel(issue, LABEL.review),
   }));

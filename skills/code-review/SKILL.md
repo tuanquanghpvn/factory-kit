@@ -34,6 +34,7 @@ here, and stop.
    | `diff`, `diff_stats`, `size_note` | The change |
    | `spec_issue`, `spec_files` | The approved spec of the factory issue the PR closes, binding; empty when there is none |
    | `comments` | What people already said on the PR and its issue |
+   | `guide` | Two files: what to look for and how to check it, and what each priority means. The factory's own reviewers are told the same |
    | `codex`, `codex_scope` | `on` or `off`; `files`: Codex reads the whole repository at that commit, `diff`: only the diff |
    | `can_request_changes` | `true`: the PR closes a factory issue that waits in `factory:awaiting-review` |
 
@@ -44,9 +45,10 @@ here, and stop.
 3. **Start Codex**, when `codex` is `on`: run `factory-code-review --codex REVIEW_ID` as a
    **background** command (run_in_background), and go on at once.
 
-4. **Review with Claude.** Call the Skill tool with `skill: "code-review"` and
-   `args: "high N"` (N is the PR number): Claude Code's own review, at high effort. Do not
-   pass `--comment` or `--fix`. Where it needs the code around a change, the files are
+4. **Review with Claude.** Read both files of `guide` first: this review looks for what they
+   say, and you check what it finds by them. Then call the Skill tool with
+   `skill: "code-review"` and `args: "high N"` (N is the PR number): Claude Code's own
+   review, at high effort. Do not pass `--comment` or `--fix`. Where it needs the code around a change, the files are
    in `files`; this checkout is on another commit. Read `spec_files` first when there
    are any: the PR is judged against them.
 
@@ -60,14 +62,13 @@ here, and stop.
    If it is still running when you are done with step 4, wait for it.
 
 6. **Assess.** Put the findings of both reviewers in one list, and for each one:
-   - open the file at that line in `files` and check that it is true. Drop what is
-     wrong, and keep a one-line note of what you dropped and why;
+   - check it as `guide` says, in `files`: open the file at that line and follow the callers.
+     Drop what does not hold, and keep a one-line note of what you dropped and why;
    - merge the ones that are the same problem, and keep who found it (`claude`, `codex`,
      or both);
    - note it when `comments` shows that someone already raised it;
-   - give it a priority: `critical` (wrong behavior, data loss, a security problem),
-     `important` (a real defect or gap to fix before merging), `minor` (style, naming, a
-     small improvement). A red gate is at least `important`.
+   - give it a priority, `critical`, `important` or `minor`, by what `guide` says they mean. A
+     red gate is at least `important`.
 
 7. **Explain every finding**, the worst first, numbered. For each: its priority, where
    (`file:line`), what is wrong and when it shows, why it matters, what would fix it, who
