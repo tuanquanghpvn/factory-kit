@@ -83,3 +83,4 @@ Then, as the very last line, exactly one of:
 
 FACTORY_VERIFY: verdict=accepted
 FACTORY_VERIFY: verdict=rejected
+FACTORY_VERIFY: verdict=spec_question

@@ -17,9 +17,9 @@ fenced `json` block. Without findings it is `{"findings": []}`. Every key is req
 - `severity`: `critical`, `important` or `minor`, as in the list.
 - `introduced`: `true` when this change brings the problem or leaves the task unmet, `false` when
   it is an older problem that the task does not ask to solve.
-- `in_task`: `true` when the approved task itself is the cause, so that a fix would have to go
-  against it: the human decides, the author is not asked. `false` when the author can fix it and
-  still follow the task.
+- `in_task`: `true` when the approved task itself is the cause, or does not decide what is right: the
+  human decides, the author is not asked (see below). `false` when the author can fix it and still
+  follow the task.
 - An accepted change has no `critical` or `important` finding with `introduced: true` and
   `in_task: false`; a rejected one has at least one.
 - `path`: the file, relative to the repository root; `""` when it is about no one file.
@@ -30,3 +30,19 @@ fenced `json` block. Without findings it is `{"findings": []}`. Every key is req
   problem, such as `"F3"`: a fix that does not work, or a weak reason for declining. Else `null`.
   An earlier finding of a verifier that you do not repeat counts as solved.
 - `new_evidence`: for a repeated finding, why its answer does not hold; else `""`.
+
+**When the task itself is the cause, ask the human** instead of sending the author round in circles:
+when the task is wrong, or when a user can meet a case that it does not decide and the sensible
+answers differ for them. Not when the task or an earlier answer of the human already accepts it, and
+not for what the author can fix. Then the verdict is `spec_question`, whatever else you found, and
+one block above the summary holds everything you have to ask:
+
+FACTORY_QUESTION: begin
+<what goes wrong or is not decided, and one example of what a user does and gets>
+- <option> (recommended): <what it means>
+- <other option>: <what it means>
+FACTORY_QUESTION: end
+
+Give two or three options, and write for someone who has not read the code. What the author can fix
+stays in the list and in the JSON as always, with `in_task: false`. Write the summary with this
+verdict too.

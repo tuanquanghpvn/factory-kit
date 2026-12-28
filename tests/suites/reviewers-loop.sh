@@ -46,7 +46,7 @@ rv; { f minor true null ""; f critical false null ""; } | result 1; go good
 check "only a minor and an older one: straight to the verifier, both recorded" 'accepted && [ "$(calls codex) $(calls implementer)" = "1 1" ] && [ "$(rjq ".findings | map(\"\(.id) \(.severity) \(.introduced) \(.answer)\") | join(\"; \")")" = "F1 minor true null; F2 critical false null" ] && ! grep -q "$NOTE" "$C/verifier-1.prompt"'
 
 rv; in_task critical true null "" | result 1; go good
-check "the task itself is wrong: the agent is not asked, the pull request is" 'accepted && [ "$(calls codex) $(calls implementer)" = "1 1" ] && pr_body | grep -qF "**For you to decide:**" && [ "$(rjq ".findings[0].in_task")" = true ]'
+check "the task itself is wrong: the agent is not asked, the human is" '[ "$RC" -eq 6 ] && [ "$(rjq .reason_category)" = spec_question ] && [ "$(calls codex) $(calls implementer)" = "1 1" ] && [ "$(rjq ".findings[0] | \"\(.in_task) \(.human)\"")" = "true asked" ]'
 
 rv; { f important true null ""; f important true null ""; } | result 1; says_in findings-reply-1 $'F1: declined — the spec asks for it\nF2: fixed — done'
 { f important true '"F1"' ""; f minor true null ""; } | result 2; go good

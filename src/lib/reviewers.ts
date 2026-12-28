@@ -61,7 +61,7 @@ export interface Finding {
   open: boolean;         // an answer is due
   declines: number;
   answer: { status: 'fixed' | 'declined'; text: string } | null;   // the latest one
-  human?: 'asked' | 'settled';   // the human was asked about it, or has answered
+  human?: 'asked' | 'settled';   // the human was asked about it (a question about the task), or has answered
   settled_by?: string;           // the answer
 }
 
@@ -100,6 +100,8 @@ export const storedFindings = (store: string): Finding[] => readJson<Finding[]>(
 
 /** The author has to do something about it: the change brings it, it is no trifle, and the task does not cause it. */
 export const mustBeAnswered = (r: Report): boolean => r.introduced && r.severity !== 'minor' && r.in_task !== true;
+/** The approved task itself causes it, or does not decide it: a person has to say what is right. */
+export const isQuestion = (r: Report): boolean => r.introduced && r.severity !== 'minor' && r.in_task === true;
 /** The part of a finding that a report gives. */
 function reported(r: Report) {
   const asked = mustBeAnswered(r);
@@ -109,9 +111,11 @@ function reported(r: Report) {
 /** Adds what this reviewer found in this pass. A repeat of an earlier finding is never a new one: it
  *  opens that finding again when the answer was "fixed", or when there is new evidence against the
  *  first "declined". One that needed no answer (minor, or older than the change), or that a later verdict
- *  closed without one, becomes what the new report says, when that needs one; not one that the human was asked about. What the task itself causes needs none, nor does a declined one
- *  that turns out to be that. One of an earlier run that is opened again is from then on a finding of
- *  this pass. A number that a reviewer first gave in this pass is one it cannot know, so that is no repeat.
+ *  closed without one, becomes what the new report says, when that needs one. One that turns out to be caused by
+ *  the task itself becomes a question for the human, whatever was answered before. A question that waits for its
+ *  answer, or has it, is not asked twice: its repeat changes nothing. But a defect that repeats a settled one says
+ *  that the code does not do what the human decided, and is a finding of its own. One of an earlier run that is
+ *  opened again is from then on a finding of this pass. A number that a reviewer first gave in this pass is one it cannot know, so that is no repeat.
  *  It has no answer yet; one with an answer comes from the run that this one continues, whose passes
  *  also began at 1. Gives the numbers of those that need an answer because of these reports: new, opened again, or
  *  open already and reported once more. */
@@ -120,18 +124,21 @@ export function mergeFindings(store: string, pass: number, reviewer: string, rep
   const due = new Set<string>();
   for (const r of reports) {
     const report = reported(r);
-    const old = all.find((f) => f.id === r.repeats && (f.reviewer === VERIFIER || f.pass !== pass || f.answer !== null));
-    if (!old) {
+    const old = all.find((f) => f.id === r.repeats && (f.human || f.reviewer === VERIFIER || f.pass !== pass || f.answer !== null));
+    if (old?.human === 'asked' || (old?.human && !report.asked)) continue;
+    if (!old || old.human) {
       const id = `F${all.length + 1}`;
       all.push({ id, reviewer, pass, ...report, declines: 0, answer: null });
       if (report.open) due.add(id);
       continue;
     }
+    // As one of this pass and reviewer: who repeats the same number after it cannot mean the question.
+    if (isQuestion(r)) { Object.assign(old, report, { reviewer, pass, answer: null }); continue; }
     const known = old.open;
     if (known) due.add(old.id);
-    if (report.asked && !old.human && (!old.asked || (!old.open && !old.answer))) Object.assign(old, report);
+    if (report.asked && (!old.asked || (!old.open && !old.answer))) Object.assign(old, report);
     else if (old.answer?.status === 'fixed') Object.assign(old, { open: true, body: r.body, evidence: r.new_evidence });
-    else if (old.answer?.status === 'declined' && !report.in_task && r.new_evidence.trim() && old.declines < 2) Object.assign(old, { open: true, evidence: r.new_evidence });
+    else if (old.answer?.status === 'declined' && r.new_evidence.trim() && old.declines < 2) Object.assign(old, { open: true, evidence: r.new_evidence });
     else continue;
     due.add(old.id);
     if (!known) old.pass ||= pass;
@@ -139,25 +146,51 @@ export function mergeFindings(store: string, pass: number, reviewer: string, rep
   writeJson(store, all);
   return [...due];
 }
+/** The title of the question that the verifier asks in its own words. */
+const OWN_WORDS = 'A question about the approved task';
 /** Adds what the verifier found in this round. Only its latest verdict counts: what it found before and does
  *  not repeat is closed, with its answer. What it repeats is open again, whoever found it and however often it
- *  was declined, unless the report itself needs no answer. What an earlier run left without an answer stays as it is. */
-export function mergeVerdict(store: string, round: number, reports: readonly Report[]): void {
-  if (!reports.length && !fs.existsSync(store)) return;
+ *  was declined, unless the report itself needs no answer. What an earlier run left without an answer stays as it is.
+ *  Questions for the human are kept as in mergeFindings. QUESTION: the one that it asks in its own words, or ''; it
+ *  stands for all of its findings that the task causes. */
+export function mergeVerdict(store: string, round: number, reports: readonly Report[], question = ''): void {
+  if (!reports.length && !question && !fs.existsSync(store)) return;
   const all = storedFindings(store);
   const known = new Map(all.map((f) => [f.id, f]));
   const again = new Set<Finding>();
   for (const r of reports) {
+    const asks = isQuestion(r);
+    if (asks && question) continue;
     const old = known.get(r.repeats ?? '');
-    if (old && !mustBeAnswered(r)) continue;
+    if (old?.human === 'asked' || (old && !mustBeAnswered(r) && (!asks || old.human))) continue;
     // A second report with the same number is a finding of its own, so that neither is lost.
-    if (!old || again.has(old)) { all.push({ id: `F${all.length + 1}`, reviewer: VERIFIER, pass: round, ...reported(r), declines: 0, answer: null }); continue; }
+    if (!old || old.human || again.has(old)) { all.push({ id: `F${all.length + 1}`, reviewer: VERIFIER, pass: round, ...reported(r), declines: 0, answer: null }); continue; }
     again.add(old);
+    if (asks) { Object.assign(old, reported(r), { reviewer: VERIFIER, pass: round, answer: null }); continue; }
     if (!old.open) old.pass ||= round;
     Object.assign(old, reported(r));
   }
   for (const f of known.values()) if (f.reviewer === VERIFIER && f.pass > 0 && !again.has(f)) f.open = false;
+  if (question && !all.some((f) => f.human === 'asked' && f.body === question)) {
+    all.push({ id: `F${all.length + 1}`, reviewer: VERIFIER, pass: round, severity: 'important', introduced: true, in_task: true, path: '', line: 0,
+      title: OWN_WORDS, body: question, evidence: '', asked: false, open: false, declines: 0, answer: null });
+  }
   writeJson(store, all);
+}
+
+/** Findings with this state of their question, the worst first. */
+export const questions = (store: string, human: 'asked' | 'settled'): Finding[] => bySeverity(storedFindings(store).filter((f) => f.human === human));
+/** The questions about the task that the human has not been asked yet. One that an earlier run on the pull request left
+ *  is in its description. */
+export const toAskHuman = (store: string): string[] =>
+  storedFindings(store).filter((f) => f.pass > 0 && !f.human && f.in_task && f.introduced && f.severity !== 'minor' && !f.answer).map((f) => f.id);
+/** The human is asked about these: nobody else has to answer them. */
+export function askHuman(store: string, ids: readonly string[]): void {
+  writeJson(store, storedFindings(store).map((f) => (ids.includes(f.id) ? { ...f, human: 'asked', open: false } : f)));
+}
+/** The human has answered this question; BY: their words, or where those are. Nothing for one that was not asked. */
+export function settleAsked(store: string, id: string, by: string): void {
+  writeJson(store, storedFindings(store).map((f) => (f.id === id && f.human === 'asked' ? { ...f, human: 'settled', settled_by: cleanText(by, 4000) } : f)));
 }
 /** Without CARRIED, what an earlier run on the pull request left open (pass 0) does not count: a round of the
  *  steward leaves it alone. */
@@ -167,10 +200,9 @@ export const openFindings = (store: string, { carried = true }: Which = {}): str
   storedFindings(store).filter((f) => f.open && (carried || f.pass > 0)).map((f) => f.id);
 /** What a person has to know before a merge, the worst first: critical or important, and nobody has answered it,
  *  or it is a question to the human. */
-export const stillOpen = (store: string): Finding[] => {
-  const all = storedFindings(store).filter((f) => f.open || f.human === 'asked');
-  return (['critical', 'important'] as const).flatMap((s) => all.filter((f) => f.severity === s));
-};
+export const stillOpen = (store: string): Finding[] => bySeverity(storedFindings(store).filter((f) => f.open || f.human === 'asked'));
+/** The critical ones, then the important ones; no others. */
+const bySeverity = (all: readonly Finding[]): Finding[] => (['critical', 'important'] as const).flatMap((s) => all.filter((f) => f.severity === s));
 
 /** Takes the agent's answers from its reply, lines like "F1: fixed — what" or "F2: declined — why",
  *  also as items of a list. The last line for a number wins, and a later reply can change an answer.
@@ -224,8 +256,17 @@ export function findingsMarkdown(store: string, { carried = true }: Which = {}):
     const given = f.answer.status + (f.answer.text ? ` — ${f.answer.text}` : '');
     return f.open ? `none since it was raised again (before: ${given})` : given;
   };
-  const [asked, others] = [all.filter((f) => f.asked), all.filter((f) => !f.asked)];
+  const free = all.filter((f) => !f.human);
+  const [asked, others] = [free.filter((f) => f.asked), free.filter((f) => !f.asked)];
   const lines: string[] = [];
+  for (const [human, title] of [['asked', 'Questions that wait for the human'], ['settled', 'Settled by the human: binding, and it wins over the task']] as const) {
+    const list = questions(store, human);
+    if (list.length) lines.push(`## ${title}`, '');
+    for (const f of list) {
+      lines.push(`### ${f.id} [${f.severity}]${place(f)} (${f.reviewer}, ${seen(f)})`, '', quote(`${f.title}\n\n${f.body}`), '');
+      if (f.settled_by) lines.push('The answer:', '', quote(f.settled_by), '');
+    }
+  }
   if (asked.length) {
     lines.push('## Findings to answer', '');
     for (const f of asked) {
@@ -284,8 +325,20 @@ export function fitting(room: number, count = 30): (lines: readonly string[]) =>
     return { text: [...kept, ...(more ? [`- ... and ${more} more in the run's logs`] : [])].join('\n'), shown: kept.length };
   };
 }
-/** What is still open, a line each: the severity, the place, who found it and what goes wrong. '' when nothing is. */
-export const stillOpenLines = (store: string): string => fitting(FINDINGS_ROOM)(stillOpen(store).map((f) =>
+/** Questions for the human, whole, so that their options can be read, and harmless on GitHub as inertLine makes it. One
+ *  that is alone and in the verifier's own words needs no more. Those that do not fit in ROOM are only named; the first always fits. */
+export function questionText(list: readonly Finding[], room: number): string {
+  let left = room;
+  return list.map((f, i) => {
+    const body = quote(f.body.split('\n').map((l) => inertLine(l, 1000)).join('\n'));
+    if (list.length === 1 && f.title === OWN_WORDS) return body;
+    const head = `**${f.id} [${f.severity}]**${placeOf(f)} (${f.reviewer}) ${sentence(f.title, 200)}`;
+    left -= head.length + body.length;
+    return i && left < 0 ? `${head}. The rest is too long to repeat here: it is in the run's logs.` : `${head}\n\n${body}`;
+  }).join('\n\n');
+}
+/** What else is still open, a line each: the severity, the place, who found it and what goes wrong. '' when nothing is. */
+export const stillOpenLines = (store: string, room = FINDINGS_ROOM): string => fitting(room)(stillOpen(store).filter((f) => !f.human).map((f) =>
   `- ${f.id} [${f.severity}]${placeOf(f)} (${f.reviewer}${f.pass === 0 ? ', an earlier run' : ''}) ${sentence(f.title, 200)}: ${inertLine(f.body, 500)}`)).text;
 
 /** What a person has to know about the reviewers NAMES whose latest pass failed, one line each. PASSES are those of
@@ -321,7 +374,8 @@ export function findingsForPr(store: string, passes: readonly Pass[], head: stri
   const repeated = (p: Pass): boolean => Object.values((p['findings'] ?? {}) as Record<string, number>).some((n) => n > 0);
   const answers = (list: readonly Finding[], read: readonly Pass[] = []): string => {
     if (!list.length) return read.some(repeated) ? 'nothing new' : 'no findings';
-    const said = ([[answered(list, 'fixed').length, 'fixed'], [answered(list, 'declined').length, 'declined'], [list.filter((f) => f.open).length, 'left open']] as const).filter(([n]) => n);
+    const said = ([[answered(list, 'fixed').length, 'fixed'], [answered(list, 'declined').length, 'declined'], [list.filter((f) => f.open).length, 'left open'],
+      [list.filter((f) => f.human === 'asked').length, 'left to you'], [list.filter((f) => f.human === 'settled').length, 'settled by the human']] as const).filter(([n]) => n);
     return said.map(([n, what], i) => `${i ? n : plural(n, 'finding')} ${what}`).join(', ') || 'no findings to answer';
   };
   const limited = fitting(FINDINGS_ROOM - taken);
@@ -339,11 +393,12 @@ export function findingsForPr(store: string, passes: readonly Pass[], head: stri
   const seen = passes.filter((p) => p.status === 'reviewed');
   if (seen.length && seen.every((p) => p.sha !== head)) text.push('The last fixes were not seen by a reviewer.');
 
-  // What the task itself causes, unless the agent has answered it and it is listed with that.
-  const human = all.filter((f) => f.in_task && !f.answer && f.severity !== 'minor');
+  // What the task itself causes, unless the agent has answered it and it is listed with that. A question that waits is
+  // under "Still open".
+  const human = all.filter((f) => f.in_task && !f.human && !f.answer && f.severity !== 'minor');
   const above = new Set<string>();   // whose reason for "declined" is listed above
   const entry = (f: Finding): string => {
-    const given = f.open ? '. Left open' : !f.answer ? '' : f.answer.status === 'declined' ? `. Answer: declined${above.has(f.id) ? ', see above' : ''}`
+    const given = f.open ? '. Left open' : f.human === 'asked' ? '. It waits for your answer' : f.human ? '. The human settled it' : !f.answer ? '' : f.answer.status === 'declined' ? `. Answer: declined${above.has(f.id) ? ', see above' : ''}`
       : `. Answer: fixed${f.answer.text ? ` — ${inertLine(f.answer.text, 500)}` : ''}`;
     return `- ${f.id} [${f.severity}]${placeOf(f)} (${f.reviewer}) ${sentence(f.title, 200)}: ${sentence(f.body, 300)}${given}`;
   };

@@ -8,13 +8,13 @@ import { isFile } from '../lib/files.ts';
 import { log } from '../lib/io.ts';
 import { byAgent } from '../lib/parked.ts';
 import { principlesAt, principlesNote } from '../lib/principles.ts';
-import { addNotes, reviewerNames } from '../lib/reviewers.ts';
+import { addNotes, askHuman, questions, questionText, reviewerNames, toAskHuman } from '../lib/reviewers.ts';
 import { linesOf, sanitizeAgentText } from '../lib/text.ts';
 import { writeIn } from '../lib/worktree-files.ts';
 import { agentTurn, checkBudget, prompt, recordRound, statusOf, stopBuild } from './agent.ts';
 import { baseCheck, baseCheckDue } from './base-check.ts';
 import { checkBuild, fix, isFatal, passes, stopWhenFatal } from './checks.ts';
-import { askedOf, carryFindings, committedSinceReview, findingLines, foundNew, giveFindings, recordFindings, rejectedNote, toAnswer, verifierNote } from './findings.ts';
+import { askedOf, committedSinceReview, findingLines, foundNew, giveFindings, recordFindings, rejectedNote, toAnswer, verifierNote } from './findings.ts';
 import { handBack } from './handback.ts';
 import { answersPath, contextFile, giveAnswers, giveGuidance } from './inputs.ts';
 import { passTitle, reviewersDue, reviewPass, verify } from './review.ts';
@@ -47,10 +47,7 @@ export async function build(r: Run): Promise<Build> {
   log(`principles on the base commit: ${principlesAt(r.baseSha, r.worktree).map((p) => `${p.role} (${p.path})`).join(', ') || 'none'}`);
   b.values['PRINCIPLES_NOTE'] = principlesNote(b.role, r.baseSha, r.worktree);
   if (isResumedBuild(r)) continueWork(r, b);
-  if (r.human) {
-    r.judgedSha = r.human.head;   // what an earlier run left open was found up to there
-    carryFindings(r);
-  }
+  if (r.human) r.judgedSha = r.human.head;   // what an earlier run left open was found up to there
   noteAnswers(r);
   r.agent.feedback = '';
   giveFindings(r);
@@ -212,14 +209,15 @@ async function oneRound(r: Run, b: Build): Promise<'again' | 'done'> {
   await step(r, `9.${n} fresh verifier`);
   const verdict = await verify(r, b.verifyPrompt, { ...b.values, GATES_LINE: r.checks.gates, PROOF_LINE: r.checks.proof, DIFF_STATS: r.checks.diff,
     REPRO_LINE: r.bug.repro, PRINCIPLES_NOTE: principlesNote('verifier', r.baseSha, r.worktree), REVIEW_NOTE: verifierNote(r), ACCOUNT_EXCEPT: askedOf(r) && `, except the answers to ${askedOf(r)}` });
-  const accepted = verdict.result === 'accepted';
   b.verdict = verdict.report;
-  r.json.rounds.at(-1)!.verdict = accepted ? 'accepted' : 'rejected';
+  r.json.rounds.at(-1)!.verdict = verdict.result;
   record(r);
-  if (!accepted) r.agent.feedback = `An independent verifier rejected the change. Its findings:\n\n${verdict.report}`;
-  checkBudget(r);   // a hand-back saves the feedback for the next run
-  if (!accepted && r.steward && !foundNew(r)) log('  all of that is known from an earlier run: it stays open for the human');
-  else if (!accepted) {
+  const sendsBack = verdict.result !== 'accepted' && foundNew(r);
+  if (sendsBack) r.agent.feedback = `An independent verifier ${verdict.result === 'rejected' ? 'rejected' : 'found problems in'} the change. Its findings:\n\n${verdict.report}`;
+  askAboutTask(r);   // a hand-back saves the feedback for the next run
+  checkBudget(r);
+  if (verdict.result === 'rejected' && !sendsBack) log('  all of that is known: it stays open for the human');
+  else if (sendsBack) {
     if (next(r, 'verifier', r.agent.feedback) === 'again') return 'again';
     if (r.steward) return 'done';   // nobody has to read what is not pushed
   }
@@ -227,10 +225,25 @@ async function oneRound(r: Run, b: Build): Promise<'again' | 'done'> {
   if (!reviewersDue(r)) return 'done';
   await step(r, `8b.${n} reviewers (${passTitle(r)}): ${config.REVIEWERS}`);
   const found = await reviewPass(r, b.reviewerInputs);
+  askAboutTask(r);
   checkBudget(r);
   if (!found.length) return 'done';
   log(`  to be answered: ${found.join(' ')}`);
   return next(r, 'reviewers', `Independent reviewers read the change. Their findings:\n\n${findingLines(r, found)}`);
+}
+/** What the approved task itself causes, or does not decide, is for the human: no other turn of the agent can solve it.
+ *  Before there is a pull request, and in a round that nobody asked for, the run ends with one question. A review round
+ *  goes on: its pull request asks. Before the budget is looked at, which would hide the question. */
+function askAboutTask(r: Run): void {
+  const ids = toAskHuman(r.reviewers.store);
+  if (!ids.length) return;
+  askHuman(r.reviewers.store, ids);
+  giveFindings(r);
+  recordFindings(r);
+  if (r.human && !r.steward) return log(`  for the human to decide, on the pull request: ${ids.join(' ')}`);
+  r.agent.question = questionText(questions(r.reviewers.store, 'asked').filter((f) => ids.includes(f.id)), 30_000);
+  handBack(r, 'The approved task itself causes a problem, or does not decide what is right, so a person has to.'
+    + (r.steward ? `\n\n${r.agent.question}` : ''), 'spec_question');
 }
 /** Sends it back to the agent. When BY may not do that any more, the loop goes on without; but with red checks nothing
  *  is pushed: they end the run. */

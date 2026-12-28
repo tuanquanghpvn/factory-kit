@@ -7,12 +7,13 @@ import { parseAgentAnswer } from '../lib/agent-answers.ts';
 import { approvedBy, askedBy, rootCauseApproved } from '../lib/approval.ts';
 import { config, readEnv } from '../lib/config.ts';
 import { isFile, remove, writeJson } from '../lib/files.ts';
-import { commentOn, gh, ghJson, isLabeled, issueEvents, lastLabeled, repoName, repoVisibility, setLabel, type Comment, type PullRequest } from '../lib/github.ts';
+import { commentEditor, commentOn, gh, ghJson, isLabeled, issueEvents, lastLabeled, repoName, repoVisibility, setLabel, type Comment, type PullRequest } from '../lib/github.ts';
 import { exit, log } from '../lib/io.ts';
 import { branchOf, folderOf } from '../lib/kinds.ts';
 import { branchExists, defaultBaseBranch, kit, LABEL, worktreeFor } from '../lib/kit.ts';
 import { answersFrom, byAgent, handbackAt, issueAnswers, lastPosted, validAnswersRange } from '../lib/parked.ts';
 import { dependencyState, prMarkerField } from '../lib/queue.ts';
+import { questions, settleAsked } from '../lib/reviewers.ts';
 import { shownIn } from '../lib/saved-marks.ts';
 import { recordOf } from '../lib/saved-ref.ts';
 import { sha256 } from '../lib/text.ts';
@@ -89,17 +90,21 @@ function checkSavedWork(r: Run): void {
   if (p.SAVED_HASH !== r.task.hash) {
     refuseResume(r, `The approved content is not the one this work was built from. To build the new one, start over: ${startOver(r)}.`, 'content_changed');
   }
-  const asked = p.PARKED_REASON.startsWith('agent_blocked');
+  const aboutTask = p.PARKED_REASON === 'spec_question';
+  const asked = aboutTask || p.PARKED_REASON.startsWith('agent_blocked');
   if (asked) {
     // It would only ask again. An answer from before its last question does not count. Nor does one that
     // GitHub's times, in whole seconds, put together with that question.
     const said = issueAnswers(r.source, p.PARKED_RUN, p.PARKED_AT);
-    if (!said.slice(Math.max(0, said.findLastIndex((s) => s.kind === 'question'))).some((s) => s.kind === 'answer')) {
-      const agentOff = config.AGENT_ANSWERS === 'off' && (r.source.comments ?? []).some((c) => parseAgentAnswer(c.body ?? ''))
+    if (!said.slice(Math.max(0, said.findLastIndex((s) => s.kind === 'question'))).some((s) => s.kind === 'answer' && !(aboutTask && s.agent))) {
+      const agentOff = aboutTask ? ' It is about the approved task itself, so an answer of the agent in the conversation does not count.'
+        : config.AGENT_ANSWERS === 'off' && (r.source.comments ?? []).some((c) => parseAgentAnswer(c.body ?? ''))
         ? ' An answer of the agent in the conversation does not count on this machine (`AGENT_ANSWERS` is off).' : '';
-      refuseResume(r, `The agent stopped with a question, and nobody in \`ALLOWED_AUTHORS\` has answered it since.${r.leftOut}${agentOff} Answer in a comment on this issue, then put \`${LABEL.ready}\` back. To start over: ${startOver(r)}.`, 'no_answer');
+      refuseResume(r, `The ${aboutTask ? 'factory' : 'agent'} stopped with a question, and nobody in \`ALLOWED_AUTHORS\` has answered it since.${r.leftOut}${agentOff} Answer in a comment on this issue, then put \`${LABEL.ready}\` back. To start over: ${startOver(r)}.`, 'no_answer');
     }
   }
+  // In this run's copy: the saved state keeps the question until the run hands back or has its pull request.
+  if (aboutTask) for (const f of questions(r.reviewers.store, 'asked')) settleAsked(r.reviewers.store, f.id, 'the human\'s answer on the issue');
   // The run before may have ended just after it opened the pull request. When that holds the commit the
   // work stopped at, nothing is left for an agent: this run only finishes. Not when the agent had a
   // question: then the answer still has to go in.
@@ -259,7 +264,7 @@ function withdrawn(r: Run, pr: string, since: string): never {
 function reviewOf(r: Run, pr: Omit<ReviewedPr, 'createdAt'>, items: ReviewItem[], from: string, gathered: string): HumanReview {
   const body = pr.body ?? '';
   readMarker(r, pr);
-  return { items, from, gathered, prBody: body, head: '', markImplBase: shaIn(prMarkerField(body, 'impl_base')), markBaseSha: shaIn(prMarkerField(body, 'base_sha')), answers: new Map() };
+  return { items, from, gathered, prBody: body, head: '', markImplBase: shaIn(prMarkerField(body, 'impl_base')), markBaseSha: shaIn(prMarkerField(body, 'base_sha')), answers: new Map(), settled: new Map() };
 }
 
 /** The factory wrote in the PR body when it opened it what a review round needs. */
@@ -284,10 +289,21 @@ function readMarker(r: Run, pr: Omit<ReviewedPr, 'createdAt'>): void {
 
 type Reviewer = Comment['author'] & { is_bot?: boolean };
 interface Reviews {
-  reviews?: { state: string; author: Reviewer | null; authorAssociation?: string; submittedAt: string; body?: string }[];
-  comments?: { author: Reviewer | null; authorAssociation?: string; createdAt: string; body?: string }[];
+  reviews?: ({ state: string; submittedAt: string } & Written)[];
+  comments?: ({ createdAt: string } & Written)[];
 }
-type Found = Omit<ReviewItem, 'id' | 'trusted'>;
+interface Written { author: Reviewer | null; authorAssociation?: string; body?: string; id?: string; includesCreatedEdit?: boolean }
+/** edited: its GraphQL id when it was changed after it was written, else ''. sure: false when only its times say so: sending
+ *  a review changes that of its inline comments too. */
+type Found = Omit<ReviewItem, 'id' | 'trusted'> & { edited: string; sure: boolean };
+/** The words are those of a person who decides: anyone who can write here can edit their comment. */
+function theirWords({ by, at, edited, sure }: Found): boolean {
+  if (!allowed(by) || !edited) return allowed(by);
+  const editor = commentEditor(edited);
+  if (editor ? allowed(editor) : editor === '' && !sure) return true;
+  log(`the comment by ${by} of ${at} decides nothing: ${editor === null ? 'who edited it could not be read' : `it was last edited by '${editor || 'an account GitHub does not name'}'`}`);
+  return false;
+}
 
 /** The review of the open PR by the people that count, sent from SINCE on (openSince) and before GATHERED,
  *  when TALK was read, numbered R1..Rn: review summaries, inline comments and conversation. */
@@ -300,22 +316,24 @@ function gatherReview(pr: ReviewedPr, talk: Talk, since: string, gathered: strin
   }
   const said = ghJson<Reviews>(['pr', 'view', pr.url, '--json', 'reviews,comments'], { stderr: 'show' }) ?? exit(1);
   const person = (a: Reviewer | null, assoc = 'NONE'): Pick<Found, 'by' | 'assoc' | 'bot'> => ({ by: a?.login ?? '', assoc, bot: a?.is_bot ?? false });
+  const change = (c: Written): Pick<Found, 'edited' | 'sure'> => ({ edited: c.includesCreatedEdit ? c.id ?? '' : '', sure: true });
   const found: Found[] = [
     ...(said.reviews ?? []).map((v) => ({ kind: v.state === 'CHANGES_REQUESTED' ? 'review, changes requested' : 'review',
-      ...person(v.author, v.authorAssociation), at: v.submittedAt, where: null, hunk: null, body: v.body ?? '' })),
-    ...(said.comments ?? []).map((c) => ({ kind: 'comment', ...person(c.author, c.authorAssociation), at: c.createdAt, where: null, hunk: null, body: c.body ?? '' })),
+      ...person(v.author, v.authorAssociation), at: v.submittedAt, where: null, hunk: null, body: v.body ?? '', ...change(v) })),
+    ...(said.comments ?? []).map((c) => ({ kind: 'comment', ...person(c.author, c.authorAssociation), at: c.createdAt, where: null, hunk: null, body: c.body ?? '', ...change(c) })),
     ...talk.inline.map((c) => ({ kind: 'inline', by: c.user?.login ?? '', assoc: c.author_association ?? 'NONE', bot: c.user?.type === 'Bot',
-      at: sentAt(talk, c), where: `${c.path}:${c.line ?? c.original_line ?? '?'}`, hunk: c.diff_hunk ?? null, body: c.body ?? '' })),
+      at: sentAt(talk, c), where: `${c.path}:${c.line ?? c.original_line ?? '?'}`, hunk: c.diff_hunk ?? null, body: c.body ?? '',
+      edited: c.updated_at && c.updated_at !== c.created_at ? c.node_id ?? '' : '', sure: false })),
   ];
   // Bots ([bot] logins are GitHub Apps, which only repository admins install) count with REVIEW_BOTS=true
   // in any mode; people as REVIEW_COMMENTS_FROM says.
   // The factory's own account reviews nothing.
-  const counts = (i: Omit<ReviewItem, 'id'>): boolean => i.trusted
+  const counts = (i: Found): boolean => allowed(i.by)
     || (isFactoryAccount(i.by) ? false : i.bot ? config.REVIEW_BOTS : from === 'everyone' || (from === 'collaborators' && ['OWNER', 'MEMBER', 'COLLABORATOR'].includes(i.assoc)));
-  const items = found.map((i) => ({ ...i, bot: i.bot || i.by.endsWith('[bot]'), trusted: allowed(i.by) }))
+  const items = found.map((i) => ({ ...i, bot: i.bot || i.by.endsWith('[bot]') }))
     .filter((i) => i.at >= since && i.at < gathered && i.body.trim() !== '' && !i.body.includes('<!-- factory-') && counts(i))
     .sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0))
-    .map((i, k): ReviewItem => ({ ...i, id: `R${k + 1}` }));
+    .map((i, k): ReviewItem => { const { edited: _, sure: __, ...item } = i; return { ...item, trusted: !i.bot && theirWords(i), id: `R${k + 1}` }; });
   return { items, from };
 }
 

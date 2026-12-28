@@ -24,7 +24,7 @@ export interface Round {
   checks: string; categories: string[]; gates: string; proof: string; repro: string; diff: string;
   base_checked?: string;         // the commit of the base with which the checks were green too
   tester?: TrialResult;          // when one tried the app in this round
-  verdict: 'accepted' | 'rejected' | null;
+  verdict: 'accepted' | 'rejected' | 'spec_question' | null;
 }
 /** One try of the running app; the whole report is in the run's folder, tester/<n>/report.json. */
 export interface RunTrial {
@@ -36,6 +36,7 @@ export interface RunTrial {
 export interface RunFinding {
   id: string; reviewer: string; severity: Severity; introduced: boolean; in_task: boolean; path: string; line: number; title: string;
   answer: NonNullable<Finding['answer']>['status'] | null; reason: string | null;
+  human?: Finding['human'];      // the human was asked about it, or has answered
 }
 /** by runner: a call that Claude Code refused. */
 export interface Missing { kind: 'information' | 'permission'; what: string; by: 'agent' | 'runner' }

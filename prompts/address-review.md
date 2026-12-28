@@ -40,8 +40,13 @@ R1: fixed — <what changed, and where>
 R2: declined — <the technical reason, with the evidence>
 R3: answered — <the answer, for a question that needs no change>
 
-The runner posts these lines on the PR. Then a short note for the reviewer if needed, and,
-as the very last line, exactly one of:
+When an item answers a question about the approved task that waits for the human (the review file
+says which those are, and which items can answer), also a line of its own that names both:
+
+F7: settled by R2
+
+Only when the item really decides what was asked. The runner posts these lines on the PR. Then a
+short note for the reviewer if needed, and, as the very last line, exactly one of:
 
 FACTORY_IMPLEMENT: status=done
 FACTORY_IMPLEMENT: status=blocked reason=<one line>

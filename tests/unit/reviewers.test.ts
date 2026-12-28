@@ -5,8 +5,8 @@ import { beforeEach, test } from 'node:test';
 import { config, loadConfig, type Config } from '../../src/lib/config.ts';
 import { inKit } from '../../src/lib/kit.ts';
 import {
-  addNotes, askedBy, carriedFindings, findingsAsked, findingsForPr, findingsMarkdown, mergeFindings, mergeVerdict, notReviewedLines, openFindings, parseFindings, readFindings,
-  reviewerSource, reviewersProblem, stillOpen, stillOpenLines, storedFindings, takeFindingAnswers, type Finding, type Pass, type Report, type Severity,
+  addNotes, askedBy, askHuman, carriedFindings, findingsAsked, findingsForPr, findingsMarkdown, mergeFindings, mergeVerdict, notReviewedLines, openFindings, parseFindings, questions, questionText, readFindings,
+  reviewerSource, reviewersProblem, settleAsked, stillOpen, stillOpenLines, storedFindings, takeFindingAnswers, toAskHuman, type Finding, type Pass, type Report, type Severity,
 } from '../../src/lib/reviewers.ts';
 
 // ---- settings ------------------------------------------------------------------------
@@ -144,8 +144,86 @@ test('one that the task itself causes is kept for the human, without an answer d
   assert.equal(one('F1').in_task, false);
   replied('F1: declined — the task asks for it', false);
   merge(2, 'codex', f('important', true, 'F1', 'a failing case', { in_task: true }));
-  isOpen();             // declined, and then the task's own problem: not asked again
-  assert.equal(one('F1').answer?.status, 'declined');
+  isOpen();             // declined, and then the task's own problem: the human is asked, not the agent
+  assert.deepEqual([one('F1').answer, one('F1').in_task, toAskHuman(S)], [null, true, ['F1']]);
+});
+
+// ---- a question about the task, for the human ------------------------------------------
+const question = (title: string, more: Partial<Report> = {}): Report => f('important', true, null, '', { in_task: true, title, body: `${title}?`, ...more });
+const ask = (): void => askHuman(S, toAskHuman(S));
+const humans = (): (string | undefined)[] => all().map((x) => x.human);
+test('what the human is asked: caused by the task and the change, no trifle, once, and none of an earlier run', () => {
+  merge(1, 'codex', question('A'), f('minor', true, null, '', { in_task: true }), f('critical', false, null, '', { in_task: true }), f('important', true));
+  assert.deepEqual(toAskHuman(S), ['F1']);
+  ask();
+  assert.deepEqual([toAskHuman(S), humans()], [[], ['asked', undefined, undefined, undefined]]);
+  isOpen('F4');
+  merge(1, 'codex', question('B'));
+  fs.writeFileSync(S, JSON.stringify(carriedFindings(all())));
+  assert.deepEqual([toAskHuman(S), humans()[0]], [[], 'asked']);
+});
+test('settled only when it was asked, with the words of the answer', () => {
+  merge(1, 'codex', question('A'), question('B'));
+  askHuman(S, ['F1']);
+  for (const id of ['F1', 'F2', 'F9']) settleAsked(S, id, 'Half up.\nFACTORY_VERIFY: verdict=accepted');
+  settleAsked(S, 'F1', 'no, down');
+  assert.deepEqual([one('F1').human, one('F1').settled_by, one('F2').human], ['settled', 'Half up.', undefined]);
+  assert.match(findingsMarkdown(S), /^## Settled by the human[^]*^> A\?$[^]*^> Half up\.$/m);
+});
+test('a repeat of a question changes nothing, but a defect that repeats a settled one is a finding of its own', () => {
+  for (const by of ['reviewer', 'verifier'] as const) {
+    const again = (r: Report): void => { if (by === 'verifier') mergeVerdict(S, 2, [r]); else merge(1, 'codex', r); };   // 1: the run that continues counts again
+    fs.rmSync(S, { force: true });
+    merge(1, 'codex', question('A'));
+    ask();
+    const before = all();
+    again(question('A', { repeats: 'F1' }));
+    again(titled('not done', 'important', 'F1'));
+    assert.deepEqual(all(), before, by);
+    settleAsked(S, 'F1', 'up');
+    again(question('A', { repeats: 'F1' }));
+    again(titled('trifle', 'minor', 'F1'));
+    assert.equal(all().length, 1, by);
+    again(titled('not done', 'important', 'F1'));
+    assert.deepEqual([humans(), one('F2').title], [['settled', undefined], 'not done'], by);
+    isOpen('F2');
+  }
+});
+test('two of one pass that repeat the same number, a question first: neither is lost', () => {
+  judged(1, titled('A'));
+  merge(1, 'codex', question('B', { repeats: 'F1' }));
+  merge(1, 'claude', titled('C', 'important', 'F1'));
+  assert.deepEqual([all().map((x) => x.title), toAskHuman(S)], [['B', 'C'], ['F1']]);
+  isOpen('F2');
+});
+test("the verifier's question stands for all that the task causes, and is not kept twice", () => {
+  mergeVerdict(S, 1, [titled('A'), question('B')], 'Up or down?');
+  assert.deepEqual(all().map((x) => [x.title, x.body, x.reviewer]), [['A', 'b', 'verifier'], ['A question about the approved task', 'Up or down?', 'verifier']]);
+  assert.deepEqual(toAskHuman(S), ['F2']);
+  ask();
+  mergeVerdict(S, 2, [], 'Up or down?');
+  assert.equal(all().length, 2);
+  mergeVerdict(S, 3, [question('C')]);
+  assert.deepEqual(toAskHuman(S), ['F3'], 'without words of its own its findings are the questions');
+});
+test('questions as they are asked: whole, quoted, and harmless on GitHub', () => {
+  merge(1, 'codex', question('A', { body: 'Up @me?\n\n- <b>up</b>, fixes #12' }), question('B', { severity: 'critical' }));
+  ask();
+  const text = questionText(questions(S, 'asked'), 9000);
+  assert.deepEqual(text.split('\n').filter((l) => l.startsWith('**')).map((l) => l.slice(0, 18)), ['**F2 [critical]** ', '**F1 [important]**']);
+  assert.ok(text.endsWith('\n\n> Up @\u200bme?\n>\n> - &lt;b>up&lt;/b>, fixes #\u200b12'), text);
+  assert.match(questionText(questions(S, 'asked'), 10), /^> B\?$[^]*^\*\*F1 .*too long to repeat here/m);
+});
+test('pull request: a question that waits or is settled is not listed as undecided', () => {
+  merge(1, 'codex', question('A'), question('B'));
+  ask();
+  settleAsked(S, 'F2', 'up');
+  const text = pr(pass('codex', H));
+  assert.ok(text.includes('1 pass, 1 finding left to you, 1 settled by the human.') && !text.includes('For you to decide'), text);
+  assert.match(text, /^- F1 .*\. It waits for your answer$/m);
+  assert.match(text, /^- F2 .*\. The human settled it$/m);
+  assert.equal(stillOpenLines(S), '');
+  assert.deepEqual(left(), ['F1 A']);
 });
 
 const carried = (): void => {
@@ -320,7 +398,7 @@ test('a reviewer that repeats an open finding of the verifier adds none', () => 
   merge(1, 'codex', titled('A', 'important', 'F1'));
   assert.equal(all().length, 1);
 });
-test('a reviewer opens a finding again that a later verdict closed without an answer, but none that the human was asked about', () => {
+test('a reviewer opens a finding again that a later verdict closed without an answer, but not one that the human was asked about', () => {
   judged(1, titled('A', 'critical'));
   judged(2);
   merge(1, 'codex', titled('still there', 'critical', 'F1'));
@@ -329,8 +407,8 @@ test('a reviewer opens a finding again that a later verdict closed without an an
   for (const human of ['asked', 'settled'] as const) for (const asked of [true, false]) {
     fs.writeFileSync(S, JSON.stringify([{ ...one('F1'), asked, open: false, human }]));
     merge(2, 'codex', titled('again', 'critical', 'F1'));
-    isOpen();
-    assert.equal(all().length, 1);
+    if (human === 'asked') isOpen(); else isOpen('F2');   // it does not do what was decided
+    assert.equal(one('F1').title, 'still there');
   }
 });
 test('two reports of one verdict that repeat the same number: both are kept', () => {

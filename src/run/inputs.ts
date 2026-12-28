@@ -10,7 +10,9 @@ import { log } from '../lib/io.ts';
 import { makeSelfIgnoring } from '../lib/kit.ts';
 import { agentAnswersMarkdown, answersMarkdown, answersTestChanges, byAgent, isFactoryComment, issueAnswers, lastHandback } from '../lib/parked.ts';
 import { git, gitMust, gitOk } from '../lib/proc.ts';
+import { questions } from '../lib/reviewers.ts';
 import { isFileIn, moveIn, writeIn } from '../lib/worktree-files.ts';
+import { carryFindings } from './findings.ts';
 import { answerCount, headOf, inContext, inRun, isLocked, isResumedBuild, record, sha12, type ReviewItem, type Run } from './run.ts';
 import { testChangeOf } from './task.ts';
 
@@ -69,12 +71,14 @@ function writeBug(r: Run): void {
 // ---- a review round ----------------------------------------------------------------------
 function writeReview(r: Run): void {
   const human = r.human!;
+  carryFindings(r);   // first: a comment can answer a question among them
   for (const { file, text } of r.steward?.logs ?? []) give(r, file, text);
   const merged = r.merge && !r.merge.conflicts.length ? `The runner has merged \`${r.base}\` as it is now (\`${sha12(r.merge.tip)}\`) into the branch before this round. That may be all it needed.\n\n` : '';
   if (r.steward) give(r, 'review.md', `# What keeps the draft PR from being ready\n\nFound by the runner; no person asked for changes. Deal with every item, and answer each one as R<n> in your reply.\n\n${merged}${human.items.map(reviewItem).join('\n')}`);
   else give(r, 'review.md', '# Review of the draft PR\n\n'
     + `Written after the factory handed the PR over, by reviewers of this repository (comments taken from: ${human.from}). Address every item; answer each one as R<n> in your reply. `
     + 'A reviewer is not the spec: an item that contradicts the spec, the bug report or the hard rules is declined with the reason.\n\n'
+    + questionsNote(r, human.items)
     + human.items.map(reviewItem).join('\n'));
   if (answerCount(r)) give(r, 'answers.md', answersMarkdown(r.answers) + '\n');
   if (r.task.kind !== 'bug') return;
@@ -84,6 +88,16 @@ function writeReview(r: Run): void {
     + (answerCount(r) ? `The human also answered questions before the PR opened: ${answersPath(r)}.\n` : ''));
   r.bug.investigateBase = r.implBase;
   r.bug.status = 'approved earlier; see the PR description';
+}
+/** The questions about the task that this review may answer, and which of its items can: those of a person who decides. */
+function questionsNote(r: Run, items: readonly ReviewItem[]): string {
+  const waiting = questions(r.reviewers.store, 'asked').map((f) => f.id);
+  if (!waiting.length) return '';
+  const can = items.filter((i) => i.trusted).map((i) => i.id);
+  return `**Questions about the approved task that wait for the human: ${waiting.join(', ')}**, in \`${contextFile('findings.md')}\`. `
+    + (can.length ? `Only ${can.join(', ')} can answer them. An item that does is binding and wins over the spec, unlike the others: do what it says, and add a line \`${waiting[0]}: settled by ${can[0]}\` with the two numbers to your reply. `
+      : 'No item here can answer them: none is of a person who decides. ')
+    + 'Leave a question without an answer, and what it is about, as they are.\n\n';
 }
 function reviewItem(i: ReviewItem): string {
   const who = i.trusted ? '' : i.bot ? ' (bot)' : ` (${i.assoc.toLowerCase()})`;

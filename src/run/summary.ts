@@ -4,8 +4,9 @@
 import path from 'node:path';
 import { config } from '../lib/config.ts';
 import { log } from '../lib/io.ts';
+import { LABEL } from '../lib/kit.ts';
 import { flowDiagram } from '../lib/mermaid.ts';
-import { FINDINGS_ROOM, fitting, notReviewedLines, readPasses, reviewerNames, stillOpen, stillOpenLines } from '../lib/reviewers.ts';
+import { FINDINGS_ROOM, fitting, notReviewedLines, questions, questionText, readPasses, reviewerNames, stillOpen, stillOpenLines } from '../lib/reviewers.ts';
 import { trialLine } from '../lib/tester.ts';
 import { bullets, inertLine, linesOf, PR_REGION, quote, summarySection, summaryTitle } from '../lib/text.ts';
 import { readIn } from '../lib/worktree-files.ts';
@@ -17,19 +18,21 @@ import { sideAllowed } from './side.ts';
 const REPORT = 'the verifier\'s report below';
 
 // ---- what is still open ------------------------------------------------------------------------
-/** How many critical and important findings nobody has settled; null when the verifier rejected it without any that can
- *  be counted. */
+/** How many critical and important findings nobody has settled, questions for the human too; null when the verifier did
+ *  not accept it and what it found cannot be counted. */
 export const openCount = (r: Run): number | null => (onlyReport(r) ? null : stillOpen(r.reviewers.store).length);
 /** The latest verdict, as the pull request quotes it. */
 export const verdictLine = (r: Run): string => `FACTORY_VERIFY: verdict=${r.verdict?.result ?? 'none'} (fresh session, round ${r.round})`;
 /** What the factory did not settle, and which reviewer did not read the commit; '' when there is neither. The texts are
  *  those of models. */
 export function stillOpenSection(r: Run): string {
-  const found = stillOpenLines(r.reviewers.store);
-  const report = onlyReport(r) ? quote(fitting(FINDINGS_ROOM - found.length, Infinity)(linesOf(r.verdict!.report).map((l) => inertLine(l, 1000))).text) : '';
+  const asked = questionText(questions(r.reviewers.store, 'asked'), FINDINGS_ROOM / 2);
+  const found = stillOpenLines(r.reviewers.store, FINDINGS_ROOM - asked.length);
+  const report = onlyReport(r) ? quote(fitting(FINDINGS_ROOM - asked.length - found.length, Infinity)(linesOf(r.verdict!.report).map((l) => inertLine(l, 1000))).text) : '';
   const parts = [
+    ...(asked ? [`**Waits for your answer:** the approved task itself causes this, or does not decide it. Answer in a comment on this pull request, then put \`${LABEL.changes}\` on #${r.issue}. Your answer wins over the task.\n\n${asked}`] : []),
     ...(found ? [`Look at these before you merge: the factory did not settle them.\n\n${found}`] : []),
-    ...(report ? [`The verifier rejected this change, and its findings could not be listed one by one. Its report:\n\n${report}`] : []),
+    ...(report ? [`The verifier ${r.verdict!.result === 'rejected' ? 'rejected this change' : 'has a question about the approved task'}, and its findings could not be listed one by one. Its report:\n\n${report}`] : []),
     notReviewedLines(reviewerNames(), passesOnHead(r)).map((l) => `- ${l}`).join('\n'),
   ].filter(Boolean);
   return parts.length ? `## Still open\n\n${parts.join('\n\n')}\n` : '';
@@ -120,7 +123,7 @@ function howChecked(r: Run): string {
     ...(c.contract ? [`The task contract's verification commands, run by the runner: \`${c.contract}\``] : []),
     `The new tests fail without the change: \`${c.proof}\``,
     ...(r.tester.trial ? [`A tester, a fresh session, used ${r.tester.trial.withApp ? 'the running app' : 'it'} as a person would: ${trialLine(r.tester.trial)}`] : []),
-    `A separate verifier, which ${saw}, ${r.verdict?.result === 'accepted' ? 'accepted' : 'rejected'} it: fresh session, round ${r.round}`,
+    `A separate verifier, which ${saw}, ${{ accepted: 'accepted it', rejected: 'rejected it', spec_question: 'has a question about the approved task (above)' }[r.verdict?.result ?? 'rejected']}: fresh session, round ${r.round}`,
     ...(contract ? [`Task contract \`${contract.id}\` (risk: ${contract.content.risk}): the verifier checked each of its ${contract.content.acceptance.length} acceptance criteria`] : []),
     `Done when: ${doneWhen}`,
     `Diff: ${c.diff}`,

@@ -238,6 +238,7 @@ function reviewReply(r: Run, human: HumanReview): string {
     return line.length > 120 ? `${line.slice(0, 117).join('')}...` : line.join('');
   };
   const items = human.items.map((i) => `- **${i.id}** ${i.kind}${i.by && ` by @${i.by}`}${i.where ? ` at \`${i.where}\`` : ''}: _${firstLine(i.body)}_\n  → ${human.answers.get(i.id) ?? 'no answer'}`);
+  items.push(...[...human.settled].map(([id, by]) => `- **${id}** settled by **${by}**, as the author reads it: your answer is binding from now on`));
   const evidence = `${r.checks.gates}\n${r.checks.proof}\n${verdictLine(r)}`;
   const open = stillOpenSection(r);
   const reviewers = [testerSection(r), reviewersSection(r)].filter(Boolean).join('\n\n');

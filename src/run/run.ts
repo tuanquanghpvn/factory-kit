@@ -61,6 +61,7 @@ export interface HumanReview {
   markImplBase: string; markBaseSha: string;
   /** Its latest answer to each item: "R1: fixed ...". */
   answers: Map<string, string>;
+  settled: Map<string, string>;              // the questions that it answers, as the agent says: F7 -> R2
 }
 
 /** A review round that nobody asked for: the steward found a conflict with the base, or failed checks. */

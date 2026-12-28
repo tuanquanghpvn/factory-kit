@@ -100,8 +100,9 @@ case "$1 ${2:-}" in
   "api user") jq -n --arg a "$ACTOR" '{login: $a}' ;;
   "api graphql")
     id=""; for a in "$@"; do case "$a" in id=*) id="${a#id=}" ;; esac; done
-    if [ -n "$id" ]; then   # an issue comment: IC_<issue>_<index>
+    if [ -n "$id" ]; then   # an issue comment: IC_<issue>_<index>; one of a pull request that was edited: PRC_...
       [ -z "${FAKE_GH_NO_EDITOR:-}" ] || { echo "gh: HTTP 502" >&2; exit 1; }
+      case "$id" in PRC_*) jq --arg id "$id" '{data: {node: ([.[].comments[]? | select(.id == $id)][0] | {editor: {login: .editor}})}}' "$S/prs.json"; exit 0 ;; esac
       n="${id#IC_}"; k="${n#*_}"; n="${n%_*}"
       jq --argjson n "$n" --argjson k "$k" '{data: {node: (map(select(.number == $n))[0].comments[$k]
         | {editor: (.editor | if . then {login: .} else null end)})}}' "$I"

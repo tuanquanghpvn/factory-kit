@@ -8,7 +8,7 @@ interface User { login: string; type?: string }
 export interface Review { id: number; user: User | null; state: string; submitted_at?: string | null; body?: string | null }
 export interface Remark { user: User | null; created_at: string; body?: string | null }
 export interface InlineRemark extends Remark {
-  pull_request_review_id?: number | null; author_association?: string; path?: string; line?: number | null; original_line?: number | null; diff_hunk?: string;
+  pull_request_review_id?: number | null; author_association?: string; path?: string; line?: number | null; original_line?: number | null; diff_hunk?: string; updated_at?: string; node_id?: string;
 }
 export interface Talk { reviews: Review[]; comments: Remark[]; inline: InlineRemark[] }
 

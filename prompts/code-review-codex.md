@@ -37,9 +37,10 @@ Exactly one JSON object. Without findings it is `{"findings": []}`. Every key is
 - `severity`: `critical`, `important` or `minor`, as above.
 - `introduced`: `true` when this change brings the problem, `false` when it is older.
 - `in_task`: `true` when the change does what the approved spec says and the spec itself is the
-  cause; else `false`.
+  cause, or does not decide what is right; else `false`.
 - `path`: the file, relative to the repository root; `""` when it is about no one file.
 - `line`: the line in the new version of that file; `0` when there is none.
 - `title`: the problem in one line.
-- `body`: what is wrong, when it shows, and what would fix it.
+- `body`: what is wrong, when it shows, and what would fix it. With `in_task: true`: what goes wrong,
+  an example, two or three options, and which one you recommend.
 - `repeats`: always `null`. `new_evidence`: always `""`.

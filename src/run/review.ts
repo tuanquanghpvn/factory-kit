@@ -7,13 +7,13 @@ import { log } from '../lib/io.ts';
 import { inKit } from '../lib/kit.ts';
 import { principlesNote } from '../lib/principles.ts';
 import { git, limitedCommand, signal, sleep, start, type Started } from '../lib/proc.ts';
-import { cleanText, mergeFindings, mergeVerdict, mustBeAnswered, parseFindings, readFindings, reviewerNames, reviewerSource, type Report, type Severity } from '../lib/reviewers.ts';
+import { cleanText, isQuestion, mergeFindings, mergeVerdict, mustBeAnswered, parseFindings, readFindings, reviewerNames, reviewerSource, type Report, type Severity } from '../lib/reviewers.ts';
 import { superpowersFile } from '../lib/superpowers.ts';
 import { chomp, linesOf, replyBlock, sanitizeAgentText, withoutBlock, withoutJsonBlock } from '../lib/text.ts';
 import { writeIn } from '../lib/worktree-files.ts';
 import { containerOf, unlockGit } from '../container/container.ts';
 import { callClaude, checkBudget, launch, prompt, readCall, stopForUsageLimit, type Call } from './agent.ts';
-import { committedSinceReview, giveFindings, passesFile, recordFindings, toAnswer } from './findings.ts';
+import { committedSinceReview, giveFindings, humanNote, passesFile, recordFindings, sentBackFor, toAnswer } from './findings.ts';
 import { handBack } from './handback.ts';
 import { contextFile } from './inputs.ts';
 import { headOf, inContext, inRun, lastLine, sha12, stopPoint, textOf, uncommitted, type Run } from './run.ts';
@@ -59,6 +59,12 @@ function passNote(r: Run): string {
 - Check the fixes first: does each one work, and does it bring a new defect? When it does not work, report the finding again with its number in \`repeats\`.
 - Do not raise a declined finding again without new evidence. When there is some, set \`repeats\` to its number and say in \`new_evidence\` what is new.
 - Do not report any other finding from that file again, unless it is worse than the file says: then set \`repeats\` to its number.`);
+  }
+  const settled = humanNote(r, 'judge');
+  if (settled) parts.push(settled);
+  const places = sentBackFor(r);
+  if (places.length) {
+    parts.push(`**For ${places.map((p) => `\`${p}\``).join(', ')} the reviewers have sent the code back before.** Before a finding there sends it back again, ask first whether the task decides what is right. When it does not, or when it is wrong there, the finding is a question for the human (\`in_task: true\`), and not one more fix.`);
   }
   if (r.reviewers.sha) {
     parts.push(`The last pass was started at commit \`${r.reviewers.sha}\`: \`git diff ${r.reviewers.sha}..HEAD\` shows what changed since. You still judge the whole change.`);
@@ -220,20 +226,32 @@ function reviewChecklist(r: Run): string {
 }
 
 /** report: its words, for people and the agent. findings: null when they cannot be read, or are none that a
- *  rejection needs: then the report is all there is. question: with spec_question, which no prompt asks for yet. */
+ *  rejection needs: then the report is all there is. question: what it asks the human, with spec_question; '' when only
+ *  its findings say that. */
 export interface Verdict { result: 'accepted' | 'rejected' | 'spec_question'; report: string; findings: Report[] | null; question: string; summary: string }
 /** What a reply with this verdict line says. The findings decide where the two contradict each other. */
 function readVerdict(line: string, reply: string): Verdict {
-  const said = withoutBlock('SUMMARY', reply);
+  const all = withoutBlock('SUMMARY', reply);
+  const said = withoutBlock('QUESTION', all);
+  const question = cleanText(replyBlock('QUESTION', all).trim(), 4000);
+  const asks = question !== '' || line.includes('verdict=spec_question');
   const accepted = line.includes('verdict=accepted');
   const findings = parseFindings(said);
   const blocks = findings?.some(mustBeAnswered) ?? false;
-  if (!findings) log('  its findings could not be read: only its report counts');
+  const report = chomp(sanitizeAgentText(findings ? withoutJsonBlock(said) : said));
+  const summary = sanitizeAgentText(replyBlock('SUMMARY', reply));
+  const only = '  its findings could not be read: only its report counts';
+  if (asks) {
+    if (!findings) log(only);
+    const inFindings = findings?.some(isQuestion) ?? false;
+    return { result: 'spec_question', findings, report, summary, question: question || (inFindings ? '' : cleanText(report, 4000) || 'The verifier has a question about the approved task, but did not write it down. Its report is in the logs of the run.') };
+  }
+  if (!findings) log(only);
   else if (accepted && blocks) log('  it accepted a change with a finding that has to be fixed first: this counts as rejected');
   else if (!accepted && !blocks) log('  it rejected without a finding that has to be fixed: only its report counts');
   return {
     result: accepted && !blocks ? 'accepted' : 'rejected', findings: accepted || blocks ? findings : null, question: '',
-    report: chomp(sanitizeAgentText(findings ? withoutJsonBlock(said) : said)), summary: sanitizeAgentText(replyBlock('SUMMARY', reply)),
+    report, summary,
   };
 }
 /** A fresh session judges the change, and what it found goes to the store; hands back on anomalies. Needs green checks
@@ -264,7 +282,7 @@ export async function verify(r: Run, template: string, values: Record<string, st
   log(`  ${line}`);
   const verdict = r.verdict = readVerdict(line, reply);
   r.judgedSha = before;
-  mergeVerdict(r.reviewers.store, r.round, verdict.findings ?? []);
+  mergeVerdict(r.reviewers.store, r.round, verdict.findings ?? [], verdict.question);
   giveFindings(r);
   if (isFile(r.reviewers.store)) recordFindings(r);
   // The summary for the PR description is kept apart from the report.

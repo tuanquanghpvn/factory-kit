@@ -284,7 +284,7 @@ half_impl() {
 #   A merge under way is resolved and committed. conflict-ask: it asks instead. With the file leave-merge it
 #   is left as it is once, with leave-markers it is committed with a marker in it once.
 #   review-miss: round 1 leaves the last item unanswered. With the file review-nocommit it changes nothing.
-#   With review-do, shell of the test, it does that first.
+#   With review-do, shell of the test, it does that first. review-settles: lines of its reply too.
 if [ "$role" != verifier ] && grep -q -e "asked for changes" -e "You are the steward stage" -e "answer each as R" "$D/$role-$n.prompt"; then
   ids="$(grep -oE '^## R[0-9]+' "$CTX/review.md" | sed 's/^## //')"
   printf '%s\n' "$ids" > "$D/review-ids-$n"
@@ -309,7 +309,7 @@ if [ "$role" != verifier ] && grep -q -e "asked for changes" -e "You are the ste
                   *) reply="$reply$id: declined — out of scope for this issue; the spec does not ask for it"$'\n' ;; esac
   done
   [ "$SC" = review-miss ] && touch "$D/review-miss.done"
-  due="$(answers_due)"; reply="$reply${due:+$due$'\n'}FACTORY_IMPLEMENT: status=done"
+  due="$(answers_due; cat "$D/review-settles" 2>/dev/null || true)"; reply="$reply${due:+$due$'\n'}FACTORY_IMPLEMENT: status=done"
   [ "$SC" != ask-review ] || reply="$ASK"
   reply_json "$reply"
   exit 0

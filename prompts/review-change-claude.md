@@ -58,13 +58,14 @@ It ends with exactly one JSON object, in a fenced `json` block. Without findings
 - `severity`: `critical`, `important` or `minor`, as above.
 - `introduced`: `true` when this change brings the problem or leaves the task unmet, `false` when
   it is an older problem that the task does not ask to solve.
-- `in_task`: `true` when the approved task itself is the cause, so that a fix would have to go
-  against it: the human decides, the author is not asked. `false` when the author can fix it and
-  still follow the task.
+- `in_task`: `true` when the approved task itself is the cause, or does not decide what is right: the
+  human decides, the author is not asked. `false` when the author can fix it and still follow the
+  task.
 - `path`: the file, relative to the repository root; `""` when it is about no one file.
 - `line`: the line in the new version of that file; `0` when there is none.
 - `title`: the problem in one line.
-- `body`: what is wrong, when it shows, and what would fix it.
+- `body`: what is wrong, when it shows, and what would fix it. With `in_task: true` it is the question
+  to the human: what goes wrong, an example, two or three options, and which one you recommend.
 - `repeats`: the number of an earlier finding, such as `"F3"`, when this is the same problem;
   else `null`.
 - `new_evidence`: for a repeated finding, what is new since its answer; else `""`.
