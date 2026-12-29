@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # weight: 215
+# covers: tests/evals/** prompts/verify-*.md prompts/try-app.md
 # shellcheck disable=SC2034,SC2154
 # shellcheck source=../lib.sh
 . "$(dirname "$0")/../lib.sh"

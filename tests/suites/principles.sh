@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # weight: 60
+# covers: src/lib/principles.ts src/run/inputs.ts
 # shellcheck disable=SC2034,SC2154
 # shellcheck source=../lib.sh
 . "$(dirname "$0")/../lib.sh"

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # weight: 90
+# covers: src/desk/** src/batch/approve.ts src/lib/at-repo.ts src/loop/wait-all.ts
 # shellcheck disable=SC2034,SC2154
 # shellcheck source=../lib.sh
 . "$(dirname "$0")/../lib.sh"

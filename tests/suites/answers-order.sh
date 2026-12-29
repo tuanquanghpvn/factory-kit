@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # weight: 250
+# covers: src/run/pick.ts src/run/preflight.ts src/lib/queue.ts src/watch/stop.ts
 # shellcheck disable=SC2034,SC2154
 # shellcheck source=../lib.sh
 . "$(dirname "$0")/../lib.sh"

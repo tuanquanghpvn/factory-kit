@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # weight: 240
+# covers: src/run/tester.ts src/lib/tester.ts src/lib/app.ts src/commands/app.ts prompts/try-app.md settings/tester.json bin/factory-app
 # shellcheck disable=SC2016,SC2034,SC2154
 # shellcheck source=../lib.sh
 . "$(dirname "$0")/../lib.sh"

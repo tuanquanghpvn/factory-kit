@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # weight: 215
+# covers: src/commands/bug.ts src/lib/bug-issue.ts src/run/investigate.ts prompts/bug-*.md prompts/pr-body-bug.md prompts/verify-bug.md bin/factory-bug
 # shellcheck disable=SC2034,SC2154
 # shellcheck source=../lib.sh
 . "$(dirname "$0")/../lib.sh"

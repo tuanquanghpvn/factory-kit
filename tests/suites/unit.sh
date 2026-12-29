@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # weight: 10
+# covers: src/lib/** tests/unit/**
 # The unit tests of the library (tests/unit/*.test.ts), in the words of the other suites.
 set -uo pipefail
 cd "$(dirname "$0")/../unit" || exit 1

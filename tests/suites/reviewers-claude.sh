@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # weight: 90
+# covers: src/lib/reviewers.ts src/run/review.ts prompts/review-change-claude.md settings/reviewer.json
 # shellcheck disable=SC2034,SC2154
 # shellcheck source=../lib.sh
 . "$(dirname "$0")/../lib.sh"

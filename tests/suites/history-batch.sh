@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # weight: 200
+# covers: src/history/** src/commands/history.ts src/commands/stats.ts src/commands/tools.ts src/commands/batch.ts src/lib/tools.ts src/lib/run-json.ts src/batch/worker.ts src/batch/queue.ts src/batch/state.ts src/batch/status.ts src/batch/control.ts bin/factory-history bin/factory-stats bin/factory-tools bin/factory-batch
 # shellcheck disable=SC2034,SC2154
 # shellcheck source=../lib.sh
 . "$(dirname "$0")/../lib.sh"

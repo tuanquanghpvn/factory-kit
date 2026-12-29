@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# weight: 60
+# weight: 80
+# covers: src/commands/init.ts src/lib/kit.ts src/lib/config.ts src/lib/io.ts src/lib/files.ts src/lib/main.ts src/boot.cjs src/package.json defaults.conf bin/factory bin/factory-init tests/release/** docs/** skills/** .claude-plugin/** .github/** README.md CHANGELOG.md CONTRIBUTING.md SECURITY.md
 # shellcheck disable=SC2034,SC2154
 # shellcheck source=../lib.sh
 . "$(dirname "$0")/../lib.sh"
@@ -193,5 +194,22 @@ check "calls of the fake gh at the same time: none fails, none is lost" '[ "$LOS
 long_text() { echo match; head -c 3000000 /dev/zero | tr "\0" x; }
 check "a match early in a long text is a match" 'long_text 2>/dev/null | grep -q match'
 check "...and also where it must not be there" '! { ! long_text 2>/dev/null | grep -q match; }'
+# changed_kit : a repository with the kit's sources and tests, whose origin/main is its only commit.
+changed_kit() { K="$(mktemp -d "$W/kit.XXXXXX")"; cp -R "$KIT_SRC/src" "$KIT_SRC/tests" "$KIT_SRC/defaults.conf" "$K"
+  git -C "$K" init -q -b main; git -C "$K" config user.email t@t; git -C "$K" config user.name t; keep_kit; git -C "$K" update-ref refs/remotes/origin/main HEAD; }
+keep_kit() { git -C "$K" add -A; git -C "$K" commit -q -m kit; }
+changed() { OUT="$(bash "$K/tests/run.sh" --changed "$@" --list 2>&1)"; RC=$?; }
+names() { [ "$RC" -eq 0 ] && grep -qx routines <<<"$OUT" && grep -qx unit <<<"$OUT" && grep -qx smoke <<<"$OUT" && ! grep -qx pictures <<<"$OUT"; }
+changed_kit; changed; check "run.sh --changed: nothing changed, nothing runs" '[ "$RC" -eq 0 ] && [ "$OUT" = "nothing changed since origin/main" ]'
+echo "// x" >> "$K/src/routines/due.ts"; changed; check "a file that is not committed yet" names
+keep_kit; changed; check "one that is" names
+changed_kit; echo "// x" > "$K/src/routines/a new one.ts"; changed; check "one that git does not know yet" names
+changed_kit; git -C "$K" rm -q src/routines/due.ts; changed; check "one that is gone" names
+changed_kit; git -C "$K" mv src/routines/due.ts src/due.ts; changed; check "one that moved counts at its old place too" names
+changed_kit; mkdir "$K/docs"; echo x > "$K/docs/a.md"; changed; check "only docs: no suite that runs the factory" '[ "$OUT" = setup ]'
+changed_kit; echo x > "$K/src/orphan.zz"; changed; check "a file that no suite covers is named" 'grep -qx "no suite covers src/orphan.zz" <<<"$OUT"'
+changed_kit; echo "# x" >> "$K/tests/lib.sh"; changed; check "shared test code: what was left out is named, and that everything has to run once" 'grep -q "^not run, for lack of time: ." <<<"$OUT" && grep -q "^shared test code changed: run everything once" <<<"$OUT"'
+changed no-such-ref; check "a base that is not there is refused, not taken for no change" '[ "$RC" -eq 2 ] && grep -q "no commit no-such-ref" <<<"$OUT"'
+OUT="$(bash "$K/tests/run.sh" --changed --shard 1/2 2>&1)"; check "--changed does not go with --shard" '[ $? -eq 0 ] && grep -q "goes with neither" <<<"$OUT"'
 
 finish

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # weight: 145
+# covers: src/steward/** src/commands/steward.ts src/run/steward.ts src/run/merge.ts prompts/keep-ready.md bin/factory-steward
 # shellcheck disable=SC2034,SC2154
 # shellcheck source=../lib.sh
 . "$(dirname "$0")/../lib.sh"

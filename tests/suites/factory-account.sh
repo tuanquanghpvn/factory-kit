@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # weight: 180
+# covers: src/lib/accounts.ts src/lib/agent-answers.ts src/lib/new-issue.ts src/batch/source.ts
 # shellcheck disable=SC2016,SC2034,SC2154
 # shellcheck source=../lib.sh
 . "$(dirname "$0")/../lib.sh"

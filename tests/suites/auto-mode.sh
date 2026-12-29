@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # weight: 60
+# covers: src/run/auto.ts src/run/agent.ts src/lib/denied.ts src/lib/claude.ts
 # shellcheck disable=SC2034,SC2154
 # shellcheck source=../lib.sh
 . "$(dirname "$0")/../lib.sh"

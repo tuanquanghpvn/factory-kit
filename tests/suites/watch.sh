@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # weight: 52
+# covers: src/commands/watch.ts src/watch/tick.ts bin/factory-watch
 # shellcheck disable=SC2034,SC2154
 # shellcheck source=../lib.sh
 . "$(dirname "$0")/../lib.sh"

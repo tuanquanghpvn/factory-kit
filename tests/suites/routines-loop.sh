@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # weight: 50
+# covers: src/routines/due.ts src/routines/schedule.ts src/routines/state.ts src/routines/record.ts src/watch/tick.ts
 # shellcheck disable=SC2016,SC2034,SC2154
 # shellcheck source=../lib.sh
 . "$(dirname "$0")/../lib.sh"
