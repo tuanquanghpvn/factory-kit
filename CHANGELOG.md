@@ -4,6 +4,12 @@ All notable changes, newest first. Versions follow [semver](https://semver.org/)
 version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 `factory--v<version>`.
 
+## Unreleased
+
+### Changed
+
+- **The news of a routine's proposals has the link of each issue**, below its title, on Telegram and wherever else the news goes.
+
 ## 10.1.0 - 2026-12-28
 
 ### Added

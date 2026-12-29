@@ -100,6 +100,16 @@ check "ROUTINES_MAX_WEEKLY holds for all routines together" '[ "$(fates)" = dige
 FACTORY_ROUTINES_NOW=$(( $(date +%s) + 8 * 86400 )); export FACTORY_ROUTINES_NOW; rt run more; unset FACTORY_ROUTINES_NOW FAKE_GH_CREATED
 check "a week later there is room, and the digest no longer has it" '[ "$(fates)" = created ] && [ "$(jq length "$ST/routines/digest.json")" = 0 ]'
 
+echo "== the message on Telegram"
+world; found "$(bug_of a A)" "$(bug_of b B)" "$(bug_of c C)"; rt preview sums
+mkdir -p "$W/bin"; printf '#!/usr/bin/env bash\ncat >> "$FAKE_GH_DIR/telegram.log"\necho "{\\"ok\\":true}"\n' > "$W/bin/curl"; chmod +x "$W/bin/curl"
+printf 'token\n42\n' > "$FACTORY_HUB_DIR/telegram.conf"; OLD_PATH="$PATH"; export PATH="$W/bin:$PATH"; rt run sums; export PATH="$OLD_PATH"
+N="$(jq -r 'map(.number) | max' "$FAKE_GH_DIR/issues.json")"; GH=https://github.com/me/demo/issues
+# The body is in curl's config, where \" and \\ are escaped.
+sed -n 's/^data-binary = "\(.*\)"$/\1/p' "$FAKE_GH_DIR/telegram.log" | sed 's/\\\(["\\]\)/\1/g' | jq -r .text > "$W/text"
+printf '%s\n' "ℹ️ 2 proposals from sums" "#$((N - 1)) A" "🔗 $GH/$((N - 1))" "" "#$N B" "🔗 $GH/$N" "" "1 more in the digest: X" "" "📦 me/demo" > "$W/want"
+check "each issue with its own link, then what was kept back" 'sed "s/^\(1 more in the digest: \).*/\1X/" "$W/text" | diff "$W/want" -'
+
 echo "== security findings"
 world; found "$(bug_of inject "Query takes any text" true)"; export FAKE_GH_VISIBILITY=PUBLIC; rt preview sums
 found "$(bug_of inject "Query takes any text")"; rt run sums

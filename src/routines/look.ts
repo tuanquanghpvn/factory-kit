@@ -113,7 +113,7 @@ const withMade = ({ earlier, open }: Known, made: readonly Earlier[]): Known => 
 };
 const unasked = (j: Judged): Judged => ({ ...j, fate: 'failed', why: 'GitHub could not be asked what is known by now' });
 
-type Settled = Pick<Told, 'fate' | 'why' | 'issue' | 'known'>;
+type Settled = Pick<Told, 'fate' | 'why' | 'issue' | 'url' | 'known'>;
 function keep(r: Routine, p: Proposal, fate: 'digest' | 'private' | 'failed', why: string): Settled {
   const isNew = keepInDigest({ at: utc(), routine: r.name, key: p.key, kind: r.kind, title: p.title, text: proposalText(p), why, private: p.security });
   return { fate, why, issue: null, known: !isNew };
@@ -127,25 +127,26 @@ function settle(r: Routine, run: RoutineRun, w: Workplace, { proposal, fate, why
   if (fate === 'digest' || fate === 'private' || fate === 'failed') return keep(r, proposal, fate, why);
   if (fate !== 'created') return { fate, why, issue: null };
   const auto = stateOf(r.name).mode === 'auto' && autoRefusal(r) === null && !proposal.security;
-  const issue = createProposal(r, run, w, proposal, auto);
-  if (issue === null) return keep(r, proposal, 'failed', 'GitHub did not take the issue');
+  const created = createProposal(r, run, w, proposal, auto);
+  if (created === null) return keep(r, proposal, 'failed', 'GitHub did not take the issue');
+  const { issue, url } = created;
   dropFromDigest(r.name, [proposal.key]);
   if (auto) {
     noteAutoReady(issue, { title: proposal.title, body: readText(issueFile(run, proposal)) });   // first: a run may look as soon as the label is there
-    if (setLabel(issue, [], LABEL.ready)) return { fate, why: 'ready: it is built without asking (mode auto)', issue };
+    if (setLabel(issue, [], LABEL.ready)) return { fate, why: 'ready: it is built without asking (mode auto)', issue, url };
   }
-  return { fate, why: 'waits for your approval', issue };
+  return { fate, why: 'waits for your approval', issue, url };
 }
 const issueFile = (run: RoutineRun, p: Proposal): string => inLook(run.id, `${p.key}.issue.md`);
-function createProposal(r: Routine, run: RoutineRun, w: Workplace, p: Proposal, auto: boolean): number | null {
+function createProposal(r: Routine, run: RoutineRun, w: Workplace, p: Proposal, auto: boolean): { issue: number; url: string } | null {
   const file = issueFile(run, p);
   fs.writeFileSync(file, proposalBody(p, r, w.base, auto));
   const labels = [LABEL.proposed, ...(r.kind === 'bug' ? [LABEL.bug] : [])];
   const url = gh(['issue', 'create', '--title', p.title, '--body-file', file, ...labels.flatMap((l) => ['--label', l])])?.trim() ?? '';
-  const n = Number(/\/([0-9]+)$/.exec(url)?.[1]);
-  if (!n) return null;
+  const issue = Number(/\/([0-9]+)$/.exec(url)?.[1]);
+  if (!issue) return null;
   log(`  proposed: ${url}`);
-  return n;
+  return { issue, url };
 }
 
 const FATES: Record<Told['fate'], string> = {
@@ -165,7 +166,7 @@ function tell(r: Routine, run: RoutineRun, again: boolean): void {   // AGAIN: i
   const [created, kept] = [of('created'), of('digest')];
   if (created.length) {
     notify(`Factory: ${plural(created.length, 'proposal')} from ${r.name}`,
-      [created.map((p) => `#${p.issue} ${p.security ? 'a security finding' : p.title}`).join('; '), ...(kept.length ? [`${kept.length} more in the digest: ${fcmd('routines')} digest`] : [])].join('. '));
+      [...created.map((p) => `#${p.issue} ${p.security ? 'a security finding' : p.title}\n🔗 ${p.url}`), ...(kept.length ? [`${kept.length} more in the digest: ${fcmd('routines')} digest`] : [])].join('\n\n'));
   } else if (kept.length) notify(`Factory: ${r.name} kept ${plural(kept.length, 'proposal')} in the digest`, `a limit is reached; read them with: ${fcmd('routines')} digest`);
   // Nothing about it in a message that leaves this machine.
   if (of('private').length) notify('Factory: a security finding needs you', `read it on this machine: ${fcmd('routines')} digest`, { attention: true });
