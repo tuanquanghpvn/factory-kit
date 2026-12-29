@@ -880,7 +880,7 @@ Then come the issue, what you do, what comes next when that is known, the reposi
 ```
 
 News about no issue begins with 🔴 when it waits for you: the loop or a routine has stopped, say, the checks are not
-green on the base branch, or too many decisions are open. The rest begins with ℹ️, such as the proposals of a routine, or
+green on the base branch, or too many decisions are open. The rest begins with ℹ️, such as the proposals of a routine, each issue with its link, or
 a daily budget that is reached, after which the loop goes on by itself. The question itself is never in a message: read it
 in the session or on the issue, and answer there ([how](#when-an-issue-needs-you-answering)); the bot takes no answers.
 `factory telegram test` sends a message, `factory telegram off` forgets the bot.
