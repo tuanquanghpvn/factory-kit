@@ -309,6 +309,12 @@ test('a bug proposal is a bug issue that only lacks the label; a feature proposa
   assert.ok(!other.includes('factory-handoff') && other.includes('/factory:new N') && proposalOf(other)?.kind === 'feature');
   assert.equal(proposalOf('text <!-- factory-proposal:v1 routine=r kind=bug key=k -->'), null);
 });
+test('the evidence of a bug proposal is where a person reads it, with its links as they were', () => {
+  const link = 'https://acme.sentry.io/issues/WEB-1A';
+  const body = proposalBody(one({ evidence: `- ${link}\n- src/a.js:1` }), { name: 'r', kind: 'bug' }, 'main', false);
+  const people = body.slice(0, body.indexOf('## For the factory'));
+  assert.ok(people.includes(`**Evidence**\n- ${link}\n- src/a.js:1\n`), people);
+});
 test('the digest keeps the latest text of each finding, and says whether it is new', () => {
   const entry = { at: '2026-12-24T00:00:00Z', routine: 'r', key: 'k', kind: 'bug' as const, title: 'T', text: 'one', why: 'w', private: false };
   assert.equal(keepInDigest(entry), true);

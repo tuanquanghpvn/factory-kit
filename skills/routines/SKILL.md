@@ -56,7 +56,8 @@ refuses, give its reason; there is no way around it.
 2. Fill it in with the human. `collect` prints evidence and **nothing when all is well**, so that a quiet day costs
    nothing; use what the repository already has (its scripts, CI, gates). It changes nothing outside the
    worktree. When it works, remove the line `- collect: ...` under `needs`. The goal says in plain words what
-   is worth a proposal and what is not. `kind` is `bug` for wrong behavior, `feature` for other work.
+   is worth a proposal and what is not, and what its evidence has to show; let `collect` print the link to each
+   thing it finds outside the code (a run, an alert, an error). `kind` is `bug` for wrong behavior, `feature` for other work.
 3. Show the file, then go on with Turn on. Suggest committing it in a pull request; never commit yourself.
 
 The keys are described in the comment at the top of a template and in

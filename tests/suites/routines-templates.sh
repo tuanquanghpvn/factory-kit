@@ -20,6 +20,9 @@ echo "== they are valid shell"
 setup
 for t in "$KIT_SRC"/routines/*.md; do n="$(basename "$t" .md)"; evidence "$n" >/dev/null; check "$n" 'bash -n "$W/collect.sh"'; done
 
+echo "== each says what its evidence is"
+for t in "$KIT_SRC"/routines/*.md; do check "$(basename "$t" .md)" 'awk "/^---\$/ { n++; next } n > 1" "$t" | grep -q "^Evidence is "'; done
+
 echo "== broken-tests"
 evidence broken-tests; check "green: nothing" 'nothing'
 sed -i.bak 's/a + b/a - b/' src/math.js; rm src/math.js.bak; evidence broken-tests

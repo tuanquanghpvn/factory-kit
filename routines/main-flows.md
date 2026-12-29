@@ -15,3 +15,6 @@ A main flow of the product that does not work.
 For each flow that failed find out whether the product is wrong or the check is. Propose a bug for what a user would
 meet, with the steps they take, what they see and what they should see. A check that is wrong is a bug too: say so.
 Leave out what failed because a service outside the repository was away.
+
+Evidence is the flow and the step that failed, the exact output, the link to the report, the recording or the picture
+when the command gave one, and the file and line it comes from.

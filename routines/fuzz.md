@@ -15,3 +15,6 @@ Inputs that break the code.
 For each failing input find the smallest one that shows it and the place in the code that does not handle it. What
 is correct comes from the documentation or from the callers: an input that the code may refuse is a bug only when
 it is not refused cleanly. One bug for each cause. One that lets someone else do harm is `security`.
+
+Evidence is the smallest input that fails, the exact error, the seed or the command that shows it again, and the file and
+line that does not handle it.

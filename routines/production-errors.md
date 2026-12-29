@@ -13,7 +13,11 @@ tools: true
 ---
 Errors that users meet in production.
 
-Group the errors by cause, and take those that are new or that happen most. Find the code each one comes from, and
-what a user was doing. Evidence is the error, the top of the stack, the release, how often and since when: never
-an address, a name, an id of a person, a token or a payload. Leave out what is caused by an outage elsewhere, by a
-bot, or by a release that is no longer in use.
+Look only at the production environment: an error that only development or staging has is not one of these. Group the
+errors by cause, and take those that are new or that happen most. Find the code each one comes from, and what a user
+was doing. Leave out what is caused by an outage elsewhere, by a bot, or by a release that is no longer in use.
+
+Evidence is the link to each error in the error tracker, as the tool gave it, then the environment, the error, the top of
+the stack, the release, how often, how many users, and since when. For an error that only the logs have: the name of the log,
+the search and the time, so that a person finds it again. Never the email or IP address, the name or the id of a person, a
+token or a payload.

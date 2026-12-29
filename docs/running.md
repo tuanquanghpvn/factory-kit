@@ -592,7 +592,8 @@ In Claude Code: `/factory:routines`. The loop runs those that are on:
 
 1. **A command collects evidence**, in a worktree of its own at the tip of the base branch. When it
    finds nothing, the look ends there: Claude is not called, and it costs nothing.
-2. **A read-only Claude session** reads the evidence and the code, and proposes a few pieces of work.
+2. **A read-only Claude session** reads the evidence and the code, and proposes a few pieces of work. Each shows its
+   evidence, links first: the error in your tracker, the failed run, the alert.
 3. **The runner decides what becomes an issue.** It drops what an open issue already says and what you
    rejected before, and checks the limits. A routine has at most `max_open_issues` proposals open, and all
    together create at most `ROUTINES_MAX_WEEKLY` (5) in seven days. The rest is in
@@ -668,6 +669,8 @@ setup: true
 What users download has grown.
 
 Say in plain words what is worth proposing, and what is not.
+
+Evidence is the size of each file now, and the import that takes the space in it.
 ```
 
 | Key | |

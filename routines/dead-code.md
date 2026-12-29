@@ -19,3 +19,6 @@ The evidence lists files whose name no other file mentions. Many of them are use
 something that a framework finds by its place, a script that people run, a public interface. Check that with
 the manifest, the build configuration and the documentation. Propose to remove only what nothing reaches, with
 how you know, and put what belongs together in one proposal.
+
+Evidence is each file, what you searched for and where, and the commit that removed its last use when the history
+shows it.

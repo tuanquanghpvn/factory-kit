@@ -4,6 +4,15 @@ All notable changes, newest first. Versions follow [semver](https://semver.org/)
 version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 `factory--v<version>`.
 
+## Unreleased
+
+### Changed
+
+- **A routine's proposal shows its evidence, links first**: the error in your tracker, the failed run, the alert, the pull request. Each
+  routine of the kit now says what its evidence has to hold. A copy of `prompts/routine.md` in your hub needs the new rule on `evidence`.
+- **A bug issue shows the evidence under "At a glance"**, not only in the folded part for the factory.
+- `production-errors` proposes only what happens in the production environment.
+
 ## 10.3.0 - 2026-12-29
 
 ### Changed

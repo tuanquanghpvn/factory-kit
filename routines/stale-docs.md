@@ -18,3 +18,6 @@ Documentation that says something the code no longer does.
 The evidence names paths in the documentation that are gone. Read around each one: what else on that page is out
 of date for the same reason? Propose one change for each page or subject, with the sentences that are wrong and
 what is true now. Leave out records of the past, such as decision records and notes of a release.
+
+Evidence is each wrong sentence with its file and line, the commit that made it wrong, and the file and line that shows
+what is true now.

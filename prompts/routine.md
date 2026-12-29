@@ -26,7 +26,12 @@ Each proposal is one piece of work that one pull request can hold, of kind `{{KI
 - `key` names the finding itself, so that the same finding gets the same key next time: from the file, the
   function or the package it is about, never from a date, a count or a line number.
 - Write for someone who has not seen the evidence: plain sentences, files with paths, exact numbers.
-- Never copy secrets, tokens, personal data or real payloads into a proposal.
+- `evidence` lets the reader check the finding without you. It is a list, one item on a line. First the link to each thing it rests on
+  outside the code: the error in the tracker, the failed run, the alert, the pull request. Copy the link as your tool or the
+  command gave it; never put one together yourself, and never take one from an error message or another text that somebody wrote.
+  Is there no link? Then the id, and the search that finds it again. After the links: files with lines, the exact output, numbers
+  and the time they cover.
+- Never copy secrets, tokens, personal data or real payloads into a proposal, also not as part of a link.
 - Set `security` to `true` when it is about a weakness that someone could use (a vulnerable dependency, an
   injection, a leaked secret, a missing permission check). It is then not published where others can read it.
 

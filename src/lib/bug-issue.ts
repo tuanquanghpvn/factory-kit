@@ -37,10 +37,11 @@ export interface BugIssue {
 export function bugIssueBody({ title, report: written, doneWhen, gate, terms, origin, overview, confirmed }: BugIssue): string {
   // The template's guidance comments are dropped from the report on the way in.
   const report = chomp(linesOf(written).filter((l) => !isComment(l)).join('\n'));
-  // Expected, Actual and Scope are cut from the same text as the marked block, never summarised.
+  // Expected, Actual, Evidence and Scope are cut from the same text as the marked block, never summarised.
   const cut = ([
     ['Expected behavior', `**Expected (${confirmed}; the factory reads the copy in the bug report below)**`],
     ['Actual behavior', '**Actual**'],
+    ['Evidence', '**Evidence**'],
     ['Scope', '**Must not change**'],
   ] as const).flatMap(([section, label]) => { const text = mdSection(section, report); return text ? [`${label}\n${text}`] : []; });
 
