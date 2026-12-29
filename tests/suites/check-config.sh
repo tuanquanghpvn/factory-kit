@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # weight: 40
+# covers: src/lib/checks.ts src/run/checks.ts src/commands/guard.ts hooks/guard.sh
 # shellcheck disable=SC2034,SC2154
 # shellcheck source=../lib.sh
 . "$(dirname "$0")/../lib.sh"

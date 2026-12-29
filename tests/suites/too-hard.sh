@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # weight: 40
+# covers: src/history/too-hard.ts src/lib/kinds.ts
 # shellcheck disable=SC2034,SC2154
 # shellcheck source=../lib.sh
 . "$(dirname "$0")/../lib.sh"

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# weight: 170
+# weight: 155
+# covers: src/steward/people.ts src/run/merge.ts src/run/steward.ts
 # shellcheck disable=SC2034,SC2154
 # shellcheck source=../lib.sh
 . "$(dirname "$0")/../lib.sh"

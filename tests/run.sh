@@ -2,6 +2,9 @@
 # Runs the end-to-end tests: the suites in tests/suites, several at a time.
 #   bash tests/run.sh                   all of them
 #   bash tests/run.sh bugs watch        only these
+#   bash tests/run.sh --changed [REF]   what a change needs, in less than five minutes: the files that differ
+#                                       from REF (default: origin/main), also those not committed yet, and
+#                                       the suites whose "# covers:" names them. It says what it left out
 #   bash tests/run.sh --jobs 1          one at a time, shown while it runs (default: one for
 #                                       every two cores)
 #   bash tests/run.sh --shard 2/4       the second of four parts of about the same length
@@ -26,18 +29,32 @@ if [ "${1:-}" = --one ]; then
   exit 0   # the log says how it went
 fi
 
-JOBS=""; SHARD=1/1; LIST=0; NAMES=""
+JOBS=""; SHARD=1/1; LIST=0; NAMES=""; CHANGED=""; NOTES=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --jobs) JOBS="${2:-}"; case "$JOBS" in ''|0|*[!0-9]*) die "--jobs needs a number" ;; esac; shift 2 ;;
     --shard) SHARD="${2:-}"; [[ "$SHARD" =~ ^[1-9][0-9]*/[1-9][0-9]*$ ]] && [ "${SHARD%/*}" -le "${SHARD#*/}" ] || die "--shard needs PART/PARTS, such as 2/4"; shift 2 ;;
     --list) LIST=1; shift ;;
+    --changed) CHANGED=origin/main; shift; case "${1:-}" in ''|-*) ;; *) CHANGED="$1"; shift ;; esac ;;
     -*) die "unknown option: $1" ;;
     *) [ -f "$HERE/suites/$1.sh" ] || die "no suite $1 in tests/suites"; NAMES="$NAMES $1"; shift ;;
   esac
 done
 if [ -z "$JOBS" ]; then
   JOBS=$(( $(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2) / 2 )); [ "$JOBS" -ge 1 ] || JOBS=1
+fi
+if [ -n "$CHANGED" ]; then
+  [ -z "$NAMES" ] && [ "$SHARD" = 1/1 ] || die "--changed goes with neither --shard nor the names of suites"
+  ROOT="$(cd "$HERE/.." && pwd)"
+  BASE="$(git -C "$ROOT" merge-base "$CHANGED" HEAD 2>/dev/null)" || die "no commit $CHANGED that this branch comes from: name another one (--changed REF)"
+  PICKED="$({ git -C "$ROOT" diff --name-only -z --no-renames "$BASE" && git -C "$ROOT" ls-files -z --others --exclude-standard; } | node --disable-warning=ExperimentalWarning "$HERE/unit/pick.ts" "$JOBS")" \
+    && [ -n "$PICKED" ] || die "could not tell what the change needs"
+  [ "$PICKED" != nothing ] || { echo "nothing changed since $CHANGED"; exit 0; }
+  NAMES="$(sed -n 's/^run //p' <<<"$PICKED")"
+  LEFT="$(sed -n 's/^left //p' <<<"$PICKED" | tr '\n' ' ')"
+  NOTES="$(sed -n 's/^uncovered /no suite covers /p' <<<"$PICKED"
+    [ -z "$LEFT" ] || printf 'not run, for lack of time: %s\n  bash tests/run.sh %s\n' "${LEFT% }" "${LEFT% }"
+    ! grep -qx all <<<"$PICKED" || echo 'shared test code changed: run everything once (bash tests/run.sh)')"
 fi
 [ -n "$NAMES" ] || for f in "$HERE"/suites/*.sh; do n="${f##*/}"; NAMES="$NAMES ${n%.sh}"; done
 
@@ -48,7 +65,7 @@ NAMES="$(for n in $NAMES; do
     { m = 1; for (k = 2; k <= parts; k++) if (load[k] + 0 < load[m] + 0) m = k
       load[m] += $1; if (m == part) print $2 }')"
 [ -n "$NAMES" ] || die "nothing to run in part $SHARD"
-if [ "$LIST" -eq 1 ]; then printf '%s\n' "$NAMES"; exit 0; fi
+if [ "$LIST" -eq 1 ]; then printf '%s\n' "$NAMES"; [ -z "$NOTES" ] || printf '%s\n' "$NOTES" >&2; exit 0; fi
 
 OUT="$(mktemp -d)"; trap 'rm -rf "$OUT"' EXIT
 [ "$JOBS" -gt 1 ] || : > "$OUT/live"
@@ -66,4 +83,5 @@ done
 printf '%d passed, %d failed' "$PASS" "$FAIL"
 [ "$BROKEN" -eq 0 ] || printf ', %d suite(s) did not finish' "$BROKEN"
 printf ' (%d s, %d at a time)\n' "$(( $(date +%s) - start ))" "$JOBS"
+[ -z "$NOTES" ] || printf '%s\n' "$NOTES"
 [ "$FAIL" -eq 0 ] && [ "$BROKEN" -eq 0 ]

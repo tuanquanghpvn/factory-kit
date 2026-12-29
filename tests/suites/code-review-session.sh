@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# weight: 60
+# weight: 45
+# covers: src/code-review/** src/commands/code-review.ts prompts/code-review*.md bin/factory-code-review
 # shellcheck disable=SC2034,SC2154
 # shellcheck source=../lib.sh
 . "$(dirname "$0")/../lib.sh"
