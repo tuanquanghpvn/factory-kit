@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# weight: 123
+# weight: 105
 # covers: src/lib/contracts.ts src/lib/task-pr.ts src/run/task.ts src/commands/plan.ts src/commands/restack.ts src/restack/** bin/factory-plan bin/factory-restack
 # shellcheck disable=SC2034,SC2154
 # shellcheck source=../lib.sh

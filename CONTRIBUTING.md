@@ -106,8 +106,8 @@ the container by itself (`src/lib/proc.ts`). A file in the worktree does not: us
 
 **There is no CI: nothing runs on GitHub.** Run `npx tsc -p .`, `bash tests/run.sh --changed` and `python3 tests/docs/check-links.py`
 yourself before you ask for a review. `--changed` names the suites that cover the change and did not fit into its time:
-say in the pull request that they did not run. Everything runs once before a release, not for every change; and on Linux as well as on a Mac when you change how processes, signals or
-locks work, above all before a release.
+say in the pull request that they did not run. Everything runs once before a release, not for every change. Run the tests
+on Linux as well as on a Mac when you change how processes, signals or locks work, above all before a release.
 
 ## Conventions
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# weight: 280
+# weight: 140
 # covers: src/lib/reviewers.ts src/run/findings.ts src/run/missing.ts prompts/partials/question-layout.md prompts/partials/verifier-findings.md tests/suites/lib/spec-question.sh
 # shellcheck disable=SC2034,SC2154
 # shellcheck source=../lib.sh

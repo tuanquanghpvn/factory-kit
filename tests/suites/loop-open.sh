@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# weight: 120
+# weight: 175
 # covers: src/run/build.ts src/run/send-back.ts src/run/review.ts src/run/findings.ts prompts/address-findings.md prompts/partials/review-steps.md tests/suites/lib/loop-order.sh
 # shellcheck disable=SC2034,SC2154
 # shellcheck source=../lib.sh

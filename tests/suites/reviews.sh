@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# weight: 185
+# weight: 105
 # covers: src/run/plan.ts src/run/pr.ts src/run/inputs.ts prompts/address-review.md prompts/partials/review-*.md prompts/verify-feature.md prompts/pr-body-feature.md tests/suites/lib/reviews.sh
 # shellcheck disable=SC2034,SC2154
 # shellcheck source=../lib.sh

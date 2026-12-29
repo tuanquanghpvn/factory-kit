@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# weight: 220
+# weight: 115
 # covers: src/lib/reviewers.ts src/run/review.ts src/run/side.ts reviewers/**
 # shellcheck disable=SC2034,SC2154
 # shellcheck source=../lib.sh

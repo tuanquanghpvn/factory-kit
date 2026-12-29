@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# weight: 310
+# weight: 80
 # covers: src/commands/run.ts src/commands/feature.ts src/commands/gates.ts src/commands/prove-test.ts src/commands/test-files.ts src/run/build.ts src/run/checks.ts src/run/run.ts src/lib/checks.ts src/lib/proc.ts src/lib/superpowers.ts src/limited.cjs scripts/** prompts/feature-implement.md prompts/partials/build-steps.md prompts/partials/hard-rules.md settings/implementer.json bin/factory-run bin/factory-feature bin/factory-gates bin/factory-test-files
 # shellcheck disable=SC2034,SC2154
 # shellcheck source=../lib.sh

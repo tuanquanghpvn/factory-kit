@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# weight: 110
+# weight: 130
 # covers: src/watch/** src/lib/loop.ts src/loop/** src/commands/loop.ts
 # shellcheck disable=SC2034,SC2120,SC2154
 # shellcheck source=../lib.sh

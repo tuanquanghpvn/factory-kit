@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# weight: 90
+# weight: 110
 # covers: src/run/base-check.ts src/run/side.ts src/lib/merges.ts
 # shellcheck disable=SC2034,SC2154
 # shellcheck source=../lib.sh

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# weight: 60
+# weight: 45
 # covers: src/lib/news.ts src/lib/news-text.ts src/lib/loop.ts src/loop/** src/commands/telegram.ts bin/factory-telegram
 # shellcheck disable=SC2034,SC2154
 # shellcheck source=../lib.sh

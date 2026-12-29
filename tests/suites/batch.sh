@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# weight: 200
+# weight: 80
 # covers: src/batch/worker.ts src/batch/queue.ts src/batch/state.ts src/batch/status.ts src/batch/control.ts src/commands/batch.ts src/run/preflight.ts bin/factory-batch
 # shellcheck disable=SC2034,SC2154
 # shellcheck source=../lib.sh

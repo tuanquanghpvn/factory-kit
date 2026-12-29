@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# weight: 215
+# weight: 120
 # covers: tests/evals/** prompts/try-app.md tests/suites/lib/evals.sh
 # shellcheck disable=SC2034,SC2154
 # shellcheck source=../lib.sh

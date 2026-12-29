@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# weight: 215
+# weight: 140
 # covers: src/steward/people.ts src/steward/inspect.ts src/run/steward.ts tests/suites/lib/steward-people.sh
 # shellcheck disable=SC2034,SC2154
 # shellcheck source=../lib.sh

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# weight: 89
+# weight: 50
 # covers: src/lib/new-issue.ts src/lib/bug-issue.ts src/lib/text.ts src/run/handback.ts prompts/partials/question-layout.md templates/**
 # shellcheck disable=SC2034,SC2154
 # shellcheck source=../lib.sh

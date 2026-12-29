@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# weight: 120
+# weight: 185
 # covers: src/lib/pictures.ts src/lib/mermaid.ts src/run/pictures.ts src/run/summary.ts src/commands/explain.ts prompts/before-pictures.md prompts/partials/flow-diagram.md bin/factory-explain
 # shellcheck disable=SC2016,SC2034,SC2154
 # shellcheck source=../lib.sh

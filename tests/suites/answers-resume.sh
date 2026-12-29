@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# weight: 420
+# weight: 55
 # covers: src/run/handback.ts src/run/worktree.ts src/run/inputs.ts src/lib/parked.ts src/run/end.ts
 # shellcheck disable=SC2034,SC2154
 # shellcheck source=../lib.sh

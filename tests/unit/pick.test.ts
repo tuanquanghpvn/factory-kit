@@ -59,6 +59,9 @@ const files = tracked();
 test('every suite says what it covers', () => {
   assert.deepEqual(real.filter((s) => !s.covers).map((s) => s.name), []);
 });
+test('no suite is so long that --changed has no room for it', () => {
+  assert.deepEqual(real.filter((s) => s.weight > 240).map((s) => `${s.name} ${s.weight}`), []);
+});
 test('every file that decides how the factory works is covered by a suite besides the core', { skip: !files.length }, () => {
   const parts = 'src/** prompts/** settings/** hooks/** scripts/** bin/** reviewers/** routines/** templates/** defaults.conf';
   const covers = real.filter((s) => !['unit', 'smoke'].includes(s.name)).map((s) => s.covers).join(' ');

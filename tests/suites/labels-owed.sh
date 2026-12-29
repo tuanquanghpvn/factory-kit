@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# weight: 150
+# weight: 120
 # covers: src/run/labels.ts src/lib/labels.ts src/lib/github.ts src/watch/owed.ts tests/suites/lib/labels-owed.sh
 # shellcheck disable=SC2016,SC2034,SC2154
 # shellcheck source=../lib.sh

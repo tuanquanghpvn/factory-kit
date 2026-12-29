@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# weight: 70
+# weight: 65
 # covers: src/container/** src/commands/in-container.ts src/lib/worktree-files.ts docker/**
 # shellcheck disable=SC2016,SC2034,SC2154
 # shellcheck source=../lib.sh

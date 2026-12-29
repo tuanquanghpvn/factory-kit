@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# weight: 60
+# weight: 55
 # covers: src/lib/stop.ts src/commands/stop.ts src/run/end.ts bin/factory-stop
 # shellcheck disable=SC2016,SC2034,SC2154
 # shellcheck source=../lib.sh

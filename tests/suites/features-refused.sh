@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# weight: 310
+# weight: 95
 # covers: src/commands/run.ts src/commands/release.ts src/run/build.ts src/run/checks.ts src/run/plan.ts src/run/preflight.ts src/run/worktree.ts src/run/run.ts src/lib/approval.ts bin/factory-release
 # shellcheck disable=SC2034,SC2154
 # shellcheck source=../lib.sh

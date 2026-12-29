@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# weight: 185
+# weight: 105
 # covers: src/commands/guard.ts hooks/guard.sh src/run/rules.ts src/run/agent.ts src/watch/stop.ts src/code-review/** src/commands/code-review.ts settings/verifier.json tests/suites/lib/reviews.sh
 # shellcheck disable=SC2034,SC2154
 # shellcheck source=../lib.sh

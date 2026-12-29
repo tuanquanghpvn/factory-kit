@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# weight: 80
+# weight: 35
 # covers: src/commands/init.ts src/lib/kit.ts src/lib/config.ts src/lib/io.ts src/lib/files.ts src/lib/main.ts src/boot.cjs src/package.json defaults.conf bin/factory bin/factory-init tests/release/** docs/** skills/** .claude-plugin/** .github/** README.md CHANGELOG.md CONTRIBUTING.md SECURITY.md
 # shellcheck disable=SC2034,SC2154
 # shellcheck source=../lib.sh

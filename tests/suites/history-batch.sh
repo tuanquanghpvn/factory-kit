@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# weight: 200
+# weight: 115
 # covers: src/history/** src/commands/history.ts src/commands/stats.ts src/commands/tools.ts src/lib/tools.ts src/lib/run-json.ts bin/factory-history bin/factory-stats bin/factory-tools
 # shellcheck disable=SC2034,SC2154
 # shellcheck source=../lib.sh
