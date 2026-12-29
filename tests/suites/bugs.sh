@@ -148,6 +148,8 @@ echo "== bug: probe files"
 setup; make_bug; run bug-probe 2
 check "an untracked *.factory-probe.* file is removed, accepted in one round" '[ "$RC" -eq 0 ] && [ "$(labels_of 2)" = "factory:fix-review" ] && [ "$(cat "$FAKE_CLAUDE_DIR/investigator.count")" = 1 ] && [ ! -e "$WTD/fix-2/test/x.factory-probe.test.js" ] && grep -q "removed probe file test/x.factory-probe.test.js" "$(last_run_dir)/run.log"'
 check "the prompt says how to name a probe" 'grep -q "factory-probe.test" "$FAKE_CLAUDE_DIR/investigator-1.prompt" && grep -q "never turn a probe" "$FAKE_CLAUDE_DIR/investigator-1.prompt"'
+setup; make_bug; run bug-scratch 2
+check "scratch files are removed before the checks" '[ "$RC" -eq 0 ] && [ "$(cat "$FAKE_CLAUDE_DIR/investigator.count")" = 1 ] && [ ! -e "$WTD/fix-2/.factory-context/scratch" ] && [ -e "$WTD/fix-2/.factory-context/rootcause.md" ] && grep -q "removed the scratch files" "$(last_run_dir)/run.log"'
 setup; make_bug; run bug-stray 2
 check "any other untracked file still fails dirty_tree" '[ "$RC" -eq 0 ] && [ "$(cat "$FAKE_CLAUDE_DIR/investigator.count")" = 2 ] && grep -q "Uncommitted changes remain" "$FAKE_CLAUDE_DIR/investigator-2.prompt" && grep -q "notes.txt" "$FAKE_CLAUDE_DIR/investigator-2.prompt"'
 setup; make_bug; run bug-probe-committed 2
@@ -170,7 +172,9 @@ check "a worktree moved past the parked commit is refused" '[ "$RC" -eq 6 ] && [
 git -C "$WTD/fix-2" reset -q --hard "$P1"
 gh issue edit 2 --remove-label factory:needs-info --add-label factory:ready-to-implement
 printf '// probe\n' > "$WTD/fix-2/test/y.factory-probe.test.js"
+mkdir -p "$WTD/fix-2/.factory-context/scratch"; echo old > "$WTD/fix-2/.factory-context/scratch/old.js"
 run bug-resume 2
+check "scratch files of the round before are gone when it goes on" '[ ! -e "$WTD/fix-2/.factory-context/scratch" ] && grep -q "removed the scratch files" "$(last_run_dir)/run.log"'
 check "resumed at the parked commit: no new branch, the earlier test counts" '[ "$RC" -eq 0 ] && [ "$(labels_of 2)" = "factory:fix-review" ] && grep -q "resuming the parked investigation" <<<"$OUT" && [ "$(git rev-parse factory/fix-2)" = "$P1" ] && grep -q "REPRODUCE: status=FAILS_ON_UNFIXED_CODE tests=1" "$FAKE_GH_DIR/comments/2.md" && grep -q "test/add-strings.test.js" $ST/bugs/2/state.env && [ ! -e $ST/bugs/2/investigation.env ] && [ ! -e $ST/bugs/2/reason.md ] && [ ! -e $ST/bugs/2/question.md ] && [ ! -e $ST/bugs/2/refused ]'
 check "the resumed prompt names the previous investigation, its commits and your answer" 'P="$FAKE_CLAUDE_DIR/investigator-2.prompt"; grep -q "previous investigation" "$P" && grep -q "test: reproduce add() concatenating numeric strings" "$P" && grep -q "previous-rootcause.md" "$P" && grep -q "Empty strings give zero" "$(last_run_dir)/guidance.md" && awk "/^## The previous investigation/{f=1} f" "$(last_run_dir)/guidance.md" | grep -q "expected result for empty strings undecided"'
 check "the earlier report is kept apart; the probe was removed" '[ -f "$WTD/fix-2/.factory-context/previous-rootcause.md" ] && [ ! -e "$WTD/fix-2/test/y.factory-probe.test.js" ]'

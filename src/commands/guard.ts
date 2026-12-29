@@ -6,12 +6,13 @@
 // This is defense in depth: the runner re-checks the finished diff deterministically, and GitHub
 // branch protection is the merge boundary.
 import fs from 'node:fs';
+import path from 'node:path';
 import { parseJson } from '../lib/files.ts';
 import { runsDenied } from '../lib/denied.ts';
-import { err, exit } from '../lib/io.ts';
+import { err, exit, say } from '../lib/io.ts';
 import { sameName } from '../lib/same-name.ts';
 
-interface ToolCall { tool_name?: string; tool_input?: { command?: unknown; file_path?: unknown; notebook_path?: unknown } }
+interface ToolCall { tool_name?: string; cwd?: unknown; tool_input?: { command?: unknown; file_path?: unknown; notebook_path?: unknown } }
 
 const role = process.env['FACTORY_ROLE'] || 'implementer';
 const readOnly = ['verifier', 'reviewer', 'tester', 'routine'].includes(role);
@@ -53,6 +54,41 @@ function checkCommand(command: string): void {
     block(`the ${role === 'tester' ? 'tester' : 'verifier'} reads and runs; it never changes the branch`);
   }
   if (role === 'routine' && /\bgit\b/.test(command) && reachesOut(command)) block('a routine only reads this repository');
+}
+
+/** The files that a plain `rm` names; null for any other command, and for a name the shell could read as more
+ *  than itself. */
+function removedBy(command: string): string[] | null {
+  const words = command.trim().split(/[ \t]+/);
+  if (words.shift() !== 'rm') return null;
+  if (words[0] === '-f') words.shift();
+  if (words[0] === '--') words.shift();
+  const files = words.map((w) => /^(["']?)([\w./@+,=%-]+)\1$/.exec(w)?.[2] ?? '');
+  return files.length && files.every((f) => f && !f.startsWith('-')) ? files : null;
+}
+
+/** Whether the command only deletes files that this work made: scratch files, and files that git neither has
+ *  nor ignores. The worktree was clean at the start, so those are new. No list of commands can say that, so
+ *  the guard allows it; what it does not allow here is left to the settings. */
+async function removesOwnFiles(command: string, cwd: string): Promise<boolean> {
+  const files = ['implementer', 'investigator', 'fixer'].includes(role) && cwd ? removedBy(command) : null;
+  if (!files) return false;
+  const [worktree, base] = [needed('FACTORY_WORKTREE'), needed('FACTORY_BASE_SHA')];
+  const [{ loadConfig, protectedMatch }, { git, gitOk }] = await Promise.all([import('../lib/config.ts'), import('../lib/proc.ts')]);
+  loadConfig();
+  const root = fs.realpathSync.native(worktree);
+  const scratch = `${process.env['FACTORY_CONTEXT_DIR'] || '.factory-context'}/scratch/`;
+  return files.every((name) => {
+    const full = path.resolve(cwd, name);
+    if (!fs.lstatSync(full, { throwIfNoEntry: false })?.isFile()) return false;   // no folder, no link
+    const real = fs.realpathSync.native(full);   // a folder on the way can be a link
+    if (!real.startsWith(`${root}/`)) return false;
+    const file = real.slice(root.length + 1);
+    if (git(['ls-files', '-z', '--', `:(literal)${file}`], worktree) !== '') return false;
+    if (file.startsWith(scratch)) return true;
+    return git(['ls-files', '-z', '--others', '--exclude-standard', '--', `:(literal)${file}`], worktree) === `${file}\0`
+      && !gitOk(['cat-file', '-e', `${base}:${file}`], worktree) && !protectedMatch(file);
+  });
 }
 
 /** The path in the worktree, which may be named by its real path too. */
@@ -108,7 +144,14 @@ export default async function guard(): Promise<void> {
   // Only in auto mode the hook is asked about these. Elsewhere, what is not granted is not allowed.
   if (call.tool_name?.startsWith('mcp__') && !listed('FACTORY_GRANTED_MCP').includes(call.tool_name)) block(`${call.tool_name} was not granted (factory tools add-mcp)`);
   switch (call.tool_name) {
-    case 'Bash': checkCommand(textOf(input?.command)); break;
+    case 'Bash': {
+      const command = textOf(input?.command);
+      checkCommand(command);
+      if (await removesOwnFiles(command, textOf(call.cwd))) {
+        say(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow', permissionDecisionReason: 'only files that this work made' } }));
+      }
+      break;
+    }
     case 'Edit': case 'Write': case 'MultiEdit': case 'NotebookEdit':
       await checkEdit(textOf(input?.file_path ?? input?.notebook_path));
   }

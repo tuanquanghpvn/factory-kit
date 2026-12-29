@@ -19,7 +19,7 @@ import { claimIssueLock, savedStateOf, worktreePrint } from '../lib/parked.ts';
 import { git, gitMust, gitOk, run, sleep } from '../lib/proc.ts';
 import { restoreFiles } from '../lib/saved.ts';
 import { fence, linesOf, sanitizeAgentText, sha256 } from '../lib/text.ts';
-import { refuseResume, removeProbes, startOver } from './handback.ts';
+import { clearScratch, refuseResume, removeProbes, startOver } from './handback.ts';
 import { patiently, retryUnit } from './labels.ts';
 import { conflictItem, planMerge } from './merge.ts';
 import { isCleanPrint } from './plan.ts';
@@ -178,7 +178,7 @@ async function openSaved(r: Run, p: Parked): Promise<void> {
   if (r.phase === 'investigate') {
     takeLock(r);
     r.baseSha = p.SAVED_BASE_SHA || r.bug.investigateBase;
-    if (isDir(r.worktree)) { await enterContainer(r, false); removeProbes(r); }
+    if (isDir(r.worktree)) { await enterContainer(r, false); removeProbes(r); clearScratch(r); }
     await openParkedWorktree(r, p);
     log(`resuming the parked investigation in ${r.worktree} at ${sha12(p.PARKED_SHA)} (${commitsSince(r.bug.investigateBase, p.PARKED_SHA)} commit(s) so far)`);
     return;

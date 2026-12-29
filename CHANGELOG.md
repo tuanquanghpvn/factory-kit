@@ -4,6 +4,16 @@ All notable changes, newest first. Versions follow [semver](https://semver.org/)
 version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 `factory--v<version>`.
 
+## Unreleased
+
+### Fixed
+
+- **An investigation is no longer handed back because of its own scratch files.** Lint could fail on what the agent had left in
+  `.factory-context/scratch/`, and the agent was not allowed to delete it. The runner now empties that folder before its checks and when
+  an investigation continues.
+- **The agents that write code may delete files they made**, such as a temporary test: a plain `rm` of files that git neither has nor
+  ignores, or that are scratch files. Everything else stays refused ([security](docs/security.md)).
+
 ## 10.2.0 - 2026-12-29
 
 ### Changed

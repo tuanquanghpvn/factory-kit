@@ -17,7 +17,7 @@ import { stoppedAbout, stoppedWhat, stoppedYou, tooHardWhat } from '../lib/news-
 import { dropParked, questionRegion, saveEnv, savedStateOf, worktreePrint } from '../lib/parked.ts';
 import { git } from '../lib/proc.ts';
 import { detailsBlock, linesOf, sanitizeAgentText, scrubSecrets, trimBlankLines } from '../lib/text.ts';
-import { removeIn } from '../lib/worktree-files.ts';
+import { isDirIn, removeIn } from '../lib/worktree-files.ts';
 import { endLabel } from './labels.ts';
 import { allMissing } from './missing.ts';
 import { dropWork, sharedMark, sharedNote, shareWork } from './shared.ts';
@@ -206,6 +206,14 @@ export function removeProbes(r: Run): void {
     removeIn(path.join(r.worktree, f));
     log(`  removed probe file ${f}`);
   }
+}
+
+/** Deletes what the investigator left in CONTEXT_DIR/scratch: git ignores it, but the project's lint may not. */
+export function clearScratch(r: Run): void {
+  const dir = inContext(r, 'scratch');
+  if (!isDirIn(dir)) return;
+  removeIn(dir);
+  log(`  removed the scratch files in ${config.CONTEXT_DIR}/scratch`);
 }
 
 // ---- after the claim -------------------------------------------------------------------

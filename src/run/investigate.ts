@@ -16,7 +16,7 @@ import { chomp, detailsBlock, fence, linesOf, sanitizeAgentText, scrubSecrets } 
 import { copyOut, isFileIn } from '../lib/worktree-files.ts';
 import { agentTurn, investigationStopped, prompt, recordRound, statusOf, stopInvestigation } from './agent.ts';
 import { changes, checkCommitted, checkGates, checking, fatal, fix, passes, pathsOf, protectedOnes, stopWhenFatal } from './checks.ts';
-import { handBack, removeProbes } from './handback.ts';
+import { clearScratch, handBack, removeProbes } from './handback.ts';
 import { allowAnsweredTests, contextFile, giveInvestigationGuidance } from './inputs.ts';
 import { endLabel, sayMove } from './labels.ts';
 import { addInvestigationAnswers, dropInvestigation } from './plan.ts';
@@ -96,6 +96,7 @@ const checkInvestigation = (r: Run): Promise<void> => checking(r, async (c) => {
   r.bug.locked = [];
   r.bug.repro = 'REPRODUCE: status=NOT_RUN';
   removeProbes(r);
+  clearScratch(r);
   checkCommitted(r, c, 'Commit the regression test and discard the rest:', 'No regression test was committed.');
   if (!passes(c)) return;
   const tests = checkOnlyTests(r, c);

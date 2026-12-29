@@ -403,6 +403,7 @@ FACTORY_INVESTIGATE: status=not_reproduced reason=need a real failing input" ;;
       bug-touches-product:*) git checkout -q "$(base)" -- src/math.js; commit "undo instrumentation" ;;
       # A probe the runner removes (named *.factory-probe.*), and one left under another name.
       bug-probe:*) good_investigation; printf '// probe\n' > test/x.factory-probe.test.js ;;
+      bug-scratch:*) good_investigation; mkdir -p "$CTX/scratch/lib"; echo 'copy' > "$CTX/scratch/lib/math.js" ;;
       bug-stray:1) good_investigation; printf 'scratch\n' > notes.txt ;;
       bug-stray:*) rm -f notes.txt ;;
       bug-probe-committed:1) good_investigation; printf '// probe\n' > test/zz-scratch-probe.test.js; commit "probe" ;;
