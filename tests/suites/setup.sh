@@ -209,7 +209,9 @@ changed_kit; git -C "$K" mv src/routines/due.ts src/due.ts; changed; check "one 
 changed_kit; mkdir "$K/docs"; echo x > "$K/docs/a.md"; changed; check "only docs: no suite that runs the factory" '[ "$OUT" = setup ]'
 changed_kit; echo x > "$K/src/orphan.zz"; changed; check "a file that no suite covers is named" 'grep -qx "no suite covers src/orphan.zz" <<<"$OUT"'
 changed_kit; echo "# x" >> "$K/tests/lib.sh"; changed; check "shared test code: what was left out is named, and that everything has to run once" 'grep -q "^not run, for lack of time: ." <<<"$OUT" && grep -q "^shared test code changed: run everything once" <<<"$OUT"'
+mkdir "$W/no-diff"; printf '#!/usr/bin/env bash\ncase " $* " in *" diff "*) exit 128 ;; esac\nexec "%s" "$@"\n' "$(command -v git)" > "$W/no-diff/git"; chmod +x "$W/no-diff/git"
+changed_kit; P0="$PATH"; PATH="$W/no-diff:$PATH"; changed; PATH="$P0"; check "git cannot say what changed: refused, not taken for no change" '[ "$RC" -eq 2 ] && grep -q "could not tell" <<<"$OUT"'
 changed no-such-ref; check "a base that is not there is refused, not taken for no change" '[ "$RC" -eq 2 ] && grep -q "no commit no-such-ref" <<<"$OUT"'
-OUT="$(bash "$K/tests/run.sh" --changed --shard 1/2 2>&1)"; check "--changed does not go with --shard" '[ $? -eq 0 ] && grep -q "goes with neither" <<<"$OUT"'
+OUT="$(bash "$K/tests/run.sh" --changed --shard 1/2 2>&1)"; RC=$?; check "--changed does not go with --shard" '[ "$RC" -eq 2 ] && grep -q "goes with neither" <<<"$OUT"'
 
 finish

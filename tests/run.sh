@@ -47,7 +47,7 @@ if [ -n "$CHANGED" ]; then
   [ -z "$NAMES" ] && [ "$SHARD" = 1/1 ] || die "--changed goes with neither --shard nor the names of suites"
   ROOT="$(cd "$HERE/.." && pwd)"
   BASE="$(git -C "$ROOT" merge-base "$CHANGED" HEAD 2>/dev/null)" || die "no commit $CHANGED that this branch comes from: name another one (--changed REF)"
-  PICKED="$(set -e; { git -C "$ROOT" diff --name-only -z --no-renames "$BASE"; git -C "$ROOT" ls-files -z --others --exclude-standard; } | node --disable-warning=ExperimentalWarning "$HERE/unit/pick.ts" "$JOBS")" \
+  PICKED="$({ git -C "$ROOT" diff --name-only -z --no-renames "$BASE" && git -C "$ROOT" ls-files -z --others --exclude-standard; } | node --disable-warning=ExperimentalWarning "$HERE/unit/pick.ts" "$JOBS")" \
     && [ -n "$PICKED" ] || die "could not tell what the change needs"
   [ "$PICKED" != nothing ] || { echo "nothing changed since $CHANGED"; exit 0; }
   NAMES="$(sed -n 's/^run //p' <<<"$PICKED")"

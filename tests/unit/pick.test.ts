@@ -67,6 +67,18 @@ test('every file that decides how the factory works is covered by a suite beside
   const covers = real.filter((s) => !['unit', 'smoke'].includes(s.name)).map((s) => s.covers).join(' ');
   assert.deepEqual(files.filter((f) => globOf(f, parts) !== null && globOf(f, covers) === null), []);
 });
+test('files that many suites test name those that would find a break', () => {
+  const covering = (file: string): string[] => real.filter((s) => globOf(file, s.covers) !== null).map((s) => s.name);
+  const must: Record<string, string[]> = {
+    'src/lib/text.ts': ['history-batch'],
+    'src/lib/config.ts': ['features-refused', 'saved-work-private', 'tester-settings'],
+    'src/commands/release.ts': ['features-refused', 'saved-work-away', 'saved-work-word'],
+    'src/run/handback.ts': ['saved-work', 'saved-work-private'],
+    'src/run/worktree.ts': ['saved-work', 'saved-work-trust'],
+    'src/run/pick.ts': ['saved-work', 'saved-work-away'],
+  };
+  for (const [file, names] of Object.entries(must)) assert.deepEqual(names.filter((n) => !covering(file).includes(n)), [], file);
+});
 test('what a suite covers is there', { skip: !files.length }, () => {
   const gone = real.flatMap((s) => s.covers.split(' ').filter((g) => g && !files.some((f) => globOf(f, g) !== null)).map((g) => `${s.name}: ${g}`));
   assert.deepEqual(gone, []);
