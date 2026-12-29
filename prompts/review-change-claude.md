@@ -65,7 +65,9 @@ It ends with exactly one JSON object, in a fenced `json` block. Without findings
 - `line`: the line in the new version of that file; `0` when there is none.
 - `title`: the problem in one line.
 - `body`: what is wrong, when it shows, and what would fix it. With `in_task: true` it is the question
-  to the human: what goes wrong, an example, two or three options, and which one you recommend.
+  to the human, in the layout below: two or three options, and which one you recommend.
 - `repeats`: the number of an earlier finding, such as `"F3"`, when this is the same problem;
   else `null`.
 - `new_evidence`: for a repeated finding, what is new since its answer; else `""`.
+
+{{> question-layout}}

@@ -299,8 +299,8 @@ second time, the work still has your earlier answers. The draft PR lists them un
 
 Some problems cannot be fixed in the code: the approved task is wrong, or a user can meet a case that it does not
 decide, and the sensible answers differ. When the verifier or a reviewer finds such a `critical` or `important` problem,
-the factory asks you. The question says what goes wrong, with an example, and gives two or three options with a
-recommendation. It does not ask what the spec, the plan or an earlier answer already accepts.
+the factory asks you. The question says what happens now, and gives two or three options with a letter, the recommended
+one first. Answer with the letter (`A`; with several questions `F2: A, F3: B`) or in your own words. It does not ask what the spec, the plan or an earlier answer already accepts.
 
 | When it comes up | What happens | How you answer |
 |---|---|---|

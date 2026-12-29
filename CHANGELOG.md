@@ -4,6 +4,14 @@ All notable changes, newest first. Versions follow [semver](https://semver.org/)
 version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 `factory--v<version>`.
 
+## Unreleased
+
+### Changed
+
+- **A question of the factory reads like a question.** On the issue and in the pull request it says what happens now and gives each option
+  on lines of its own with a letter, the recommended one first. How to answer is a list of steps, and `A` is an answer (with several
+  questions: `F2: A, F3: B`). The finding's severity, place and finder come last, small.
+
 ## 10.2.1 - 2026-12-29
 
 ### Fixed

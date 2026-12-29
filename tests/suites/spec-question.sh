@@ -43,8 +43,13 @@ check "a reviewer that says the same again stops nothing, and it is not listed a
 check "the agent, the verifier and the reviewers know that it is settled" 'for p in implementer-2 verifier-2 codex-1; do grep -q "The human settled F1" "$C/$p.prompt" || exit 1; done; grep -q "^> the human.s answer on the issue" "$C/verifier-2.findings" && ! grep -q "{{" "$C"/*.prompt'
 
 echo "== a question about the spec: the reviewers ask"
+LAID=$'**What happens now**\nThe gift is gone.\n\n**Options**\n\n**A. Save both together (recommended)**\nBoth are there.\n\n**B. Wait**\nSlower.'
+rv; in_task important true null "" | told "Save first?" "$LAID" | result 1; go good; last_of 1 > "$W/said"
+check "laid out for a person: the decision first, each option on lines of its own, how to answer in steps" 'stopped && grep -q "^\*\*Factory needs your decision\.\*\*" "$W/said" && ! grep -q "What it needs from you" "$W/said" && grep -qxF "### Question F1: Save first?" "$W/said" && grep -A1 -xF "> **A. Save both together (recommended)**" "$W/said" | grep -qxF "> Both are there." && grep -qxF "> **B. Wait**" "$W/said" && grep -qxF "1. Comment on this issue: a letter, such as \`A\`, or your own words." "$W/said"'
+rv; { in_task important true null "" | told "One?" "$LAID"; in_task important true null "" | told "Two?" "$LAID"; } | result 1; go good
+check "two of them: an answer names the question" 'stopped && last_of 1 | grep -qF "such as \`F1: A, F2: B\`"'
 rv; { in_task important true null "" | told "One" "- half up"; in_task critical true null "" | told "Two" "- an error"; one cat; } | result 1; go good
-check "one question with both, the worst first; what the agent can fix waits, open" 'stopped && last_of 1 > "$W/said" && [ "$(grep -c "factory-question:begin" "$W/said")" = 1 ] && [ "$(grep -o "^\*\*F[0-9] \[[a-z]*\]\*\*" "$W/said" | tr "\n" " ")" = "**F2 [critical]** **F1 [important]** " ] && grep -qx "> - half up" "$W/said" && grep -qx "> - an error" "$W/said" && [ "$(saved)" = "F1 codex asked false; F2 codex asked false; F3 codex null true" ]'
+check "one question with both, the worst first; what the agent can fix waits, open" 'stopped && last_of 1 > "$W/said" && [ "$(grep -c "factory-question:begin" "$W/said")" = 1 ] && [ "$(grep "^### Question" "$W/said" | tr "\n" " ")" = "### Question F2: Two ### Question F1: One " ] && grep -q "^<sub>critical · found by codex" "$W/said" && grep -qx "> - half up" "$W/said" && grep -qx "> - an error" "$W/said" && [ "$(saved)" = "F1 codex asked false; F2 codex asked false; F3 codex null true" ]'
 answered "Half up, and an error."; says_in reply-extra-2 "F3: fixed — done"; touch "$C/extra-commit-2"; f important true '"F1"' "" | told "Not half up" "b" | result 2; go good
 check "the code does not do what was decided: that is a new finding, and is fixed" 'accepted && [ "$(here)" = "F1 codex settled false; F2 codex settled false; F3 codex null false; F4 codex null false" ] && [ "$(sent)" = "0 0 1" ] && nothing_open'
 rv; in_task minor true null "" | result 1; go good
@@ -57,7 +62,7 @@ rv; in_task important true null "" | told "Undecided" "b" | verify_result 1; go 
 check "a verifier that only marks a finding so asks too" 'stopped && [ "$(saved)" = "F1 verifier asked false" ] && last_of 1 | grep -q "Undecided"'
 rv; asks 1 </dev/null; sed '/^FACTORY_QUESTION: begin/,/^FACTORY_QUESTION: end/d' "$C/verify-result-1" > "$W/v" && mv "$W/v" "$C/verify-result-1"; go good
 check "one that forgets the block: its report is the question" 'stopped && last_of 1 | grep -q "^> 1\. What I found is in the block below"'
-check "both judges are told when to ask, and the verifier how" 'grep -q "^FACTORY_VERIFY: verdict=spec_question" "$C/verifier-1.prompt" && grep -q "ask the human" "$C/verifier-1.prompt" && rv && go good && grep -q "two or three options" "$C/codex-1.prompt"'
+check "both judges are told when to ask, and the verifier how" 'grep -q "^FACTORY_VERIFY: verdict=spec_question" "$C/verifier-1.prompt" && grep -q "ask the human" "$C/verifier-1.prompt" && rv && go good && grep -q "two or three options" "$C/codex-1.prompt" && grep -qF "**What happens now**" "$C/codex-1.prompt" && grep -qF "**What happens now**" "$C/verifier-1.prompt"'
 
 # The human has answered the first question, and the verifier asks again.
 unblocked() { sed '/^FACTORY_QUESTION: begin/,/^FACTORY_QUESTION: end/d' "$C/verify-result-$1" > "$W/v" && mv "$W/v" "$C/verify-result-$1"; }   # CALL : its question only in the findings

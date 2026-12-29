@@ -31,18 +31,28 @@ export const SAME_MISTAKE = 'the same mistake fixed elsewhere in this change';
 
 /** How an agent that stops asks the human. */
 const QUESTION_NOTE = `**If you stop because you need the human**, put everything you need from them in one block,
-above the final line, as plain lines like these (no code fence around it):
+above the final line, with the line breaks and empty lines shown here (no code fence around it):
 
 FACTORY_QUESTION: begin
-<what you need to know or have decided, and why>
-- <option> (recommended): <what it means>
-- <other option>: <what it means>
+**<the question, in one sentence>**
+
+**What happens now**
+<what you need to know or have decided, and why, in one to three short sentences>
+
+**Options**
+
+**A. <what to do> (recommended)**
+<what it means>
+
+**B. <another way>**
+<what it means>
 FACTORY_QUESTION: end
 
 - This does not change when to stop: the bar stays where the rules put it.
 - The human answers on the issue, and the work continues from what you committed. Ask
-  everything at once, readable without the code, with options and the recommended one
-  first when there are any.
+  everything at once, in short sentences and plain words, readable without the code. Give options
+  when there are any, the recommended one first. More than one question: number them,
+  \`**1. <question>**\`, each with its own options.
 - When an existing test, or a file that configures the checks, must change, give it a line of its own in the block, in this form:
   \`\` - \`path\`: reason \`\`
 - An answer cannot lift protected paths, size limits or locked tests: do not ask for that.
