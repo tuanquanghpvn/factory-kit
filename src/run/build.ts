@@ -244,7 +244,7 @@ function askAboutTask(r: Run): void {
   recordFindings(r);
   if (r.human && !r.steward) return log(`  for the human to decide, on the pull request: ${ids.join(' ')}`);
   r.agent.question = questionText(questions(r.reviewers.store, 'asked').filter((f) => ids.includes(f.id)), 30_000);
-  handBack(r, 'The approved task itself causes a problem, or does not decide what is right, so a person has to.'
+  handBack(r, 'The approved task does not say what is right here, or causes a problem itself.'
     + (r.steward ? `\n\n${r.agent.question}` : ''), 'spec_question');
 }
 /** Sends it back to the agent. When BY may not do that any more, the loop goes on without; but with red checks nothing

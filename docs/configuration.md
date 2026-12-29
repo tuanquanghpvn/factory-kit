@@ -387,7 +387,8 @@ findings count.
   is older than this change. `line` is 0 and `path` is `""` when there is none.
 - `in_task` is `true` when the approved task itself is the cause, or does not decide what is right. A `critical` or
   `important` one that this change brings is a [question for you](running.md#when-the-spec-is-the-cause) and stops a first
-  build. So write in `body` what goes wrong, an example, and two or three options with the one you recommend.
+  build. So write the question in `title`, and in `body` what happens now and two or three options on lines of their own,
+  the recommended one first, as in `prompts/partials/question-layout.md`.
 - `repeats` names an earlier finding (`"F3"`) when it is the same one, and `new_evidence` says
   what is new about it. A problem reported again without its number counts as a new one, so the
   agent has to answer it again.

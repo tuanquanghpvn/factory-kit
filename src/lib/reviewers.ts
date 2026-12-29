@@ -335,15 +335,18 @@ export function fitting(room: number, count = 30): (lines: readonly string[]) =>
   };
 }
 /** Questions for the human, whole, so that their options can be read, and harmless on GitHub as inertLine makes it. One
- *  that is alone and in the verifier's own words needs no more. Those that do not fit in ROOM are only named; the first always fits. */
+ *  that is alone and in the verifier's own words needs no more. The heading has the number by which agents know the question,
+ *  so that "F2: A" is an answer; what only matters to the factory comes last, small. Those that do not fit in ROOM are only
+ *  named; the first always fits. */
 export function questionText(list: readonly Finding[], room: number): string {
   let left = room;
   return list.map((f, i) => {
     const body = quote(f.body.split('\n').map((l) => inertLine(l, 1000)).join('\n'));
     if (list.length === 1 && f.title === OWN_WORDS) return body;
-    const head = `**${f.id} [${f.severity}]**${placeOf(f)} (${f.reviewer}) ${sentence(f.title, 200)}`;
-    left -= head.length + body.length;
-    return i && left < 0 ? `${head}. The rest is too long to repeat here: it is in the run's logs.` : `${head}\n\n${body}`;
+    const head = `### Question ${f.id}${f.title === OWN_WORDS ? '' : `: ${sentence(f.title, 200)}`}`;
+    const from = `<sub>${f.severity} · found by ${f.reviewer}${f.path ? ` ·${placeOf(f)}` : ''}</sub>`;
+    left -= head.length + body.length + from.length;
+    return i && left < 0 ? `${head}\n\nThe rest is too long to repeat here: it is in the run's logs.\n\n${from}` : `${head}\n\n${body}\n\n${from}`;
   }).join('\n\n');
 }
 /** What else is still open, a line each: the severity, the place, who found it and what goes wrong. '' when nothing is. */

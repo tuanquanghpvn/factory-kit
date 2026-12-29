@@ -247,7 +247,7 @@ export function parkClaimed(r: Run, reason: string, category: string): void {
   // A review round has its pull request: that is no work that was given up.
   const tooHard = isTooHard(category) && r.phase !== 'review';
   const writer = writerIn(r.json.claude.calls);
-  lastComment(r, 'park.md', scrubSecrets(handbackComment(r, reason, asked, saved, investigation)) + (tooHard ? `\n${tooHardMark(category, writer)}\n` : ''));
+  lastComment(r, 'park.md', scrubSecrets(handbackComment(r, reason, category, asked, saved, investigation)) + (tooHard ? `\n${tooHardMark(category, writer)}\n` : ''));
   if (tooHard && !(ensureLabel(LABEL.tooHard) && gh(['issue', 'edit', String(r.issue), '--add-label', LABEL.tooHard]) !== null)) log(`could not put ${LABEL.tooHard} on #${r.issue}`);
   // Only whether it asked something, never what: this leaves the machine. An answer and the ready label go on only from
   // saved work; after a round of the steward, or without that work, the comment says other steps.
@@ -261,7 +261,14 @@ export function handBack(r: Run, reason: string, category: string, code = 6): ne
   return exit(code);
 }
 
-function handbackComment(r: Run, fullReason: string, asked: string, saved: boolean, investigation: boolean): string {
+/** How short an answer can be, when the options have letters. */
+function letters(question: string): string {
+  if (!/^(> )?\*\*A\. /m.test(question)) return '';
+  const [first, second] = [...question.matchAll(/^### Question (F[0-9]+)|^(?:> )?\*\*([0-9]+)\. /gm)].map((m) => m[1] ?? m[2]);
+  return `: ${second ? `the letters, such as \`${first}: A, ${second}: B\`` : 'a letter, such as `A`'}, or your own words`;
+}
+
+function handbackComment(r: Run, fullReason: string, category: string, asked: string, saved: boolean, investigation: boolean): string {
   // The reason comes after the question region, and readers take the last begin marker: factory marker
   // lines an agent quoted in it are dropped.
   const reason = stripMarkerLines(fullReason);
@@ -269,12 +276,14 @@ function handbackComment(r: Run, fullReason: string, asked: string, saved: boole
   const headline = handbackHeadline(reason);
   // Not saved and nothing asked, or a review round: the reason stands open.
   const plain = !saved && (r.phase === 'review' || !asked);
-  const parts = [plain ? `${PARK_MARK}\n**Factory handed this issue back to you.**\n\n${reason}` : `${PARK_MARK}\n**Factory handed this issue back to you.** ${headline}`];
+  const decision = saved && category === 'spec_question';
+  const lead = `${PARK_MARK}\n**${decision ? 'Factory needs your decision.' : 'Factory handed this issue back to you.'}**`;
+  const parts = [plain ? `${lead}\n\n${reason}` : `${lead} ${headline}`];
   if (saved) {
     const goesOn = investigation ? 'the investigation resumes from its branch with your answers' : 'the work continues from where it stopped';
-    parts.push(`**What it needs from you:**\n\n${questionRegion(r.agent.question)}`,
-      `**How to answer:** Answer on this issue, then put \`${LABEL.ready}\` back and run \`${fcmd('run')} ${r.issue}\`: ${goesOn}. `
-      + `Or, on ${r.shared?.commit ? 'any machine that shares saved work' : 'this machine'}, in one step: \`${fcmd('batch')} answer ${r.issue} "your answer"\`, or \`/factory:run\` in Claude Code.`);
+    parts.push(`${decision ? '' : '**What it needs from you:**\n\n'}${questionRegion(r.agent.question)}`,
+      `### How to answer\n\n1. Comment on this issue${letters(r.agent.question)}.\n2. Put \`${LABEL.ready}\` back.\n3. Run \`${fcmd('run')} ${r.issue}\`: ${goesOn}.`,
+      `Or in one step, on ${r.shared?.commit ? 'any machine that shares saved work' : 'this machine'}: \`${fcmd('batch')} answer ${r.issue} "your answer"\`, or \`/factory:run\` in Claude Code.`);
   } else {
     if (!plain) parts.push(`**What it asked:**\n\n${asked}`);   // no region: there is nothing to resume
     parts.push(`**To retry:** Retry after fixing the cause: ${startOver(r)} then \`${fcmd('run')} ${r.issue}\``);

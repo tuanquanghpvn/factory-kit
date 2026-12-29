@@ -41,6 +41,8 @@ Exactly one JSON object. Without findings it is `{"findings": []}`. Every key is
 - `path`: the file, relative to the repository root; `""` when it is about no one file.
 - `line`: the line in the new version of that file; `0` when there is none.
 - `title`: the problem in one line.
-- `body`: what is wrong, when it shows, and what would fix it. With `in_task: true`: what goes wrong,
-  an example, two or three options, and which one you recommend.
+- `body`: what is wrong, when it shows, and what would fix it. With `in_task: true` it is a question
+  to the human, in the layout below: two or three options, and which one you recommend.
 - `repeats`: always `null`. `new_evidence`: always `""`.
+
+{{> question-layout}}

@@ -43,12 +43,21 @@ If both sides of a conflict mean different things, or the repair would change wh
 approved, do not guess. Put what you need to know in one block above the final line:
 
 FACTORY_QUESTION: begin
-<what each side wants, and what has to be decided>
-- <option> (recommended): <what it means>
-- <other option>: <what it means>
+**<the question, in one sentence>**
+
+**What happens now**
+<what each side wants, in one to three short sentences>
+
+**Options**
+
+**A. <what to do> (recommended)**
+<what it means>
+
+**B. <another way>**
+<what it means>
 FACTORY_QUESTION: end
 
-and end with `status=blocked`.
+Keep these line breaks and empty lines, and end with `status=blocked`.
 
 ## Your reply
 

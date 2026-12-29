@@ -224,9 +224,10 @@ test('questions as they are asked: whole, quoted, and harmless on GitHub', () =>
   merge(1, 'codex', question('A', { body: 'Up @me?\n\n- <b>up</b>, fixes #12' }), question('B', { severity: 'critical' }));
   ask();
   const text = questionText(questions(S, 'asked'), 9000);
-  assert.deepEqual(text.split('\n').filter((l) => l.startsWith('**')).map((l) => l.slice(0, 18)), ['**F2 [critical]** ', '**F1 [important]**']);
-  assert.ok(text.endsWith('\n\n> Up @\u200bme?\n>\n> - &lt;b>up&lt;/b>, fixes #\u200b12'), text);
-  assert.match(questionText(questions(S, 'asked'), 10), /^> B\?$[^]*^\*\*F1 .*too long to repeat here/m);
+  assert.deepEqual(text.split('\n').filter((l) => l.startsWith('### ')), ['### Question F2: B', '### Question F1: A']);
+  assert.match(text, /^<sub>critical · found by codex · `[^`]+`<\/sub>$/m, 'what is for the factory comes last');
+  assert.ok(text.includes('\n\n> Up @\u200bme?\n>\n> - &lt;b>up&lt;/b>, fixes #\u200b12\n\n<sub>important'), text);
+  assert.match(questionText(questions(S, 'asked'), 10), /^> B\?$[^]*^### Question F1: A\n\n.*too long to repeat here/m);
 });
 test('pull request: a question that waits or is settled is not listed as undecided', () => {
   merge(1, 'codex', question('A'), question('B'));

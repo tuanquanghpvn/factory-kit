@@ -41,11 +41,22 @@ not for what the author can fix. Then the verdict is `spec_question`, whatever e
 one block above the summary holds everything you have to ask:
 
 FACTORY_QUESTION: begin
-<what goes wrong or is not decided, and one example of what a user does and gets>
-- <option> (recommended): <what it means>
-- <other option>: <what it means>
+**<the question, in one sentence>**
+
+**What happens now**
+<what a user does and what they get, in one to three short sentences>
+
+**Options**
+
+**A. <what to do> (recommended)**
+<what it means>
+
+**B. <another way>**
+<what it means>
 FACTORY_QUESTION: end
 
-Give two or three options, and write for someone who has not read the code. What the author can fix
+Keep these line breaks and empty lines. Give two or three options, the recommended one first, and write
+for someone who has not read the code: short sentences, plain words. More than one question: number
+them, `**1. <question>**`, each with its own options. What the author can fix
 stays in the list and in the JSON as always, with `in_task: false`. Write the summary with this
 verdict too.
