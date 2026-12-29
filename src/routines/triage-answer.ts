@@ -1,0 +1,133 @@
+// The answer of the session that checks a routine's finding, and whether work starts without a person. The session
+// only answers; this decides. What is not exactly as asked for is no answer, and any doubt waits for a person.
+import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
+import { isCheckFile } from '../lib/checks.ts';
+import { config, isTestFile, protectedMatch } from '../lib/config.ts';
+import { contractYaml, parseContract, type Contract } from '../lib/contracts.ts';
+import { parseJson } from '../lib/files.ts';
+import { lastJsonBlock, looksSecret, oneLine, scrubSecrets } from '../lib/text.ts';
+import type { ProposalKind } from './file.ts';
+import { isObject, plainText, quietLine, quietMentions } from './proposals.ts';
+
+/** Changed lines, as the session expects them. */
+export interface Estimate { code: number; tests: number; deleted: number }
+export interface TriageAnswer {
+  real: boolean; checkable: boolean; userVisible: boolean; behaviorKept: boolean; question: string; why: string;
+  evidence: { path: string; line: number; what: string }[]; files: string[]; existingTests: string[]; estimate: Estimate;
+  spec: string; plan: string; contract: Pick<Contract, 'goal' | 'non_goals' | 'acceptance' | 'risk'> | null;   // of kind feature only
+}
+
+/** Relative, normal and of one file: only such a path can be compared with the protected ones. */
+export const isPlainPath = (file: string): boolean =>
+  file !== '' && file === file.trim() && !/[\x00-\x1f\x7f\\`*]/.test(file) && !file.endsWith('/')
+  && !path.posix.isAbsolute(file) && path.posix.normalize(file) === file && !/^\.\.?(\/|$)/.test(file);
+
+// ---- reading -------------------------------------------------------------------------
+class Invalid extends Error {}
+const invalid = (): never => { throw new Invalid(); };
+const flag = (v: unknown): boolean => (typeof v === 'boolean' ? v : invalid());
+const list = <T>(v: unknown, item: (x: unknown) => T): T[] => (Array.isArray(v) ? v.map(item) : invalid());
+const count = (v: unknown): number => (typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : invalid());
+const plainPath = (v: unknown): string => (typeof v === 'string' && isPlainPath(v) && !looksSecret(v) ? v : invalid());
+/** Sentences on one line, or ''. What was a code block is none there, so mentions are looked for again. Text of which
+ *  nothing is left is invalid: a question must not pass for none. */
+function sentence(v: unknown): string {
+  if (typeof v !== 'string') return invalid();
+  const text = quietLine(oneLine(plainText(v)));
+  return !text && v.trim() ? invalid() : text;
+}
+const said = (v: unknown): string => sentence(v) || invalid();
+/** A spec or plan. An HTML comment is hidden from people, and the implementer would read it. */
+function documentText(v: unknown): string {
+  if (typeof v !== 'string') return invalid();
+  const text = v.replaceAll('\r', '');
+  return !text.trim() || text.includes('<!--') ? invalid() : quietMentions(scrubSecrets(text));
+}
+function contractFields(v: unknown): NonNullable<TriageAnswer['contract']> {
+  if (!isObject(v)) return invalid();
+  const needs = v['depends_on'];
+  if (needs !== undefined && !(Array.isArray(needs) && !needs.length)) return invalid();
+  return { goal: said(v['goal']), non_goals: list(v['non_goals'], said), acceptance: list(v['acceptance'], said), risk: said(v['risk']) };
+}
+function answerOf(raw: unknown, kind: ProposalKind): TriageAnswer {
+  if (!isObject(raw)) return invalid();
+  const estimate = isObject(raw['estimate']) ? raw['estimate'] : invalid();
+  const feature = kind === 'feature';
+  return {
+    real: flag(raw['real']), checkable: flag(raw['checkable']), userVisible: flag(raw['user_visible']),
+    behaviorKept: !feature && raw['behavior_kept'] === undefined ? false : flag(raw['behavior_kept']),
+    question: sentence(raw['question']), why: said(raw['why']),
+    evidence: list(raw['evidence'], (e) => (isObject(e) ? { path: plainPath(e['path']), line: count(e['line']) || invalid(), what: said(e['what']) } : invalid())),
+    files: list(raw['files'], plainPath), existingTests: list(raw['existing_tests'], plainPath),
+    estimate: { code: count(estimate['code']), tests: count(estimate['tests']), deleted: count(estimate['deleted']) },
+    spec: feature ? documentText(raw['spec']) : '', plan: feature ? documentText(raw['plan']) : '', contract: feature ? contractFields(raw['contract']) : null,
+  };
+}
+/** The json block that ends the reply; null when it is not valid. */
+export function readTriage(reply: string, kind: ProposalKind): TriageAnswer | null {
+  try { return answerOf(parseJson(lastJsonBlock(reply)), kind); } catch (e) {
+    if (e instanceof Invalid) return null;
+    throw e;
+  }
+}
+
+// ---- deciding ------------------------------------------------------------------------
+const code = (file: string): string => `\`${file}\``;
+/** Why one of these files may not change without a person; '' when all may. */
+export function pathProblem(files: readonly string[]): string {
+  for (const file of files) {
+    if (!isPlainPath(file)) return 'the name of a file that would change is not a plain path in the repository';
+    if (protectedMatch(file)) return `${code(file)} is protected`;
+    if (isCheckFile(file)) return `${code(file)} decides the checks`;
+  }
+  return '';
+}
+/** Why a change of this size does not start; '' when it is at most 80% of each limit, as an estimate can be wrong. */
+export function sizeProblem(e: Estimate): string {
+  const sizes = [
+    [e.code, config.MAX_CHANGED_LINES, 'changed lines of code'], [e.tests, config.MAX_TEST_LINES, 'changed lines of tests'],
+    [e.deleted, config.MAX_DELETED_LINES, 'lines in deleted files'],
+  ] as const;
+  for (const [lines, limit, what] of sizes) {
+    const most = Math.floor(limit * 4 / 5);
+    if (!(lines <= most)) return `it takes about ${lines} ${what}, and without a person at most ${most} are allowed`;
+  }
+  return '';
+}
+function problemOf(a: TriageAnswer, kind: ProposalKind, exists: (path: string) => boolean): string {
+  if (!a.real) return 'the problem was not found on the base branch';
+  if (!a.checkable) return 'no command or test can show that it is done';
+  if (a.userVisible) return 'a user of the product would notice the change';
+  if (kind === 'feature' && !a.behaviorKept) return 'code would behave differently after the change';
+  if (!a.evidence.length) return 'there is no evidence for it';
+  const gone = a.evidence.find((e) => !exists(e.path));
+  if (gone) return `the evidence names a file that does not exist: ${code(gone.path)}`;
+  if (!a.files.length) return 'it is not known which files would change';
+  const blocked = pathProblem(a.files);
+  if (blocked) return blocked;
+  if (a.existingTests.length) return `an existing test would have to change: ${a.existingTests.map(code).join(', ')}`;
+  return sizeProblem(a.estimate);
+}
+
+export type Verdict = { starts: true; why: string } | { starts: false; question: string; why: string };
+/** Whether it starts without a person. EXISTS: whether a path is there on the base branch. */
+export function decide(a: TriageAnswer, kind: ProposalKind, exists: (path: string) => boolean): Verdict {
+  const problem = problemOf(a, kind, exists);
+  return problem || a.question ? { starts: false, question: a.question, why: problem || a.why } : { starts: true, why: a.why };
+}
+
+// ---- what is built -------------------------------------------------------------------
+/** The contract as the runner writes it. It has no verification commands: nobody would read them before they run. */
+export function contractOf(a: TriageAnswer, routine: string, key: string, specPath: string): { contract: Contract; yaml: string } | { problem: string } {
+  if (!a.contract) return { problem: 'there is no task contract' };
+  const { goal, non_goals, acceptance, risk } = a.contract;
+  const contract: Contract = { id: `${routine}-${key}-t01`, goal, spec_refs: [specPath], depends_on: [], non_goals, acceptance, verification: [], risk };
+  const yaml = contractYaml(contract);
+  const read = parseContract(yaml, 'the task contract');
+  if (read.errors.length) return { problem: read.errors.join('; ') };
+  // risk is written without quotes, so a comment in it would be lost.
+  return isDeepStrictEqual(read.contract, contract) ? { contract, yaml } : { problem: 'the task contract does not read back as it was written' };
+}
+/** Work that only adds or changes tests; any other change that keeps behavior has no test that fails without it. */
+export const needsNewTest = (files: readonly string[]): boolean => files.length > 0 && files.every(isTestFile);

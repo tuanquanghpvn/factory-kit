@@ -37,19 +37,27 @@ function fenceOnGitHub(line: string, fence: string): string {
 }
 /** Code in a sentence ends at as many backticks as it began with. */
 const CODE_OR_MENTION = /(?<![`\\])(`+)(?!`)(?:.*?[^`])\1(?!`)|@(?=[\w-])/g;
+/** One line outside a code block, which then mentions nobody. */
+export const quietLine = (line: string): string => line.replace(CODE_OR_MENTION, (found) => (found === '@' ? '@\u200b' : found));
+/** TEXT with each line outside its code blocks changed. A block that is still open at the end is closed: it would take in what follows. */
+function outsideFences(text: string, change: (line: string) => string): string {
+  let fence = '';
+  const lines = linesOf(text).map((l) => {
+    const inFence = fence !== '';
+    fence = fenceOnGitHub(l, fence);
+    return inFence || fence ? l : change(l);
+  });
+  return [...lines, ...(fence ? [fence] : [])].join('\n');
+}
+/** A whole document that mentions nobody outside code; the rest stays as it is. */
+export const quietMentions = (text: string): string => outsideFences(text, quietLine);
 /** Text of a session as it may stand in an issue: no secrets, no line that passes for one of the kit's, no
  *  HTML comment, nobody mentioned, no heading of its own, and every code fence closed. */
 export function plainText(value: unknown, max = 4000): string {
   if (typeof value !== 'string') return Array.isArray(value) ? plainText(value.map((v) => `- ${String(v)}`).join('\n'), max) : '';
   // Scrubbed as a whole, then cut: half a key would not be known as one.
   const text = [...sanitizeAgentText(value.replaceAll('\r', ''))].slice(0, max).join('').replaceAll('<!--', '&lt;!--');
-  let fence = '';
-  const lines = linesOf(text).map((l) => {
-    const inFence = fence !== '';
-    fence = fenceOnGitHub(l, fence);
-    return inFence || fence ? l : l.replace(/^(\s*)#/, '$1\\#').replace(CODE_OR_MENTION, (found) => (found === '@' ? '@\u200b' : found));
-  });
-  return [...lines, ...(fence ? [fence] : [])].join('\n').trim();
+  return outsideFences(text, (l) => quietLine(l.replace(/^(\s*)#/, '$1\\#'))).trim();
 }
 const slug = (text: string): string => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 /** A short name that stays the same; one that is long, or has no Latin letter, is told apart by its hash. */
@@ -59,7 +67,7 @@ function keyOf(text: string): string {
 }
 
 export interface Reply { summary: string; proposals: Proposal[]; invalid: { title: string; why: string }[] }
-const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+export const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 /** The json block that ends the reply; null without a valid one. A proposal that lacks a part is not used. */
 export function readReply(reply: string, kind: ProposalKind): Reply | null {
   const raw = parseJson(lastJsonBlock(reply));
