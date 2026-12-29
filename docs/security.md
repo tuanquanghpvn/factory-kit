@@ -31,6 +31,11 @@ where the limits are.
    existing tests, writes outside the worktree, and per role the investigator's writes to
    product code and the fixer's edits to the locked regression test. The hook is a second
    layer; the checks in 2 are what count.
+   It also allows one thing that a list of commands cannot describe: the agents that write code may
+   delete files that the work itself made. That is a plain `rm` of files named one by one, each in
+   `.factory-context/scratch/` or neither known to git nor ignored by it. Files in git, ignored ones
+   (`.env`, `node_modules`), protected paths, folders, links and anything outside the worktree are not
+   covered.
 
 ## Auto mode
 

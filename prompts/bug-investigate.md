@@ -33,7 +33,9 @@ Use `superpowers:systematic-debugging`: Phases 1 to 3, then only step 1 of Phase
    Do not run `git bisect` or switch branches.
 4. Need instrumentation? Scratch scripts go under `{{CONTEXT_DIR}}/scratch/` (ignored by
    git). If a probe must be a test file in the test tree to run, name it
-   `*.factory-probe.test.*` (or `.spec.*`); the runner deletes such files after your turn.
+   `*.factory-probe.test.*` (or `.spec.*`); the runner deletes such files, and everything in
+   `scratch/`, after your turn, so put what matters in the report. You may delete files you made
+   yourself: `rm <file> ...` as a command of its own, without `-r`, wildcards or other commands.
    Never commit a probe, and never turn a probe into a regression test: the only committed
    test is the one that reproduces the bug. You cannot edit product code in this stage; the
    guard blocks it.

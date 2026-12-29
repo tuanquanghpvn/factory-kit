@@ -174,6 +174,27 @@ check "a reader (code review of a PR whose code must not run) has no shell" 'exp
 check "...and cannot write" 'expect_guard 2 reader "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"$PWD/x.md\"}}"'
 check "a reviewer (trusted code review) cannot edit or commit" 'expect_guard 2 reviewer "{\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"$PWD/src/math.js\"}}" && expect_guard 2 reviewer "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"git commit -am x\"}}" && expect_guard 0 reviewer "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"npm test\"}}"'
 
+echo "== guard: an agent may delete the files it made"
+setup
+rm_says() { # COMMAND [ROLE] [CWD] -> allow, none (left to the settings) or blocked
+  local o; o="$(jq -n -c --arg c "$1" --arg d "${3:-$PWD}" '{tool_name: "Bash", cwd: $d, tool_input: {command: $c}}' \
+    | FACTORY_RUN=1 FACTORY_ROLE="${2:-implementer}" FACTORY_WORKTREE="$PWD" FACTORY_BASE_SHA="$(git rev-parse HEAD)" bash "$KIT_SRC/hooks/guard.sh" 2>/dev/null)" || { echo blocked; return; }
+  if [ -z "$o" ]; then echo none; else jq -r .hookSpecificOutput.permissionDecision <<<"$o"; fi
+}
+all_say() { local want="$1" c got; shift; for c in "$@"; do got="$(rm_says "$c")"; [ "$got" = "$want" ] || { echo "$c: $got"; return 1; }; done; }
+CTXD=.factory-context; mkdir -p "$CTXD/scratch" .github/workflows ignored
+printf '*\n' > "$CTXD/.gitignore"; printf '*\n' > ignored/.gitignore
+echo x | tee "$CTXD/scratch/a.ts" "$CTXD/bug.md" test/tmp.test.js src/tmp.js ignored/secret .github/workflows/new.yml "$W/outside.js" >/dev/null
+ln -s "$W" out; ln -s src/math.js link.js
+check "scratch files and new files: allowed" 'all_say allow "rm $CTXD/scratch/a.ts" "rm -f test/tmp.test.js src/tmp.js" "rm -- \"$PWD/src/tmp.js\""'
+check "...from another folder, by the folder of the call" '[ "$(rm_says "rm tmp.js" implementer "$PWD/src")" = allow ] && [ "$(rm_says "rm math.js" implementer "$PWD/src")" = none ] && [ "$(rm_says "rm src/tmp.js" implementer "$W")" = none ]'
+check "...for the investigator and the fixer, not for who only reads" '[ "$(rm_says "rm src/tmp.js" investigator)" = allow ] && [ "$(rm_says "rm src/tmp.js" fixer)" = allow ] && [ "$(rm_says "rm src/tmp.js" verifier)" != allow ] && [ "$(rm_says "rm src/tmp.js" reviewer)" != allow ]'
+check "files in git, ignored, protected or approved input: not allowed" 'all_say none "rm src/math.js" "rm src/tmp.js src/math.js" "rm ignored/secret" "rm .github/workflows/new.yml" "rm $CTXD/bug.md" "rm .git/HEAD"'
+check "links, folders and files outside: not allowed" 'all_say none "rm link.js" "rm out/outside.js" "rm $W/outside.js" "rm src" "rm missing.js"'
+check "more than a plain rm: not allowed" 'all_say none "rm -r src/tmp.js" "rm -rf src" "rm src/*.js" "rm src/tmp.js; ls" "rm src/tmp.js && ls" "rm \$(ls)" "rm ~/x" "rm src/tmp.js > src/math.js" "ls" "$(printf "rm src/tmp.js\nls")"'
+git rm -q --cached src/math.js
+check "a file of the base stays, also when it was taken out of the index" '[ "$(rm_says "rm src/math.js")" = none ]'
+
 echo "== budgets: MAX_COST_PER_RUN hands a run back"
 setup; echo 'MAX_COST_PER_RUN=0.10' >> "$ST/config.conf"
 run good
