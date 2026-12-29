@@ -55,6 +55,14 @@ for (const [change, why] of waits) test(`it waits, by this alone: ${JSON.stringi
     assert.match(v.why, why);
   }
 });
+test('an existing test among the files waits too, a new one does not', () => {
+  for (const kind of ['feature', 'bug'] as const) {
+    const v = decide(read({ files: ['src/a.js', 'test/a.test.js', 'test/new.test.js'] }, kind), kind, (p) => p !== 'test/new.test.js');
+    assert.equal(v.starts, false, kind);
+    assert.equal(v.why, 'an existing test would have to change: `test/a.test.js`');
+    assert.equal(decide(read({ files: ['test/new.test.js'] }, kind), kind, (p) => p !== 'test/new.test.js').starts, true, kind);
+  }
+});
 test('code that behaves differently: maintenance waits, the fix of a bug does not', () => {
   const v = decided({ behavior_kept: false });
   assert.equal(v.starts, false);

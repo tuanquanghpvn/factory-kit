@@ -106,7 +106,8 @@ function problemOf(a: TriageAnswer, kind: ProposalKind, exists: (path: string) =
   if (!a.files.length) return 'it is not known which files would change';
   const blocked = pathProblem(a.files);
   if (blocked) return blocked;
-  if (a.existingTests.length) return `an existing test would have to change: ${a.existingTests.map(code).join(', ')}`;
+  const tests = new Set([...a.existingTests, ...a.files.filter((f) => isTestFile(f) && exists(f))]);   // also one that the session did not call a test
+  if (tests.size) return `an existing test would have to change: ${[...tests].map(code).join(', ')}`;
   return sizeProblem(a.estimate);
 }
 
