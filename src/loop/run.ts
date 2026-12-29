@@ -31,8 +31,10 @@ const lookAtGitHub = (mark: string): string =>
 export async function runLoop(interval: number, session: boolean): Promise<void> {
   if (!loopsIn(kit.key)) die(`the loop is off in ${kit.key}: ${fcmd('loop')} start first`);
   // Of two that start at once, one runs the loop.
-  const claimed = claimFolder(inData('loop-runner'), () =>
-    fs.writeFileSync(inData('loop-runner', 'info'), `${utc()}\n${interval}\n${kit.repo}\n`));
+  const claimed = claimFolder(inData('loop-runner'), () => {
+    fs.writeFileSync(inData('loop-runner', 'info'), `${utc()}\n${interval}\n${kit.repo}\n`);
+    fs.writeFileSync(inData('loop-runner', 'rex-block'), process.env['REX_BLOCK'] ?? '');
+  });
   if (!claimed) { say(`loop: runs already in ${kit.key} (${runnerText()})`); return; }
   onEnd(() => remove(inData('loop-runner')));
   cleanUpWhenStopped();
