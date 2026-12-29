@@ -56,6 +56,6 @@ export default function bug(args: string[]): void {
   refuseMarkers(reportFile, report);
   const terms = termsOf(options);
   checkReport(report);
-  const body = bugIssueBody({ title, report, doneWhen, gate, terms, origin, overview: overviewSection(options), confirmed: 'confirmed by you, binding' });
+  const body = bugIssueBody({ title, report, doneWhen, gate, terms, origin, overview: overviewSection(options.value('--overview')), confirmed: 'confirmed by you, binding' });
   publish('bug', options, title, body, terms);
 }
