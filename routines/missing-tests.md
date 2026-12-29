@@ -21,3 +21,6 @@ Code that changes often and has no test.
 The evidence lists files that no test names. Some are covered through others: look for that first. Then propose tests
 for the behavior that would hurt most when it breaks, and say which cases, in the way this repository writes its
 tests. Not one proposal for each file, and no test for the sake of a number.
+
+Evidence is each file with how often it changed, the commits that fixed something in it, and what you searched for to
+know that no test covers it.

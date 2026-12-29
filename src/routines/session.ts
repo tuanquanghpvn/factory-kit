@@ -40,16 +40,17 @@ function writeSettings(file: string, granted: Tools): boolean {
   return true;
 }
 
+const LINKS = 'A list, one item on a line. First the link to each error, run, alert or pull request that it rests on, then';
 const FORMAT: Record<ProposalKind, Record<string, string>> = {
   bug: {
     expected: 'What correct looks like, from the documentation, the tests or the code that calls it. Say which.',
     actual: 'What happens instead, with the exact error.', steps: 'Commands or inputs that show it, on the base branch.',
-    evidence: 'Files with lines, output, runs.', scope: 'What the fix must not change. May be left out.',
+    evidence: `${LINKS} files with lines, exact output, how often and since when.`, scope: 'What the fix must not change. May be left out.',
     done_when: 'One line: the check that shows it is fixed.',
   },
   feature: {
     problem: 'What is wrong today, and who notices.', proposal: 'What to change, as small as it can be, and what stays.',
-    evidence: 'Files with lines, counts, output.', value: 'What it saves or prevents. May be left out.',
+    evidence: `${LINKS} files with lines, counts, output.`, value: 'What it saves or prevents. May be left out.',
   },
 };
 /** What was proposed before, as data for the session: it need not find it again. */

@@ -29,3 +29,6 @@ Find out which test or check fails and what it says about the code. Propose one 
 each test. For something that fails only sometimes, name what it depends on (time, order, network, a shared
 file). Leave out what failed for a reason outside the repository, such as an outage or an expired token, and a
 failure on GitHub Actions that a later commit has fixed.
+
+Evidence is the link to the failed run when it failed on GitHub Actions, the name of the test or check, and the lines
+of its output that say what is wrong. For something that fails only sometimes, both results on the same commit.

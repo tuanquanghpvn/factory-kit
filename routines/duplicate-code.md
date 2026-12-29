@@ -21,3 +21,5 @@ The same code in several places.
 Read both places. Propose to share it only when the two mean the same thing and have to change together: when a fix in
 one was forgotten in the other, that is the best evidence. Leave out what only looks alike, generated code, and
 copies that the repository keeps apart on purpose.
+
+Evidence is both places with their lines, and the commit that changed one and forgot the other when there is one.

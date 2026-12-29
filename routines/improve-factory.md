@@ -16,3 +16,5 @@ corrections after a pull request was opened. Propose a change only for a pattern
 numbers: a setting, a sentence for a principles document, a check that is missing, or work to stop sending. The
 transcripts are not here: say that `/factory:improve` in Claude Code looks into them and applies what a person approves.
 Leave out what a run cost.
+
+Evidence is the numbers, over how many runs and which time, and the issues or runs behind them when the numbers name them.

@@ -185,4 +185,6 @@ max_cost: 1
 kind: feature
 ---
 Say in plain words what to look for in the evidence, what is worth proposing, and what is not.
+
+Evidence is: say what a proposal has to show, with the link to it when the command prints one.
 `;
