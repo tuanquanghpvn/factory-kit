@@ -62,7 +62,8 @@ export function claimFolder(dir: string, prepare: () => void = () => {}): boolea
   });
 }
 /** The session or terminal that runs the loop of a repository (factory loop run) is named in
- *  <data>/loop-runner/: pid, and info (since when, seconds between checks, its folder). */
+ *  <data>/loop-runner/: pid, and info (since when, seconds between checks, its folder), and
+ *  rex-block (its place in the Rex terminal, empty outside of it). */
 export const loopRunner = (data: string): number | null => runningPid(path.join(data, 'loop-runner', 'pid'));
 export interface Runner { pid: number; since: string; interval: number | null; folder: string }
 export function runnerOf(data: string): Runner | null {
@@ -71,6 +72,9 @@ export function runnerOf(data: string): Runner | null {
   const [since = '', interval, folder = ''] = (readText(path.join(data, 'loop-runner', 'info')) ?? '').split('\n');
   return { pid, since, interval: interval ? Number(interval) : null, folder };
 }
+/** The block of the Rex terminal where the loop of a repository runs; null when none runs in Rex. */
+export const loopRexBlock = (data: string): string | null =>
+  (loopRunner(data) === null ? null : readText(path.join(data, 'loop-runner', 'rex-block'))?.trim() || null);
 
 /** Whether a session waits for the news of a repository (<data>/listeners/PID, which
  *  holds who it is). */

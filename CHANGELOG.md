@@ -4,6 +4,13 @@ All notable changes, newest first. Versions follow [semver](https://semver.org/)
 version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 `factory--v<version>`.
 
+## Unreleased
+
+### Fixed
+
+- **The Rex tab of an issue opens in the session that runs the loop** (`REX_TABS=true`). It opened where the batch had been started, which
+  could be another session when that batch still ran and took the next issue. Without a loop it opens there as before.
+
 ## 10.4.0 - 2026-12-29
 
 ### Changed

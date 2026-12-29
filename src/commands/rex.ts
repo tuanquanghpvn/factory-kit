@@ -6,14 +6,17 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { names, parseJson } from '../lib/files.ts';
 import { say } from '../lib/io.ts';
-import { inKit } from '../lib/kit.ts';
+import { inKit, kit } from '../lib/kit.ts';
+import { loopRexBlock } from '../lib/loop.ts';
 import { exists, sleep, start } from '../lib/proc.ts';
 import { cleanControls, oneLine } from '../lib/text.ts';
 
-/** Opens the tab next to the session that the worker was started from. Not waited for: it may fail. */
+/** Opens the tab next to the session that runs the loop, else next to the one that the worker was started from: a worker
+ *  can be older than the loop, and from another session. Not waited for: it may fail. */
 export function openRexTab(issue: number, log: string, pid: number): void {
+  const block = loopRexBlock(kit.data);   // Rex opens the tab in the session of REX_BLOCK
   start('rex', ['--autostart=false', 'run', '--focus=false', '--label', `#${issue}`, '--shell=none', '--',
-    process.execPath, inKit('src', 'boot.cjs'), 'rex', log, String(pid)]);
+    process.execPath, inKit('src', 'boot.cjs'), 'rex', log, String(pid)], block === null ? {} : { env: { REX_BLOCK: block } });
 }
 
 /** Prints what the run and its agents write, until the run has ended. LOG: <data>/batch/ID/issue-N.log. */
