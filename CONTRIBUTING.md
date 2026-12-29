@@ -53,7 +53,8 @@ same without it.
 ## Tests
 
 ```bash
-bash tests/run.sh                  # everything, several suites at a time
+bash tests/run.sh --changed        # what your change needs, in less than five minutes
+bash tests/run.sh                  # everything, several suites at a time: before a release
 bash tests/run.sh bugs reviews     # only these suites (--list names them all)
 bash tests/suites/bugs.sh          # one suite, shown while it runs
 bash tests/run.sh unit             # only the unit tests, in seconds
@@ -62,7 +63,11 @@ bash tests/run.sh unit             # only the unit tests, in seconds
 The suites need `jq`. They use real git, node and worktrees in a throwaway repository, and fake `gh`, `claude` and
 `codex`. When you write a suite:
 
-- Its second line, `# weight: N`, is about how many seconds it takes. CI's four parts come from it.
+- Its second line, `# weight: N`, is about how many seconds it takes. `--changed` and `--shard` count with it. Over
+  240, split the suite: what its parts share goes into `tests/suites/lib/`.
+- Its third line, `# covers: GLOB...`, names the files that it tests, by its subject and not by all that it happens to
+  load. `--changed` picks suites by it, those that cover the most changed files first, and `unit` and `smoke` always.
+  A unit test fails for a file of the factory that no suite covers.
 - Its last line is `finish`. Without its totals `tests/run.sh` fails.
 - `setup` makes a new world, and no suite depends on another: what two need goes into `tests/lib.sh`.
 - A lock is a file that the shell makes with `set -C` (see `tests/fake/gh`), not a folder: the `mkdir` of
@@ -74,7 +79,7 @@ Also run, before you open a pull request:
 
 ```bash
 npm install --no-save --no-package-lock typescript@5.9.3 @types/node@22 && npx tsc -p .   # types
-shellcheck -x -S warning bin/factory scripts/*.sh reviewers/*.sh hooks/guard.sh tests/*.sh tests/suites/*.sh tests/unit/ask tests/fake/* tests/evals/run.sh tests/evals/claude docker/*.sh tests/docker/*.sh tests/docker/fkrun/claude tests/docker/fkrun/escape.sh
+shellcheck -x -S warning bin/factory scripts/*.sh reviewers/*.sh hooks/guard.sh tests/*.sh tests/suites/*.sh tests/suites/lib/*.sh tests/unit/ask tests/fake/* tests/evals/run.sh tests/evals/claude docker/*.sh tests/docker/*.sh tests/docker/fkrun/claude tests/docker/fkrun/escape.sh
 claude plugin validate --strict .
 python3 tests/release/release.py check
 python3 tests/docs/check-links.py
@@ -99,8 +104,9 @@ running. It removes what it made.
 for the engine of its own `bash tests/docker/engine.sh`. A program or git command with its folder (`cwd`) in the worktree goes into
 the container by itself (`src/lib/proc.ts`). A file in the worktree does not: use `src/lib/worktree-files.ts`, never `fs`.
 
-**There is no CI: nothing runs on GitHub.** Run `npx tsc -p .`, `bash tests/run.sh` and `python3 tests/docs/check-links.py`
-yourself before you ask for a review, and on Linux as well as on a Mac when you change how processes, signals or
+**There is no CI: nothing runs on GitHub.** Run `npx tsc -p .`, `bash tests/run.sh --changed` and `python3 tests/docs/check-links.py`
+yourself before you ask for a review. `--changed` names the suites that cover the change and did not fit into its time:
+say in the pull request that they did not run. Everything runs once before a release, not for every change; and on Linux as well as on a Mac when you change how processes, signals or
 locks work, above all before a release.
 
 ## Conventions
@@ -137,7 +143,7 @@ under `## Unreleased` in `CHANGELOG.md`.
 
    `python3 tests/release/release.py check` refuses a version without a dated
    section, versions out of order, or a version older than the last tag.
-3. When the tests pass on that commit of `main`, on your machine:
+3. When all tests pass on that commit of `main`, on your machine (`bash tests/run.sh`, the whole of it):
    - `claude plugin tag --push` from the repository root validates the plugin and the marketplace entry
      and pushes the tag `factory--vX.Y.Z`;
    - `gh release create factory--vX.Y.Z --title "factory X.Y.Z" --notes "$(python3 tests/release/release.py notes X.Y.Z)"`

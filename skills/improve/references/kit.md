@@ -90,7 +90,7 @@ installed plugin's directory (it is replaced on every update):
 2. Check `git status` is clean, then create a branch, for example `kit-improve-YYYY-MM-DD`.
 3. Make the approved changes, and add or update a test in `tests/suites/` when the change is
    behavior.
-4. Run `bash tests/run.sh`; everything must pass.
+4. Run `bash tests/run.sh --changed`; everything must pass. Tell the human which suites it names as not run.
 5. Commit. Push or open a PR only if the human asks.
 
 Then add an entry at the top of `<hub>/kit-decisions.md`:
