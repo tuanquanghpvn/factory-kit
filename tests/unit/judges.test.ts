@@ -5,11 +5,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { loadConfig } from '../../src/lib/config.ts';
+import { inKit } from '../../src/lib/kit.ts';
 import { askHuman, mergeVerdict, questions } from '../../src/lib/reviewers.ts';
 import { reviewText } from '../../src/code-review/findings.ts';
 import type { Review } from '../../src/code-review/record.ts';
 import { prompt } from '../../src/run/agent.ts';
 import { newRun, type Run } from '../../src/run/run.ts';
+import { writeNotes } from '../../src/run/rules.ts';
 import { stillOpenSection } from '../../src/run/summary.ts';
 
 loadConfig();
@@ -75,4 +77,16 @@ test('a code review says which spec it checked against, and who checked that', (
   assert.ok(text({}).includes('Checked against the approved spec of #7.'));
   assert.ok(text({ specFrom: 'written and checked by triage (no person approved it)' }).includes('Checked against the spec of #7, written and checked by triage (no person approved it).'));
   assert.ok(text({ specIssue: '' }).includes('No approved spec: checked against the PR description.'));
+});
+test('what is read without knowing who approved the task does not say that somebody did', () => {
+  for (const name of ['partials/review-guide.md', 'code-review-codex.md']) assert.ok(!/approved/i.test(fs.readFileSync(inKit('prompts', name), 'utf8')), name);
+});
+test('the verifier is not told that the input was approved where only triage checked it, also with tests that may change', () => {
+  const note = (r: Run): string => {
+    r.testChanges = [{ path: 'tests/a.test.js', reason: 'x' }];
+    writeNotes(r);
+    return JSON.stringify([r.notes.testRule, r.notes.lockedTestRule, r.notes.testChanges]);
+  };
+  assert.ok(note(run()).includes('behavior that the approved input changes') && note(run()).includes('which the approved issue allows'));
+  assert.ok(note(run({ triaged: true })).includes('behavior that the input changes') && !note(run({ triaged: true })).includes('approved'), note(run({ triaged: true })));
 });

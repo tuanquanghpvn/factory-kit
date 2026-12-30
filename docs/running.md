@@ -643,6 +643,7 @@ decides: a clear finding gets `factory:ready-to-implement` at once, any other wa
 - there is no question that only a person can decide, such as whether a public function may go;
 - no protected file, no file that decides the checks (`CHECK_GLOBS`) and no existing test has to change;
 - for maintenance, the risk in the task contract that triage writes is not `high`;
+- its spec and plan have nothing that GitHub may hide from you, wherever it stands: HTML, a link, a table, a formula, characters that are not visible;
 - it is expected to take at most 80% of `MAX_CHANGED_LINES`, `MAX_TEST_LINES` and `MAX_DELETED_LINES`.
 
 **What is built.** A bug runs as any other: it still stops at its root cause for you, unless `BUG_FIX_REVIEW=auto`. For
@@ -652,9 +653,17 @@ person approved it. `/factory:status` marks such work "started by triage", and `
 
 **For which routines.** Those that propose bugs and those that propose maintenance. Refused where outsiders or security are
 involved: `vulnerable-dependencies`, `production-errors`, `forgotten-work`, every routine with `security`, `tools` or
-`outside: true`, and every one whose `collect` calls `gh`, unless each call only reads runs that no outsider can start: `gh run view`, or
-`gh run list` with `--event push`, `schedule` or `workflow_dispatch` (also from a loop over these, as in `ci-speed`), and never with `--repo`.
-What the factory cannot tell from the text is refused too: write each `gh` command plainly. A security finding of any routine waits for you.
+`outside: true`, and every one whose `collect` calls `gh` in any other way than these, which read only runs that no outsider can start:
+
+- `gh run list --event push`, `schedule` or `workflow_dispatch`, once, with `--branch`, `--status`, `--workflow`, `--created`, `--limit`, `--json` and
+  `--jq`. A value is plain text, or `"$BASE_BRANCH"` for the branch and `">=$SINCE"` or `">=${SINCE%T*}"` for the time. The event may come from a loop,
+  `for event in push schedule; do`, on a line of its own and with `gh run list … --event "$event"` as its first command;
+- `gh run view ID` with `--job`, `--attempt`, `--log`, `--log-failed`, `--exit-status`, `--json` and `--jq`. The ID is a number, or `"${id//[!0-9]/}"`.
+
+Each is a command of its own, may end in `2> /dev/null`, `2>&1` or `< /dev/null`, and is followed by a new line, `;`, `|`, `&&` or `)`. Beside such a call,
+`collect` holds nothing that could change what it means: no `cd`, `source`, `eval`, `env`, `xargs`, `bash`, function or alias, no command named by a
+variable, no `GH_` or `GIT_` variable, nothing that sets `BASE_BRANCH` or `SINCE`, and no comment (write it above `collect:`). Some harmless commands
+are refused with that; put such work in a routine of its own. A security finding of any routine waits for you.
 
 **Set `outside: true` yourself** in a routine of your own that reads what outsiders write in another way. The factory sees the `gh`
 commands in `collect`, and no more: not a `curl` to GitHub or to a forum, and not what a script does that `collect` calls.

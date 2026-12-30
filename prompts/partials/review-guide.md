@@ -1,4 +1,4 @@
-The task is what was approved; where nothing was, it is what the pull request sets out to do.
+The task is the spec or the bug report that you are given; without one, it is what the pull request sets out to do.
 
 - **What this change breaks, misses or makes unsafe**: wrong behavior, a requirement of the
   task that is not met, an edge case or error path the code ignores, unsafe input handling,

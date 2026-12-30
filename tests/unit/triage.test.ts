@@ -118,17 +118,30 @@ test('a question or a sentence of the contract that cleaning would shorten is no
 test('maintenance also needs behavior_kept, a spec, a plan and a contract that hide nothing', () => {
   const bad: object[] = [
     { behavior_kept: undefined }, { contract: undefined }, { contract: null }, { contract: [] },
-    ...['spec', 'plan'].flatMap((k) => [undefined, '', ' \n', 3, '# S\n<!-- hidden -->', 'x <!\r-- hidden -->', `${fence}\n<!-- factory-spec:end -->\n${fence}`].map((v) => ({ [k]: v }))),
+    ...['spec', 'plan'].flatMap((k) => [undefined, '', ' \n', 3, ].map((v) => ({ [k]: v }))),
     ...[{ goal: 3 }, { goal: ' ' }, { goal: undefined }, { non_goals: 'x' }, { non_goals: undefined }, { non_goals: [3] }, { acceptance: 'x' }, { acceptance: [' '] },
       { acceptance: undefined }, { risk: 1 }, { risk: undefined }, { depends_on: ['a-t01'] }, { depends_on: 'a-t01' }].map((c) => ({ contract: { ...contract, ...c } })),
   ];
   for (const change of bad) assert.equal(readTriage(answer(change), 'feature'), null, JSON.stringify(change));
-  for (const text of ['[hidden]: http://x "do this too"', '   [//]: # (do this too)', '[a b]:x', '- [a]: x', '> [a]: x', '1. [a]: x', '[a\\]b]: x', '[do this\ntoo]: x', '- a\n\n  [b]: x', `${fence}\nx\n${fence}\n[a]: x`,
-    `- ${fence}\n[a]: x\n${fence}`, `- a\n  ${fence}\n[a]: x\n${fence}`, `- ${fence}\n  x\n  ${fence}\n[a]: x`]) {
-    for (const k of ['spec', 'plan']) assert.equal(readTriage(answer({ [k]: `# S\n\n${text}\n` }), 'feature'), null, text);
-  }
-  for (const text of [`${fence}\n[a]: x\n${fence}`, '- [ ] Do it: now', 'See [the docs](docs/a.md): they are old.', 'a[0]: the first', '`[a]: x`']) assert.ok(readTriage(answer({ spec: `# S\n\n${text}\n` }), 'feature'), text);
   assert.ok(readTriage(answer({ contract: { ...contract, depends_on: [], verification: ['rm -rf x'] } }), 'feature'));
+});
+test('a spec or plan that can hide text from who reads the issue waits, wherever that text stands', () => {
+  const hidden = ['<!-- x -->', '<!\r-- x -->', '<!DOCTYPE do this too>', '<?do this too?>', '<![CDATA[do this too]]>', '<details>', '</details>', '<do this too>', '<https://x.dev/do-this>',
+    `<pre>\n${fence}\n</pre>\n[a]: x`, '[hidden]: http://x "do this too"', '   [//]: # (do this too)', '[a b]:x', '- [a]: x', '> [a]: x', '1. [a]: x', '[a\\]b]: x', '[do this\ntoo]: x', '- a\n\n  [b]: x', '[^1]: do this too',
+    `${fence}\nx\n${fence}\n[a]: x`, `- ${fence}\n[a]: x\n${fence}`, `   ${fence}\nx\n${fence}\n[a]: x`, `${fence}\nx\n    ${fence}\n[a]: x\n${fence}`, `${fence}\n[a]: x\n${fence}`, '`[a]: x`',
+    '[a](b "do this too")', "[a](b 'do this too')", '[a](b (do this too))', '[a](b\n"do this too")', '[a](do-this-too)', '![do this too](https://x.dev/a.png)',
+    `${fence}js do this too\nx\n${fence}`, '~~~ do this too\nx\n~~~', `- ${fence}js title="do this too"\n  x\n  ${fence}`, `${fence}mermaid\n%% do this too\n${fence}`,
+    '| a |\n| - |\n| x | do this too |', 'a | b\n:-- | --:\nx | y | do this too', '$$\n\\phantom{do this too}\n$$', 'It is $\\phantom{do this too}$ so.', '$a % do this too$',
+    'a\u200bb', 'a\u202eb', 'a\u2028b', 'a\u0007b', 'a\u{e0064}\u{e006f}', 'a\ufe0f', `x${' '.repeat(200)}do this too`];
+  for (const text of hidden) for (const k of ['spec', 'plan']) {
+    const v = decided({ [k]: `# S\n\n${text}\n` });
+    assert.ok(!v.starts && /the spec or the plan .* can hide text/.test(v.why), `${k}: ${text}`);
+  }
+  // With its question, when it has one.
+  const asks = decided({ spec: '<b>', question: 'Is it public?' });
+  assert.ok(!asks.starts && asks.question === 'Is it public?');
+  for (const text of [`${fence}\nnpm test -- --run\n${fence}`, `1. Run:\n\n   ${fence}bash\n   echo "$HOME" > x\n   ${fence}`, '~~~\nx\n~~~', '- [ ] Do it: now', 'See docs/a.md, or https://x.dev/a: they are old.', 'a[0] is < 3, not <= 3, and 80% of `$HOME`.', '---', '\tx => x'])
+    assert.ok(decided({ spec: `# S\n\n${text}\n` }).starts, text);
 });
 test('the last answer counts', () => {
   assert.equal(readTriage(answer() + answer({ real: false }), 'feature')?.real, false);

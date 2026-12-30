@@ -18,7 +18,8 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 - **Turn it on again:** a routine that was on with `--auto` only proposes until you type `factory routines on NAME --auto`, which first shows what
   would run and what would wait. The loop tells you once.
 - **`--auto` is refused for more routines:** `forgotten-work`, any with the new key `outside: true`, and any whose `collect` calls `gh`, since outsiders
-  write there. Allowed are only `gh run view`, and `gh run list` with `--event push`, `schedule` or `workflow_dispatch`. Set `outside: true` in your own when
+  write there. Allowed are only [a few exact calls](docs/running.md#without-asking---auto) of `gh run view`, and of `gh run list` with `--event push`, `schedule` or
+  `workflow_dispatch`, with no `cd`, `source` and the like beside them. Set `outside: true` in your own when
   it reaches such a place by `curl` or a script. `factory routines` says which one is on with `--auto` and only proposes for such a reason.
 - **`broken-tests` and `ci-speed` read only runs of `push`, `schedule` and `workflow_dispatch`.** Others can be started by an outsider and carry their text. A copy
   in your repository needs the new `collect`: until then `--auto` is refused for it.

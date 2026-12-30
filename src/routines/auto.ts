@@ -1,6 +1,6 @@
 // --auto: whether what a routine finds may start without a person.
 import type { Routine } from './file.ts';
-import { readsOnlyOurRuns } from './gh-calls.ts';
+import { ACCEPTED_GH, readsOnlyOurRuns } from './gh-calls.ts';
 import { isChanged, stateOf } from './state.ts';
 
 /** What they find comes from outside or is about security: a person looks at it first. */
@@ -14,7 +14,7 @@ export function autoRefusal(r: Pick<Routine, 'name' | 'security' | 'tools' | 'ou
   if (r.outside) return 'a routine with outside: true reads what outsiders write, so it only proposes';
   // Also without that key: a copy may be older than it, or have lost it.
   if (!readsOnlyOurRuns(r.collect)) {
-    return 'its collect command calls gh where outsiders may write (allowed: gh run view, and gh run list with --event push, schedule or workflow_dispatch), so it only proposes';
+    return `its collect command calls gh, which may read what outsiders write, so it only proposes. Only these calls are accepted: ${ACCEPTED_GH}`;
   }
   return null;
 }

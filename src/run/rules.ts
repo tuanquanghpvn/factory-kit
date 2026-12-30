@@ -144,7 +144,7 @@ const changeList = (changes: readonly TestChange[]): string => changes.map((c) =
 /** Which existing tests, and which files that decide the checks, may change. `lockedTestRule` is the
  *  rule without the exceptions, for the investigator. */
 function testRules(r: Run): Pick<Run['notes'], 'testRule' | 'lockedTestRule' | 'testChanges'> {
-  const from = r.testChangesFrom;
+  const from = r.task.checkedByTriage ? r.testChangesFrom.replace('the approved issue', 'the issue') : r.testChangesFrom;
   const all = changeList(r.testChanges);
   let testRule = `You may change existing tests only where the ${approved(r, 'input')} changes the behavior they pin; say which and why.`;
   let testChanges = '';
@@ -156,7 +156,7 @@ ${all}
   Change each one only as far as its reason requires (for example, remove only the cases of the removed API), and say in your summary what you changed in each. New cases go in new test files.`;
     testChanges = `**Existing tests the human allowed to change**, from ${from} (the runner has checked that no other existing test changed):
 ${all}
-For each one the diff changes, check that the change stays within its reason. Removing or adapting the cases of behavior that the approved input changes or removes is fine; weakening, skipping or deleting checks of behavior that still exists is \`[important]\`.`;
+For each one the diff changes, check that the change stays within its reason. Removing or adapting the cases of behavior that the ${approved(r, 'input')} changes or removes is fine; weakening, skipping or deleting checks of behavior that still exists is \`[important]\`.`;
   }
   // The same list can allow files that decide the checks, whatever the rule for tests.
   let checkRule = 'Do not change what decides the checks: lint, type and test configuration, and in `package.json` the existing scripts (a new dependency is fine).';

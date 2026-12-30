@@ -11,7 +11,7 @@ collect: |
   done)" || exit 1
   printf '%s' "$slow" | sort -t "$(printf '\t')" -s -k 2,2nr | while IFS="$(printf '\t')" read -r id time name || [ -n "$id" ]; do
     echo "== $name: $time. The jobs of its last run ($id):"
-    gh run view "$id" --json jobs,url --jq '"  \(.url)", (.jobs[] | "  \((.completedAt | fromdate) - (.startedAt | fromdate)) s  \(.name)")' < /dev/null
+    gh run view "${id//[!0-9]/}" --json jobs,url --jq '"  \(.url)", (.jobs[] | "  \((.completedAt | fromdate) - (.startedAt | fromdate)) s  \(.name)")' < /dev/null
   done
 max_open_issues: 1
 max_cost: 1

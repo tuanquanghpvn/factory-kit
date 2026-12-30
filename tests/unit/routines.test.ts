@@ -124,10 +124,22 @@ test('--auto is refused for a command that calls gh, unless it reads only runs t
     list, "event=pull_request\n" + list, loop(list, 'push pull_request'), loop(list, '$events'), loop(list, '"$@"'), loop(':') + '\n' + list, list + '\n' + loop(':'),
     loop(`event=pull_request; ${list}`), loop(`read -r event < x; ${list}`), loop(list) + '\n' + loop(list, 'pull_request'), loop('gh run list --event "$other"'), loop('gh run list --event "x$event"'),
     loop('gh run list --event "${event:-pull_request}"'), `echo "for event in push; do"\n${list}`]) assert.match(refusal(c) ?? '', /only proposes/, c);
-  for (const c of ['gh run view 3', 'gh run view "$id" --json jobs,url --jq ".jobs[]" < /dev/null', 'gh run view $id --log-failed 2>&1 | tail -n 5', 'gh run list --event push', 'gh run list --event=schedule -L 5', 'gh run list -e "workflow_dispatch"',
-    'gh \\\n  run list --branch "$BASE_BRANCH" \\\n --event push 2> /dev/null || true', 'x="$(gh run list --branch $BASE_BRANCH --event push --json url --jq \'.[] | "\(.url)"\')"', 'gh run list --event push > x; gh run view 3',
-    loop(list), loop('gh run list --event $event --limit 5'), loop('gh run list --event="${event}"', 'push schedule'), `x="$(${loop(`${list} || exit 1`)})"`, loop(`for b in a b; do echo "$b"; done; ${list}`),
-    '# Ask GitHub with gh.\ngh run list --event push', 'git log --grep issue', 'echo high pr', 'curl https://github.com/x', 'cat ghost']) assert.equal(refusal(c), null, c);
+  const view = 'gh run view 3';
+  // Everything but the few shapes, and what changes what one of them means.
+  for (const c of ['xargs gh run view', 'echo 3 | xargs gh run view', 'gh run view "$@"', 'gh run view "${more[@]}"', 'gh run view 3 "$@"', 'gh run view $o', 'gh run view "$o"', 'gh run view 3 {-R,evil/x}', "gh run view 3 $'-R' evil/x", 'gh run view "$id"', 'gh run view "${id}"',
+    'gh run list --event push "$@"', 'gh run list --event push "${more[@]}"', 'gh run list --event push $o', 'gh run list --event push {-R,evil/x}', "gh run list --event push $'-R' evil/x", 'gh run list --event push --branch -R', 'gh run list --event push --event push',
+    'export x=gh run view', 'for c in gh run view; do $c 3 -R evil/x; done', 'x=(gh run view 3)', 'x=(\ngh run view 3\n)\n"${x[@]}" -R evil/x', 'time gh run view 3', 'gh run view 3\\\n#x -R evil/x', 'gh run view 3 & x', 'gh run view 3 > x',
+    'BASE_BRANCH="-Revil/x"; gh run list --branch "$BASE_BRANCH" --event push', 'read -r BASE_BRANCH < x\ngh run list --branch "$BASE_BRANCH" --event push', "BASE_BRA''NCH=x; gh run list --event push", 'SINCE=x; gh run list --event push --created ">=$SINCE"',
+    ...['cd ../other', 'cd ../other &&', '(cd x)', 'c""d x', 'pushd x', 'popd', 'source ./x', '. ./x', 'true && . ./x', '. "./x"', 'eval "$x"', 'alias a=b', 'function a { :; }', 'a() { :; }', 'a () { :; }', 'command cd x', '2> /dev/null . ./x', '< x . ./x', '> x $c x', 'time $c x', '"$c" x', '$c x', 'true; $c x', 'if $c x; then :; fi', '( $c x )', 'x=1 $c x', '`echo cd` x',
+      "$'c\\144' x", 'GH_REPO=a/b', 'export GH_HOST=x', 'G"H"_REPO=a/b', 'GIT_DIR=x', 'export PATH=x', 'HOME=x', 'git remote add upstream x', 'git config x y', 'exec x', 'x | bash', '/bin/sh x', "trap 'x=1' DEBUG", 'shopt -s expand_aliases', 'declare -n event=x', 'readonly event'].flatMap((x) => [`${x}\n${view}`, `${x}; ${loop(list)}`]),
+    loop(`. ./x; ${list}`), loop(`source ./x\n  ${list}`), loop(`x; ${list}`), `. ./x; ${loop(list)}`, `for event in pull_request; do #;for event in push; do\n${list}\ndone`, `echo 'a;gh run view 3 --jq '; gh api x; echo ''`, `echo 'a;gh run view 3 --jq '; cd x; gh run view 3`,
+    `for event in pull_request x \\;for event in push; do\n${list}\ndone`, `true; ${loop(list)}`, 'gh run list --jq "--event push"', "gh run list --jq '--event push'", 'gh run list --workflow "x --event push"',
+    'gh run view 3 --web', 'gh run view 3 -v', 'gh run list --event=push', 'gh run list -e push', '# Ask GitHub with gh.\ngh run list --event push', 'echo gh', 'gh() { x; }', 'alias gh=x'])
+    assert.match(refusal(c) ?? '', /outsiders.*only proposes.*accepted.*gh run view.*gh run list/, c);
+  for (const c of [view, 'gh run view "3" --json jobs,url --jq ".jobs[]" < /dev/null', 'gh run view "${id//[!0-9]/}" --log-failed 2>&1 | tail -n 5', 'gh run list --event push', 'gh run list --limit 5 --event schedule; ls', 'gh run list --event "workflow_dispatch" --workflow "Nightly build"',
+    'gh \\\n  run list --branch "$BASE_BRANCH" \\\n --event push 2> /dev/null || true', 'x="$(gh run list --branch main --event push --json url --jq \'.[] | "\(.url)"\')"', 'gh run list --event push --created ">=${SINCE%T*}" && gh run view 3',
+    loop(list), loop(list, 'push schedule'), `x="$(${loop(`${list} || exit 1`)})"`, `echo "== $BASE_BRANCH:"; cat "$dir/x"\n${view}`,
+    'git log --grep issue', 'echo high pr', 'curl https://github.com/x', 'cat ghost', 'cd x; . ./y; eval z']) assert.equal(refusal(c), null, c);
 });
 test('the kit\'s broken-tests and ci-speed may use --auto; a copy from before they named the events may not', () => {
   for (const name of ['broken-tests', 'ci-speed']) {

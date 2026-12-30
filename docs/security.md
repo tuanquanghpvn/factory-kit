@@ -494,13 +494,14 @@ alerts) and proposes work. Every one is off until you turn it on.
   existing test, whether the expected size is within 80% of the limits, and whether the routine is still on with `--auto`. An open
   question, an error or a doubt means that the issue waits. That the problem is real and that no user would notice the change is the
   judgment of a model, which can be wrong. The run has all its usual checks, and you read the pull request.
-- **What triage writes is held back too.** Secrets are scrubbed from the spec, the plan and the contract, and nobody is mentioned. An HTML comment or a
-  link definition, which GitHub would hide from you, makes the answer invalid. The contract has no commands of its own (`verification` is empty), since nobody would read them
-  before they run.
+- **What triage writes is held back too.** Secrets are scrubbed from the spec, the plan and the contract, and nobody is mentioned. A spec or plan with
+  something that GitHub may hide from you makes the issue wait: HTML, a link, a table, a formula, characters that are not visible, also in code. The contract has no commands of its own (`verification` is empty),
+  since nobody would read them before they run.
 - **Refused where outsiders write or security is concerned:** `vulnerable-dependencies`, `production-errors`, every routine with
-  `security`, `tools` or `outside`, and every `collect` that calls `gh`. Allowed are only `gh run view`, and `gh run list` with `--event push`,
-  `schedule` or `workflow_dispatch`: runs that no outsider can start. What cannot be told is refused. That looks at the text of the command only: one
-  that reaches such a place by `curl` or through a script is not noticed, so set `outside: true` there. A security finding never starts by itself.
+  `security`, `tools` or `outside`, and every `collect` that calls `gh`. Allowed are only
+  [a few exact calls](running.md#without-asking---auto) of `gh run view` and `gh run list`, for runs that no outsider can start, and nothing beside them that could
+  change what they mean. That looks at the text of the command only: one that reaches such a place by `curl`, through a script that it calls, or with a
+  command name that is put together at run time is not noticed, so set `outside: true` there. A security finding never starts by itself.
 - **It counts for one text, on one machine.** This machine notes the issue with the text that triage cleared. The note stands for your approval until the
   title or text changes, or someone in `ALLOWED_AUTHORS` takes the ready label off. The issue says `checked_by: triage`, which grants nothing.
 - **Another machine does not have that note.** With `FACTORY_ACCOUNT` it refuses the issue until a person puts the label on. Without it the factory

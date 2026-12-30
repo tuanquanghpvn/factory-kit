@@ -6,7 +6,7 @@ import { isCheckFile } from '../lib/checks.ts';
 import { config, isTestFile, protectedMatch } from '../lib/config.ts';
 import { contractYaml, parseContract, type Contract } from '../lib/contracts.ts';
 import { parseJson } from '../lib/files.ts';
-import { fenceAfter, lastJsonBlock, looksSecret, oneLine, scrubSecrets } from '../lib/text.ts';
+import { lastJsonBlock, looksSecret, oneLine, scrubSecrets } from '../lib/text.ts';
 import type { ProposalKind } from './file.ts';
 import { isObject, plainText, plainTextCuts, quietLine, quietMentions } from './proposals.ts';
 
@@ -15,6 +15,7 @@ export interface Estimate { code: number; tests: number; deleted: number }
 export interface TriageAnswer {
   real: boolean; checkable: boolean; userVisible: boolean; behaviorKept: boolean; question: string; why: string;
   evidence: { path: string; line: number; what: string }[]; files: string[]; existingTests: string[]; estimate: Estimate;
+  hides: string;   // what in the spec or plan can hide text from a person, or ''
   spec: string; plan: string; contract: Pick<Contract, 'goal' | 'non_goals' | 'acceptance' | 'risk'> | null;   // of kind feature only
 }
 
@@ -42,23 +43,23 @@ const said = (v: unknown): string => sentence(v) || invalid();
 /** The same for what a person decides on or what is built: with a part left out it would say less than was meant. */
 const whole = (v: unknown): string => (typeof v === 'string' && !plainTextCuts(v) ? sentence(v) : invalid());
 const saidWhole = (v: unknown): string => whole(v) || invalid();
-/** A link reference definition, `[name]: address "title"`: GitHub shows nothing of it. Also in a list or a quote, and with a
- *  name on several lines. */
-const LINK_DEFINITION = /^(?:[ \t>]|[-*+][ \t]|\d{1,9}[.)][ \t])*\[(?:\\.|[^\]\\]){1,999}\]:/m;
-/** TEXT without the lines of its code blocks. Only a fence at the start of a line counts: one in a list ends with the list. */
-function outsideCode(text: string): string {
-  let fence = '';
-  return text.split('\n').map((l) => {
-    const inFence = fence !== '';
-    if (inFence || /^[`~]/.test(l)) fence = fenceAfter(l, fence);
-    return inFence || fence ? '' : l;
-  }).join('\n');
-}
-/** A spec or plan. An HTML comment or a link definition is hidden from people, and the implementer would read it. */
+/** What GitHub may not show to who reads the issue, though whoever does the work would read it. Looked for in the text as it
+ *  is, also in code: where GitHub sees code need not be told then. */
+const HIDES: readonly [RegExp, string][] = [
+  [/<[a-z/!?]/i, 'HTML'],
+  [/\][(:]/, 'a link or the definition of one'],
+  // One short word may stand there, the language; of some languages GitHub draws a picture.
+  [/(?:~{3,}(?!~)|`{3,}(?!`))(?![ \t]*(?!(?:mermaid|math|geojson|topojson|stl)\b)[a-z0-9+#]{0,10}[ \t]*$)/m, 'more than a language after a code fence'],
+  [/^(?=[^\n]*-)(?=[^\n]*[|:])[-| \t:>+*.)\d]+$/m, 'a table'],   // cells that are too many are left out
+  [/\$\$|\$[^]*[\\%][^]*\$/, 'a formula'],
+  [/(?![\t\n])[\p{Cc}\p{Cf}\p{Co}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/u, 'a character that is not visible'],
+  [/[^\S\n]{80}/, 'a long run of spaces'],
+];
+const hiding = (text: string): string => HIDES.find(([form]) => form.test(text))?.[1] ?? '';
 function documentText(v: unknown): string {
   if (typeof v !== 'string') return invalid();
-  const text = v.replaceAll('\r', '');
-  return !text.trim() || text.includes('<!--') || LINK_DEFINITION.test(outsideCode(text)) ? invalid() : quietMentions(scrubSecrets(text));
+  const text = scrubSecrets(v.replaceAll('\r', ''));
+  return text.trim() ? text : invalid();
 }
 function contractFields(v: unknown): NonNullable<TriageAnswer['contract']> {
   if (!isObject(v)) return invalid();
@@ -70,6 +71,7 @@ function answerOf(raw: unknown, kind: ProposalKind): TriageAnswer {
   if (!isObject(raw)) return invalid();
   const estimate = isObject(raw['estimate']) ? raw['estimate'] : invalid();
   const feature = kind === 'feature';
+  const [spec, plan] = feature ? [documentText(raw['spec']), documentText(raw['plan'])] : ['', ''];
   return {
     real: flag(raw['real']), checkable: flag(raw['checkable']), userVisible: flag(raw['user_visible']),
     behaviorKept: !feature && raw['behavior_kept'] === undefined ? false : flag(raw['behavior_kept']),
@@ -77,7 +79,7 @@ function answerOf(raw: unknown, kind: ProposalKind): TriageAnswer {
     evidence: list(raw['evidence'], (e) => (isObject(e) ? { path: plainPath(e['path']), line: count(e['line']) || invalid(), what: said(e['what']) } : invalid())),
     files: list(raw['files'], plainPath), existingTests: list(raw['existing_tests'], plainPath),
     estimate: { code: count(estimate['code']), tests: count(estimate['tests']), deleted: count(estimate['deleted']) },
-    spec: feature ? documentText(raw['spec']) : '', plan: feature ? documentText(raw['plan']) : '', contract: feature ? contractFields(raw['contract']) : null,
+    hides: hiding(spec) || hiding(plan), spec: quietMentions(spec), plan: quietMentions(plan), contract: feature ? contractFields(raw['contract']) : null,
   };
 }
 /** The json block that ends the reply; null when it is not valid. */
@@ -119,6 +121,7 @@ function problemOf(a: TriageAnswer, kind: ProposalKind, exists: (path: string) =
   if (a.userVisible) return 'a user of the product would notice the change';
   if (kind === 'feature' && !a.behaviorKept) return 'code would behave differently after the change';
   if (a.contract?.risk === 'high') return 'the risk of the change is high';
+  if (a.hides) return `the spec or the plan that triage wrote can hide text from you: it has ${a.hides}`;
   if (!a.evidence.length) return 'there is no evidence for it';
   const gone = a.evidence.find((e) => !exists(e.path));
   if (gone) return `the evidence names a file that does not exist: ${code(gone.path)}`;

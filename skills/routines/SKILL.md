@@ -55,8 +55,10 @@ easy to give. Ask which one to preview.
 Then steps 1 to 4 with `factory-routines on NAME --auto` and `factory-routines on NAME --auto --yes`. This preview says for each finding "would run" or
 "would wait" with the question: show both, and only then ask. When the command refuses, give its reason; there is no way around it. Before that, read
 `collect` yourself: when it reaches GitHub or another place where outsiders write by `curl` or by a script, the command does not notice. Say so,
-and propose `outside: true`, which rules `--auto` out. Of `gh` it allows only `gh run view`, and `gh run list` with `--event push`, `schedule` or
-`workflow_dispatch`. An older copy of `broken-tests` or `ci-speed` has no `--event` and is refused: propose the kit's new `collect`.
+and propose `outside: true`, which rules `--auto` out. Of `gh` it allows only a few exact calls of
+`gh run view` and of `gh run list` with `--event push`, `schedule` or `workflow_dispatch`, and beside them no `cd`, `source`, `eval` and the like, and no
+comment: the kit's `docs/running.md` lists them under "For which routines". An older copy of `broken-tests` or `ci-speed` has no `--event` and is
+refused: propose the kit's new `collect`.
 
 On with `--auto` from an older version, it only proposes until the human turns it on again this way.
 

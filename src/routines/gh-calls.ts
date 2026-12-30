@@ -1,109 +1,47 @@
-// What the command of a routine reads with gh, as far as its text says: whether an outsider can have written it.
+// What the command of a routine reads with gh, as far as its text says: only runs that no outsider can have started.
+// It does not read a shell script as a shell does. A few shapes of a call are known, and with any other gh, or with
+// anything that could change what such a call means, the answer is no.
 
-/** The events of GitHub Actions that only someone who may push starts. */
-const EVENTS: readonly string[] = ['push', 'schedule', 'workflow_dispatch'];
-/** The options of gh run list; --repo is none of them, since others push to another repository. */
-const WITH_VALUE = ['--branch', '-b', '--commit', '-c', '--created', '--event', '-e', '--jq', '-q', '--json', '--limit', '-L', '--status', '-s', '--template', '-t', '--user', '-u', '--workflow', '-w'];
-const ALONE = ['--all', '-a'];
+/** The accepted calls, for people. */
+export const ACCEPTED_GH = '`gh run view ID` and `gh run list --event push|schedule|workflow_dispatch` with plain options, where nothing in the command changes the folder, the repository or what a name means';
 
-/** fixed: it stays one word, and this one, when the shell reads it. */
-interface Word { text: string; fixed: boolean }
-/** The words of the command from AT to its end, without redirections. Null when that takes more of a shell than this. */
-function wordsFrom(text: string, at: number): Word[] | null {
-  const words: Word[] = [];
-  let [word, redirect]: [Word | null, boolean] = [null, false];
-  const add = (c: string, fixed = true): void => { word = { text: (word?.text ?? '') + c, fixed: (word?.fixed ?? true) && fixed }; };
-  const end = (): void => {
-    if (word && !redirect) words.push(word);
-    if (word) redirect = false;
-    word = null;
-  };
-  // A $ that the shell leaves as it is must not look like a variable.
-  const plain = (c: string): void => add(c === '$' ? '\0' : c);
-  for (let i = at; i < text.length; i++) {
-    const c = text[i]!;
-    if (c === "'") {
-      const to = text.indexOf("'", i + 1);
-      if (to < 0) return null;
-      add(text.slice(i + 1, to).replaceAll('$', '\0'));
-      i = to;
-    } else if (c === '"') {
-      add('');
-      for (i++; text[i] !== '"'; i++) {
-        if (i >= text.length || text[i] === '`' || text.startsWith('$(', i)) return null;
-        if (text[i] === '\\') plain(text[++i] ?? ''); else add(text[i]!);
-      }
-    } else if (c === '\\') plain(text[++i] ?? '');
-    else if (c === ' ' || c === '\t') end();
-    else if (c === '(' || c === '`') return null;
-    else if (c === '<' || c === '>' || (c === '&' && text[i + 1] === '>')) {
-      if (word && !/^\d+$/.test((word as Word).text)) end();   // 2> is no word
-      word = null;
-      if (text.startsWith('<<', i)) return null;
-      while (/[<>&|]/.test(text[i + 1] ?? '')) i++;
-      redirect = true;
-    } else if (/[;|&)\n]/.test(c) || (c === '#' && !word)) break;
-    else add(c, !/[$*?[{~]/.test(c));
-  }
-  end();
-  return words;
-}
+const EVENT = '(?:push|schedule|workflow_dispatch)';
+const LITERAL = '[\\w.,:/@=][\\w.,:/@=-]*';   // never an option
+const VALUE = `(?:${LITERAL}|"${LITERAL}(?: ${LITERAL})*")`;
+const JQ = '(?:\'[^\']*\'|"[^"$`\\\\]*")';
+/** ID: a number, or what a variable holds without all that is no digit. */
+const VIEW = ['view[ \\t]+(?:\\d+|"\\d+"|"\\$\\{[a-z_]\\w*//\\[!0-9\\]/\\}")', `--(?:json|job|attempt)[ \\t]+${VALUE}`, '--(?:log|log-failed|exit-status)', `--jq[ \\t]+${JQ}`];
+const LIST = ['list', `--event[ \\t]+(?:"\\$\\w+"|${EVENT}|"${EVENT}")`, `--(?:status|limit|workflow|json)[ \\t]+${VALUE}`, `--branch[ \\t]+(?:"\\$BASE_BRANCH"|${VALUE})`,
+  `--created[ \\t]+(?:">=(?:\\$\\{SINCE%T\\*\\}|\\$SINCE|[\\d-]+)"|${VALUE})`, `--jq[ \\t]+${JQ}`];
+const words = ([first, ...options]: string[]): string => `${first}(?:[ \\t]+(?:${options.join('|')}))*`;
+/** Before it: the start of a command, or a loop over events of which it is the first command. After it: the end of it. */
+const CALL = new RegExp(`((?:^|\\$\\()[ \\t]*for[ \\t]+([a-z_]\\w*)[ \\t]+in(?:[ \\t]+${EVENT})+[ \\t]*;[ \\t]*do\\s+|(?:^|[;|&]|\\$\\(|\\b(?:do|then|else)\\s)\\s*)`
+  + `gh([ \\t]+run[ \\t]+(?:${words(VIEW)}|${words(LIST)})(?:[ \\t]+(?:2> ?/dev/null|< ?/dev/null|2>&1))*)(?=[ \\t]*(?:$|[;|)\\n]|&&))`, 'gm');
 
-const spaces = '[ \\t]+';
-/** At AT, the variable NAME has one of the events: AT is in the body of a loop over them, and nothing else sets it. */
-function isLoopedEvent(text: string, at: number, name: string): boolean {
-  const loops = [...text.matchAll(new RegExp(`(?:^|[;\\n(&|{]|\\b(?:do|then|else)\\b)[ \\t]*for${spaces}${name}${spaces}in${spaces}([^\\n;]*)[;\\n]\\s*do\\b`, 'g'))];
-  if (loops.length !== [...text.matchAll(new RegExp(`\\bfor\\s+${name}\\b`, 'g'))].length) return false;
-  if (!loops.every((l) => l[1]!.trim().split(/[ \t]+/).every((w) => EVENTS.includes(w)))) return false;
-  if (new RegExp(`(?<![-\\w.$])${name}(?:\\[[^\\]\\n]*\\])?(?::?[+?-]?|\\+)=(?!=)|\\b(?:read|mapfile|readarray|unset|local|declare|typeset|export|readonly|getopts|let|select|printf\\s+-v)\\b[^\\n;|&]*\\b${name}\\b`).test(text)) return false;
-  return loops.some((l) => {
-    const from = l.index + l[0].length;
-    if (from > at) return false;
-    let depth = 1;
-    for (const [word] of text.slice(from, at).matchAll(/(?:^|[;\n(&|{])\s*do\b|\bdone\b/g)) {
-      depth += word === 'done' ? -1 : 1;
-      if (!depth) return false;
-    }
-    return true;
-  });
-}
-/** gh run list with these options lists only runs of the events above. */
-function listsOurRuns(options: readonly Word[], isEvent: (w: Word) => boolean): boolean {
-  let events = 0;
-  for (let i = 0; i < options.length; i++) {
-    const { text, fixed } = options[i]!;
-    const [, name = text, given] = /^(--[a-z]+)=([^]*)$/.exec(text) ?? [];
-    if (ALONE.includes(text)) continue;
-    if (!WITH_VALUE.includes(name)) return false;
-    const value = given === undefined ? options[++i] : { text: given, fixed };
-    if (!value) return false;
-    if (name === '--event' || name === '-e') {
-      if (!isEvent(value)) return false;
-      events++;
-    } else if (!value.fixed && value.text !== '$BASE_BRANCH') return false;
-  }
-  return events > 0;
-}
+/** What can change the folder, the repository, the variables or the commands of such a call. */
+const CHANGES = [
+  /(?<![\w.-])(?:cd|pushd|popd|source|eval|exec|alias|function|command|builtin|enable|env|xargs|bash|sh|zsh|dash|ksh|declare|typeset|local|readonly|shopt|DEBUG)(?![\w./-])/,
+  /GH_|GIT_|GITHUB_|(?<!\w)(?:HOME|PATH|BASH_ENV|XDG_\w+)\+?=|\bgit\b[^\n;|&]*\b(?:remote|config|init)\b/,
+  /(?<!\$\{?)\b(?:BASE_BRANCH|SINCE)\b|\{(?:BASE_BRANCH|SINCE):?=/,
+  /\w[ \t]*\([ \t]*\)/,   // a function
+  /(?:^|[\s;|&()])#/m,      // a comment: what looks like the start of a loop may stand in it
+  /(?:^|[\s;|&(`])\.[ \t]/m,    // the command "."
+  // A command whose name the text does not say.
+  /\$'|(?:^|[;|&!)`]|\{[ \t]|\$\(|\b(?:do|then|else|elif|if|while|until|time|coproc)[ \t])[ \t(]*(?:(?:\w+\+?=|\d*[<>&]+[ \t]*)\S*[ \t]+)*["']?[$`]/m,
+];
+const GH = /\bgh\b/i;   // also in capitals, which some file systems do not tell apart
 
-/** Whether each gh in COLLECT is "gh run view", or "gh run list" of events that no outsider can start. False when that cannot
- *  be told. It knows only the text: not what a script does that is called there. */
+/** Whether COLLECT calls gh not at all, or only in the shapes above. It knows only the text: not what a script does that
+ *  is called there, and no name of a command that is put together at run time. */
 export function readsOnlyOurRuns(collect: string): boolean {
-  // A comment with a quote or a $ in it may be none.
-  const text = collect.replaceAll('\r', '').replace(/^[ \t]*#[^'"`$\n]*$/gm, '').replace(/\\\n/g, ' ');
-  // Also in capitals, which some file systems do not tell apart.
-  const calls = [...text.matchAll(/\bgh\b/gi)];
-  const hidden = text.replace(/['"\\]/g, '').match(/\bgh\b/gi)?.length ?? 0;
-  if (!calls.length && !hidden) return true;
-  if (hidden > calls.length || /\bGH_(?:REPO|HOST)\b/.test(text)) return false;
-  return calls.every(({ index }) => {
-    const at = index + 2;
-    const words = /\s/.test(text[at] ?? '') ? wordsFrom(text, at) : null;
-    if (words?.[0]?.text !== 'run') return false;
-    const options = words.slice(2);
-    if (words[1]?.text === 'view') return !options.some((o) => /^(?:--repo|-[a-zA-Z]*R)/.test(o.text));
-    return words[1]?.text === 'list' && listsOurRuns(options, (w) => {
-      const variable = /^\$(?:(\w+)|\{(\w+)\})$/.exec(w.text);
-      return variable ? isLoopedEvent(text, index, variable[1] ?? variable[2]!) : w.fixed && EVENTS.includes(w.text);
-    });
+  const program = new RegExp(`--jq[ \\t]+${JQ}`, 'g');
+  const text = collect.replaceAll('\\\n', '');
+  // The options stay: when a quote stands elsewhere than it seems, a part of them is a command.
+  const rest = text.replace(CALL, (call: string, before: string, looped: string | undefined, options: string) => {
+    const events = [...options.replace(program, '').matchAll(/--event[ \t]+"?(\$?)(\w+)/g)];
+    const ours = /^[ \t]+run[ \t]+view/.test(options) || (events.length === 1 && (!events[0]![1] || events[0]![2] === looped));
+    return ours ? before + options : call;
   });
+  const both = [rest, rest.replace(/['"\\]/g, '')];
+  return both.every((t) => !GH.test(t)) && (rest === text || both.every((t) => !CHANGES.some((c) => c.test(t))));
 }

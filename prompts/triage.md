@@ -68,8 +68,9 @@ only them, not your notes.
   be checked in the code or by a command; `risk`: `low`, `medium` or `high`. **`high` makes the finding wait.**
 - Each text of the contract is one line of plain words. It never holds `TODO`, `TBD`, `FIXME`, `XXX` or a word in angle brackets such as
   `<UPPER_CASE>`: they count as places that were not filled in. When the work is about such a comment, say where it is instead.
-- No HTML comment anywhere in the spec or the plan, and outside a code block no link definition (a line such as `[name]: address`): people would
-  not see it, so either makes your answer invalid. Write a link as `[text](address)`.
+- Whoever reads the issue must see all of the spec and the plan, so plain Markdown only. **The finding waits when one of them has, also in code:** HTML or
+  any `<` before a letter, `/`, `!` or `?`; `](` or `]:`, so no link and no image (write the address or the path itself); a table; a formula; a
+  character that is not visible, or a long run of spaces; after a code fence more than one short word for the language, or a language that is drawn (`mermaid`).
 
 ## Your reply
 
