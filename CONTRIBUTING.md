@@ -54,7 +54,7 @@ same without it.
 
 ```bash
 bash tests/run.sh --changed        # what your change needs, in less than five minutes
-bash tests/run.sh                  # everything, several suites at a time: before a release
+bash tests/run.sh                  # everything, several suites at a time: only before a release
 bash tests/run.sh bugs reviews     # only these suites (--list names them all)
 bash tests/suites/bugs.sh          # one suite, shown while it runs
 bash tests/run.sh unit             # only the unit tests, in seconds
@@ -108,7 +108,8 @@ the container by itself (`src/lib/proc.ts`). A file in the worktree does not: us
 
 **There is no CI: nothing runs on GitHub.** Run `npx tsc -p .`, `bash tests/run.sh --changed` and `python3 tests/docs/check-links.py`
 yourself before you ask for a review. `--changed` names the suites that cover the change and did not fit into its time:
-say in the pull request that they did not run. Everything runs once before a release, not for every change. Run the tests
+say in the pull request that they did not run. Everything runs once before a release, not for every change, also when the
+change is to test code that all suites share. Of two whole runs on one machine the second waits for the first. Run the tests
 on Linux as well as on a Mac when you change how processes, signals or locks work, above all before a release.
 
 ## Conventions
