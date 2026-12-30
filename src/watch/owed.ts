@@ -73,7 +73,7 @@ function settle(o: Owing): boolean {
   };
   if (!first && !told()) return false;
   if (s === 'ours') {
-    if (add === LABEL.review && !keepWords(o)) return false;
+    if ((add === LABEL.review || add === LABEL.aiReview) && !keepWords(o, add)) return false;
     const wanted = { ...owed, add };
     if (!change(n, wanted, s)) {
       // The next check has to know what this one did.
@@ -120,7 +120,7 @@ function said(n: number, file: string): boolean {
   return comments.some((c) => (c.body ?? '').trim() === text.trim()) || commentOn(n, file);
 }
 /** What people wrote on the pull request before the label came is still to be dealt with (openSince in steward/people.ts). */
-function keepWords(o: Owing): boolean {
+function keepWords(o: Owing, label: string): boolean {
   const pr = runOf(o)?.pr_url;
   const number = Number(/\/pull\/([0-9]+)/.exec(pr ?? '')?.[1] ?? 0);
   if (!number || runOf(o)?.review) return true;   // a review round has said up to where it read
@@ -129,6 +129,6 @@ function keepWords(o: Owing): boolean {
   const mark = withdrawnMark(o.owed.since);
   if (!reviewingNow(talk, o.owed.since) || talk.comments.some((c) => (c.body ?? '').startsWith(mark))) return true;
   const file = path.join(tempDir('factory-owed'), 'words.md');
-  fs.writeFileSync(file, byAi('note', `${mark}\nThe label \`${LABEL.review}\` came late, as GitHub had not taken it when the run ended. What you wrote here meanwhile still counts for the next round.\n`));
+  fs.writeFileSync(file, byAi('note', `${mark}\nThe label \`${label}\` came late, as GitHub had not taken it when the run ended. What you wrote here meanwhile still counts for the next round.\n`));
   return gh(['pr', 'comment', String(number), '--body-file', file]) !== null;
 }

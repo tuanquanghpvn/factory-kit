@@ -1,5 +1,6 @@
 // The AI review of the loop: the markers that it and the answers to it carry on GitHub, its rounds, and what its findings lead to.
 import { allowed, writesForFactory } from '../lib/accounts.ts';
+import { withoutAiPrefix } from '../lib/ai-comment.ts';
 import { config } from '../lib/config.ts';
 import { labeledAt } from '../lib/github.ts';
 import { LABEL } from '../lib/kit.ts';
@@ -70,6 +71,22 @@ export function postedFindings(talk: Talk): Posted[] {
       return (footer < 0 ? body : body.slice(0, footer)).split(/^(?=<!-- factory-ai-finding:v1 )/m).flatMap((block) => read(block, v.submitted_at ?? ''));
     }),
   ]);
+}
+
+/** The findings that a person chose for a review. Its text lists all of them, so of those only the ones count that have no comment
+ *  on a line of the diff. They have no number: ''. */
+export function chosenFindings(talk: Talk): Posted[] {
+  const chosen = (c: { user: { login: string } | null; body?: string | null }): boolean => counts(c) && (c.body ?? '').startsWith(CHOSEN_MARK);
+  const one = (text: string, at: string, path = '', line = 0): Posted => ({ id: '', for: 'agent', path, line, text, at });
+  const lf = (body: string | null | undefined): string => (body ?? '').replaceAll('\r\n', '\n');
+  const inline = talk.inline.filter(chosen).map((c) => one(lf(c.body).slice(CHOSEN_MARK.length + 1).trimEnd(), sentAt(talk, c), c.path, c.line ?? c.original_line ?? 0));
+  const said = inline.map((f) => withoutAiPrefix(f.text).replace(/^\*\*\[\w+\]\*\* /, '').replaceAll('\n', ' '));
+  return byTime([...inline, ...talk.reviews.filter(chosen).flatMap((v) => {
+    const at = v.submitted_at ?? '';
+    const list = lf(v.body).split(/^### Findings \(\d+\)$/m).slice(1).at(-1) ?? '';
+    return [...list.matchAll(/^- (\*\*\[(?:critical|important|minor)\]\*\* .*)$/gm)].map((m) => m[1]!)
+      .filter((l) => !inline.some((f, i) => f.at === at && l.includes(`\`${f.path}:${f.line}\` ${said[i]}`))).map((l) => one(l, at));
+  })]);
 }
 
 // ---- the rounds --------------------------------------------------------------------------------

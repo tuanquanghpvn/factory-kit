@@ -44,11 +44,28 @@ const dealt = (talk: Talk): Dealt[] => talk.comments.filter(byFactory).flatMap((
 });
 const latest = (times: readonly string[]): string => [...times].sort().at(-1) ?? '';
 
+const cameOnAny = (events: readonly IssueEvent[], labels: readonly string[]): Set<IssueEvent> => new Set(labels.flatMap((l) => cameOn(events, l)));
+/** The events by which the pull request came to a review, of the AI or of the human. */
+export const cameToReview = (events: readonly IssueEvent[]): Set<IssueEvent> => cameOnAny(events, [LABEL.aiReview, LABEL.review]);
+/** Of those, the first of each stretch of review: from the AI review it goes on to the human without a new one, so what was said
+ *  during the AI review stays open. */
+function handOvers(events: readonly IssueEvent[]): IssueEvent[] {
+  const review = cameToReview(events);
+  const ends = cameOnAny(events, [LABEL.progress, LABEL.changes, LABEL.needsInfo, LABEL.ready]);
+  let inside = false;
+  return events.filter((e) => {
+    const first = review.has(e) && !inside;
+    if (review.has(e)) inside = true;
+    else if (ends.has(e)) inside = false;
+    return first;
+  });
+}
+
 /** Since when what people say here is still to be dealt with: since the last round read it, or the issue came
- *  to the human for a review in another way (OPENED: the pull request, when it never did). */
+ *  to a review in another way (OPENED: the pull request, when it never did). */
 export function openSince(talk: Talk, events: readonly IssueEvent[], opened: string): string {
   const marks = dealt(talk);
-  const handedOver = cameOn(events, LABEL.review);
+  const handedOver = handOvers(events);
   // The label that a round puts on at its end says nothing about what came while it worked.
   const closing = new Set(marks.filter((m) => m.named).map((m) => handedOver.find((e) => e.created_at >= m.at)));
   return latest([handedOver.findLast((e) => !closing.has(e))?.created_at || opened, ...marks.map((m) => m.gathered)]);

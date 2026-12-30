@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
 import type { Owed } from '../batch/state.ts';
+import type { For } from '../code-review/ai.ts';
 import { checkLimited } from '../lib/checks.ts';
 import { closeContainer, containerOf, mustHaveContainer } from '../container/container.ts';
 import { config } from '../lib/config.ts';
@@ -53,10 +54,12 @@ export const INVESTIGATED_KEYS = ['INVESTIGATED_SHA', 'INVESTIGATED_AT', 'INVEST
 export interface ReviewItem {
   id: string; kind: string; by: string; assoc: string; bot: boolean; trusted: boolean; at: string;
   where: string | null; hunk: string | null; body: string;
+  ai?: { id: string; for: For };             // a finding of an AI review, which decides nothing; id: '' when a person chose it
 }
 /** The human's review of an open pull request, which a review round answers. */
 export interface HumanReview {
   items: ReviewItem[]; from: string; prBody: string; head: string;
+  forHuman: ReviewItem[];                    // what the AI review leaves to the human: the agent knows it, and does not answer
   gathered: string;                          // up to when it has what people said (steward/people.ts)
   markImplBase: string; markBaseSha: string;
   /** Its latest answer to each item: "R1: fixed ...". */

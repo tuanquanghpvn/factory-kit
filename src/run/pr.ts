@@ -1,5 +1,6 @@
 // The end of a change that was judged and read: the draft pull request, or the answers on the one that was reviewed.
 import fs from 'node:fs';
+import { answersMark } from '../code-review/ai.ts';
 import { byAi, withoutAiPrefix } from '../lib/ai-comment.ts';
 import { config } from '../lib/config.ts';
 import { readJson, remove } from '../lib/files.ts';
@@ -212,7 +213,7 @@ export async function updatePr(r: Run, b: Build): Promise<void> {
   markVerified(r, accepted(r), openCount(r));
   await stopPoint(r);
   const reply = inRun(r, 'review-reply.md');
-  fs.writeFileSync(reply, byAi('fix', r.steward ? stewardReply(r) : scrubSecrets(reviewReply(r, human))));   // keeps its marker: never read back as review
+  fs.writeFileSync(reply, r.steward ? byAi('note', stewardReply(r)) : byAi('fix', scrubSecrets(reviewReply(r, human))));   // keeps its marker: never read back as review
   if (gh(['pr', 'comment', r.pr, '--body-file', reply]) === null) log('  (could not comment on the PR)');
   updateDescription(r, b);
   const ended = await toReview(r);
@@ -238,12 +239,14 @@ function reviewReply(r: Run, human: HumanReview): string {
     const line = [...(body.split('\n')[0] ?? '')];
     return line.length > 120 ? `${line.slice(0, 117).join('')}...` : line.join('');
   };
-  const items = human.items.map((i) => `- **${i.id}** ${i.kind}${i.by && ` by @${i.by}`}${i.where ? ` at \`${i.where}\`` : ''}: _${firstLine(withoutAiPrefix(i.body))}_\n  → ${human.answers.get(i.id) ?? 'no answer'}`);
+  const items = human.items.map((i) => `- **${i.id}** ${i.kind}${i.ai ? ' from the AI review' : i.by && ` by @${i.by}`}${i.where ? ` at \`${i.where}\`` : ''}: _${firstLine(withoutAiPrefix(i.body))}_\n  → ${human.answers.get(i.id) ?? 'no answer'}`);
   items.push(...[...human.settled].map(([id, by]) => `- **${id}** settled by **${by}**, as the author reads it: your answer is binding from now on`));
   const evidence = `${r.checks.gates}\n${r.checks.proof}\n${verdictLine(r)}`;
   const open = stillOpenSection(r);
   const reviewers = [testerSection(r), reviewersSection(r)].filter(Boolean).join('\n\n');
-  return `${responseMark(human.gathered, headOf(r))}\n**Factory addressed your review.**\n\n${items.join('\n')}\n\n${open && `${open}\n`}**Evidence** (runner, not agent):\n\n${fence(evidence, 'text')}\n\n`
+  // The next AI review reads what came of its findings.
+  const answers = new Map(human.items.flatMap((i) => (i.ai?.id ? [[i.ai.id, human.answers.get(i.id)?.split(' ')[0] ?? 'none'] as const] : [])));
+  return `${responseMark(human.gathered, headOf(r))}\n${answers.size ? `${answersMark(answers)}\n` : ''}**Factory addressed the review.**\n\n${items.join('\n')}\n\n${open && `${open}\n`}**Evidence** (runner, not agent):\n\n${fence(evidence, 'text')}\n\n`
     + `- Whole PR: ${r.checks.diff}\n- This round: \`${sha12(human.head)}..${sha12(headOf(r))}\`\n- Run \`${r.id}\`\n\n`
     + `If this settles your review, approve or merge as usual. If not, comment again and put \`${LABEL.changes}\` back.\n${reviewers && `\n${reviewers}\n`}`;
 }

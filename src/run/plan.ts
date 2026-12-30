@@ -2,6 +2,7 @@
 // where an earlier run stopped.
 import fs from 'node:fs';
 import path from 'node:path';
+import { chosenFindings, postedFindings, reviewMarks, type Posted } from '../code-review/ai.ts';
 import { allowed, isFactoryAccount } from '../lib/accounts.ts';
 import { parseAgentAnswer } from '../lib/agent-answers.ts';
 import { byAi } from '../lib/ai-comment.ts';
@@ -12,13 +13,14 @@ import { commentEditor, commentOn, gh, ghJson, isLabeled, issueEvents, lastLabel
 import { exit, log } from '../lib/io.ts';
 import { branchOf, folderOf } from '../lib/kinds.ts';
 import { branchExists, defaultBaseBranch, kit, LABEL, worktreeFor } from '../lib/kit.ts';
+import { ensureLabel } from '../lib/labels.ts';
 import { answersFrom, byAgent, handbackAt, issueAnswers, lastPosted, validAnswersRange } from '../lib/parked.ts';
 import { dependencyState, prMarkerField } from '../lib/queue.ts';
 import { questions, settleAsked } from '../lib/reviewers.ts';
 import { shownIn } from '../lib/saved-marks.ts';
 import { recordOf } from '../lib/saved-ref.ts';
 import { sha256 } from '../lib/text.ts';
-import { changesRequested, openSince, readUpTo, sentAt, talkOn, withdrawnMark, type Talk } from '../steward/people.ts';
+import { changesRequested, openSince, readUpTo, sentAt, talkOn, cameToReview, withdrawnMark, type Talk } from '../steward/people.ts';
 import { planSteward, sayCalledOff } from './steward.ts';
 import { refuseResume, signature, startOver } from './handback.ts';
 import { bugDir, endWith, inRun, INVESTIGATED_KEYS, isResumedBuild, isResumedInvestigation, outcome, PARKED_KEYS, parkedDir, record, type HumanReview, type ReviewItem, type Run } from './run.ts';
@@ -215,23 +217,32 @@ type ReviewedPr = Pick<PullRequest, 'number' | 'url' | 'body' | 'createdAt' | 'b
 const shaIn = (text: string): string => /^[0-9a-f]*/.exec(text)?.[0] ?? '';
 
 function planReview(r: Run): void {
-  if (r.steward) { planSteward(r, (pr) => { r.human = reviewOf(r, { ...pr, baseRefName: pr.base }, [], '', ''); return r.human.items; }); return; }
+  if (r.steward) { planSteward(r, (pr) => { r.human = reviewOf(r, { ...pr, baseRefName: pr.base }, { items: [], forHuman: [], from: '' }, ''); return r.human.items; }); return; }
   // Asking for changes is a decision: it counts only from someone in ALLOWED_AUTHORS. The factory may have
   // put the label back since (a usage limit): what a person asked after the last hand-over still stands.
   const events = issueEvents(r.issue) ?? exit(1);
   const last = events.findLast((e) => isLabeled(e, LABEL.changes))?.actor?.login ?? '';
-  let by = allowed(last) ? last : askedBy(events.slice(events.findLastIndex((e) => isLabeled(e, LABEL.review)) + 1), LABEL.changes).by || last;
-  const list = ghJson<(ReviewedPr & Pick<PullRequest, 'isCrossRepository'>)[]>(['pr', 'list', '--head', r.branch, '--state', 'open', '--json', 'number,url,body,createdAt,baseRefName,isCrossRepository'], { stderr: 'show' })?.filter((p) => !p.isCrossRepository) ?? exit(1);
+  const reviews = cameToReview(events);
+  const handedOver = events.findLastIndex((e) => reviews.has(e));
+  let by = allowed(last) ? last : askedBy(events.slice(handedOver + 1), LABEL.changes).by || last;
+  const list = ghJson<(ReviewedPr & Pick<PullRequest, 'headRefOid' | 'isCrossRepository'>)[]>(['pr', 'list', '--head', r.branch, '--state', 'open', '--json', 'number,url,body,createdAt,baseRefName,headRefOid,isCrossRepository'], { stderr: 'show' })?.filter((p) => !p.isCrossRepository) ?? exit(1);
   const pr = list[0];
   const talk = pr && talkOn(repoName(), pr.number);
   if (talk === null) { log('could not read what people said on the pull request, so nothing was started. Run it again.'); return exit(1); }
   const since = pr && talk && openSince(talk, events, pr.createdAt);
-  // The steward puts the label on for who requested changes on GitHub.
-  if (config.STEWARD && pr && talk && since && !allowed(by)) {
-    by = changesRequested(talk, since) || by;
-    if (isFactoryAccount(by)) return withdrawn(r, pr.url, since);
+  // They can put the label on the pull request too: the factory copies it to the issue.
+  if (pr && !allowed(by)) by = askedBy(issueEvents(pr.number) ?? exit(1), LABEL.changes, events[handedOver]?.created_at).by || by;
+  let byReview = false;
+  if (pr && talk && since && !allowed(by)) {
+    // The steward puts the label on for who requested changes on GitHub.
+    if (config.STEWARD) by = changesRequested(talk, since) || by;
+    const review = reviewMarks(talk).at(-1);
+    if (!allowed(by) && review?.result === 'changes' && review.at >= since) {
+      if (review.head !== pr.headRefOid) return withdrawn(r, pr.url, since, 'the AI review that asked for changes was of another commit, so it is reviewed again', LABEL.aiReview);
+      byReview = true;
+    } else if (config.STEWARD && isFactoryAccount(by)) return withdrawn(r, pr.url, since, 'the request for changes on it does not stand any more', LABEL.review);
   }
-  if (!allowed(by)) {
+  if (!byReview && !allowed(by)) {
     log(`#${r.issue}: ${LABEL.changes} was not applied by someone in ALLOWED_AUTHORS (by '${by || '?'}'). Refusing.`);
     endWith(r, 6, 'refused', 'untrusted_requester', by || 'unknown');
   }
@@ -241,31 +252,33 @@ function planReview(r: Run): void {
   }
   r.pr = pr.url;
   const gathered = readUpTo(talk, since);
-  const { items, from } = gatherReview(pr, talk, since, gathered);
-  r.human = reviewOf(r, pr, items, from, gathered);
+  const found = gatherReview(pr, talk, since, gathered);
+  const { items, from } = found;
+  r.human = reviewOf(r, pr, found, gathered);
   writeJson(inRun(r, 'review-items.json'), items);
-  log(`PR ${r.pr}: ${items.length} review item(s) since ${since}, comments from: ${from} (requested by @${by})`);
+  log(`PR ${r.pr}: ${items.length} review item(s) since ${since}, comments from: ${from} (requested by ${byReview ? 'the AI review' : `@${by}`})`);
   if (!items.length) nothingToAddress(r, from, since);
 }
 
-/** Who requested changes on GitHub took it back before the round that the steward had asked for began. */
-function withdrawn(r: Run, pr: string, since: string): never {
-  const why = 'the request for changes on it does not stand any more';
+/** The request for changes, which was no person's label, does not count any more when its round begins. TO: the label of who has
+ *  the next look. */
+function withdrawn(r: Run, pr: string, since: string, why: string, to: string): never {
   log(`${why}. Nothing to do.`);
   if (r.dry) endWith(r, 0, 'dry_run', 'none', why);
+  if (to === LABEL.aiReview && !ensureLabel(to)) exit(1);
   const f = inRun(r, 'withdrawn.md');
   fs.writeFileSync(f, byAi('note', `${withdrawnMark(since)}\n**No review round:** ${why}. What was said here stays open for the next one.\n`));
   if (gh(['pr', 'comment', pr, '--body-file', f]) === null) log('  (could not comment on the PR)');
-  if (!setLabel(r.issue, LABEL.changes, LABEL.review)) exit(1);
+  if (!setLabel(r.issue, LABEL.changes, to)) exit(1);
   outcome(r, 'called_off', 'none', why);
   sayCalledOff(r, why);
   return exit(0);
 }
 
-function reviewOf(r: Run, pr: Omit<ReviewedPr, 'createdAt'>, items: ReviewItem[], from: string, gathered: string): HumanReview {
+function reviewOf(r: Run, pr: Omit<ReviewedPr, 'createdAt'>, found: Gathered, gathered: string): HumanReview {
   const body = pr.body ?? '';
   readMarker(r, pr);
-  return { items, from, gathered, prBody: body, head: '', markImplBase: shaIn(prMarkerField(body, 'impl_base')), markBaseSha: shaIn(prMarkerField(body, 'base_sha')), answers: new Map(), settled: new Map() };
+  return { ...found, gathered, prBody: body, head: '', markImplBase: shaIn(prMarkerField(body, 'impl_base')), markBaseSha: shaIn(prMarkerField(body, 'base_sha')), answers: new Map(), settled: new Map() };
 }
 
 /** The factory wrote in the PR body when it opened it what a review round needs. */
@@ -306,22 +319,23 @@ function theirWords({ by, at, edited, sure }: Found): boolean {
   return false;
 }
 
+type Gathered = Pick<HumanReview, 'items' | 'forHuman' | 'from'>;
 /** The review of the open PR by the people that count, sent from SINCE on (openSince) and before GATHERED,
- *  when TALK was read, numbered R1..Rn: review summaries, inline comments and conversation. */
-function gatherReview(pr: ReviewedPr, talk: Talk, since: string, gathered: string): { items: ReviewItem[]; from: string } {
+ *  when TALK was read, numbered R1..Rn: review summaries, inline comments and conversation. And what the AI reviews found. */
+function gatherReview(pr: ReviewedPr, talk: Talk, since: string, gathered: string): Gathered {
   let from = ['everyone', 'collaborators'].includes(config.REVIEW_COMMENTS_FROM) ? config.REVIEW_COMMENTS_FROM : 'allowed';
   // On a public repository anyone can comment: never take instructions from everyone there.
   if (from === 'everyone' && repoVisibility() === 'PUBLIC') {
     from = 'collaborators';
     log('public repository: review comments from collaborators only (REVIEW_COMMENTS_FROM=everyone applies to private repositories)');
   }
-  const said = ghJson<Reviews>(['pr', 'view', pr.url, '--json', 'reviews,comments'], { stderr: 'show' }) ?? exit(1);
+  const onPr = ghJson<Reviews>(['pr', 'view', pr.url, '--json', 'reviews,comments'], { stderr: 'show' }) ?? exit(1);
   const person = (a: Reviewer | null, assoc = 'NONE'): Pick<Found, 'by' | 'assoc' | 'bot'> => ({ by: a?.login ?? '', assoc, bot: a?.is_bot ?? false });
   const change = (c: Written): Pick<Found, 'edited' | 'sure'> => ({ edited: c.includesCreatedEdit ? c.id ?? '' : '', sure: true });
   const found: Found[] = [
-    ...(said.reviews ?? []).map((v) => ({ kind: v.state === 'CHANGES_REQUESTED' ? 'review, changes requested' : 'review',
+    ...(onPr.reviews ?? []).map((v) => ({ kind: v.state === 'CHANGES_REQUESTED' ? 'review, changes requested' : 'review',
       ...person(v.author, v.authorAssociation), at: v.submittedAt, where: null, hunk: null, body: v.body ?? '', ...change(v) })),
-    ...(said.comments ?? []).map((c) => ({ kind: 'comment', ...person(c.author, c.authorAssociation), at: c.createdAt, where: null, hunk: null, body: c.body ?? '', ...change(c) })),
+    ...(onPr.comments ?? []).map((c) => ({ kind: 'comment', ...person(c.author, c.authorAssociation), at: c.createdAt, where: null, hunk: null, body: c.body ?? '', ...change(c) })),
     ...talk.inline.map((c) => ({ kind: 'inline', by: c.user?.login ?? '', assoc: c.author_association ?? 'NONE', bot: c.user?.type === 'Bot',
       at: sentAt(talk, c), where: `${c.path}:${c.line ?? c.original_line ?? '?'}`, hunk: c.diff_hunk ?? null, body: c.body ?? '',
       edited: c.updated_at && c.updated_at !== c.created_at ? c.node_id ?? '' : '', sure: false })),
@@ -331,12 +345,24 @@ function gatherReview(pr: ReviewedPr, talk: Talk, since: string, gathered: strin
   // The factory's own account reviews nothing.
   const counts = (i: Found): boolean => allowed(i.by)
     || (isFactoryAccount(i.by) ? false : i.bot ? config.REVIEW_BOTS : from === 'everyone' || (from === 'collaborators' && ['OWNER', 'MEMBER', 'COLLABORATOR'].includes(i.assoc)));
-  const items = found.map((i) => ({ ...i, bot: i.bot || i.by.endsWith('[bot]') }))
-    .filter((i) => i.at >= since && i.at < gathered && i.body.trim() !== '' && !i.body.includes('<!-- factory-') && counts(i))
+  const now = (i: { at: string }): boolean => i.at >= since && i.at < gathered;
+  const said = found.map((i) => ({ ...i, bot: i.bot || i.by.endsWith('[bot]') }))
+    .filter((i) => now(i) && i.body.trim() !== '' && !i.body.includes('<!-- factory-') && counts(i))
+    .map((i) => { const { edited: _, sure: __, ...item } = i; return { ...item, trusted: !i.bot && theirWords(i) }; });
+  const ai = [...lastReviewFindings(talk), ...chosenFindings(talk)].filter(now);
+  const items = [...said, ...ai.filter((f) => f.for === 'agent').map(aiItem)]
     .sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0))
-    .map((i, k): ReviewItem => { const { edited: _, sure: __, ...item } = i; return { ...item, trusted: !i.bot && theirWords(i), id: `R${k + 1}` }; });
-  return { items, from };
+    .map((i, k): ReviewItem => ({ ...i, id: `R${k + 1}` }));
+  return { items, forHuman: ai.filter((f) => f.for === 'human').map((f) => ({ ...aiItem(f), id: '' })), from };
 }
+/** Of the reviews of the loop only the last one counts: it says again what is still open of those before it. */
+function lastReviewFindings(talk: Talk): Posted[] {
+  const last = reviewMarks(talk).at(-1);
+  return last ? postedFindings(talk).filter((f) => f.at >= last.at && f.id.startsWith(`${last.round}.`)) : [];
+}
+/** Never trusted, whoever posted it: an AI wrote it. */
+const aiItem = (f: Posted): Omit<ReviewItem, 'id'> => ({ kind: f.id ? `finding ${f.id}` : 'finding', by: '', assoc: '', bot: true, trusted: false, at: f.at,
+  where: f.path ? `${f.path}:${f.line || '?'}` : null, hunk: null, body: f.text, ai: { id: f.id, for: f.for } });
 
 function nothingToAddress(r: Run, from: string, since: string): never {
   log(`nothing to address: no review comments (from: ${from}) since the factory handed the PR over`);

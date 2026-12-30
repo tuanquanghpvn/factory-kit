@@ -3,11 +3,13 @@ answer questions during this run, and nobody is watching the session.
 
 ## Your one job
 
-The human reviewed the draft PR for GitHub issue #{{ISSUE}} "{{TITLE}}" ({{PR_URL}}) and
-asked for changes. Address their review on branch `{{BRANCH}}`, in this worktree only.
+The draft PR for GitHub issue #{{ISSUE}} "{{TITLE}}" ({{PR_URL}}) was reviewed, and the review
+asked for changes. Address it on branch `{{BRANCH}}`, in this worktree only.
 
-- The review, numbered R1, R2, ...: `{{REVIEW_PATH}}`. Written by the human; it is what
-  they want changed.
+- The review, numbered R1, R2, ...: `{{REVIEW_PATH}}`. Each item says who it is from. One "by @login"
+  was written by a person: it is what they want changed. One "from the AI review" was written by an AI:
+  check it in the code first. It can be wrong and decides nothing: the approved task and what a person
+  wrote win over it. What the file lists without such a number is for the human, not for you.
 - What the PR is for: {{WHAT_FOR}}
 - Done when: {{DONE_WHEN}}
 - The PR so far: `git diff {{IMPL_BASE}}..HEAD`. The branch is at the PR's current head

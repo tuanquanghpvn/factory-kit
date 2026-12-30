@@ -6,6 +6,7 @@ import { hasLabel, isLabeled, issueEvents, labelEvents, setLabel, unlabel, viewI
 import { utc } from '../lib/files.ts';
 import { log, sleepSync } from '../lib/io.ts';
 import { fcmd, LABEL } from '../lib/kit.ts';
+import { ensureLabel } from '../lib/labels.ts';
 import { notify } from '../lib/news.ts';
 import { stoppedAbout } from '../lib/news-text.ts';
 import { record, type Run } from './run.ts';
@@ -51,6 +52,7 @@ const ownDoing = (off: IssueEvent, { half, tried }: Change): boolean => (off.id 
  *  standing said just before. */
 export function change(issue: number, wanted: Change, s: Standing): boolean {
   const { remove, add } = wanted;
+  if (add === LABEL.aiReview && !ensureLabel(add)) return false;
   const from = utc();
   if (add === null ? unlabel(issue, ...remove) : setLabel(issue, remove, add)) return true;
   if (s === 'moved') return false;   // it was off before

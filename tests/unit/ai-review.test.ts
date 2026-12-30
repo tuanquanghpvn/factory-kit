@@ -2,7 +2,7 @@
 import './world.ts';
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
-import { answersMark, CHOSEN_MARK, decide, declinedIn, findingMark, nextRound, postedFindings, reviewMark, reviewMarks, type ReviewMark } from '../../src/code-review/ai.ts';
+import { answersMark, CHOSEN_MARK, chosenFindings, decide, declinedIn, findingMark, nextRound, postedFindings, reviewMark, reviewMarks, type ReviewMark } from '../../src/code-review/ai.ts';
 import type { Verdict } from '../../src/code-review/claude.ts';
 import { normalize } from '../../src/code-review/findings.ts';
 import { setSignedIn } from '../../src/lib/accounts.ts';
@@ -108,5 +108,17 @@ test('the findings are read back from the review and its inline comments', () =>
     { id: '1.1', for: 'agent', path: 'src/a.js', line: 2, text: '🤖 prefix\n\none', at: at(10) },
     { id: '1.2', for: 'agent', path: '', line: 0, text: '🤖 prefix\n\ntwo', at: at(10) },
     { id: '1.3', for: 'agent', path: '', line: 0, text: '🤖 prefix\n\nthree', at: at(10) },
+  ]);
+});
+test('of a review whose findings a person chose, each finding is read once, and nothing else of its text', () => {
+  const list = '- **[important]** `src/a.js:2` one and more (found by Claude)\n- **[minor]** `src/b.js:7` two (found by Codex)';
+  const inline = (login: string, body: string) => ({ user: user(login), created_at: at(9), pull_request_review_id: 1, path: 'src/a.js', line: 2, body: `${CHOSEN_MARK}\n🤖 **AI review** · chosen by @ann\n\n${body}` });
+  const t = talk({
+    reviews: [review(1, 'ann', 10, `${CHOSEN_MARK}\nSummary\n\n### Findings (2)\n\n${list}\n\n---\n<sub>footer</sub>\n`), review(2, 'stranger', 11, `${CHOSEN_MARK}\n### Findings (1)\n\n${list}`)],
+    inline: [inline('ann', '**[important]** one\nand more'), inline('stranger', '**[minor]** x')],
+  });
+  assert.deepEqual(chosenFindings(t), [
+    { id: '', for: 'agent', path: 'src/a.js', line: 2, text: '🤖 **AI review** · chosen by @ann\n\n**[important]** one\nand more', at: at(10) },
+    { id: '', for: 'agent', path: '', line: 0, text: '**[minor]** `src/b.js:7` two (found by Codex)', at: at(10) },
   ]);
 });
