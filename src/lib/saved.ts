@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { moveFiles, wasContained } from '../container/own-git.ts';
 import { allowed, writesForFactory } from './accounts.ts';
+import { byAi } from './ai-comment.ts';
 import { config, readEnv } from './config.ts';
 import { isDir, isFile, now, remove, tempDir, withLock } from './files.ts';
 import { commentOn, issueNumbers, prsOfBranch, viewIssue } from './github.ts';
@@ -323,7 +324,7 @@ export function voidSaved(n: number, text: string): boolean {
   // An edited comment alone says nothing of saved work.
   if (last === 'released' || (marks.every((m) => m.what === 'edited') && !recordOf(n) && !savedOnOrigin(n).length)) return true;
   const file = path.join(tempDir('factory-saved'), 'comment.md');
-  fs.writeFileSync(file, `${savedMarker('released')}\n${text}\n`);
+  fs.writeFileSync(file, byAi('note', `${savedMarker('released')}\n${text}\n`));
   return commentOn(n, file);
 }
 /** The work is in its pull request: nothing of it stays on origin, and no copy of it counts. */

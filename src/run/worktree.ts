@@ -11,7 +11,7 @@ import { config } from '../lib/config.ts';
 import { isDir, now, readJson, remove, withLock, writeJson } from '../lib/files.ts';
 import { hasLabel, labelEvents, setLabel, viewIssue } from '../lib/github.ts';
 import { exit, log } from '../lib/io.ts';
-import { branchExists, dropBaseWorktree, dropSideWorktree, fcmd, inData, installDeps, kitVersion, LABEL } from '../lib/kit.ts';
+import { branchExists, dropBaseWorktree, dropSideWorktree, fcmd, inData, installDeps, kitVersion, LABEL, REVIEW_STATES } from '../lib/kit.ts';
 import { changeStart } from '../lib/merges.ts';
 import { newsStarted, notify } from '../lib/news.ts';
 import type { About } from '../lib/news-text.ts';
@@ -19,6 +19,7 @@ import { claimIssueLock, savedStateOf, worktreePrint } from '../lib/parked.ts';
 import { git, gitMust, gitOk, run, sleep } from '../lib/proc.ts';
 import { restoreFiles } from '../lib/saved.ts';
 import { fence, linesOf, sanitizeAgentText, sha256 } from '../lib/text.ts';
+import { showOnPr } from '../watch/mirror.ts';
 import { clearScratch, refuseResume, removeProbes, startOver } from './handback.ts';
 import { patiently, retryUnit } from './labels.ts';
 import { conflictItem, planMerge } from './merge.ts';
@@ -370,7 +371,9 @@ export async function claim(r: Run): Promise<void> {
   // No stop between the push and the label: from the push on GitHub shows the claim.
   r.stage = 'claimed';
   // Ready next to a review round is the approval of an edit (approval.ts), or left over: not more work.
-  r.alsoOn = r.phase === 'review' && !r.steward ? [from, LABEL.ready, ...r.leftLabels] : [from];
+  // Of the review states only one is on at a time; a round of the steward leaves the one of the human.
+  const states = r.steward ? [] : REVIEW_STATES.filter((l) => hasLabel(before, l));
+  r.alsoOn = [...new Set([from, ...(r.phase === 'review' && !r.steward ? [LABEL.ready, ...r.leftLabels] : []), ...states])];
   if (!patiently(() => setLabel(r.issue, r.alsoOn, LABEL.progress))) exit(1);
   r.alsoOn = [];
   if (r.steward) roundStarted(r);
@@ -385,6 +388,7 @@ export async function claim(r: Run): Promise<void> {
     return r.claim !== null;
   });
   if (r.claim) writeActive(r);
+  if (r.pr) showOnPr(r.pr, LABEL.progress);
   log(`claimed: ${r.branch}, #${r.issue} -> ${LABEL.progress}`);
   newsStarted(`Factory: #${r.issue} started`, r.title, r.url, startedAbout(r));
 }

@@ -28,7 +28,8 @@ The repository is the plugin, and its own marketplace.
 | `src/batch/`, `src/loop/`, `src/watch/` | The queue and its worker; the loop in a session or terminal, and in the background |
 | `src/desk/` | What needs the human in every repository, in which order: `factory status --all`, for `/factory:desk` |
 | `src/container/` | A run in a container (`RUN_IN=container`): `container.ts` makes and uses it, `git.ts` brings its commits back, the `.cjs` files run in it or beside it |
-| `src/code-review/`, `src/restack/`, `src/history/` | The parts of those commands |
+| `src/code-review/`, `src/restack/`, `src/history/` | The parts of those commands. In `src/code-review/`, `ai.ts` has the markers, rounds and result of the AI review, and `finish-round.ts` posts it and moves the label |
+| `src/watch/mirror.ts`, `src/lib/verified.ts` | The state label of an issue on its pull request, and the reverse; the label `factory:verified`, which only this file changes |
 | `src/steward/` | What the steward finds on an open pull request (`factory steward`). Its round is a review round: `src/run/steward.ts`, and `src/run/merge.ts` for the base merged in |
 | `src/routines/`, `routines/` | How a routine is read, run and turned into issues; the templates, one Markdown file each. A template's `collect` works in any repository, or says with `needs` what is missing |
 | `src/lib/` | Shared by all, one file per subject; line 1 of each says which |
@@ -129,6 +130,8 @@ on Linux as well as on a Mac when you change how processes, signals or locks wor
   stacked PR's own branch (the factory's own `refs/factory/` are no branches: they are pushed
   without force and deleted with a lease), and the shared `.factory/config.conf` never widens trust. A
   change that touches them says so in the pull request.
+- **Every comment that the factory posts says that an AI wrote it:** build it with `byAi` (`src/lib/ai-comment.ts`). The hidden marker stays its
+  first line. A unit test finds code that posts without it.
 - **Changelog:** add a line under `## Unreleased` at the top of
   [CHANGELOG.md](CHANGELOG.md) for anything users notice. Do not change `version` in
   `.claude-plugin/plugin.json`; that happens when a release is cut

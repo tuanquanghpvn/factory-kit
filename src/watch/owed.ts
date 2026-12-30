@@ -4,13 +4,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Owed } from '../batch/state.ts';
 import { knowAccounts } from '../lib/accounts.ts';
+import { byAi } from '../lib/ai-comment.ts';
 import { stillRuns } from '../lib/alive.ts';
 import { notApproved } from '../lib/approval.ts';
 import { readJson, readText, tempDir, writeJson } from '../lib/files.ts';
 import { commentOn, gh, repoName, viewIssue } from '../lib/github.ts';
 import { log } from '../lib/io.ts';
 import { branchOf, KINDS } from '../lib/kinds.ts';
-import { fcmd, kit, LABEL, PARK_MARK } from '../lib/kit.ts';
+import { fcmd, kit, LABEL, labelNow, PARK_MARK } from '../lib/kit.ts';
 import { notify } from '../lib/news.ts';
 import { stoppedAbout, stoppedWhat, stoppedYou } from '../lib/news-text.ts';
 import { dropEditedComments, issueAnswers } from '../lib/parked.ts';
@@ -22,7 +23,9 @@ import { reviewingNow, talkOn, withdrawnMark } from '../steward/people.ts';
 import { lookAfter, records, still, type Left } from './records.ts';
 
 type Owing = Left & { owed: Owed };
-const owing = (): Owing[] => records().flatMap((l) => (l.a.owed && !stillRuns(l.a.pid, l.a.who) ? [{ ...l, owed: l.a.owed }] : []));
+const owing = (): Owing[] => records().flatMap((l) => (l.a.owed && !stillRuns(l.a.pid, l.a.who) ? [{ ...l, owed: named(l.a.owed) }] : []));
+/** An older version can have written it, with the names of then. */
+const named = (o: Owed): Owed => ({ ...o, remove: o.remove.map(labelNow), add: o.add && labelNow(o.add) });
 const runOf = ({ a }: Left): RunJson | null => readJson<RunJson>(path.join(a.run_dir ?? '', 'run.json'));
 
 /** What GitHub still has to take, for the status. label: the one to come, null when only another goes or a comment is missing. */
@@ -58,7 +61,7 @@ function settle(o: Owing): boolean {
   if (unseen) {
     add = LABEL.needsInfo;
     comment = path.join(tempDir('factory-owed'), 'comment.md');
-    fs.writeFileSync(comment, `${PARK_MARK}\n**Factory handed this issue back to you.** Its run stopped at a usage limit, and the issue is not back in the queue. ${unseen}\n\n<sub>run ${a.run_id}</sub>\n`);
+    fs.writeFileSync(comment, byAi('question', `${PARK_MARK}\n**Factory handed this issue back to you.** Its run stopped at a usage limit, and the issue is not back in the queue. ${unseen}\n\n<sub>run ${a.run_id}</sub>\n`));
   }
   // As the run does it: a hand-back sets its label first (parkClaimed). Any other label comes last, since who finds it
   // goes on with what the comment says.
@@ -70,7 +73,7 @@ function settle(o: Owing): boolean {
   };
   if (!first && !told()) return false;
   if (s === 'ours') {
-    if (add === LABEL.review && !keepWords(o)) return false;
+    if ((add === LABEL.review || add === LABEL.aiReview) && !keepWords(o, add)) return false;
     const wanted = { ...owed, add };
     if (!change(n, wanted, s)) {
       // The next check has to know what this one did.
@@ -117,7 +120,7 @@ function said(n: number, file: string): boolean {
   return comments.some((c) => (c.body ?? '').trim() === text.trim()) || commentOn(n, file);
 }
 /** What people wrote on the pull request before the label came is still to be dealt with (openSince in steward/people.ts). */
-function keepWords(o: Owing): boolean {
+function keepWords(o: Owing, label: string): boolean {
   const pr = runOf(o)?.pr_url;
   const number = Number(/\/pull\/([0-9]+)/.exec(pr ?? '')?.[1] ?? 0);
   if (!number || runOf(o)?.review) return true;   // a review round has said up to where it read
@@ -126,6 +129,6 @@ function keepWords(o: Owing): boolean {
   const mark = withdrawnMark(o.owed.since);
   if (!reviewingNow(talk, o.owed.since) || talk.comments.some((c) => (c.body ?? '').startsWith(mark))) return true;
   const file = path.join(tempDir('factory-owed'), 'words.md');
-  fs.writeFileSync(file, `${mark}\nThe label \`${LABEL.review}\` came late, as GitHub had not taken it when the run ended. What you wrote here meanwhile still counts for the next round.\n`);
+  fs.writeFileSync(file, byAi('note', `${mark}\nThe label \`${label}\` came late, as GitHub had not taken it when the run ended. What you wrote here meanwhile still counts for the next round.\n`));
   return gh(['pr', 'comment', String(number), '--body-file', file]) !== null;
 }

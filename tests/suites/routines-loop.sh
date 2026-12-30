@@ -25,14 +25,14 @@ world() {
 
 echo "== nothing on: the loop does what it did"
 setup; export FAKE_SCENARIO=good; at 0; gh issue close "$ISSUE_N"; "${B}factory-loop" start >/dev/null 2>&1; : > "$FAKE_GH_DIR/calls.log"; tick
-check "idle, no routine, and GitHub is not asked for one" '[ "$(state)" = idle ] && [ "$(looks)" = 0 ] && ! grep -q "factory:proposed\|awaiting-review" "$FAKE_GH_DIR/calls.log" && ! jq -e ".repos[0] | has(\"due\")" "$FACTORY_HUB_DIR/watch/last-tick.json" >/dev/null'
+check "idle, no routine, and GitHub is not asked for one" '[ "$(state)" = idle ] && [ "$(looks)" = 0 ] && ! grep -q "factory:proposed\|human-review" "$FAKE_GH_DIR/calls.log" && ! jq -e ".repos[0] | has(\"due\")" "$FACTORY_HUB_DIR/watch/last-tick.json" >/dev/null'
 
 routine odd; sed -i.bak 's/^kind: bug/kind: bug\nneeds:\n  - constructor/' .factory/routines/odd.md; rm -f .factory/routines/*.bak; at $DAY; tick; rt list
 check "a need that nobody knows, with none on: the check and the list go on" '[ "$(state)" = idle ] && [ "$RC" -eq 0 ] && grep -q "constructor: not known" <<<"$OUT"'
 mkdir -p "$ST/routines"; echo '{"routines": {"sums": null}}' > "$ST/routines/state.json"; tick
 check "an error of the routines does not stop the loop, and is said" 'grep -q "^idle; routines cannot be checked: " <<<"$(state)"'
 N="$(new_feature "Work")"; tick; S="$(state)"; "${B}factory-batch" wait --timeout 60 >/dev/null 2>&1
-check "work still starts" '[ "$S" = "batch started" ] && [ "$(labels_of "$N")" = "factory:awaiting-review" ]'
+check "work still starts" '[ "$S" = "batch started" ] && [ "$(labels_of "$N")" = "factory:human-review" ]'
 
 echo "== due"
 world; tick
@@ -54,7 +54,7 @@ echo 'MAX_COST_PER_DAY=' >> "$FACTORY_HUB_DIR/config.conf"
 echo 'MAX_REVIEW=0' >> "$ST/config.conf"; tick; check "enough decisions wait for you" 'grep -q "the routine sums waits: 0 decisions" <<<"$(state)" && [ "$(looks)" = 2 ]'
 echo 'MAX_REVIEW=8' >> "$ST/config.conf"
 N="$(new_feature "Work")"; tick; S="$(state)"; "${B}factory-batch" wait --timeout 60 >/dev/null 2>&1
-check "work that is ready goes first" '[ "$S" = "batch started" ] && [ "$(looks)" = 2 ] && [ "$(labels_of "$N")" = "factory:awaiting-review" ]'
+check "work that is ready goes first" '[ "$S" = "batch started" ] && [ "$(looks)" = 2 ] && [ "$(labels_of "$N")" = "factory:human-review" ]'
 printf '# more\n' >> .factory/routines/sums.md; tick; tick
 check "a changed text stops it, told once" '[ "$(looks)" = 2 ] && [ "$(grep -c "routine sums stopped" "$ST/news.jsonl")" = 1 ] && "${B}factory-routines" | grep -A2 "^Stopped until you look" | grep -q sums'
 rt on sums; rt on sums --yes; tick; settled

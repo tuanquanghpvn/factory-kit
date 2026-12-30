@@ -43,7 +43,7 @@ check "from GitHub alone; what would write there is not known" '[ "$(cd "$W" && 
 unset FAKE_GH_ROOT
 jq 'map(if .number == 1 then .state = "OPEN" else . end)' "$FAKE_GH_DIR/issues.json" > "$W/i" && mv "$W/i" "$FAKE_GH_DIR/issues.json"
 "${B}factory-release" 1 --to ready --yes >/dev/null 2>&1; check "offered again: gone from the list" '[ "$(labels_of 1)" = factory:ready-to-implement ] && [ "$(list)" = "[]" ]'
-run good 1; check "it starts from the beginning, and is built" '[ "$RC" -eq 0 ] && [ "$(labels_of 1)" = factory:awaiting-review ] && [ "$(list)" = "[]" ]'
+run good 1; check "it starts from the beginning, and is built" '[ "$RC" -eq 0 ] && [ "$(labels_of 1)" = factory:human-review ] && [ "$(list)" = "[]" ]'
 
 echo "== too hard: GitHub refuses the label"
 setup; FAKE_GH_FAIL_LABEL=factory:too-hard give_up; check "the hand-back stands without it" '[ "$RC" -eq 6 ] && [ "$(labels_of 1)" = factory:needs-info ] && ! hard 1 && grep -q "could not put factory:too-hard" <<<"$OUT"'

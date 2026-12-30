@@ -265,14 +265,20 @@ that this machine shared before the setting changed, and by `factory release --c
   has no access to GitHub, and the checks and the verifier judge what it does. That is a net, not a
   guarantee: leave `STEWARD` off where strangers can write what your CI prints.
 - **Review requests are checked the same way.** `factory:changes-requested` counts only
-  when someone in `ALLOWED_AUTHORS` applied it. By default every reviewer's PR comments
+  when someone in `ALLOWED_AUTHORS` applied it, on the issue or its pull request, or when the last AI review of the current commit asks for changes. By default every reviewer's PR comments
   then reach the agent (`REVIEW_COMMENTS_FROM=everyone`), so on a private repository
   your collaborators can steer a revision you start. On a public repository, where anyone
   can comment, only collaborators' comments are used. Set `REVIEW_COMMENTS_FROM=allowed`
   to take only your own. A review comment cannot change the rules: an item asking to break
   one is declined, and the runner checks the result as strictly as the first run.
 - **Code review requests are checked too.** The loop reviews a PR labeled
-  `factory:review-requested` only when someone in `ALLOWED_AUTHORS` applied the label.
+  `factory:ai-review` only when someone in `ALLOWED_AUTHORS` applied the label, or the factory did on its own PR.
+- **An AI comment is never trusted, whoever posted it.** By default the factory posts with your account, so GitHub shows its reviews
+  as yours. A hidden marker says what [the AI review](running.md#the-ai-review) wrote. Its findings reach the agent as findings of an AI, which settle
+  no question about the spec and change no rule. The same holds for a review from `/factory:code-review` whose findings you chose: you
+  chose them, but an AI wrote them. To settle a question, write a comment of your own.
+- **Anyone can write such a marker.** It counts only from `ALLOWED_AUTHORS` and the factory's account; a comment of anyone else that has one is
+  left out. The prefix `🤖 **AI ...**` is only for people: nothing is decided by it.
 - **The factory never merges.** The result is always a draft PR, and a code review is
   always a review of type Comment: never Approve or Request changes, never a push.
 
@@ -284,6 +290,8 @@ anything. Running its tests means running its code on your machine, so:
 - **Only trusted PRs run.** A PR's dependencies are installed and its gates run only when
   its author is in `ALLOWED_AUTHORS` (or is `FACTORY_ACCOUNT`, on a branch of the factory) and it
   comes from a branch of this repository, not a fork (`CODE_REVIEW_RUN_CODE=allowed`; `never` turns this off).
+- **The session of such a review may run code**, with the rights of the [reviewer `claude`](#independent-reviewers): the project's scripts and
+  tests, without a tool to edit files, web tools, your MCP servers or a GitHub token in its environment.
 - **Every other PR is only read.** Its files are copied into a folder that is not a git
   repository, so no repository settings, hooks or `.claude/` folder in the PR take effect.
   The reviewer has no shell at all (settings deny `Bash`, and the guard hook blocks it for

@@ -15,7 +15,7 @@ two() { # [SETTING...] : both machines share saved work
   "${B}factory-init" > "$W/install-b.log" 2>&1
   for m in A B; do
     at $m; on_github; git config core.excludesFile /dev/null   # the machine's own may ignore .env
-    [ $m = A ] || printf 'TEST_FILES_CMD="node --test"\nUSE_CAFFEINATE=false\nNOTIFY=false\nBASELINE_GATES=none\n' >> "$ST/config.conf"
+    [ $m = A ] || printf 'TEST_FILES_CMD="node --test"\nUSE_CAFFEINATE=false\nNOTIFY=false\nBASELINE_GATES=none\nAI_REVIEW=false\n' >> "$ST/config.conf"
     printf '%s\n' SAVED_WORK=remote "$@" >> "$ST/config.conf"
   done
   at A

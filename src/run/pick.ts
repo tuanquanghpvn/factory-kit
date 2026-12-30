@@ -77,7 +77,7 @@ function readIssue(r: Run): void {
 
   // What a person asked for goes first; that round then takes the steward's label off too.
   if (r.phase === 'review' && !hasLabel(issue, LABEL.changes)) r.steward = newSteward();
-  if (config.STEWARD) r.leftLabels = [LABEL.steward, LABEL.needsInfo].filter((l) => hasLabel(issue, l));
+  r.leftLabels = [...(config.STEWARD ? [LABEL.steward] : []), LABEL.needsInfo].filter((l) => hasLabel(issue, l));
 
   // Issue text becomes instructions to an agent with a shell on this Mac. Untrusted authors are refused
   // without the runner writing anything back.

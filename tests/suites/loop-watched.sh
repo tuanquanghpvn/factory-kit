@@ -30,9 +30,9 @@ check "GitHub cannot be asked: kept for the next check" '[ -e "$A" ]'
 tick
 check "the next check hands it back, with the reason and the way on" '[ "$(labels_of 1)" = factory:needs-info ] && [ ! -e "$A" ] && grep -q "The run was killed" "$FAKE_GH_DIR/comments/1.md" && grep -q "factory release 1 --to ready" "$FAKE_GH_DIR/comments/1.md" && grep -q "#1 needs you" "$ST/news.jsonl" && jq -s -e "map(select(.issue == 1)) | last | .state == \"stopped\" and .what == \"the run was killed\" and .title == \"Factory: #1 needs you\"" "$ST/news.jsonl" >/dev/null'
 check "the history has it" 'jq -e --arg r "$R" "select(.run_id == \$r) | .reason_category == \"run_killed\" and .back_to_human and .exit_code == 137" "$ST/history/runs.jsonl" >/dev/null'
-check "and the same check goes on with other work" '[ "$(labels_of "$N2")" = factory:awaiting-review ]'
+check "and the same check goes on with other work" '[ "$(labels_of "$N2")" = factory:human-review ]'
 "${B}factory-release" 1 --yes >/dev/null 2>&1; rm -f "$FAKE_CLAUDE_DIR"/implementer*; tick
-check "released: built from the start" '[ "$(labels_of 1)" = factory:awaiting-review ]'
+check "released: built from the start" '[ "$(labels_of 1)" = factory:human-review ]'
 
 told() { grep -c "a run of #1 was killed" "$ST/news.jsonl"; }
 to() { gh issue edit 1 --remove-label "factory:$1" --add-label "factory:$2" >/dev/null; }
@@ -45,7 +45,7 @@ setup; echo WATCH=true >> "$ST/config.conf"; echo REMOTE_CLAIM=false >> "$ST/con
 "${B}factory-watch" tick; "${B}factory-watch" tick
 check "the same without a claim on origin; told once" '[ "$(labels_of 1)" = factory:in-progress ] && [ "$(told)" = 1 ] && jq -e "select(.reason_category == \"run_killed\") | .outcome == \"stopped\" and (.back_to_human | not)" "$ST/history/runs.jsonl" >/dev/null'
 
-review_round() { setup; run good; next_second; add_review me comment "Explain it."; next_second; to awaiting-review changes-requested; echo WATCH=true >> "$ST/config.conf"; start_slow 1 7; }
+review_round() { setup; run good; next_second; add_review me comment "Explain it."; next_second; to human-review changes-requested; echo WATCH=true >> "$ST/config.conf"; start_slow 1 7; }
 review_round; die_all 1; "${B}factory-watch" tick
 check "a killed review round: handed back, and it says to request the changes again" '[ "$(labels_of 1)" = factory:needs-info ] && grep -q "set .factory:changes-requested. on this issue" "$FAKE_GH_DIR/comments/1.md" && ! grep -q -- "--to ready" "$FAKE_GH_DIR/comments/1.md"'
 review_round; die_all 1; to in-progress changes-requested; to changes-requested in-progress; "${B}factory-watch" tick
@@ -66,7 +66,7 @@ check "taken by another machine while the worktree was made: not claimed (exit 4
 
 setup; echo WATCH=true >> "$ST/config.conf"; echo 'SETUP_CMD="[ -e ../../../go ] || sleep 60"' >> "$ST/config.conf"
 start_slow 1 3; until_so '[ -d "$WTD/feat-1" ]'; die_all 1; : > "$W/go"; tick
-check "killed while it made its worktree: the next check starts it again" '[ "$(labels_of 1)" = factory:awaiting-review ]'
+check "killed while it made its worktree: the next check starts it again" '[ "$(labels_of 1)" = factory:human-review ]'
 
 setup; echo WATCH=true >> "$ST/config.conf"; make_bug; export FAKE_SCENARIO=bug-good; FAKE_SLEEP_ROLE=investigator start_slow 2 5
 L="$ST/bugs/2.lock"; die_all 2
@@ -118,7 +118,7 @@ setup; export FAKE_SCENARIO=good; gh issue edit 1 --remove-label factory:ready-t
 printf 'WATCH=true\nWATCH_LOOK=1\n' >> "$ST/config.conf"
 "${B}factory-loop" run --interval 3600 > "$W/look.txt" 2>&1 & LR=$!
 until_so '[ -e "$ST/loop-beat" ]'; next_second; gh issue edit 1 --add-label factory:ready-to-implement
-check "a label that comes after the check starts the work within seconds, not an hour later" 'until_so "[ \"\$(labels_of 1)\" = factory:awaiting-review ]"'
+check "a label that comes after the check starts the work within seconds, not an hour later" 'until_so "[ \"\$(labels_of 1)\" = factory:human-review ]"'
 kill "$LR"; wait "$LR" 2>/dev/null
 
 echo "== watched: loop run --all"

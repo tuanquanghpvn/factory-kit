@@ -1,7 +1,7 @@
 // What people do on a pull request: whether one of them is reviewing it now, or has asked for changes.
 import { allowed, isFactoryAccount, writesForFactory } from '../lib/accounts.ts';
 import { utc } from '../lib/files.ts';
-import { pages, type IssueEvent, isLabeled } from '../lib/github.ts';
+import { cameOn, pages, type IssueEvent } from '../lib/github.ts';
 import { LABEL } from '../lib/kit.ts';
 
 interface User { login: string; type?: string }
@@ -20,6 +20,8 @@ export function talkOn(repo: string, pr: number): Talk | null {
 }
 
 const byFactory = (c: { user: User | null; body?: string | null }): boolean => (c.body ?? '').includes('<!-- factory-') && writesForFactory(c.user?.login ?? '');
+/** A review of the AI, whoever's account posted it: another machine can have its own. */
+const byReviewer = (c: { body?: string | null }): boolean => /^<!-- factory-(?:ai-review|ai-finding|chosen-review):v1/.test(c.body ?? '');
 const isPerson = (u: User | null): boolean => u !== null && u.type !== 'Bot' && !u.login.endsWith('[bot]') && !isFactoryAccount(u.login);
 /** The bodies of the factory's own comments. */
 export const factorySaid = (talk: Talk): string[] => talk.comments.filter(byFactory).map((c) => c.body ?? '');
@@ -44,11 +46,28 @@ const dealt = (talk: Talk): Dealt[] => talk.comments.filter(byFactory).flatMap((
 });
 const latest = (times: readonly string[]): string => [...times].sort().at(-1) ?? '';
 
+const cameOnAny = (events: readonly IssueEvent[], labels: readonly string[]): Set<IssueEvent> => new Set(labels.flatMap((l) => cameOn(events, l)));
+/** The events by which the pull request came to a review, of the AI or of the human. */
+export const cameToReview = (events: readonly IssueEvent[]): Set<IssueEvent> => cameOnAny(events, [LABEL.aiReview, LABEL.review]);
+/** Of those, the first of each stretch of review: from the AI review it goes on to the human without a new one, so what was said
+ *  during the AI review stays open. */
+function handOvers(events: readonly IssueEvent[]): IssueEvent[] {
+  const review = cameToReview(events);
+  const ends = cameOnAny(events, [LABEL.progress, LABEL.changes, LABEL.needsInfo, LABEL.ready]);
+  let inside = false;
+  return events.filter((e) => {
+    const first = review.has(e) && !inside;
+    if (review.has(e)) inside = true;
+    else if (ends.has(e)) inside = false;
+    return first;
+  });
+}
+
 /** Since when what people say here is still to be dealt with: since the last round read it, or the issue came
- *  to the human for a review in another way (OPENED: the pull request, when it never did). */
+ *  to a review in another way (OPENED: the pull request, when it never did). */
 export function openSince(talk: Talk, events: readonly IssueEvent[], opened: string): string {
   const marks = dealt(talk);
-  const handedOver = events.filter((e) => isLabeled(e, LABEL.review));
+  const handedOver = handOvers(events);
   // The label that a round puts on at its end says nothing about what came while it worked.
   const closing = new Set(marks.filter((m) => m.named).map((m) => handedOver.find((e) => e.created_at >= m.at)));
   return latest([handedOver.findLast((e) => !closing.has(e))?.created_at || opened, ...marks.map((m) => m.gathered)]);
@@ -88,12 +107,13 @@ export function reviewingNow(talk: Talk, pushed: string, head = ''): string {
   const marks = dealt(talk);
   // The factory pushed HEAD at the end of a round: what was said while that worked came before the push.
   const since = marks.findLast((m) => m.head !== '' && m.head === head)?.gathered ?? latest([pushed, ...marks.map((m) => m.gathered)]);
-  const ours = new Set(talk.reviews.filter(byFactory).map((v) => v.id));
+  const notPerson = (c: Parameters<typeof byFactory>[0]): boolean => byFactory(c) || byReviewer(c);
+  const ours = new Set(talk.reviews.filter(notPerson).map((v) => v.id));
   const said = [
     // One that is not sent yet: GitHub shows it to its author only.
     ...talk.reviews.filter((v) => !ours.has(v.id)).map((v) => ({ user: v.user, at: v.state === 'PENDING' ? '9' : v.submitted_at ?? '' })),
-    ...talk.comments.filter((c) => !byFactory(c)).map((c) => ({ user: c.user, at: c.created_at })),
-    ...talk.inline.filter((c) => !byFactory(c) && !ours.has(c.pull_request_review_id ?? 0)).map((c) => ({ user: c.user, at: c.created_at })),
+    ...talk.comments.filter((c) => !notPerson(c)).map((c) => ({ user: c.user, at: c.created_at })),
+    ...talk.inline.filter((c) => !notPerson(c) && !ours.has(c.pull_request_review_id ?? 0)).map((c) => ({ user: c.user, at: c.created_at })),
   ];
   return said.filter((s) => isPerson(s.user) && s.at >= since).sort((a, b) => (a.at < b.at ? -1 : 1)).at(-1)?.user?.login ?? '';
 }

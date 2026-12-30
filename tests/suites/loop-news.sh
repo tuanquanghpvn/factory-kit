@@ -91,7 +91,7 @@ check "the draft PR comes with one, and says what you do" 'msg 1 false "🟡 You
 next_second; add_review me comment "Rename add."; request_changes; run usage-limit; rm -f "$FACTORY_HUB_DIR/watch/paused-until"
 check "a review round: it runs again, without a sound" 'msg 2 true "🔁 Running again — addressing your review" "#1 Add mul" "" "👤 You: nothing to do" "⏭ Next: a message when the answers are on the PR, or when it needs you" "📦 me/demo" "$ISSUE"'
 check "a usage limit: paused, without a sound" 'msg 3 true "⏸ Paused — Claude usage limit" "#1 Add mul" "" "👤 You: nothing to do" "⏭ Next: the loop starts it again around $(jq -nr "1999999999 | strflocaltime(\"%Y-%m-%d %H:%M\")")" "📦 me/demo" "$ISSUE"'
-gh issue edit 1 --remove-label factory:changes-requested --add-label factory:awaiting-review
+gh issue edit 1 --remove-label factory:changes-requested --add-label factory:human-review
 N2="$(new_feature "two $TOKEN")"; rm -f "$FAKE_CLAUDE_DIR/implementer.count"; run ask "$N2"
 check "a question: with a sound, only that there is one and where to answer, and secrets are scrubbed" 'msg -1 false "🔴 Stopped — it has a question for you" "#$N2 two [REDACTED TOKEN]" "" "👤 You: answer on the issue, then put factory:ready-to-implement back" "📦 me/demo" "🔗 $GH/issues/$N2" && ! grep -q "$TOKEN\|half up" "$FAKE_GH_DIR/telegram.log" "$ST/news.jsonl"'
 echo WATCH=true >> "$ST/config.conf"; for _ in 1 2; do FACTORY_STOPPED_GRACE=0 "${B}factory-loop" health >/dev/null 2>&1; done
@@ -99,7 +99,7 @@ check "the loop has stopped: about no issue, and red, as you must act on it" 'se
 N3="$(new_feature three)"; cp "$ST/config.conf" "$W/conf"; echo MAX_REVIEW=1 >> "$ST/config.conf"; "${B}factory-watch" tick >/dev/null 2>&1; mv "$W/conf" "$ST/config.conf"
 check "it starts nothing new, as decisions wait for you: red too" 'sent "last.text | startswith(\"🔴 The loop starts nothing new\nwaiting for you: \")"'
 : > "$FAKE_GH_DIR/telegram-down"; run good "$N3"
-check "Telegram cannot be reached: the run goes on; test says so" '[ "$RC" -eq 0 ] && [ "$(labels_of "$N3")" = factory:awaiting-review ] && ! "${B}factory-telegram" test >/dev/null 2>&1'
+check "Telegram cannot be reached: the run goes on; test says so" '[ "$RC" -eq 0 ] && [ "$(labels_of "$N3")" = factory:human-review ] && ! "${B}factory-telegram" test >/dev/null 2>&1'
 "${B}factory-telegram" off >/dev/null
 check "off: forgotten" '[ ! -e "$CONF" ]'
 

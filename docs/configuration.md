@@ -29,7 +29,7 @@ for machine settings such as `WORKTREE_ROOT`, in `~/.factory-hub/config.conf`.
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `MAX_REVIEW` | 8 | Decisions waiting for you (draft PRs, root causes, and open questions of issues handed back on this machine) before nothing new starts. Review changes and answered issues still run |
+| `MAX_REVIEW` | 8 | Decisions waiting for you (draft PRs in `factory:human-review`, root causes, and open questions of issues handed back on this machine) before nothing new starts. Review changes and answered issues still run |
 | `MAX_CHANGED_LINES` | 400 | Changed lines of code in files that are added or changed (added + removed; tests and files deleted whole not counted); more is handed back with a suggestion to split |
 | `MAX_TEST_LINES` | 800 | Changed lines of tests in files that are added or changed; looser, since tests are easier to review and every feature must add them |
 | `MAX_DELETED_LINES` | 2000 | Lines in files deleted whole, code and tests together. Reviewing a deleted file is checking that nothing still uses it, which the gates do, so removals get their own, larger limit |
@@ -93,8 +93,8 @@ for machine settings such as `WORKTREE_ROOT`, in `~/.factory-hub/config.conf`.
 | `RUN_CPUS` / `RUN_MEMORY` | `2` / `8g` | What one run may use at most, its app and tests included |
 | `NETWORK_ALLOW` | empty | More hosts that a run in a container may reach: `name`, `*.name` for everything under it, `name:port` for another port than 443. [Allowed already](linux-docker.md#its-network): Claude's API and the usual package registries |
 | `SYNC_SETTLE_DAYS` | 30 | A PR merged or closed longer ago is not fetched again |
-| `WATCH` | `false` | The loop works in this repository: it runs its ready issues and requested code reviews by itself. Set by `factory loop start` / `stop` ([the loop](running.md#the-loop-working-by-itself)) |
-| `WATCH_MAX_ACTIVE` | 1 | Batches and code reviews the loop lets run at once on this machine, every repository together; a machine setting |
+| `WATCH` | `false` | The loop works in this repository: it runs its ready issues and [AI reviews](running.md#the-ai-review) by itself. Set by `factory loop start` / `stop` ([the loop](running.md#the-loop-working-by-itself)) |
+| `WATCH_MAX_ACTIVE` | 1 | Batches and code reviews the loop lets run at once on this machine, every repository together; a machine setting. When all places are taken, one [AI review](running.md#the-ai-review) may run beside them. `0`: nothing starts |
 | `WATCH_INTERVAL` | 300 | Seconds between the loop's checks; a machine setting |
 | `WATCH_LOOK` | 3 | Seconds between the loop's short looks at GitHub between two checks: one call that asks whether an issue or a pull request changed, and a check at once when one did. While nothing changed, GitHub does not count it against the rate limit. So work that you approve, here or on another machine, starts within seconds. 0: it waits for the next check; a machine setting |
 | `WATCH_STALE_AFTER` | 1800 | Seconds after which a check that was due and has not ended counts as stopped ([is it still working?](linux-docker.md#is-it-still-working)); a machine setting |
@@ -106,6 +106,9 @@ for machine settings such as `WORKTREE_ROOT`, in `~/.factory-hub/config.conf`.
 | `MAX_COST_PER_DAY` | empty (no limit) | The loop starts nothing new while the last 24 hours cost more, every repository on this machine; a machine setting ([budgets](running.md#budgets-and-claude-usage-limits)) |
 | `NOTIFY_WEBHOOK` | empty | Also post notifications to an ntfy topic URL or a Slack incoming webhook, for a phone; a machine setting. Telegram has [its own setup](running.md#telegram) |
 | `REX_TABS` | `false` | Start your session in the [Rex](https://www.superlogical.com/rex) terminal, and each issue of the loop or a batch opens a tab there (next to the session that runs the loop, else where the batch was started) that shows its log and what its agents do. Only to look at: closing it does not stop the run. Without Rex nothing changes |
+| `AI_REVIEW` | `true` | With the loop on, the drafts of the factory get [an AI review](running.md#the-ai-review) before they come to you. `false`: they come straight to you; the label `factory:ai-review` that you put on a PR still counts. Only in the hub |
+| `AI_REVIEW_ROUNDS` | 3 | How many AI reviews a PR gets before what is left comes to you. The count starts again when you ask for changes. Only in the hub |
+| `AI_REVIEW_LEVEL` | `high` | How deep the AI review looks, and `factory code-review` in a terminal: the level of Claude Code's `code-review` skill, `low`, `medium`, `high` or `xhigh`. Not used where the PR is only read. Only in the hub |
 | `CODE_REVIEW_RUN_CODE` | `allowed` | `allowed`: a code review installs and runs the gates of a PR by someone in `ALLOWED_AUTHORS` from a branch of this repository, and only reads every other PR. `never`: every review only reads |
 | `CODE_REVIEW_CODEX` | `false` | `true`: `/factory:code-review` has Codex read the pull request too, beside Claude (the Codex CLI and your OpenAI account; `REVIEWER_CODEX_MODEL`, `REVIEWER_CODEX_EFFORT` and `REVIEWER_TIMEOUT` apply). Code of the repository goes to OpenAI: the whole repository at the PR's commit when it is private, for a fork or a public one it is handed only the diff. Only in your own config; a repository's shared config cannot turn it on ([code review](running.md#code-review-factorycode-review)) |
 | `CODE_REVIEW_MAX_LINES` | 3000 | A larger PR is still reviewed, riskiest parts first, and the review says what it did not cover |
@@ -136,7 +139,7 @@ machine:
 
 Any other key is ignored with a note: who may queue work (`ALLOWED_AUTHORS`),
 which account is the factory's and whether an agent may answer (`FACTORY_ACCOUNT`, `AGENT_ANSWERS`), whose review
-comments count, tools, reviewers, how often the verifier may send a change back (`VERIFIER_ROUNDS`), what the tester may do, budgets, models, the permission mode, where a run works and what it may reach (`RUN_IN`, `NETWORK_ALLOW`), the loop, the steward and which routines are on stay in
+comments count, tools, reviewers, how often the verifier may send a change back (`VERIFIER_ROUNDS`), what the tester may do, budgets, models, the permission mode, where a run works and what it may reach (`RUN_IN`, `NETWORK_ALLOW`), the loop, the AI review, the steward and which routines are on stay in
 each person's hub, so a commit to the repository cannot widen what the factory trusts. `PROTECTED_GLOBS` there
 **adds** paths to the kit's protected list; it cannot remove one. The agents never change
 `.factory/**` (a protected path): a person does, in a normal pull request. The file is read

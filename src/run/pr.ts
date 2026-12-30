@@ -1,5 +1,7 @@
 // The end of a change that was judged and read: the draft pull request, or the answers on the one that was reviewed.
 import fs from 'node:fs';
+import { answersMark } from '../code-review/ai.ts';
+import { byAi, withoutAiPrefix } from '../lib/ai-comment.ts';
 import { config } from '../lib/config.ts';
 import { readJson, remove } from '../lib/files.ts';
 import { gh, ghMust, viewPr } from '../lib/github.ts';
@@ -12,14 +14,15 @@ import { finishSaved } from '../lib/saved.ts';
 import { findingsForPr, readPasses } from '../lib/reviewers.ts';
 import type { RunJson } from '../lib/run-json.ts';
 import { trialForPr } from '../lib/tester.ts';
-import { conventionalTitle, detailsBlock, fence, replaceRegion, sanitizeAgentText, scrubSecrets, withPartials } from '../lib/text.ts';
+import { aiOpenIn, conventionalTitle, detailsBlock, fence, replaceRegion, sanitizeAgentText, scrubSecrets, withAiOpen, withPartials } from '../lib/text.ts';
+import { refreshVerified, withVerified } from '../lib/verified.ts';
 import { prompt } from './agent.ts';
 import type { Build } from './build.ts';
 import { recordApprovedChanges } from './checks.ts';
 import { passesFile } from './findings.ts';
 import { handBack } from './handback.ts';
 import { responseMark } from '../steward/people.ts';
-import { endLabel, sayMove, type Ended } from './labels.ts';
+import { endLabel, reviewStateAfterRun, reviewStatesOn, sayNext, type Ended } from './labels.ts';
 import { sharedPictures } from './pictures.ts';
 import { openPrs } from './plan.ts';
 import { taskName, triageNote } from './rules.ts';
@@ -32,23 +35,28 @@ import { answerCount, bugDir, headOf, inContext, inRun, outcome, record, removeW
 const reviewersSection = (r: Run): string => findingsForPr(r.reviewers.store, readPasses(passesFile(r)), headOf(r), stillOpenSection(r).length, taskName(r));
 /** Can push its pictures (PR_PICTURES): once for a pull request or an answer. */
 const testerSection = (r: Run): string => (r.tester.trial ? trialForPr(r.tester.trial, sharedPictures(r, r.tester.trial)) : '');
-/** Only when the verifier accepted this commit and nothing is OPEN; else the label goes. */
-function markVerified(r: Run, accepted: boolean, open: number | null | undefined): void {
-  const [option, what] = accepted && open === 0 ? ['--add-label', 'add'] : ['--remove-label', 'remove'];
-  if (gh(['pr', 'edit', r.pr, option, LABEL.verified], { stderr: 'drop' }) === null) log(`  (could not ${what} the label ${LABEL.verified} of the PR)`);
-}
-const accepted = (r: Run): boolean => r.verdict?.result === 'accepted';
-/** GitHub shows that it is the human's turn. A stop that comes meanwhile hands the issue back, and the
- *  next run finishes. */
-async function toReview(r: Run): Promise<Ended> {
+/** This commit, when the verifier accepted it and nothing is open; else ''. */
+const verifiedHead = (r: Run): string => (r.verdict?.result === 'accepted' && openCount(r) === 0 ? headOf(r) : '');
+/** GitHub shows whose turn it is: the AI review's or the human's. A stop that comes meanwhile hands the issue back, and the
+ *  next run finishes. NEXT: the label. */
+async function toReview(r: Run): Promise<{ ended: Ended; next: string }> {
   await stopPoint(r);
   // After a round of the steward it waits for the same review as before: with the label put on again, what
   // people wrote meanwhile would count as dealt with.
-  const ended = endLabel(r, [LABEL.progress], r.steward ? null : LABEL.review);
+  const on = reviewStatesOn(r.issue);
+  // The claim took it off, so somebody asked for changes while this run worked: the next round comes before any review.
+  const asked = on.includes(LABEL.changes);
+  const next = asked ? LABEL.changes : r.steward ? LABEL.review : reviewStateAfterRun();
+  const ended = endLabel(r, [LABEL.progress, ...(asked || !r.steward ? on.filter((l) => l !== next) : [])], asked || r.steward ? null : next);
   await stopPoint(r);
   r.stage = 'done';
-  return ended;
+  return { ended, next };
 }
+/** An AI review comes before the human hears of it. */
+const aiIsNext = (r: Run): boolean => !r.steward && reviewStateAfterRun() === LABEL.aiReview;
+/** What to say when it is not the turn of the human; '' when it is. */
+const notYou = (next: string): string => (next === LABEL.aiReview ? 'An AI reviews it next; you are told when it is your turn.'
+  : next === LABEL.changes ? 'Changes were requested while it worked: the next round is for them.' : '');
 
 // ---- the draft pull request ----------------------------------------------------------------------
 export async function openPr(r: Run, b: Build): Promise<void> {
@@ -57,7 +65,8 @@ export async function openPr(r: Run, b: Build): Promise<void> {
   // A run before this one may have opened it: GitHub takes one open pull request for a branch, so that
   // one is updated. Its description goes first and the push last: with this commit on it, the next run
   // would take it for finished (r.finishOnly).
-  r.pr = (openPrs(r) ?? exit(1))[0]?.url ?? '';
+  const before = (openPrs(r) ?? exit(1))[0];
+  r.pr = before?.url ?? '';
   const push = async (): Promise<void> => {
     gitMust(['push', '-q', 'origin', `HEAD:refs/heads/${r.branch}`], r.worktree);
     await stopPoint(r);
@@ -68,7 +77,7 @@ export async function openPr(r: Run, b: Build): Promise<void> {
   if (title) log(`  PR title from the verifier's summary: ${title}`);
   const target = prBase(r);
   const file = inRun(r, 'pr-body.scrubbed.md');
-  fs.writeFileSync(file, prBody(r, b, region, target.note));
+  fs.writeFileSync(file, withAiOpen(withVerified(prBody(r, b, region, target.note), verifiedHead(r)), aiOpenIn(before?.body ?? '')));
   const fields = ['--base', target.base, '--title', conventionalTitle(({ feature: 'feat', bug: 'fix' } as const)[r.task.kind], title || r.title), '--body-file', file];
   if (r.pr) {
     log(`${r.pr} is open already: updating it`);
@@ -79,7 +88,7 @@ export async function openPr(r: Run, b: Build): Promise<void> {
     r.pr = ghMust(['pr', 'create', '--draft', '--head', r.branch, ...fields]).trim();
     await stopPoint(r);
   }
-  markVerified(r, accepted(r), openCount(r));
+  refreshVerified(r.pr, verifiedHead(r));
   await finish(r, headOf(r), roundsToAccept(r), r.checks.diff);
 }
 
@@ -161,7 +170,7 @@ ${r.checks.approved.map((a) => `| \`${a.path}\` | ${a.change} | ${a.reason.repla
 /** Everything after the pull request is open. A run that ends before the stage is "done" is continued by
  *  one that does only this (finishOpenPr). */
 async function finish(r: Run, head: string, rounds: number | null, diff: string): Promise<void> {
-  const ended = await toReview(r);
+  const { ended, next } = await toReview(r);
   dropParked(r.issue);
   finishSaved(r.issue, r.pr);
   record(r, { pr_url: r.pr, head_sha: head, rounds_to_accept: rounds, diff });
@@ -169,10 +178,13 @@ async function finish(r: Run, head: string, rounds: number | null, diff: string)
   if (config.REMOVE_WORKTREE_ON_SUCCESS) removeWorktree(r);
   if (r.task.kind !== 'feature') remove(bugDir(r));
   log(`draft PR: ${r.pr}`);
-  const move = 'review it, then merge, request changes, or close';
-  sayMove(r, ended, LABEL.review, `${move}.`);
-  notify('Factory: draft PR ready', `#${r.issue} ${r.title}`,
-    { link: r.pr, about: { issue: r.issue, title: r.title, state: 'turn', what: 'the draft PR is ready', you: move } });
+  if (notYou(next)) sayNext(r, ended, next, notYou(next));
+  else {
+    const move = 'review it, then merge, request changes, or close';
+    sayNext(r, ended, LABEL.review, `Your move: ${move}.`);
+    notify('Factory: draft PR ready', `#${r.issue} ${r.title}`,
+      { link: r.pr, about: { issue: r.issue, title: r.title, state: 'turn', what: 'the draft PR is ready', you: move } });
+  }
   say(r.pr);
 }
 /** For a run whose pull request the run before it had opened (r.finishOnly). */
@@ -197,7 +209,7 @@ export async function finishOpenPr(r: Run): Promise<void> {
     return finish(r, p.PARKED_SHA, null, diff);
   }
   record(r, { rounds_to_accept: count, diff, ...(open === undefined ? {} : { open_findings: open }) });
-  markVerified(r, count !== null, open);
+  refreshVerified(r.pr, count !== null && open === 0 ? p.PARKED_SHA : '');
   await finish(r, p.PARKED_SHA, count, diff);
 }
 
@@ -213,13 +225,13 @@ export async function updatePr(r: Run, b: Build): Promise<void> {
     if (r.steward) notPushed(r, push.stderr);
     handBack(r, `Could not push to \`${r.branch}\`: it moved on origin while the factory worked (someone pushed to the PR). The PR is unchanged. To retry: \`${fcmd('release')} ${r.issue}\` (keeps the PR), then put \`${LABEL.changes}\` back.`, 'branch_moved');
   }
-  markVerified(r, accepted(r), openCount(r));
+  refreshVerified(r.pr, verifiedHead(r));
   await stopPoint(r);
   const reply = inRun(r, 'review-reply.md');
-  fs.writeFileSync(reply, r.steward ? stewardReply(r) : scrubSecrets(reviewReply(r, human)));   // keeps its marker: never read back as review
+  fs.writeFileSync(reply, r.steward ? byAi('note', stewardReply(r)) : byAi('fix', scrubSecrets(reviewReply(r, human))));   // keeps its marker: never read back as review
   if (gh(['pr', 'comment', r.pr, '--body-file', reply]) === null) log('  (could not comment on the PR)');
   updateDescription(r, b);
-  const ended = await toReview(r);
+  const { ended, next } = await toReview(r);
   recordApprovedChanges(r);
   const count = (what: string): number => [...human.answers.values()].filter((t) => t.startsWith(what)).length;
   record(r, { head_sha: headOf(r), rounds_to_accept: roundsToAccept(r), diff: r.checks.diff,
@@ -227,8 +239,13 @@ export async function updatePr(r: Run, b: Build): Promise<void> {
   outcome(r, 'pr_updated', 'none', r.pr);
   if (config.REMOVE_WORKTREE_ON_SUCCESS) removeWorktree(r);
   log(`PR updated: ${r.pr}`);
+  if (notYou(next)) {
+    sayNext(r, ended, next, notYou(next));
+    say(r.pr);
+    return;
+  }
   const move = 'read the answers on the PR, then merge, comment again, or close';
-  sayMove(r, ended, LABEL.review, `${move}.`);
+  sayNext(r, ended, LABEL.review, `Your move: ${move}.`);
   // Nobody asked the steward something, so there are no answers to read.
   const done = r.steward ? { what: 'the pull request is repaired', you: 'look at it, then merge, comment, or close' }
     : { what: 'your review is addressed', you: move };
@@ -242,21 +259,26 @@ function reviewReply(r: Run, human: HumanReview): string {
     const line = [...(body.split('\n')[0] ?? '')];
     return line.length > 120 ? `${line.slice(0, 117).join('')}...` : line.join('');
   };
-  const items = human.items.map((i) => `- **${i.id}** ${i.kind}${i.by && ` by @${i.by}`}${i.where ? ` at \`${i.where}\`` : ''}: _${firstLine(i.body)}_\n  → ${human.answers.get(i.id) ?? 'no answer'}`);
+  const items = human.items.map((i) => `- **${i.id}** ${i.kind}${i.ai ? ' from the AI review' : i.by && ` by @${i.by}`}${i.where ? ` at \`${i.where}\`` : ''}: _${firstLine(withoutAiPrefix(i.body))}_\n  → ${human.answers.get(i.id) ?? 'no answer'}`);
   items.push(...[...human.settled].map(([id, by]) => `- **${id}** settled by **${by}**, as the author reads it: your answer is binding from now on`));
   const evidence = `${r.checks.gates}\n${r.checks.proof}\n${verdictLine(r)}`;
   const open = stillOpenSection(r);
   const reviewers = [testerSection(r), reviewersSection(r)].filter(Boolean).join('\n\n');
-  return `${responseMark(human.gathered, headOf(r))}\n**Factory addressed your review.**\n\n${items.join('\n')}\n\n${open && `${open}\n`}**Evidence** (runner, not agent):\n\n${fence(evidence, 'text')}\n\n`
+  // The next AI review reads what came of its findings.
+  const answers = new Map(human.items.flatMap((i) => (i.ai?.id ? [[i.ai.id, human.answers.get(i.id)?.split(' ')[0] ?? 'none'] as const] : [])));
+  return `${responseMark(human.gathered, headOf(r))}\n${answers.size ? `${answersMark(answers)}\n` : ''}**Factory addressed the review.**\n\n${items.join('\n')}\n\n${open && `${open}\n`}**Evidence** (runner, not agent):\n\n${fence(evidence, 'text')}\n\n`
     + `- Whole PR: ${r.checks.diff}\n- This round: \`${sha12(human.head)}..${sha12(headOf(r))}\`\n- Run \`${r.id}\`\n\n`
-    + `If this settles your review, approve or merge as usual. If not, comment again and put \`${LABEL.changes}\` back.\n${reviewers && `\n${reviewers}\n`}`;
+    + `${aiIsNext(r) ? 'An AI reviews it next, then it is your turn.' : `If this settles your review, approve or merge as usual. If not, comment again and put \`${LABEL.changes}\` back.`}\n${reviewers && `\n${reviewers}\n`}`;
 }
 
 /** The description describes the PR as it is now, not as it was first opened. */
 function updateDescription(r: Run, b: Build): void {
   const { region } = summaryRegion(r, b, `Updated after ${r.steward ? 'a round of the steward' : 'review'} (run \`${r.id}\`): this part describes the whole PR as it is now.`);
-  const body = replaceRegion(viewPr(r.pr, ['body'])?.body ?? '', scrubSecrets(region));
-  if (body === null) { log('  the PR description has no summary region (opened by an older factory): left as it is'); return; }
+  const now = viewPr(r.pr, ['body'])?.body ?? '';
+  const described = replaceRegion(now, scrubSecrets(region));
+  if (described === null) log('  the PR description has no summary region (opened by an older factory): it stays as it is');
+  const body = withVerified(described ?? now, verifiedHead(r));
+  if (body === now) return;
   const file = inRun(r, 'pr-body.md');
   fs.writeFileSync(file, body);
   log(gh(['pr', 'edit', r.pr, '--body-file', file], { stderr: 'drop' }) !== null ? '  PR description updated' : '  (could not update the PR description)');

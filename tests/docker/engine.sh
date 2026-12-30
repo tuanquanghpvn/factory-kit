@@ -22,7 +22,7 @@ OUT="$(in_factory bash -c '
   export TMPDIR=/data/worktrees HUB_OVERRIDE=/data/hub; . /opt/factory-kit/tests/lib.sh; setup
   printf "%s\n" RUN_IN=container RUN_IMAGE="$1" RUN_MEMORY=1g >> "$ST/config.conf"
   run good 1; echo "$OUT"; echo "exit $RC $(labels_of 1)"; echo "left $(docker ps -aq | wc -l)"' - "$P-agent" 2>&1)"
-check "a draft pull request, by a run in a container of that engine" 'grep -q "exit 0 factory:awaiting-review" <<< "$OUT" && grep -q "container fkrun-" <<< "$OUT"' || true
+check "a draft pull request, by a run in a container of that engine" 'grep -q "exit 0 factory:human-review" <<< "$OUT" && grep -q "container fkrun-" <<< "$OUT"' || true
 grep -q "exit 0" <<< "$OUT" || tail -n 30 <<< "$OUT"
 check "nothing of the run is left in it" 'grep -Eq "^left +0$" <<< "$OUT"'
 ENGINE="$(dc ps -q engine)"

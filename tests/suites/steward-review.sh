@@ -5,7 +5,7 @@
 # shellcheck source=../lib.sh
 . "$(dirname "$0")/../lib.sh"
 rj() { jq -r "$1" "$(last_run_dir)/run.json"; }
-AR=factory:awaiting-review
+AR=factory:human-review
 
 echo "== steward: what a person decided stands"
 sw; approved_by bob APPROVED; next_second; someone_pushes; ci "$T" ext failure; steward

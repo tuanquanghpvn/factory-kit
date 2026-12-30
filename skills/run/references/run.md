@@ -91,7 +91,8 @@ once that says `done`, go on with step 6.
 Summarize, in this order:
 
 1. Draft PRs to review, with links, including PRs updated after the human's review
-   (outcome `pr_updated`: the answers to each comment are on the PR).
+   (outcome `pr_updated`: the answers to each comment are on the PR). Those in
+   `factory:ai-review` are reviewed by an AI first, and come to the human after that.
 2. Root causes of bugs, waiting for approval. The human approves by putting
    `factory:ready-to-implement` back on the issue, and can comment first to steer the fix.
 3. Issues handed back, each with its reason (`outcome` and `reason_category`; the issue
@@ -116,7 +117,7 @@ When the human has reviewed a draft PR and wants the factory to address their co
    ("address the comments on 57"), that is the explicit request: run
    `factory-batch review 57`. The number may be the PR's or the issue's; it
    labels the issue `factory:changes-requested` and starts it (or adds it to the running
-   batch). They can also add the label on GitHub and run `/factory:run`.
+   batch), also while the PR is in `factory:ai-review`. They can also add the label on GitHub and run `/factory:run`.
 3. Review changes run before new work, and the review limit does not hold them back.
 
 The agent works through the comments with `superpowers:receiving-code-review`: each one is
@@ -125,4 +126,5 @@ again, a fresh verifier checks that the comments were really addressed, reviewer
 the commits go to the same PR, and the runner posts one comment on the PR answering each item. What is left
 open, with a question about the spec first, stands there and at the top of the PR's description (**Still
 open**): show it to the human. They answer such a question in a comment on the PR, never you for them. The issue goes
-back to `factory:awaiting-review`.
+then to `factory:ai-review` when the loop is on and `AI_REVIEW` is not `false`, and comes to the human after that review; else to
+`factory:human-review`.

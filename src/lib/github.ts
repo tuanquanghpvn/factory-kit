@@ -3,7 +3,7 @@ import { die, exit } from './io.ts';
 import { run, type RunOptions } from './proc.ts';
 import { parseJson } from './files.ts';
 import { branchOf, kindOfBranch } from './kinds.ts';
-import { kit } from './kit.ts';
+import { kit, labelNames, labelNow } from './kit.ts';
 
 export interface Named { name: string }
 export interface Login { login: string }
@@ -33,12 +33,20 @@ export const ghJson = <T>(args: readonly string[], options: RunOptions = quiet):
 
 type Listed<K extends keyof Issue> = Pick<Issue, K>[];
 /** The open issues with a label, oldest first; null when GitHub could not be asked. */
-export function issuesWithLabel<K extends keyof Issue>(label: string, fields: readonly K[]): Listed<K | 'number' | 'createdAt'> | null {
+export function issuesWithLabel<K extends keyof Issue>(label: string, fields: readonly K[], options: RunOptions = quiet): Listed<K | 'number' | 'createdAt'> | null {
   const list = ghJson<Listed<K | 'number' | 'createdAt'>>(['issue', 'list', '--state', 'open', '--label', label, '--limit', '100',
-    '--json', [...new Set(['number', 'createdAt', ...fields])].join(',')]);
+    '--json', [...new Set(['number', 'createdAt', ...fields])].join(',')], options);
   return list?.sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0)) ?? null;
 }
 export const issueNumbers = (label: string): number[] => (issuesWithLabel(label, []) ?? []).map((i) => i.number);
+/** As issuesWithLabel, for what only shows how things are: before the loop, a run or a batch has moved the repository to
+ *  the label names of now, also the issues with the old name. Their labels come with the names of now. */
+export function issuesShown<K extends keyof Issue>(label: string, fields: readonly K[], options: RunOptions = quiet): Listed<K | 'number' | 'createdAt' | 'labels'> | null {
+  const lists = labelNames(label).map((name) => issuesWithLabel(name, [...fields, 'labels'], options));
+  if (lists.includes(null)) return null;
+  const all = lists.flatMap((l) => l ?? []).map((i) => ({ ...i, labels: i.labels.map((l) => ({ ...l, name: labelNow(l.name) })) }));
+  return [...new Map(all.map((i) => [i.number, i])).values()];
+}
 
 export const viewIssue = <K extends keyof Issue>(n: number | string, fields: readonly K[], options?: RunOptions): Pick<Issue, K> | null =>
   ghJson(['issue', 'view', String(n), '--json', fields.join(',')], options);
@@ -116,19 +124,29 @@ export const issueEvents = (issue: number | string): IssueEvent[] | null => page
 /** When a label that WHICH accepts last came on, '' when none did; null when GitHub cannot be asked. REPO: owner/name. */
 export function labeledAt(repo: string, issue: number, which: (label: string) => boolean): string | null {
   const events = pages<IssueEvent>([`repos/${repo}/issues/${issue}/events`]);
-  return events && (events.findLast((e) => e.event === 'labeled' && which(e.label?.name ?? ''))?.created_at ?? '');
+  return events && (events.findLast((e) => e.event === 'labeled' && which(nameIn(e)) && !isMove(events, e))?.created_at ?? '');
 }
-export const isLabeled = (e: IssueEvent, label: string): boolean => e.event === 'labeled' && e.label?.name === label;
+const nameIn = (e: IssueEvent): string => labelNow(e.label?.name ?? '');
+export const isLabeled = (e: IssueEvent, label: string): boolean => e.event === 'labeled' && nameIn(e) === label;
+/** The new name came on while the old one was there: renameLabels did that, and nobody asked for anything by it. */
+function isMove(events: readonly IssueEvent[], e: IssueEvent): boolean {
+  const before = events.slice(0, events.indexOf(e)).findLast((x) => ['labeled', 'unlabeled'].includes(x.event) && nameIn(x) === nameIn(e));
+  return before?.event === 'labeled' && before.label?.name !== e.label?.name;
+}
+/** The events that put a label on, without its move to a new name. */
+export const cameOn = (events: readonly IssueEvent[], label: string): IssueEvent[] => events.filter((e) => isLabeled(e, label) && !isMove(events, e));
 /** The latest time a label was added, and by whom; null when it never was. The command ends when GitHub
  *  cannot be asked: that is not the same as nobody. */
 export function lastLabeled(issue: number | string, label: string): { by: string; at: string } | null {
-  const e = (issueEvents(issue) ?? exit(1)).findLast((x) => isLabeled(x, label));
+  const e = cameOn(issueEvents(issue) ?? exit(1), label).at(-1);
   return e ? { by: e.actor?.login ?? '', at: e.created_at } : null;
 }
 
+/** As issueEvents, for one that must not end the command: GitHub can be away. */
+export const eventsOf = (issue: number | string): IssueEvent[] | null => pages<IssueEvent>([`repos/{owner}/{repo}/issues/${issue}/events`], quiet);
 /** When a label came on and went off, the first one first; null when GitHub cannot be asked. */
 export const labelEvents = (issue: number | string, label: string): IssueEvent[] | null =>
-  pages<IssueEvent>([`repos/{owner}/{repo}/issues/${issue}/events`], quiet)?.filter((e) => ['labeled', 'unlabeled'].includes(e.event) && e.label?.name === label) ?? null;
+  eventsOf(issue)?.filter((e) => ['labeled', 'unlabeled'].includes(e.event) && nameIn(e) === label) ?? null;
 /** The id of the latest event that added a label, null when there was none, undefined when GitHub
  *  could not be asked. */
 export function lastLabelEvent(issue: number | string, label: string): number | null | undefined {
@@ -137,13 +155,20 @@ export function lastLabelEvent(issue: number | string, label: string): number | 
 }
 
 export const isFactoryBranch = (branch: string): boolean => kindOfBranch(branch) !== undefined;
+/** The issue that a branch of the factory is for; null for any other branch. */
+export function factoryIssueOf(branch: string): number | null {
+  const kind = kindOfBranch(branch);
+  const issue = kind ? branch.slice(branchOf(kind, '').length) : '';
+  return /^[0-9]+$/.test(issue) ? Number(issue) : null;
+}
+/** The issue that the factory opened a pull request for; null for one that it did not open. */
+export const issueOfPr = (p: Pick<PullRequest, 'headRefName' | 'isCrossRepository'>): number | null => (p.isCrossRepository ? null : factoryIssueOf(p.headRefName));
 
 /** N may be an issue or the factory's pull request for it (they share GitHub's numbering): the
  *  issue's number; null for a pull request that the factory did not open. */
 export function resolveIssueNumber(n: string): string | null {
   const head = viewPr(n, ['headRefName'])?.headRefName;
   if (!head) return n;
-  const kind = kindOfBranch(head);
-  const issue = kind ? head.slice(branchOf(kind, '').length) : '';
-  return /^[0-9]+$/.test(issue) ? issue : null;
+  const issue = factoryIssueOf(head);
+  return issue === null ? null : String(issue);
 }

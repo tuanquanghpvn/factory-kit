@@ -11,10 +11,10 @@ FAKE_CLAUDE_BROKEN=1 run good
 check "exit 5, nothing claimed, issue still ready" '[ "$RC" -eq 5 ] && [ "$(labels_of 1)" = "factory:ready-to-implement" ] && ! remote_has factory/feat-1 && [ ! -e $WTD/feat-1 ]'
 check "the reason is shown and recorded" 'grep -q "Claude Code did not start: Invalid API key" <<<"$OUT" && [ "$(jq -r .reason_category "$(last_run_dir)/run.json")" = claude_unavailable ]'
 CLAUDECODE=1 run good
-check "started from inside a Claude session: check and agents still run" '[ "$RC" -eq 0 ] && [ "$(labels_of 1)" = "factory:awaiting-review" ]'
+check "started from inside a Claude session: check and agents still run" '[ "$RC" -eq 0 ] && [ "$(labels_of 1)" = "factory:human-review" ]'
 check "the check is one cheap call" 'grep -q -- "--max-turns 1 --model haiku" "$FAKE_CLAUDE_DIR/check.log"'
 rm -f "$FAKE_CLAUDE_DIR/check.log"
-gh issue edit 1 --remove-label factory:awaiting-review --add-label factory:ready-to-implement >/dev/null
+gh issue edit 1 --remove-label factory:human-review --add-label factory:ready-to-implement >/dev/null
 echo 'CLAUDE_PREFLIGHT=false' >> $ST/config.conf
 run good --dry-run
 check "CLAUDE_PREFLIGHT=false (and dry runs) skip the check" '[ "$RC" -eq 0 ] && [ ! -e "$FAKE_CLAUDE_DIR/check.log" ]'
@@ -36,7 +36,7 @@ ST_TXT="$("${B}factory-status" 2>/dev/null)"
 check "factory-status shows what runs on this machine" 'grep -q "On this machine" <<<"$ST_TXT" && grep -q "#1  Add mul" <<<"$ST_TXT"'
 agents_go; "${B}factory-batch" wait >/dev/null 2>&1
 S="$(batch_status)"
-check "both issues done one after the other, PRs opened" '[ "$(jq -r ".batch.state" <<<"$S")" = done ] && [ "$(jq -c "[.batch.finished[] | [.issue, .outcome]]" <<<"$S")" = "[[1,\"pr_opened\"],[2,\"pr_opened\"]]" ] && [ "$(labels_of 2)" = "factory:awaiting-review" ]'
+check "both issues done one after the other, PRs opened" '[ "$(jq -r ".batch.state" <<<"$S")" = done ] && [ "$(jq -c "[.batch.finished[] | [.issue, .outcome]]" <<<"$S")" = "[[1,\"pr_opened\"],[2,\"pr_opened\"]]" ] && [ "$(labels_of 2)" = "factory:human-review" ]'
 check "one Claude check for the whole batch" '[ "$(wc -l < "$FAKE_CLAUDE_DIR/check.log" | tr -d " ")" = 1 ]'
 check "agents started without the Claude session markers" '! grep -q "^CLAUDECODE=" "$FAKE_CLAUDE_DIR/implementer-1.env" && ! grep -q "^CLAUDE_CODE_ENTRYPOINT=" "$FAKE_CLAUDE_DIR/implementer-1.env"'
 check "nothing left marked as running" '[ "$(batch_status | jq ".running | length")" = 0 ] && [ -z "$(ls $ST/active)" ]'
@@ -63,7 +63,7 @@ FAKE_SLEEP=60 "${B}factory-batch" start 1 "$N2" >/dev/null 2>&1
 until_running 1
 "${B}factory-batch" stop >/dev/null 2>&1
 agents_go; "${B}factory-batch" wait >/dev/null 2>&1
-check "running issue finished, next one not started" '[ "$(batch_status | jq -c "[.batch.finished[].issue]")" = "[1]" ] && [ "$(labels_of 1)" = "factory:awaiting-review" ] && [ "$(labels_of "$N2")" = "factory:ready-to-implement" ]'
+check "running issue finished, next one not started" '[ "$(batch_status | jq -c "[.batch.finished[].issue]")" = "[1]" ] && [ "$(labels_of 1)" = "factory:human-review" ] && [ "$(labels_of "$N2")" = "factory:ready-to-implement" ]'
 
 echo "== batch: parallel, then stop now -> issues handed back"
 setup

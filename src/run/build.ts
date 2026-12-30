@@ -19,11 +19,11 @@ import { askedOf, committedSinceReview, findingLines, foundNew, giveFindings, re
 import { handBack } from './handback.ts';
 import { answersPath, contextFile, giveAnswers, giveGuidance } from './inputs.ts';
 import { passTitle, reviewersDue, reviewPass, verify } from './review.ts';
-import { FINAL_IMPLEMENT, FIX_CAUSE, SAME_MISTAKE, taskName, whoChose } from './rules.ts';
+import { approved, FINAL_IMPLEMENT, FIX_CAUSE, SAME_MISTAKE, taskName, whoChose } from './rules.ts';
 import { sendBack, sentBackText, type Sender } from './send-back.ts';
 import { stewardNote } from './steward.ts';
 import { testerDue, tryApp } from './tester.ts';
-import { answerCount, bugDir, headOf, inContext, inRun, inWorktree, isResumedBuild, lastLine, parkedDir, record, sha12, step, uncommitted, type HumanReview, type Run } from './run.ts';
+import { answerCount, bugDir, hasAiFindings, headOf, inContext, inRun, inWorktree, isResumedBuild, lastLine, parkedDir, record, sha12, step, uncommitted, type HumanReview, type Run } from './run.ts';
 
 export interface Build {
   role: 'implementer' | 'fixer';
@@ -115,12 +115,13 @@ function planAnswers(r: Run, human: HumanReview): Build {
     ? `a fix for the bug in \`${contextFile('bug.md')}\` (root cause in the PR description: \`${contextFile('rootcause.md')}\`)${locked && `; the regression tests ${locked} stay locked`}`
     : `the spec \`${r.task.spec}\` and the plan \`${r.task.plan}\``;
   if (answerCount(r)) whatFor += `; and ${answersInput(r, answersPath(r))}`;
+  const byAi = hasAiFindings(human);
   const points = r.steward ? 'what keeps the PR from being ready,' : 'the review comments';
   r.notes.testRule += ` Test files this PR added (absent at \`${sha12(r.baseSha)}\`) may be changed where the ${r.steward ? 'points below ask' : 'review asks'}.`;
   r.notes.review = r.steward ? `${stewardNote(r)} What was found is in \`${review}\`, and the author's one-line response to each item in \`${contextFile('review-responses.md')}\`. Nothing may change beyond that, except ${SAME_MISTAKE}. `
     + `Review the whole PR (\`git diff ${r.implBase}..HEAD\`), not only this round (\`git diff ${human.head}..HEAD\`).`
-    : `**This change addresses the human's review of the draft PR.** Their comments are in \`${review}\`, and the author's one-line response to each in \`${contextFile('review-responses.md')}\` (the only part of the author's account you get, so you can judge what was declined). `
-    + `Also check: every item marked fixed is actually fixed, correctly, with a test where behavior changed; every item declined has a sound technical reason, and a weak reason for not doing what the human asked is \`[important]\`; nothing changed beyond what the comments ask, except ${SAME_MISTAKE}. `
+    : `**This change addresses ${byAi ? 'the review' : "the human's review"} of the draft PR.** ${byAi ? 'The comments of people and what an AI review found (each item "from the AI review") are' : 'Their comments are'} in \`${review}\`, and the author's one-line response to each in \`${contextFile('review-responses.md')}\` (the only part of the author's account you get, so you can judge what was declined). `
+    + `Also check: every item marked fixed is actually fixed, correctly, with a test where behavior changed; every item declined has a sound technical reason, and a weak reason for not doing what the human asked is \`[important]\`;${byAi ? ` an item from the AI review decides nothing, and the ${approved(r, 'task')} wins over it;` : ''} nothing changed beyond what the comments ask, except ${SAME_MISTAKE}. `
     + `Review the whole PR (\`git diff ${r.implBase}..HEAD\`), not only this round (\`git diff ${human.head}..HEAD\`).`;
   return {
     role: bug ? 'fixer' : 'implementer', firstPrompt: r.steward ? 'keep-ready.md' : 'address-review.md', verifyPrompt: bug ? 'verify-bug.md' : 'verify-feature.md', notes: '', verdict: '', method: '',

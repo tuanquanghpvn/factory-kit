@@ -10,7 +10,8 @@ import type { Subject } from './subject.ts';
 
 /** The last line it prints is JSON. */
 export function prepare(s: Subject, workplace: Review): void {
-  const issue = s.linkedIssue ? viewIssue(s.linkedIssue, ['labels', 'comments']) : null;
+  const own = s.factoryIssue === null ? null : viewIssue(s.factoryIssue, ['labels']);
+  const issue = s.linkedIssue ? viewIssue(s.linkedIssue, ['comments']) : null;
   fs.writeFileSync(inReview(s.id, 'pr-comments.md'), said(s, issue?.comments ?? []));
   // Whoever can open a pull request here could have Codex run its files: only the diff then.
   const review: Review = { ...workplace, codexScope: !s.fork && ['PRIVATE', 'INTERNAL'].includes(repoVisibility()) ? 'files' : 'diff' };
@@ -27,7 +28,7 @@ export function prepare(s: Subject, workplace: Review): void {
     still_open: s.stillOpen, comments: inReview(s.id, 'pr-comments.md'), gates_line: review.gatesLine || null,
     guide: ['review-guide', 'severities'].map((name) => kitFile(`prompts/partials/${name}.md`)),   // what every reviewer of the factory is told
     codex: config.CODE_REVIEW_CODEX ? 'on' : 'off', codex_scope: review.codexScope,
-    can_request_changes: s.specIssue !== '' && issue !== null && hasLabel(issue, LABEL.review),
+    can_request_changes: own !== null && hasLabel(own, LABEL.review),
   }));
 }
 

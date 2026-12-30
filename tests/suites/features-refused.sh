@@ -61,7 +61,7 @@ with_legacy() { # a 300-line module on main that the change deletes
 }
 setup; with_legacy; echo 'MAX_CHANGED_LINES=50' >> "$ST/config.conf"
 run delete-legacy
-check "a 300-line file deleted whole does not count toward MAX_CHANGED_LINES" '[ "$RC" -eq 0 ] && [ "$(labels_of 1)" = "factory:awaiting-review" ]'
+check "a 300-line file deleted whole does not count toward MAX_CHANGED_LINES" '[ "$RC" -eq 0 ] && [ "$(labels_of 1)" = "factory:human-review" ]'
 check "the diff shows the deleted file apart" 'jq -r .diff "$(last_run_dir)/run.json" | grep -q "1 file(s) deleted -300" && jq -r ".[-1].body" "$FAKE_GH_DIR/prs.json" | grep -q "1 file(s) deleted -300"'
 check "run.json records the limit; the agent is told it" 'jq -e ".config.MAX_DELETED_LINES == 2000" "$(last_run_dir)/run.json" >/dev/null && grep -q "under 2000" "$FAKE_CLAUDE_DIR/implementer-1.prompt"'
 setup; with_legacy; echo 'MAX_DELETED_LINES=100' >> "$ST/config.conf"
@@ -75,7 +75,7 @@ check "the verifier never rejects for work the spec does not ask for" 'grep -q "
 
 echo "== code and tests are counted apart; generated snapshots are not counted"
 setup; run test-heavy
-check "300 lines of code + 500 of tests: within both limits, PR opened" '[ "$RC" -eq 0 ] && [ "$(labels_of 1)" = "factory:awaiting-review" ] && jq -r .diff "$(last_run_dir)/run.json" | grep -q "code +30[0-9]/-[0-9]*, tests +50[0-9]"'
+check "300 lines of code + 500 of tests: within both limits, PR opened" '[ "$RC" -eq 0 ] && [ "$(labels_of 1)" = "factory:human-review" ] && jq -r .diff "$(last_run_dir)/run.json" | grep -q "code +30[0-9]/-[0-9]*, tests +50[0-9]"'
 setup; run big-tests
 check "tests over MAX_TEST_LINES -> parked with their own reason" '[ "$RC" -eq 6 ] && grep -q "The tests are .* the limit is 800" "$FAKE_GH_DIR/comments/1.md" && [ "$(jq -r .reason_category "$(last_run_dir)/run.json")" = "check:test_diff_too_large" ]'
 setup; run snapshot
@@ -110,7 +110,7 @@ echo "== review queue full -> refuses to start"
 setup
 for i in 1 2 3 4 5 6 7 8; do
   jq --argjson n $((i + 10)) '. + [{number: $n, title: "x", body: "", author: {login: "me"}, editor: null, state: "OPEN",
-     labels: [{name: "factory:awaiting-review"}], url: "u", createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z"}]' \
+     labels: [{name: "factory:human-review"}], url: "u", createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z"}]' \
      "$FAKE_GH_DIR/issues.json" > "$W/i" && mv "$W/i" "$FAKE_GH_DIR/issues.json"
 done
 run good

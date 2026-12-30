@@ -2,13 +2,13 @@ import { heard } from './world.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { blockedBy, inOrder, type Decision } from '../../src/desk/order.ts';
+import { hubText } from '../../src/desk/text.ts';
+import type { RepoState } from '../../src/desk/state.ts';
 import { config } from '../../src/lib/config.ts';
 import { setSignedIn } from '../../src/lib/accounts.ts';
 import { PARK_MARK } from '../../src/lib/kit.ts';
 import { questionOn, questionRegion } from '../../src/lib/parked.ts';
 import { takeRepo } from '../../src/lib/at-repo.ts';
-import type { RepoState } from '../../src/desk/state.ts';
-import { hubText } from '../../src/desk/text.ts';
 import { newDecisions, toldAfter } from '../../src/loop/wait-all.ts';
 import { markerLine, triageQuestion } from '../../src/routines/marker.ts';
 
@@ -50,6 +50,17 @@ test('a decision is told once, and again when it came back', () => {
   assert.deepEqual(newDecisions(toldAfter(told, { decisions: [b], errors: [{ repo: 'me/a', why: '' }] }), [a, b]), [], 'not read in between');
 });
 
+test('the desk names the drafts that an AI reviews, and why nobody does', () => {
+  const state: RepoState = {
+    repo: 'me/a', checkout: '/a', decisions: [], waiting: 0, max_review: 3, full: false, running: [], elsewhere: [], unfinished: [], queued: [],
+    ai_reviews: [4, 7], changes: [], repairs: [], ready: [], started_by_triage: [], held: [{ issue: 4, why: 'waits' }], loop: { on: false, runner: null, last_check: null },
+  };
+  const text = (s: RepoState): string => hubText({ decisions: [], repos: [s], errors: [] });
+  assert.match(text(state), /^ {2}me\/a {2}#4 {2}waits$/m);
+  assert.match(text(state), /^ {2}me\/a {2}loop off, 0 ready, 2 in AI review, 0 with review changes, 0 of 3 decisions$/m);
+  assert.doesNotMatch(text({ ...state, ai_reviews: [] }), /AI review/);
+});
+
 test('the question on an issue counts only from the factory, with the run that asked', () => {
   Object.assign(config, { ALLOWED_AUTHORS: 'me' });
   setSignedIn('me');
@@ -72,13 +83,14 @@ test('the question of triage: from a proposal only, one line, without characters
 
 test('what triage started is said where it runs and where it is ready', () => {
   const state: RepoState = {
-    repo: 'me/a', checkout: '/a', decisions: [], waiting: 0, max_review: 3, full: false, unfinished: [], queued: [], changes: [], repairs: [], held: [], loop: null,
+    repo: 'me/a', checkout: '/a', decisions: [], waiting: 0, max_review: 3, full: false, unfinished: [], queued: [], ai_reviews: [], changes: [], repairs: [], held: [], loop: null,
     running: [1, 2].map((issue) => ({ issue, title: 'T', stage: '7. build', elapsed_s: 5, run_id: 'R' })), elsewhere: [{ issue: 3, title: 'T' }], ready: [4, 5, 6], started_by_triage: [1, 3, 5, 6],
   };
   const text = (s: RepoState): string[] => hubText({ decisions: [], repos: [s], errors: [] }).split('\n');
   const lines = text(state);
   for (const line of ['  me/a  #1  T  7. build (5 s), started by triage', '  me/a  #2  T  7. build (5 s)', '  me/a  #3  T  on another machine, started by triage']) assert.ok(lines.includes(line), line);
   assert.ok(lines.some((l) => l.includes(' 3 ready (#5 #6 started by triage), ')));
+  assert.ok(text({ ...state, ai_reviews: [7] }).some((l) => l.includes(' 3 ready (#5 #6 started by triage), 1 in AI review, 0 with review changes')), 'beside the AI review');
   assert.ok(!text({ ...state, started_by_triage: [] }).join().includes('triage'));
 });
 

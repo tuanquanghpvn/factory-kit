@@ -15,7 +15,7 @@
 //                                     factory:changes-requested and run them (in the
 //                                     running batch, or a new one)
 //   factory-batch review N TEXT | --file PATH | --file -
-//                                     the same for one PR that awaits your review, with your
+//                                     the same for one PR that awaits a review, with your
 //                                     words on it first
 //   factory-batch answer N [TEXT | --file PATH | --file -] [--test-change "PATH: REASON"]...
 //                                     issue N was handed back to you: posts your words on it
@@ -76,9 +76,10 @@ import { takeRepo } from '../lib/at-repo.ts';
 import { config, loadConfig } from '../lib/config.ts';
 import { isFile, names, readJson, readText } from '../lib/files.ts';
 import { gh, hasLabel, me, prOfBranch, resolveIssueNumber, setLabel, viewIssue } from '../lib/github.ts';
-import { die, numberOf, out, say, usage } from '../lib/io.ts';
+import { die, exit, numberOf, out, say, usage } from '../lib/io.ts';
 import { branchOf, KINDS } from '../lib/kinds.ts';
 import { ensureDataDirs, enterRepo, fcmd, inData, kit, LABEL, requireSetup } from '../lib/kit.ts';
+import { renameLabels } from '../lib/labels.ts';
 import { questions, questionsText, questionWatch, type Question } from '../lib/parked.ts';
 import { leaveClaudeSession, requireCommands, sleep } from '../lib/proc.ts';
 import { linesOf } from '../lib/text.ts';
@@ -101,8 +102,12 @@ export default async function batch(all: string[]): Promise<void> {
     for (const d of ['batch', 'active']) fs.mkdirSync(inData(d), { recursive: true });
   }
 
-  // What GitHub did not take from a run that ended here: it can be the issue in question.
-  if (!kit.remote && ['start', 'add', ...REMOTE].includes(command)) settleOwed();
+  if (['start', 'add', ...REMOTE].includes(command)) {
+    requireCommands('gh');
+    if (!renameLabels()) exit(1);
+    // What GitHub did not take from a run that ended here: it can be the issue in question.
+    if (!kit.remote) settleOwed();
+  }
 
   switch (command) {
     case 'start': return startOrDie(parseStart(args));
@@ -112,14 +117,12 @@ export default async function batch(all: string[]): Promise<void> {
       const n = args.shift() ?? '';
       if (!isNumber(n)) die('usage: factory-batch approve N [--seen CODE] [GUIDANCE | --file PATH | --file -]');
       const given = parseApproval(args, calledFrom);
-      requireCommands('gh');
       return approve(issueOf(n), given);
     }
     case 'answer': {
       const n = args.shift() ?? '';
       if (!isNumber(n)) die('usage: factory-batch answer N [TEXT | --file PATH | --file -] [--test-change "PATH: REASON"]... [--by-agent --source "WHERE: QUOTE"]');
       const given = parseAnswer(args, calledFrom);
-      requireCommands('gh');
       return answer(issueOf(n), given);
     }
     case 'stop': return stopBatch(lastBatch(), args[0] === '--now');
@@ -170,21 +173,25 @@ function addToBatch(issues: readonly number[]): void {
 }
 async function review(args: string[], folder: string): Promise<void> {
   if (!args.length) die('usage: factory-batch review N ... (issue or PR numbers), or review N TEXT');
-  requireCommands('gh');
   const words = reviewWords(args, folder);
   if (config.FACTORY_ACCOUNT && isFactoryAccount(me())) {
     die(`gh is signed in as the factory's own account (FACTORY_ACCOUNT), and only a person can ask for changes: put ${LABEL.changes} on the issue yourself. Nothing was changed`);
   }
-  const issues = args.map((n) => {
+  // All are read before the first one changes.
+  const found = args.map((n) => {
     const issue = issueOf(n);
-    if (words) {
-      // Nobody reads them for a run that works already, here or on another machine.
-      const found = viewIssue(issue, ['state', 'labels']) ?? die(`could not read #${issue} on GitHub: nothing was posted`);
-      if (found.state !== 'OPEN' || !hasLabel(found, LABEL.review)) die(`#${issue} is not labeled ${LABEL.review}, so your words could get lost: nothing was posted. Wait until its run has ended, then say it again`);
-      commentOnPr(issue, words);
+    const now = viewIssue(issue, ['state', 'labels']) ?? die(`could not read #${issue} on GitHub: nothing was changed`);
+    const from = [LABEL.review, LABEL.aiReview].filter((l) => hasLabel(now, l));
+    // Nobody reads the words for a run that works already, here or on another machine.
+    if (words && (now.state !== 'OPEN' || !from.length)) {
+      die(`#${issue} is not labeled ${LABEL.review} or ${LABEL.aiReview}, so your words could get lost: nothing was posted. Wait until its run has ended, then say it again`);
     }
+    return { n, issue, from };
+  });
+  const issues = found.map(({ n, issue, from }) => {
+    if (words) commentOnPr(issue, words);
     // The label is the request; it counts because you (this machine's gh account) apply it.
-    if (!setLabel(issue, LABEL.review, LABEL.changes)) die(`could not label #${issue} ${LABEL.changes}`);
+    if (!setLabel(issue, from, LABEL.changes)) die(`could not label #${issue} ${LABEL.changes}`);
     say(`#${issue}: ${LABEL.changes}${issue === Number(n) ? '' : ` (PR #${n})`}`);
     return issue;
   });

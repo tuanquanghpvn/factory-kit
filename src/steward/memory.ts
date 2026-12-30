@@ -2,6 +2,7 @@
 // there once.
 import fs from 'node:fs';
 import path from 'node:path';
+import { byAi, withoutAiPrefix } from '../lib/ai-comment.ts';
 import { readJson, tempDir, utc, withLock, writeJson } from '../lib/files.ts';
 import { gh } from '../lib/github.ts';
 import { log, say } from '../lib/io.ts';
@@ -53,7 +54,7 @@ export const roundsSaid = (comments: readonly string[]): number =>
 /** In the hand-back of a round on the issue, before the text for the human, which ends where the ways to go on begin. */
 export const HANDBACK_MARK = stewardMark('handback');
 export const stewardStop = (body: string): string | null =>
-  (body.includes(HANDBACK_MARK) ? body.slice(body.indexOf(HANDBACK_MARK) + HANDBACK_MARK.length).split(/^(?:\*\*To go on\*\*|<details>|<sub>)/m)[0]!.trim() : null);
+  (body.includes(HANDBACK_MARK) ? withoutAiPrefix(body.slice(body.indexOf(HANDBACK_MARK))).split(/^(?:\*\*To go on\*\*|<details>|<sub>)/m)[0]!.trim() : null);
 
 /** Whether they say that this commit had its round, or was refused one: on whichever machine. The mark of a round names the
  *  commit it started from (from=), and the one it pushed (head=), which may need the next one. */
@@ -69,7 +70,7 @@ export function tellOnce(pr: About, key: string, text: string, comments: readonl
   if (memoryOf(pr.number, pr.head).told.includes(key) || comments.some((c) => c.startsWith(mark))) return false;
   if (dry) { say(`#${pr.number}: would say: ${text.split('\n')[0]}`); return true; }
   const file = path.join(tempDir('factory-steward'), 'comment.md');
-  fs.writeFileSync(file, `${mark}\n${scrubSecrets(text)}\n`);
+  fs.writeFileSync(file, byAi('note', `${mark}\n${scrubSecrets(text)}\n`));
   if (gh(['pr', 'comment', pr.url, '--body-file', file], { stderr: 'drop' }) === null) { log(`could not comment on ${pr.url}`); return false; }
   remember(pr.number, pr.head, (m) => { m.told.push(key); });
   if (news) notify(news, `#${pr.issue}`, { link: pr.url, ...how });

@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { pluginArgs } from '../container/container.ts';
+import { byAi } from '../lib/ai-comment.ts';
 import { notApproved } from '../lib/approval.ts';
 import { config, protectedGlobs } from '../lib/config.ts';
 import { names, parseJson, readText, utc } from '../lib/files.ts';
@@ -315,8 +316,8 @@ export function stopForUsageLimit(r: Run, ...files: string[]): void {
   if (r.steward || r.merge) dropRound(r);
   else if (review) removeWorktree(r);
   const back = r.steward ? LABEL.steward : review ? LABEL.changes : LABEL.ready;
-  fs.writeFileSync(inRun(r, 'requeue.md'), `<!-- factory-requeue:v1 -->\n**Factory paused this issue: Claude Code reached its usage limit** (resets around ${when}). `
-    + `Nothing is wrong with the issue: it is back in the queue as \`${back}\`, and the watch starts it again after the reset.${kept}\n\n${sharedMark(r)}${signature(r)}`);
+  fs.writeFileSync(inRun(r, 'requeue.md'), byAi('note', `<!-- factory-requeue:v1 -->\n**Factory paused this issue: Claude Code reached its usage limit** (resets around ${when}). `
+    + `Nothing is wrong with the issue: it is back in the queue as \`${back}\`, and the watch starts it again after the reset.${kept}\n\n${sharedMark(r)}${signature(r)}`));
   // Before the label, which can start another machine at once.
   const wanted = { remove: [LABEL.progress], add: back };
   const said = standing(r.issue, claimOf(r), wanted) === 'other' || commentOn(r.issue, inRun(r, 'requeue.md'));

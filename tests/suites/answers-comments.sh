@@ -86,7 +86,7 @@ run ask 1
 check "a refused resume is heard, with the reason, although the run was seen" '"${B}factory-batch" questions --json --seen "$R1" | jq -e ".[0].refused | test(\"answer\")" >/dev/null'
 OUT="$("${B}factory-batch" questions)"
 check "as text: issue, reason, run, why it did not continue, how to answer" 'grep -q "^#1  Add mul  (agent_blocked, run $(basename "$(last_run_dir)"))" <<<"$OUT" && grep -q "> .*nobody in" <<<"$OUT" && grep -q "factory batch answer 1 \"" <<<"$OUT"'
-gh issue edit "$N2" --remove-label factory:awaiting-review --add-label factory:needs-info   # without saved work
+gh issue edit "$N2" --remove-label factory:human-review --add-label factory:needs-info   # without saved work
 ST_TXT="$("${B}factory-status" 2>/dev/null)"
 earlier() { grep -q "asked before that (you may have answered it already):" <<<"$1" && ! grep -q "it asks:" <<<"$1"; }
 check "next to a refusal, the question is said to be the one before it" 'earlier "$OUT" && earlier "$ST_TXT"'
@@ -155,7 +155,7 @@ mkdir -p "$FACTORY_HUB_DIR/watch"; echo 9999999999 > "$FACTORY_HUB_DIR/watch/pau
 "${B}factory-loop" start > "$W/ls.txt" 2>&1; RC=$?
 check "start: on here, a pause is lifted, and it says that nothing makes the checks yet" '[ "$RC" -eq 0 ] && grep -qx "WATCH=true" "$ST/config.conf" && [ ! -e "$FACTORY_HUB_DIR/watch/paused-until" ] && grep -q "factory loop run here" "$W/ls.txt" && [ ! -e "$FACTORY_HUB_DIR/watch/last-tick.json" ]'
 "${B}factory-loop" run > "$W/lr.txt" 2>&1 & LR=$!
-check "run: the first check is now, and builds the ready issue" 'until_so "[ \"\$(labels_of 1)\" = factory:awaiting-review ]" && grep -q "started batch" "$W/lr.txt"'
+check "run: the first check is now, and builds the ready issue" 'until_so "[ \"\$(labels_of 1)\" = factory:human-review ]" && grep -q "started batch" "$W/lr.txt"'
 "${B}factory-loop" status --json > "$W/lst.json"; "${B}factory-loop" status > "$W/lst.txt" 2>&1
 check "status: who runs it" 'jq -e --argjson p "$LR" ".repositories[] | select(.key == \"me__demo\") | .runner.pid == \$p and .runner.interval == 300 and (.runner.folder | endswith(\"/repo\"))" "$W/lst.json" >/dev/null && grep -q "me__demo  on.*, a check every 300 s (pid $LR" "$W/lst.txt"'
 OUT="$("${B}factory-loop" run 2>&1)"; RC=$?; S2="$("${B}factory-loop" start 2>&1)"
@@ -177,12 +177,12 @@ check "stop: the session of this repository ends, the other goes on" '[ "$RC" -e
 other "${B}factory-loop" wait > "$W/lw.txt" 2>&1 & LW=$!
 "${B}factory-loop" stop --all > "$W/lsa.txt" 2>&1; wait "$LR2"; RC=$?; wait "$LW"
 check "stop --all: off everywhere, so every session ends" '[ "$RC" -eq 0 ] && grep -q "off in me__other" "$W/lr2.txt" && grep -q "off in me__other" "$W/lw.txt" && grep -q "factory loop resume" "$W/lsa.txt"'
-"${B}factory-loop" start >/dev/null 2>&1; gh issue edit 1 --remove-label factory:awaiting-review --add-label factory:ready-to-implement
+"${B}factory-loop" start >/dev/null 2>&1; gh issue edit 1 --remove-label factory:human-review --add-label factory:ready-to-implement
 N3="$(new_feature three)"; FAKE_SLEEP=60 "${B}factory-loop" run >/dev/null 2>&1 & LR=$!
 until_running 1 7; kill "$LR"; wait "$LR" 2>/dev/null; "${B}factory-loop" status --json > "$W/lst.json"
 check "the session closes: the checks end, the issue that runs does not" 'jq -e ".repositories[0].runner == null" "$W/lst.json" >/dev/null && [ ! -e "$ST/loop-runner" ] && [ "$(batch_status | jq ".running | length")" = 1 ]'
 agents_go; "${B}factory-batch" wait --timeout 120 >/dev/null 2>&1
-check "...and it ends as a pull request" '[ "$(labels_of "$N3")" = factory:awaiting-review ]'
+check "...and it ends as a pull request" '[ "$(labels_of "$N3")" = factory:human-review ]'
 unset FACTORY_BATCH_POLL
 
 finish

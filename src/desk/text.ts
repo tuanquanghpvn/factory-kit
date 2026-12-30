@@ -42,7 +42,7 @@ export function hubText({ decisions, repos, errors }: HubState): string {
     ...(repos.some((r) => r.unfinished.length) ? ['', UNFINISHED, ...repos.flatMap((r) => r.unfinished.map((u) => `  ${r.repo}  ${unfinishedLine(u)}`))] : []),
     '', 'Held', ...list(repos.flatMap((r) => r.held.map((h) => `  ${r.repo}  ${h.issue === null ? '' : `#${h.issue}  `}${h.why}`))),
     '', 'Repositories', ...list(repos.map((r) => `  ${r.repo}  ${r.checkout === null ? 'not on this machine' : `loop ${r.loop?.on ? 'on' : 'off'}`}, `
-      + `${r.ready.length} ready${readyByTriage(r)}, ${r.changes.length} with review changes, ${r.repairs.length ? `${r.repairs.length} to repair, ` : ''}${r.waiting} of ${r.max_review} decisions`)),
+      + `${r.ready.length} ready${readyByTriage(r)}, ${r.ai_reviews.length ? `${r.ai_reviews.length} in AI review, ` : ''}${r.changes.length} with review changes, ${r.repairs.length ? `${r.repairs.length} to repair, ` : ''}${r.waiting} of ${r.max_review} decisions`)),
     ...(errors.length ? ['', 'Could not be read', ...errors.map((e) => `  ${e.repo}  ${e.why}`)] : []),
   ];
   if (!repos.length && !errors.length) lines.push('', `No repository is set up on this machine: ${fcmd('init')} in one, or /factory:init in Claude Code.`);

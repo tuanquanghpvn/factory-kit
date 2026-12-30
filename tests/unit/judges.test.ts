@@ -44,6 +44,12 @@ test('one that nobody but triage checked: no judge is told that it is approved, 
   for (const name of ['review-change.md', 'review-change-claude.md']) assert.ok(words(told(run({ triaged: true }), name)).includes('Written and checked by triage (no person approved it): work that follows it'), name);
   assert.ok(words(told(run({ triaged: true }), 'try-app.md')).includes('What was written and checked by triage (no person approved it), binding: '));
 });
+test('the round of a review is not told that the task was approved either', () => {
+  assert.ok(words(told(run(), 'address-review.md')).includes('the approved task and what a person wrote win over it'));
+  const text = words(told(run({ triaged: true }), 'address-review.md'));
+  assert.ok(text.includes('the task and what a person wrote win over it') && text.includes('or contradicts the task (spec'), text);
+  assert.ok(!text.includes('approved task'), text);
+});
 test('when a person may have approved it too, nobody is told that none did', () => {
   for (const by of [{}, { approvalKnown: false }]) for (const name of JUDGES) assert.ok(!/no person approved/i.test(told(run(by), name)), name);
   assert.ok(words(told(run({ approvalKnown: false }), 'review-change.md')).includes('(whether a person approved it is not known here)'));
@@ -79,7 +85,7 @@ test('a code review says which spec it checked against, and who checked that', (
   assert.ok(text({ specIssue: '' }).includes('No approved spec: checked against the PR description.'));
 });
 test('what is read without knowing who approved the task does not say that somebody did', () => {
-  for (const name of ['partials/review-guide.md', 'code-review-codex.md']) assert.ok(!/approved/i.test(fs.readFileSync(inKit('prompts', name), 'utf8')), name);
+  for (const name of ['partials/review-guide.md', 'code-review-codex.md', 'code-review.md', 'code-review-skill.md', 'partials/code-review-inputs.md', 'partials/code-review-points.md', 'partials/code-review-reply.md']) assert.ok(!/approved/i.test(fs.readFileSync(inKit('prompts', name), 'utf8')), name);
 });
 test('the verifier is not told that the input was approved where only triage checked it, also with tests that may change', () => {
   const note = (r: Run): string => {

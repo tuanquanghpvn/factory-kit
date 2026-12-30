@@ -4,7 +4,7 @@ import { knowAccounts } from '../lib/accounts.ts';
 import { config } from '../lib/config.ts';
 import { readJson, writeJson } from '../lib/files.ts';
 import { ghJson, hasLabel, prOfBranch, viewIssue, type Issue } from '../lib/github.ts';
-import { fcmd, inData, kit, LABEL, repoOfKey } from '../lib/kit.ts';
+import { fcmd, inData, kit, LABEL, repoOfKey, REVIEW_STATES } from '../lib/kit.ts';
 import { branchOf, KINDS, type Kind } from '../lib/kinds.ts';
 import { notify } from '../lib/news.ts';
 import { lastHandback } from '../lib/parked.ts';
@@ -56,7 +56,7 @@ export interface TooHard {
   next: string;                  // the commands that offer it again, from the start
 }
 type Listed = Pick<Issue, 'number' | 'title' | 'url' | 'state' | 'labels'>;
-const MOVED_ON = [LABEL.ready, LABEL.progress, LABEL.review, LABEL.changes, LABEL.fixReview];
+const MOVED_ON = [LABEL.ready, LABEL.progress, LABEL.fixReview, ...REVIEW_STATES];
 
 /** The list, the latest issue first; null when GitHub could not be asked. */
 export function tooHardOnes(): TooHard[] | null {

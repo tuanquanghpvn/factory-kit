@@ -74,7 +74,7 @@ function printEvidence(since: string): number {
 function waitingPullRequests(only: readonly string[]): Watched[] {
   const issues = issuesWithLabel(LABEL.review, ['labels']) ?? die('could not read the issues that wait for a review');
   if (!issues.length) return [];
-  const busy = [LABEL.progress, LABEL.changes, LABEL.needsInfo, LABEL.steward];
+  const busy = [LABEL.progress, LABEL.aiReview, LABEL.changes, LABEL.needsInfo, LABEL.steward];
   const waiting = new Set(issues.filter((i) => !busy.some((l) => hasLabel(i, l))).map((i) => i.number));
   const all = ghJson<Pick<PullRequest, (typeof WATCHED_FIELDS)[number]>[]>(['pr', 'list', '--state', 'open', '--limit', '200', '--json', WATCHED_FIELDS.join(',')])
     ?? die('could not read the open pull requests');

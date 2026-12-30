@@ -35,8 +35,9 @@
 import { inContainers } from '../container/settings.ts';
 import { allowedAuthors, isFactoryAccount, knowAccounts, signedIn } from '../lib/accounts.ts';
 import { config, configFiles, loadConfig } from '../lib/config.ts';
-import { die, err, Exit, log, out, teeTo, usage } from '../lib/io.ts';
+import { die, err, exit, Exit, log, out, teeTo, usage } from '../lib/io.ts';
 import { ensureDataDirs, enterRepo, inKit, kit, requireSetup } from '../lib/kit.ts';
+import { renameLabels } from '../lib/labels.ts';
 import { leaveClaudeSession, requireCommands, run, start, succeeds, which } from '../lib/proc.ts';
 import { claudeDir, SUPERPOWERS, superpowersInstalled } from '../lib/superpowers.ts';
 import { build } from '../run/build.ts';
@@ -104,6 +105,7 @@ async function work(r: Run, issue: string): Promise<void> {
     if (!isFactoryAccount(account)) log(`warning: gh is signed in as '${account}', not as FACTORY_ACCOUNT: what this run writes on GitHub is in that name`);
   }
 
+  if (!r.dry && !renameLabels()) exit(1);
   if (!r.dry) settleOwed();   // what GitHub did not take from an earlier run: it can be this issue
   await pick(r, issue);
   readTask(r);

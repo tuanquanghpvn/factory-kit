@@ -26,7 +26,7 @@ check "half of it, and then GitHub is away: owed" '[ "$(labels_of 1)" = "" ] && 
 allow; tick; check "its own change by the time of it" 'settled factory:needs-info && [ "$(parks)" = 1 ]'
 
 echo "== labels: you answer before GitHub has the question"
-goes_on() { [ "$RC" -eq 0 ] && settled factory:awaiting-review && [ "$(parks)" = 0 ] && grep -q "Half up\." "$(last_run_dir)/guidance.md"; }
+goes_on() { [ "$RC" -eq 0 ] && settled factory:human-review && [ "$(parks)" = 0 ] && grep -q "Half up\." "$(last_run_dir)/guidance.md"; }
 looped; refuse "^issue comment 1"; run ask; allow; next_second; say_on 1 "Half up."; next_second; ready_again 1; run ask 1
 check "the label was there: the question does not come after the answer, and the work goes on" goes_on
 looped; refuse "add-label factory:needs-info"; run ask; allow; next_second; say_on 1 "Half up."; next_second; tick
@@ -42,27 +42,29 @@ stale='"issue edit "*"--add-label factory:in-progress"*) "$G" api repos/me/demo/
 "api repos/"*"/issues/1/events"*) n="$(cat "$W/left" 2>/dev/null || echo 0)"; [ "$n" = 0 ] || { echo $((n - 1)) > "$W/left"; cat "$W/old"; exit 0; } ;;'
 for STALE in 1 3; do
   export STALE; setup; run ask; next_second; say_on 1 "Half up."; ready_again 1; next_second; wrapped "$stale"; run ask 1
-  check "$STALE time(s): the claim of the run before is not taken for its own" '[ "$RC" -eq 0 ] && settled factory:awaiting-review && grep -q "issue #1 -> factory:awaiting-review" <<<"$OUT"'
+  check "$STALE time(s): the claim of the run before is not taken for its own" '[ "$RC" -eq 0 ] && settled factory:human-review && grep -q "issue #1 -> factory:human-review" <<<"$OUT"'
 done; unset STALE
 
 echo "== labels: the other ends of a run"
-looped; refuse "add-label factory:awaiting-review"; run good; C0="$(cat "$FAKE_CLAUDE_DIR"/*.count | paste -sd " " -)"
-check "the pull request is open: the run is good, owes the label, and does not say that it is there" '[ "$RC" -eq 0 ] && ! grep -q -- "-> factory:awaiting-review" <<<"$OUT" && [ "$(jq -r .outcome "$(last_run_dir)/run.json")" = pr_opened ] && owes factory:awaiting-review && [ "$(jq length "$FAKE_GH_DIR/prs.json")" = 1 ]'
+looped; refuse "add-label factory:human-review"; run good; C0="$(cat "$FAKE_CLAUDE_DIR"/*.count | paste -sd " " -)"
+check "the pull request is open: the run is good, owes the label, and does not say that it is there" '[ "$RC" -eq 0 ] && ! grep -q -- "-> factory:human-review" <<<"$OUT" && [ "$(jq -r .outcome "$(last_run_dir)/run.json")" = pr_opened ] && owes factory:human-review && [ "$(jq length "$FAKE_GH_DIR/prs.json")" = 1 ]'
 next_second; add_review me comment "Explain it."; next_second; allow; tick
-check "the loop puts it on, and starts nothing for it" 'settled factory:awaiting-review && [ "$(cat "$FAKE_CLAUDE_DIR"/*.count | paste -sd " " -)" = "$C0" ]'
+check "the loop puts it on, and starts nothing for it" 'settled factory:human-review && [ "$(cat "$FAKE_CLAUDE_DIR"/*.count | paste -sd " " -)" = "$C0" ]'
 next_second; request_changes; run good
 check "what you wrote on the pull request before the label came is worked on" '[ "$RC" -eq 0 ] && jq -e "[.[].body] | any(test(\"Explain it\"))" "$(last_run_dir)/review-items.json" >/dev/null'
+looped; refuse "add-label factory:human-review"; run good; sed -i.bak 's/factory:human-review/factory:awaiting-review/' "$(A)"; allow; tick
+check "owed by an older version, under the old name: the loop puts on the new one" 'settled factory:human-review'
 looped; make_bug; refuse "add-label factory:fix-review"; run bug-good 2
 check "a root cause: posted, and owes the label" '[ "$RC" -eq 0 ] && owes factory:fix-review 2 && grep -q "Factory investigated this bug" "$FAKE_GH_DIR/comments/2.md"'
 allow; tick; approve 2; run bug-good 2
-check "the loop puts it on, and the fix follows the approval" '[ "$RC" -eq 0 ] && settled factory:awaiting-review 2'
+check "the loop puts it on, and the fix follows the approval" '[ "$RC" -eq 0 ] && settled factory:human-review 2'
 looped; refuse "add-label factory:ready-to-implement"; run usage-limit
 check "a usage limit: the way back to the queue is owed" '[ "$RC" -eq 7 ] && owes factory:ready-to-implement'
 allow; rm -f "$FACTORY_HUB_DIR/watch/paused-until"; tick
 check "and made at the next check" 'settled factory:ready-to-implement && [ "$(grep -c "Claude Code reached its usage limit" "$FAKE_GH_DIR/comments/1.md")" = 1 ]'
 sw; echo WATCH=true >> "$ST/config.conf"; also_on_main docs/x.md hello; ci "$H" ext failure; ci "$M" ext success; touch "$FAKE_CLAUDE_DIR/review-nocommit"; steward; refuse "remove-label factory:in-progress"; run good
-check "a round of the steward: pushed, and owes that its claim goes" '[ "$RC" -eq 0 ] && [ "$(jq -c "[.owed.remove, .owed.add]" "$(A)")" = "[[\"factory:in-progress\"],null]" ] && [ "$(labels_of 1)" = factory:awaiting-review,factory:in-progress ]'
-allow; run good; check "taken off by the next run" 'settled factory:awaiting-review'
+check "a round of the steward: pushed, and owes that its claim goes" '[ "$RC" -eq 0 ] && [ "$(jq -c "[.owed.remove, .owed.add]" "$(A)")" = "[[\"factory:in-progress\"],null]" ] && [ "$(labels_of 1)" = factory:human-review,factory:in-progress ]'
+allow; run good; check "taken off by the next run" 'settled factory:human-review'
 
 echo "== labels: a claim that nothing shows"
 looped; refuse "add-label factory:(in-progress|needs-info)"; run good

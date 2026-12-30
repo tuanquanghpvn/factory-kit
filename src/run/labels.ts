@@ -3,11 +3,14 @@
 // (watch/owed.ts). Only while the run still holds the issue: another one can have taken it meanwhile.
 import type { Active, Owed } from '../batch/state.ts';
 import { hasLabel, isLabeled, issueEvents, labelEvents, setLabel, unlabel, viewIssue, type IssueEvent } from '../lib/github.ts';
+import { config } from '../lib/config.ts';
 import { utc } from '../lib/files.ts';
 import { log, sleepSync } from '../lib/io.ts';
-import { fcmd, LABEL } from '../lib/kit.ts';
+import { fcmd, LABEL, REVIEW_STATES } from '../lib/kit.ts';
+import { ensureLabel } from '../lib/labels.ts';
 import { notify } from '../lib/news.ts';
 import { stoppedAbout } from '../lib/news-text.ts';
+import { showOnPr } from '../watch/mirror.ts';
 import { record, type Run } from './run.ts';
 
 /** What is to change, and what this machine's own failed tries did of it. */
@@ -24,7 +27,20 @@ export const claimOf = (r: Run): Claim => ({ started_at: r.json.started_at, ...(
  *    other      another run has claimed it since
  *    closed, unknown (GitHub cannot be asked) */
 export type Standing = 'ours' | 'unproven' | 'unclaimed' | 'done' | 'moved' | 'other' | 'closed' | 'unknown';
-const STATES = [LABEL.ready, LABEL.progress, LABEL.review, LABEL.needsInfo, LABEL.fixReview, LABEL.changes];
+const STATES = [LABEL.ready, LABEL.progress, LABEL.needsInfo, LABEL.fixReview, ...REVIEW_STATES];
+/** The label of who looks next at a pull request that a run opened or updated: the AI, when the loop is there to start it. */
+export const reviewStateAfterRun = (): string => (config.AI_REVIEW && config.WATCH ? LABEL.aiReview : LABEL.review);
+/** The review states that an issue has now, for the change that takes them off. Only those: gh refuses a label that the repository
+ *  does not have. */
+export function reviewStatesOn(issue: number): string[] {
+  let on: string[] = [];
+  patiently(() => {
+    const now = viewIssue(issue, ['labels']);
+    if (now) on = REVIEW_STATES.filter((l) => hasLabel(now, l));
+    return now !== null;
+  });
+  return on;
+}
 
 export function standing(issue: number, { claim, started_at }: Claim, wanted: Change): Standing {
   const { remove, add } = wanted;
@@ -51,6 +67,7 @@ const ownDoing = (off: IssueEvent, { half, tried }: Change): boolean => (off.id 
  *  standing said just before. */
 export function change(issue: number, wanted: Change, s: Standing): boolean {
   const { remove, add } = wanted;
+  if (add === LABEL.aiReview && !ensureLabel(add)) return false;
   const from = utc();
   if (add === null ? unlabel(issue, ...remove) : setLabel(issue, remove, add)) return true;
   if (s === 'moved') return false;   // it was off before
@@ -97,6 +114,9 @@ export function endLabel(r: Run, remove: readonly string[], add: string | null):
   if (ended === 'moved') { log(`somebody has changed the labels of #${r.issue}: they stay as they are`); return ended; }
   if (ended === 'set') {
     if (add === LABEL.needsInfo) record(r, { back_to_human: true });
+    // A round of the steward adds none: the state from before it is back.
+    const state = r.pr ? add ?? reviewStatesOn(r.issue)[0] : null;
+    if (state) showOnPr(r.pr, state);
     return ended;
   }
   r.owed = { ...wanted, comment: '', since: utc() };
@@ -107,6 +127,5 @@ export function endLabel(r: Run, remove: readonly string[], add: string | null):
   return ended;
 }
 const triesOf = (o: Owed | null): Pick<Owed, 'half' | 'tried'> => ({ ...(o?.half ? { half: o.half } : {}), ...(o?.tried ? { tried: o.tried } : {}) });
-/** Says what the human does next, and the label only when it is there. */
-export const sayMove = (r: Run, ended: Ended, label: string, move: string): void =>
-  log(`${ended === 'set' ? `issue #${r.issue} -> ${label}. ` : ''}Your move: ${move}`);
+/** Says who does what next, and the label only when it is there. */
+export const sayNext = (r: Run, ended: Ended, label: string, next: string): void => log(`${ended === 'set' ? `issue #${r.issue} -> ${label}. ` : ''}${next}`);

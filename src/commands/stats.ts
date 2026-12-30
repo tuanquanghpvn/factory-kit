@@ -15,7 +15,7 @@
 import path from 'node:path';
 import { config, loadConfig } from '../lib/config.ts';
 import { now, parseJson, readText, utc } from '../lib/files.ts';
-import { ghJson, issueNumbers } from '../lib/github.ts';
+import { ghJson, issueNumbers, issuesShown } from '../lib/github.ts';
 import { die, out, say, usage } from '../lib/io.ts';
 import { enterRepo, inData, inKit, kit, LABEL } from '../lib/kit.ts';
 import { openQuestions } from '../lib/parked.ts';
@@ -74,8 +74,9 @@ function summary({ runs: all, outcomes }: History, { since, until }: Period) {
 function liveState() {
   if (!which('gh') || !succeeds('gh', ['auth', 'status'])) return null;
   const status = parseJson<BatchStatus>(run(inKit('bin', 'factory-batch'), ['status', '--json'], { stderr: 'drop' }).stdout);
+  const shown = (label: string): number[] => (issuesShown(label, []) ?? []).map((i) => i.number);
   return {
-    prs: issueNumbers(LABEL.review), root_causes: issueNumbers(LABEL.fixReview), changes: issueNumbers(LABEL.changes),
+    prs: shown(LABEL.review), ai_reviews: shown(LABEL.aiReview), root_causes: issueNumbers(LABEL.fixReview), changes: issueNumbers(LABEL.changes),
     ready: issueNumbers(LABEL.ready), needs_info: issueNumbers(LABEL.needsInfo), questions: openQuestions(),
     running: status?.running ?? [], queued: status?.batch?.queued ?? [], batch_state: status?.batch?.state ?? null,
   };

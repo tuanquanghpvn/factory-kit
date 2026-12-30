@@ -11,7 +11,7 @@ check "factory-feature created and queued #1" '[ "$ISSUE_N" = 1 ] && [ "$(labels
 check "handoff says kind: feature" 'jq -r ".[0].body" "$FAKE_GH_DIR/issues.json" | grep -qx "kind: feature"'
 run good
 check "exit 0" '[ "$RC" -eq 0 ]'
-check "issue -> awaiting-review" '[ "$(labels_of 1)" = "factory:awaiting-review" ]'
+check "issue -> human-review" '[ "$(labels_of 1)" = "factory:human-review" ]'
 check "draft PR against main from factory/feat-1" 'grep -qx draft "$FAKE_GH_DIR/prs/meta.txt" && grep -qx "factory/feat-1" "$FAKE_GH_DIR/prs/meta.txt" && grep -qx main "$FAKE_GH_DIR/prs/meta.txt"'
 check "PR body quotes GREEN gates and PROVEN test" 'grep -q "FACTORY_GATES: level=full status=GREEN" "$FAKE_GH_DIR/prs/body.md" && grep -q "PROVE_TEST: status=PROVEN" "$FAKE_GH_DIR/prs/body.md"'
 check "PR title: the verifier's title, with the feat: prefix" '[ "$(sed -n 1p "$FAKE_GH_DIR/prs/meta.txt")" = "feat: Multiply two numbers with mul()" ]'
@@ -39,7 +39,7 @@ echo 'PUSH_HOOKS=false' >> "$ST/config.conf"; printf '#!/bin/sh\nexit 1\n' > .gi
 echo note > NOTES.md; git add NOTES.md; git commit -q --no-verify -m "notes"; git push -q --no-verify origin main
 N="$(new_feature "Third")"; run good "$N"
 check "another commit is checked again" '[ "$RC" -eq 0 ] && grep -q "baseline: FACTORY_GATES: level=full status=GREEN" <<<"$OUT"'
-check "PUSH_HOOKS=false: the push goes past a hook that fails" 'remote_has "factory/feat-$N" && [ "$(labels_of "$N")" = "factory:awaiting-review" ]'
+check "PUSH_HOOKS=false: the push goes past a hook that fails" 'remote_has "factory/feat-$N" && [ "$(labels_of "$N")" = "factory:human-review" ]'
 
 echo "== superpowers helper scripts are allowed for the implementer only"
 setup; run good

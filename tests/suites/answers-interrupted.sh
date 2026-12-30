@@ -13,8 +13,8 @@ n_prs() { jq length "$FAKE_GH_DIR/prs.json"; }
 calls() { cat "$FAKE_CLAUDE_DIR"/*.count | paste -sd " " -; }
 parked_reason() { sed -n "s/^PARKED_REASON=//p" "$ST/parked/$1/state.env"; }
 # The run is stopped when it sets the label of the finished issue: once, and after that it works.
-stopped_there() { setup; gh_first "\"issue edit \"*\"--add-label factory:awaiting-review\"*) [ -e '$W/stopped' ] || { : > '$W/stopped'; kill -TERM \"\$PPID\"; exit 0; } ;;"; }
-finished_only() { [ "$RC" -eq 0 ] && [ "$(labels_of "$1")" = "factory:awaiting-review" ] && [ "$(n_prs)" = 1 ] && [ "$(calls)" = "$C0" ] && [ ! -e "$(last_run_dir)/claude-check.json" ] && [ ! -e "$ST/parked/$1" ]; }
+stopped_there() { setup; gh_first "\"issue edit \"*\"--add-label factory:human-review\"*) [ -e '$W/stopped' ] || { : > '$W/stopped'; kill -TERM \"\$PPID\"; exit 0; } ;;"; }
+finished_only() { [ "$RC" -eq 0 ] && [ "$(labels_of "$1")" = "factory:human-review" ] && [ "$(n_prs)" = 1 ] && [ "$(calls)" = "$C0" ] && [ ! -e "$(last_run_dir)/claude-check.json" ] && [ ! -e "$ST/parked/$1" ]; }
 stopped_there; with_gh run good; C0="$(calls)"
 check "stopped after the pull request opened: handed back, with its state" '[ "$RC" -eq 143 ] && [ "$(labels_of 1)" = "factory:needs-info" ] && [ "$(n_prs)" = 1 ] && [ "$(parked_reason 1)" = stopped_by_user ]'
 ready_again 1; gh_first '"pr list "*) exit 1 ;;'; with_gh run good
@@ -24,7 +24,7 @@ check "changes in the worktree are not thrown away: refused" 'refused_ok 1 workt
 rm "$WTD/feat-1/stray.txt"; ready_again 1; run good
 check "continued: only what was left is done, without a Claude call" 'finished_only 1'
 check "the run records the pull request" 'jq -e ".outcome == \"pr_opened\" and .pr_url == \"https://github.com/me/demo/pull/100\" and .rounds_to_accept == 1 and (.head_sha | length) == 40" "$(last_run_dir)/run.json" >/dev/null && [ ! -d "$WTD/feat-1" ] && [ "$(tail -n 1 <<<"$OUT")" = "https://github.com/me/demo/pull/100" ]'
-setup; gh_first '"issue edit "*"--add-label factory:awaiting-review"*) "'"$HERE"'/fake/gh" "$@"; kill -TERM "$PPID"; exit 0 ;;'; with_gh run good; C0="$(calls)"
+setup; gh_first '"issue edit "*"--add-label factory:human-review"*) "'"$HERE"'/fake/gh" "$@"; kill -TERM "$PPID"; exit 0 ;;'; with_gh run good; C0="$(calls)"
 check "stopped when GitHub has the label already: handed back too, with one label" '[ "$RC" -eq 143 ] && [ "$(labels_of 1)" = "factory:needs-info" ] && [ "$(parked_reason 1)" = stopped_by_user ]'
 rm -rf "$WTD/feat-1"; ready_again 1; run good
 check "continued, also when the worktree was deleted" 'finished_only 1'
@@ -32,7 +32,7 @@ stopped_there; make_bug; run bug-good 2; approve 2; with_gh run bug-good 2; C0="
 check "a fix too" 'finished_only 2 && [ ! -e "$ST/bugs/2" ]'
 stopped_there; with_gh run good
 sed -i.bak "s/^PARKED_REASON=.*/PARKED_REASON=agent_blocked/" "$ST/parked/1/state.env"; say_on 1 "Half up."; ready_again 1; run good
-check "work that goes on after that updates the open pull request" '[ "$RC" -eq 0 ] && [ "$(labels_of 1)" = "factory:awaiting-review" ] && [ "$(n_prs)" = 1 ] && jq -r ".[0].body" "$FAKE_GH_DIR/prs.json" | grep -q "^Half up\." && grep -q -- "--title feat: " "$FAKE_GH_DIR/prs/edits.log"'
+check "work that goes on after that updates the open pull request" '[ "$RC" -eq 0 ] && [ "$(labels_of 1)" = "factory:human-review" ] && [ "$(n_prs)" = 1 ] && jq -r ".[0].body" "$FAKE_GH_DIR/prs.json" | grep -q "^Half up\." && grep -q -- "--title feat: " "$FAKE_GH_DIR/prs/edits.log"'
 stopped_there; with_gh run good; H1="$(git rev-parse origin/factory/feat-1)"
 sed -i.bak "s/^PARKED_REASON=.*/PARKED_REASON=agent_blocked/" "$ST/parked/1/state.env"; git -C "$WTD/feat-1" commit -q --allow-empty -m "more"
 sed -i.bak "s/^PARKED_SHA=.*/PARKED_SHA=$(git rev-parse factory/feat-1)/" "$ST/parked/1/state.env"; say_on 1 "Half up."; ready_again 1
@@ -41,7 +41,7 @@ check "its description cannot be updated: nothing is pushed, so the next run doe
 ready_again 1; run good
 check "which then updates both" '[ "$RC" -eq 0 ] && [ "$(n_prs)" = 1 ] && pr_body | grep -q "^Half up\." && git fetch -q origin && [ "$(git rev-parse origin/factory/feat-1)" = "$(git rev-parse factory/feat-1)" ]'
 stopped_there; with_gh run good; "${B}factory-release" 1 --yes > "$W/rel.txt" 2>&1; RC=$?
-check "release with an open pull request and saved state: the pull request stays, the state goes" '[ "$RC" -eq 0 ] && [ "$(labels_of 1)" = "factory:awaiting-review" ] && [ "$(jq -r ".[0].state" "$FAKE_GH_DIR/prs.json")" = OPEN ] && remote_has factory/feat-1 && [ ! -e "$ST/parked/1" ] && [ ! -d "$WTD/feat-1" ]'
+check "release with an open pull request and saved state: the pull request stays, the state goes" '[ "$RC" -eq 0 ] && [ "$(labels_of 1)" = "factory:human-review" ] && [ "$(jq -r ".[0].state" "$FAKE_GH_DIR/prs.json")" = OPEN ] && remote_has factory/feat-1 && [ ! -e "$ST/parked/1" ] && [ ! -d "$WTD/feat-1" ]'
 setup; echo '[{"number": 100, "url": "https://github.com/me/demo/pull/100", "title": "x", "headRefName": "factory/feat-1", "state": "OPEN", "isCrossRepository": true, "body": "<!-- factory-pr:v1 -->", "reviews": [], "comments": [], "review_comments": [], "commits": []}]' > "$FAKE_GH_DIR/prs.json"; run good
 check "a fork's pull request from a branch of that name is not ours" '[ "$RC" -eq 0 ] && [ "$(n_prs)" = 2 ] && [ "$(jq -r ".[0].body" "$FAKE_GH_DIR/prs.json")" = "<!-- factory-pr:v1 -->" ]'
 
@@ -70,11 +70,11 @@ answered() { setup; run ask; say_on 1 "Half up."; ready_again 1; L="$ST/bugs/1.l
 left_lock() { true & DEAD=$!; wait "$DEAD"; mkdir "$L"; echo "$DEAD" > "$L/pid"; }   # by a process that is gone
 export FACTORY_BATCH_POLL=0.3
 answered; left_lock; N2="$(new_feature two)"; run ask
-check "a run without a number takes it over and continues, before new work" '[ "$RC" -eq 0 ] && [ "$(labels_of 1)" = "factory:awaiting-review" ] && [ "$(labels_of "$N2")" = "factory:ready-to-implement" ] && grep -q "Half up\." "$(last_run_dir)/guidance.md" && grep -q "process $DEAD, which is gone" <<<"$OUT" && [ ! -e "$L" ]'
+check "a run without a number takes it over and continues, before new work" '[ "$RC" -eq 0 ] && [ "$(labels_of 1)" = "factory:human-review" ] && [ "$(labels_of "$N2")" = "factory:ready-to-implement" ] && grep -q "Half up\." "$(last_run_dir)/guidance.md" && grep -q "process $DEAD, which is gone" <<<"$OUT" && [ ! -e "$L" ]'
 answered; left_lock; echo x > "$WTD/feat-1/stray.txt"; run ask
 check "the killed run left changes in the worktree: refused on the issue" 'refused_ok 1 worktree_changed && [ ! -e "$L" ]'
 answered; left_lock; echo WATCH=true >> "$ST/config.conf"; "${B}factory-watch" tick; "${B}factory-batch" wait --timeout 60 >/dev/null 2>&1
-check "a watch check continues it too" '[ "$(labels_of 1)" = "factory:awaiting-review" ] && [ ! -e "$L" ]'
+check "a watch check continues it too" '[ "$(labels_of 1)" = "factory:human-review" ] && [ ! -e "$L" ]'
 setup; make_bug; run bug-blocked 2; ready_again 2; L="$ST/bugs/2.lock"; left_lock; run bug-resume 2
 check "so does an investigation" '[ "$RC" -eq 0 ] && [ "$(labels_of 2)" = "factory:fix-review" ] && [ ! -e "$L" ]'
 answered; left_lock; echo $$ > "$L/pid"; run ask 1
@@ -84,7 +84,7 @@ check "and starts no batch" '[ "$(last_state)" = idle ]'
 rm "$L/pid"; "${B}factory-watch" tick; S1="$(last_state)"; : > "$L/pid"; "${B}factory-watch" tick
 check "nor does a lock without a process id, as older versions left it" '[ "$S1" = idle ] && [ "$(last_state)" = idle ] && [ ! -e "$ST/batch/current" ]'
 run ask 1; R4="$RC"; N2="$(new_feature two)"; run ask
-check "such a lock is respected, and a run without a number takes the next issue" '[ "$R4" -eq 4 ] && [ "$RC" -eq 0 ] && [ "$(labels_of "$N2")" = "factory:awaiting-review" ] && [ "$(labels_of 1)" = "factory:ready-to-implement" ] && [ -d "$L" ]'
+check "such a lock is respected, and a run without a number takes the next issue" '[ "$R4" -eq 4 ] && [ "$RC" -eq 0 ] && [ "$(labels_of "$N2")" = "factory:human-review" ] && [ "$(labels_of 1)" = "factory:ready-to-implement" ] && [ -d "$L" ]'
 factory-release 1 --yes >/dev/null 2>&1
 check "release removes it" '[ ! -e "$L" ] && [ "$(labels_of 1)" = "factory:ready-to-implement" ]'
 left_lock; N3="$(make_bug; echo "$BUG_N")"; L="$ST/bugs/$N3.lock"; left_lock; run bug-good "$N3"
@@ -95,7 +95,7 @@ for _ in $(seq 1 120); do [ -e "$FAKE_CLAUDE_DIR/implementer-2.args" ] && break;
 kill -9 "$KILLED"; wait "$KILLED" 2>/dev/null; gh issue edit 1 --remove-label factory:in-progress --add-label factory:ready-to-implement; run ask 1
 check "kill -9 while its agent still works: respected" '[ "$RC" -eq 4 ] && [ "$(cat "$L/pid")" = "$KILLED" ] && [ "$(cat "$FAKE_CLAUDE_DIR/implementer.count")" = 2 ]'
 kill -TERM -- "-$KILLED" 2>/dev/null; for _ in $(seq 1 60); do kill -0 -- "-$KILLED" 2>/dev/null || break; sleep 0.5; done; run ask
-check "its agent is gone too: continued" '[ "$RC" -eq 0 ] && [ "$(labels_of 1)" = "factory:awaiting-review" ] && [ ! -e "$L" ]'
+check "its agent is gone too: continued" '[ "$RC" -eq 0 ] && [ "$(labels_of 1)" = "factory:human-review" ] && [ ! -e "$L" ]'
 # As under caffeinate: the run is the child of the process that leads its group.
 answered; export FAKE_SCENARIO=ask
 FAKE_SLEEP=60 perl -MPOSIX -e 'POSIX::setsid(); if (my $p = fork) { waitpid $p, 0; exit 0 } exec @ARGV or die' -- "${B}factory-run" 1 > "$W/killed.log" 2>&1 & LEADER=$!
@@ -103,7 +103,7 @@ for _ in $(seq 1 120); do [ -e "$FAKE_CLAUDE_DIR/implementer-2.args" ] && break;
 KILLED="$(cat "$L/pid")"; kill -9 "$KILLED"; wait "$LEADER" 2>/dev/null; gh issue edit 1 --remove-label factory:in-progress --add-label factory:ready-to-implement; run ask 1
 check "the same when the run does not lead its process group: respected while the agent works" '[ "$KILLED" != "$LEADER" ] && kill -0 -- "-$LEADER" 2>/dev/null && [ "$RC" -eq 4 ] && [ "$(cat "$L/pid")" = "$KILLED" ] && [ "$(cat "$FAKE_CLAUDE_DIR/implementer.count")" = 2 ]'
 kill -TERM -- "-$LEADER" 2>/dev/null; for _ in $(seq 1 60); do kill -0 -- "-$LEADER" 2>/dev/null || break; sleep 0.5; done; run ask
-check "and continued once it is gone" '[ "$RC" -eq 0 ] && [ "$(labels_of 1)" = "factory:awaiting-review" ] && [ ! -e "$L" ]'
+check "and continued once it is gone" '[ "$RC" -eq 0 ] && [ "$(labels_of 1)" = "factory:human-review" ] && [ ! -e "$L" ]'
 answered; left_lock; echo x > "$L/pgid"; run ask 1
 check "a lock whose process group cannot be read is respected" '[ "$RC" -eq 4 ] && [ -d "$L" ]'
 unset FACTORY_BATCH_POLL

@@ -37,6 +37,7 @@ kind_of() { jq -r --argjson n "$1" 'map(select(.number == $n))[0].labels | map(.
 
 # setup : fresh world in $W, cwd = repo, $B = how to call commands, $ST data, $WTD worktrees.
 # A run does not check that main is green first (that takes a fifth of it), unless BASELINE=full.
+# With WATCH=true its draft waits for the human and not for an AI review, unless AI_REVIEWS=on.
 setup() {
   W="$(mktemp -d "$SUITE_TMP/w.XXXXXX")"
   export FAKE_GH_DIR="$W/gh" FAKE_CLAUDE_DIR="$W/claude"
@@ -86,6 +87,7 @@ NOTIFY=false
 WATCH_LOOK=0
 CONF
   [ "${BASELINE:-none}" = full ] || echo 'BASELINE_GATES=none' >> "$ST/config.conf"
+  [ "${AI_REVIEWS:-off}" = on ] || echo 'AI_REVIEW=false' >> "$ST/config.conf"
   ISSUE_N="$("${B}factory-feature" --spec docs/superpowers/specs/2026-12-12-mul-design.md \
      --plan docs/superpowers/plans/2026-12-12-mul.md --title "Add mul" \
      --done-when "test/mul.test.js passes" 2>/dev/null)"
@@ -158,7 +160,7 @@ add_review() {
   esac > "$P.tmp" && mv "$P.tmp" "$P"
 }
 request_changes() { # [actor]
-  FAKE_GH_ACTOR="${1:-me}" gh issue edit 1 --remove-label factory:awaiting-review --add-label factory:changes-requested >/dev/null
+  FAKE_GH_ACTOR="${1:-me}" gh issue edit 1 --remove-label factory:human-review --add-label factory:changes-requested >/dev/null
 }
 # merge_pr N squash|merge : merges PR N on the fake origin, the way GitHub would.
 merge_pr() {
@@ -251,7 +253,7 @@ PLAN
     eval "T$t=${n##*/}"
   done
 }
-fix_review() { next_second; add_review me comment "Explain the conversion."; next_second; gh issue edit 2 --remove-label factory:awaiting-review --add-label factory:changes-requested; run "$1" 2; }
+fix_review() { next_second; add_review me comment "Explain the conversion."; next_second; gh issue edit 2 --remove-label factory:human-review --add-label factory:changes-requested; run "$1" 2; }
 pr_body() { jq -r ".[-1].body" "$FAKE_GH_DIR/prs.json"; }
 section() { pr_body | awk -v s="## $1" '/^## /{ on = ($0 == s) } on'; }   # NAME : of the pull request
 ans() { OUT="$("${B}factory-batch" answer "$@" 2>&1)"; RC=$?; }
@@ -309,7 +311,7 @@ unfinished_run() {
   local P="$PATH"; mkdir -p "$W/bin"
   cat > "$W/bin/gh" <<SH
 #!/usr/bin/env bash
-case "\$*" in "issue edit "*"--add-label factory:awaiting-review"*) kill -TERM "\$PPID"; exit 0 ;; esac
+case "\$*" in "issue edit "*"--add-label factory:human-review"*) kill -TERM "\$PPID"; exit 0 ;; esac
 exec "$HERE/fake/gh" "\$@"
 SH
   chmod +x "$W/bin/gh"; PATH="$W/bin:$PATH"; run good; PATH="$P"

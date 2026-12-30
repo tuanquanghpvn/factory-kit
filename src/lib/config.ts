@@ -42,6 +42,7 @@ const defaults = {
   STEWARD: false, STEWARD_ROUNDS: 3,
   ROUTINES_MAX_WEEKLY: 5, ROUTINE_TIMEOUT: 1800,
   MAX_COST_PER_RUN: '', MAX_COST_PER_DAY: '', NOTIFY_WEBHOOK: '',   // empty: no limit, none
+  AI_REVIEW: true, AI_REVIEW_ROUNDS: 3, AI_REVIEW_LEVEL: 'high',
   CODE_REVIEW_RUN_CODE: 'allowed', CODE_REVIEW_MAX_LINES: 3000, CODE_REVIEW_CODEX: false, CODE_REVIEW_HOLD: 7200,
   RUN_IN: 'host', RUN_IMAGE: 'factory-kit', RUN_CPUS: '2', RUN_MEMORY: '8g', NETWORK_ALLOW: '',   // checked by containerProblem
   WORKTREE_ROOT: path.join(process.env['HOME'] || '~', 'factory-worktrees'),
@@ -114,6 +115,10 @@ export function loadConfig(): Config {
     die(`FACTORY_ACCOUNT must be one GitHub login of a user account (not a GitHub App), not '${config.FACTORY_ACCOUNT}'`);
   }
   if (config.RUN_IN !== 'host' && config.RUN_IN !== 'container') die(`RUN_IN must be host or container, not '${config.RUN_IN}'`);
+  // What a review costs, and when it ends: a wrong value is not replaced by another one.
+  const rounds = values[keys.indexOf('AI_REVIEW_ROUNDS')] ?? '';
+  if (!/^[1-9][0-9]*$/.test(rounds)) die(`AI_REVIEW_ROUNDS must be a whole number of at least 1, not '${rounds}'`);
+  if (!['low', 'medium', 'high', 'xhigh'].includes(config.AI_REVIEW_LEVEL)) die(`AI_REVIEW_LEVEL must be low, medium, high or xhigh, not '${config.AI_REVIEW_LEVEL}'`);
   distrustRepositories(config.RUN_IN === 'container');
   runPushHooks(config.PUSH_HOOKS);
   if (config.AGENT_ANSWERS !== 'off' && config.AGENT_ANSWERS !== 'sourced') {

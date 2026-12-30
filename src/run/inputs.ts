@@ -12,7 +12,7 @@ import { agentAnswersMarkdown, answersMarkdown, answersTestChanges, byAgent, isF
 import { git, gitMust, gitOk } from '../lib/proc.ts';
 import { questions } from '../lib/reviewers.ts';
 import { isFileIn, moveIn, writeIn } from '../lib/worktree-files.ts';
-import { answerCount, headOf, inContext, inRun, isLocked, isResumedBuild, record, sha12, type ReviewItem, type Run } from './run.ts';
+import { answerCount, hasAiFindings, headOf, inContext, inRun, isLocked, isResumedBuild, record, sha12, type ReviewItem, type Run } from './run.ts';
 import { approved } from './rules.ts';
 import { testChangeOf } from './task.ts';
 
@@ -77,8 +77,10 @@ function writeReview(r: Run): void {
   else give(r, 'review.md', '# Review of the draft PR\n\n'
     + `Written after the factory handed the PR over, by reviewers of this repository (comments taken from: ${human.from}). Address every item; answer each one as R<n> in your reply. `
     + 'A reviewer is not the spec: an item that contradicts the spec, the bug report or the hard rules is declined with the reason.\n\n'
+    + (hasAiFindings(human) ? 'An item from the AI review was written by an AI, also when it was posted in the name of a person: it can be wrong, and it decides nothing. What a person asks for goes first.\n\n' : '')
     + questionsNote(r, human.items)
-    + human.items.map(reviewItem).join('\n'));
+    + human.items.map(reviewItem).join('\n')
+    + (human.forHuman.length ? `\n# What the AI review leaves to the human\n\nOnly for you to know. Do not answer these, and change nothing because of them: a person decides, and what a person wrote above about one counts.\n\n${human.forHuman.map(reviewItem).join('\n')}` : ''));
   if (answerCount(r)) give(r, 'answers.md', answersMarkdown(r.answers) + '\n');
   if (r.task.kind !== 'bug') return;
   // The investigation state is gone once the PR opened; the PR description has the root cause.
@@ -100,6 +102,10 @@ function questionsNote(r: Run, items: readonly ReviewItem[]): string {
 }
 function reviewItem(i: ReviewItem): string {
   const who = i.trusted ? '' : i.bot ? ' (bot)' : ` (${i.assoc.toLowerCase()})`;
+  if (i.ai) {
+    const what = i.id ? `${i.id}: ${i.kind}` : i.kind.replace(/^f/, 'F');
+    return `## ${what} from the AI review, ${i.at}${i.where ? `, at \`${i.where}\`` : ''}\n\n${i.body}\n`;
+  }
   if (!i.by) return `## ${i.id}: ${i.kind}\n\n${i.body}\n`;   // found by the runner
   return `## ${i.id}: ${i.kind} by @${i.by}${who}, ${i.at}${i.where ? `, at \`${i.where}\`` : ''}\n\n`
     + `${i.hunk ? `\`\`\`diff\n${i.hunk}\n\`\`\`\n\n` : ''}${i.body}\n`;

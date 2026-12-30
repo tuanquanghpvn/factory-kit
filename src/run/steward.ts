@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { moveFiles, wasContained } from '../container/own-git.ts';
+import { byAi } from '../lib/ai-comment.ts';
 import { config } from '../lib/config.ts';
 import { isDir, tempDir } from '../lib/files.ts';
 import { gh, ghJson, issueEvents, repoName, unlabel, viewPr, type PullRequest } from '../lib/github.ts';
@@ -88,7 +89,7 @@ export function roundUndone(r: Run, limit = false): void {
  *  this commit had its round. */
 export function sayStopped(pr: string, issue: number, round: number, head: string): void {
   const file = path.join(tempDir('factory-steward'), 'stopped.md');
-  fs.writeFileSync(file, `${stewardMark(`round=${round} from=${head}`)}\n**The factory's steward stopped its round ${round} of ${config.STEWARD_ROUNDS} here, and needs you:** #${issue} says why. Nothing was pushed.\n`);
+  fs.writeFileSync(file, byAi('note', `${stewardMark(`round=${round} from=${head}`)}\n**The factory's steward stopped its round ${round} of ${config.STEWARD_ROUNDS} here, and needs you:** #${issue} says why. Nothing was pushed.\n`));
   if (gh(['pr', 'comment', pr, '--body-file', file], { stderr: 'drop' }) === null) log(`could not comment on ${pr}`);
 }
 

@@ -19,7 +19,7 @@ import { isDirIn, isFileIn, removeIn, writeIn } from './worktree-files.ts';
 export const LABEL = {
   ready: 'factory:ready-to-implement',
   progress: 'factory:in-progress',
-  review: 'factory:awaiting-review',
+  review: 'factory:human-review',         // your turn: a draft PR waits for your review
   needsInfo: 'factory:needs-info',
   verified: 'factory:verified',
   rejected: 'factory:rejected',
@@ -30,8 +30,24 @@ export const LABEL = {
   bug: 'factory:bug',
   proposed: 'factory:proposed',           // a routine made this issue; it waits for your approval
   tooHard: 'factory:too-hard',            // given up as too hard; another model may do it (lib/too-hard.ts)
-  codeReview: 'factory:review-requested', // on any PR: the factory reviews it (/factory:code-review)
+  aiReview: 'factory:ai-review',          // on any PR: the factory reviews it (/factory:code-review)
 } as const;
+/** Whose turn it is on an open pull request, or on its issue: one of them at a time. */
+export const REVIEW_STATES: readonly string[] = [LABEL.aiReview, LABEL.review, LABEL.changes];
+/** The labels that older versions named otherwise: the new name to the old one (renameLabels in lib/labels.ts). */
+export const OLD_LABEL: Readonly<Record<string, string>> = {
+  [LABEL.review]: 'factory:awaiting-review',
+  [LABEL.aiReview]: 'factory:review-requested',
+};
+/** What a label is called now. The events of an issue, and records of older versions, can still have the old name. */
+export const labelNow = (name: string): string => Object.keys(OLD_LABEL).find((now) => OLD_LABEL[now] === name) ?? name;
+/** In the data folder, once renameLabels has moved the repository to the names of now. */
+export const LABELS_NAMED = 'labels-named';
+/** The names that LABEL can have on GitHub: also the old one, until the repository has been moved. */
+export const labelNames = (label: string): string[] => {
+  const old = OLD_LABEL[label];
+  return old && (kit.remote || !isFile(inData(LABELS_NAMED))) ? [label, old] : [label];
+};
 
 /** The marker lines around the blocks of an issue body. */
 export const BLOCK = {

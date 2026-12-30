@@ -38,19 +38,20 @@ between.
    the last check, offer `monitor` to see its news here, and stop. On but `runner` is null (the
    session that ran it was closed): say so in one line and go on with step 4; no need to ask again.
 2. Explain in three or four lines what it will do, then ask before starting:
-   - now, and every few minutes (default 5): code reviews the human requested with
-     `factory:review-requested`, with `STEWARD=true` the open draft PRs that conflict with their base or fail a
+   - now, and every few minutes (default 5): AI reviews of what has the label `factory:ai-review`: each draft of the factory
+     before it comes to the human, unless `AI_REVIEW=false`, and any PR they put it on; with `STEWARD=true` the open draft PRs that conflict with their base or fail a
      check (repaired, at most `STEWARD_ROUNDS` times each), stacked PRs moved onto what they build on after a merge,
-     then the review changes (`factory:changes-requested`) and the ready issues
+     then the review changes (`factory:changes-requested`, by the human or the AI review) and the ready issues
      (`factory:ready-to-implement`), in dependency order; and when nothing waits, a routine that is
      due (only those the human turned on with `/factory:routines`), which proposes issues and builds nothing,
      except what triage clears for one that was turned on with `--auto`;
    - it starts no new work while the decisions waiting for the human reach `MAX_REVIEW`
      (they review and answer first; review changes and answered issues still run), and
      nothing at all while `WATCH_MAX_ACTIVE` jobs already run on this machine
-     (default 1, every repository together), past the daily budget, or while paused; a
+     (default 1, every repository together; one AI review may run beside them), past the daily budget, or while paused; a
      Claude usage limit pauses it until the limit resets;
    - it works while this session is open. Closing it ends the checks; issues that run finish;
+   - an AI review costs a session, and a round of fixes a full run: `AI_REVIEW=false` in the hub's `config.conf` turns it off;
    - it never merges.
 3. **The first time on this machine:** offer budgets and phone notifications, as
    [references/budgets.md](references/budgets.md) says.

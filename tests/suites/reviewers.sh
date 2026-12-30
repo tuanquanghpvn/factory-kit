@@ -22,7 +22,7 @@ check "a setting that is not a number: the same, and run.json keeps it as writte
 # A run that only finishes has no reviewers: the same setting does not stop it. A review round has.
 setup; unfinished_run
 echo 'REVIEWERS="nope"' >> "$ST/config.conf"; ready_again 1; run good
-check "a run that only finishes an open pull request goes on" '[ "$RC" -eq 0 ] && grep -q "its pull request is open already" <<<"$OUT" && [ "$(labels_of 1)" = "factory:awaiting-review" ]'
+check "a run that only finishes an open pull request goes on" '[ "$RC" -eq 0 ] && grep -q "its pull request is open already" <<<"$OUT" && [ "$(labels_of 1)" = "factory:human-review" ]'
 next_second; add_review me comment "Explain the rounding."; next_second; request_changes; run good
 check "a review round is refused before the claim, and stays requested" '[ "$RC" -eq 5 ] && [ "$(labels_of 1)" = "factory:changes-requested" ] && [ "$(jq -r .reason_category "$(last_run_dir)/run.json")" = reviewer_config ]'
 

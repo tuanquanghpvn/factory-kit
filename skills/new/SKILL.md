@@ -42,7 +42,7 @@ title,body,labels,state`)? A routine wrote it, so it is a finding to check, not 
   lines and go on as for a bug, above. When they want it otherwise, plan it as below.
 - **Otherwise** (a feature): use it as the description and go on as for a feature, below. A line `**Your decision:**` at its top is what triage left to
   the human: ask that first. When the new issue
-  is there, ask whether to close the proposal: `gh issue close N --comment "Planned as #M"`.
+  is there, ask whether to close the proposal: `gh issue close N --comment "🤖 **AI note** Planned as #M"`.
 
 ## Decide: feature or bug
 

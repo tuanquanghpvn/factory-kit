@@ -1,6 +1,7 @@
 // Phase 1 of a bug: a failing regression test and a root cause report, checked and posted on the issue.
 import fs from 'node:fs';
 import path from 'node:path';
+import { byAi } from '../lib/ai-comment.ts';
 import { NOT_REVIEWED } from '../lib/approval.ts';
 import { config, isTestFile, words } from '../lib/config.ts';
 import { remove, utc } from '../lib/files.ts';
@@ -18,7 +19,7 @@ import { agentTurn, investigationStopped, prompt, recordRound, statusOf, stopInv
 import { changes, checkCommitted, checkGates, checking, fatal, fix, passes, pathsOf, protectedOnes, stopWhenFatal } from './checks.ts';
 import { clearScratch, handBack, removeProbes } from './handback.ts';
 import { allowAnsweredTests, contextFile, giveInvestigationGuidance } from './inputs.ts';
-import { endLabel, sayMove } from './labels.ts';
+import { endLabel, sayNext } from './labels.ts';
 import { addInvestigationAnswers, dropInvestigation } from './plan.ts';
 import { FINAL_INVESTIGATE, FIX_NAMED } from './rules.ts';
 import { keepWork, sharedMark, sharedNote, shareWork } from './shared.ts';
@@ -190,7 +191,8 @@ function saveInvestigated(r: Run): void {
 async function postRootcause(r: Run): Promise<void> {
   await stopPoint(r);
   const file = inRun(r, 'rootcause-comment.md');
-  fs.writeFileSync(file, scrubSecrets(rootcauseComment(r, sanitizeAgentText(textOf(inContext(r, 'rootcause.md'))))));
+  const text = rootcauseComment(r, sanitizeAgentText(textOf(inContext(r, 'rootcause.md'))));
+  fs.writeFileSync(file, byAi(config.BUG_FIX_REVIEW === 'auto' ? 'note' : 'question', scrubSecrets(text)));
   if (!commentOn(r.issue, file)) exit(1);
   log(`root cause posted on #${r.issue}`);
   await stopPoint(r);
@@ -221,7 +223,7 @@ async function waitForApproval(r: Run): Promise<never> {
   await stopPoint(r);
   r.stage = 'done';
   const move = `read the root cause, comment to steer, put ${LABEL.ready} back to approve`;
-  sayMove(r, ended, LABEL.fixReview, `${move}.`);
+  sayNext(r, ended, LABEL.fixReview, `Your move: ${move}.`);
   notify('Factory: root cause ready', `#${r.issue} ${r.title}`,
     { link: r.url, about: { issue: r.issue, title: r.title, state: 'turn', what: 'the root cause is posted', you: move } });
   return endWith(r, 0, 'root_cause_posted', 'none', 'waiting for approval');

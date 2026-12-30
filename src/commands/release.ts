@@ -13,7 +13,7 @@
 //
 // If the branch has an open pull request (for example after a review run was
 // handed back), only the local worktree and lock are removed: the branch and the
-// PR stay, and the issue goes back to factory:awaiting-review (or --to info).
+// PR stay, and the issue goes back to factory:human-review (or --to info).
 //
 // --claim removes nothing: the saved work on origin, as it was when it was saved, is free again
 // for any machine. What the machine that had claimed it did since is not in it.
@@ -28,7 +28,7 @@ import { loadConfig, readEnv } from '../lib/config.ts';
 import { isDir, isFile, remove } from '../lib/files.ts';
 import { gh, ghMust, prsOfBranch } from '../lib/github.ts';
 import { die, exit, log, out, readLine, say, usage } from '../lib/io.ts';
-import { baseWorktree, branchExists, defaultBaseBranch, dropBaseWorktree, dropSideWorktree, enterRepo, fcmd, inData, kit, LABEL, requireSetup, sideWorktree, worktreeFor } from '../lib/kit.ts';
+import { baseWorktree, branchExists, defaultBaseBranch, dropBaseWorktree, dropSideWorktree, enterRepo, fcmd, inData, kit, LABEL, requireSetup, REVIEW_STATES, sideWorktree, worktreeFor } from '../lib/kit.ts';
 import { branchOf, folderOf, KINDS } from '../lib/kinds.ts';
 import { dropParked } from '../lib/parked.ts';
 import { git, gitOk, requireCommands } from '../lib/proc.ts';
@@ -195,7 +195,7 @@ function confirm(): void {
 }
 
 function setOnlyLabel(issue: string, label: string): void {
-  for (const l of [LABEL.progress, LABEL.needsInfo, LABEL.review, LABEL.fixReview, LABEL.ready, LABEL.changes, LABEL.steward]) {
+  for (const l of [LABEL.progress, LABEL.needsInfo, LABEL.fixReview, LABEL.ready, LABEL.steward, ...REVIEW_STATES]) {
     if (l !== label) gh(['issue', 'edit', issue, '--remove-label', l], { stderr: 'drop' });
   }
   ghMust(['issue', 'edit', issue, '--add-label', label]);

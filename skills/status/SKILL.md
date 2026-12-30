@@ -28,7 +28,7 @@ reason, tell the human to run `/factory:init` here, and stop.
 Run `factory-status`, `factory-batch status --json` and `factory-loop status --json`.
 Answer in this order, leaving out what is empty:
 
-1. **What needs the human**, from `factory-status`: draft PRs to review; root causes of bugs
+1. **What needs the human**, from `factory-status`: draft PRs to review (`factory:human-review`); root causes of bugs
    to approve (`factory:fix-review`: comment to steer, put `factory:ready-to-implement`
    back to approve); issues handed back (`factory:needs-info`). Those whose work
    is saved here show what they ask (`factory-batch questions --json` has the whole
@@ -51,6 +51,9 @@ Answer in this order, leaving out what is empty:
    tester, which uses the running app; after 9, as the last step before 10, `8b`, the independent
    reviewers, when the repository has some. The round goes up each time the agent is called, and is no
    limit: those are the counters beside it (`sent back: checks 0/3, verifier 1/3, reviewers 2/3`).
+   Then the drafts in **AI review** (`factory:ai-review`), when there are any: nothing for the human to do yet. When
+   `factory-status` says that no loop runs here, say that they wait, and that `/factory:loop start` reviews them, or the label
+   `factory:human-review` skips the review.
 3. **The loop:** on or off in this repository; if on, paused or not (and why), its last
    check here and what it started, and the Claude cost of the last 24 hours against
    `MAX_COST_PER_DAY`. On here (the entry of `.repositories` whose `key` is `.here`) but its

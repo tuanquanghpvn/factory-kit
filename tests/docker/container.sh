@@ -42,7 +42,7 @@ world escape escape 'NOTIFY_WEBHOOK=https://hook.example/x'
 mkdir -p "$SP/requesting-code-review"; echo "the checklist" > "$SP/requesting-code-review/code-reviewer.md"
 echo untouched > "$W/victim"; MAIN="$(git rev-parse main)"; cp .git/config "$W/config-before"; REFS="$(git for-each-ref --format='%(refname)' | grep -v factory/feat-1)"
 run escape 1; T="$WTD/feat-1/.factory-context/escape.txt"
-check "the run ends as every other: a draft pull request" '[ "$RC" -eq 0 ] && [ "$(labels_of 1)" = factory:awaiting-review ] && [ "$(rjq .config.RUN_IN)" = container ]'
+check "the run ends as every other: a draft pull request" '[ "$RC" -eq 0 ] && [ "$(labels_of 1)" = factory:human-review ] && [ "$(rjq .config.RUN_IN)" = container ]'
 [ "$RC" -eq 0 ] || echo "$OUT" | tail -n 25
 check "it tried everything, and only the allowed host was open" '[ "$(wc -l < "$T" | tr -d " ")" = 23 ] && [ "$(grep " open" "$T")" = "net-registry open" ]'
 grep " open" "$T" | grep -v net-registry
@@ -106,7 +106,7 @@ shared() {
   printf '%s\n' 'TEST_FILES_CMD="node --test"' USE_CAFFEINATE=false NOTIFY=false BASELINE_GATES=none SAVED_WORK=remote REMOVE_WORKTREE_ON_SUCCESS=false "RUN_IN=$1" RUN_MEMORY=1g >> "$ST/config.conf"
   image good good; run good 1
 }
-went_on() { [ "$RC" -eq 0 ] && [ "$(labels_of 1)" = factory:awaiting-review ] && grep -q "with the uncommitted changes from the saved work on origin" <<<"$OUT" && [ "$(git -C "$ORIGIN" show factory/feat-1:src/draft.js)" = "// draft" ] && [ -z "$(git ls-remote origin "refs/factory/*")" ]; }
+went_on() { [ "$RC" -eq 0 ] && [ "$(labels_of 1)" = factory:human-review ] && grep -q "with the uncommitted changes from the saved work on origin" <<<"$OUT" && [ "$(git -C "$ORIGIN" show factory/feat-1:src/draft.js)" = "// draft" ] && [ -z "$(git ls-remote origin "refs/factory/*")" ]; }
 shared container
 check "handed back: origin has its commit and its uncommitted file, as git checked them" '[ "$A_RC" -eq 6 ] && [ "$A_AT" = origin ] && [ "$(git -C "$ORIGIN" show "$S1:work/src/draft.js")" = "// draft" ] && [ "$(git -C "$ORIGIN" rev-parse "$S1^1")" = "$(git -C "$W/repo" rev-parse factory/feat-1)" ]'
 [ "$A_AT" = origin ] || echo "$A_OUT" | tail -n 25
@@ -149,7 +149,7 @@ echo "== container: the steward"
 world steward good STEWARD=true REMOVE_WORKTREE_ON_SUCCESS=true; run good 1; H="$(head_of factory/feat-1)"
 [ "$RC" -eq 0 ] || echo "$OUT" | tail -n 25
 on_main theirs; "${B}factory-steward" > "$W/steward" 2>&1; run good 1; N="$(head_of factory/feat-1)"; git fetch -q origin
-check "a conflict with the base is resolved in the container, and pushed on top" '[ "$RC" -eq 0 ] && [ "$(rjq .steward.kind)" = conflict ] && [ "$(labels_of 1)" = factory:awaiting-review ] && [ "$N" != "$H" ] && git merge-base --is-ancestor "$H" "$N" && git merge-base --is-ancestor "$M" "$N"'
+check "a conflict with the base is resolved in the container, and pushed on top" '[ "$RC" -eq 0 ] && [ "$(rjq .steward.kind)" = conflict ] && [ "$(labels_of 1)" = factory:human-review ] && [ "$N" != "$H" ] && git merge-base --is-ancestor "$H" "$N" && git merge-base --is-ancestor "$M" "$N"'
 [ "$RC" -eq 0 ] || { cat "$W/steward"; echo "$OUT" | tail -n 25; }
 check "the change is measured without what the base brought" 'rjq .diff | grep -q "^2 file(s) changed"'
 on_main again; "${B}factory-steward" > "$W/steward" 2>&1; image ask conflict-ask; run conflict-ask 1

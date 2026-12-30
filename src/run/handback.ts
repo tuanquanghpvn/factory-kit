@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isTooHard, tooHardMark, writerIn } from '../history/too-hard.ts';
 import { allowed, writesForFactory } from '../lib/accounts.ts';
+import { byAi } from '../lib/ai-comment.ts';
 import type { Distrust } from '../lib/approval.ts';
 import { inContainers } from '../container/settings.ts';
 import { config, readEnv } from '../lib/config.ts';
@@ -18,7 +19,7 @@ import { dropParked, questionRegion, saveEnv, savedStateOf, worktreePrint } from
 import { git } from '../lib/proc.ts';
 import { detailsBlock, linesOf, sanitizeAgentText, scrubSecrets, trimBlankLines } from '../lib/text.ts';
 import { isDirIn, removeIn } from '../lib/worktree-files.ts';
-import { endLabel } from './labels.ts';
+import { endLabel, reviewStatesOn } from './labels.ts';
 import { allMissing } from './missing.ts';
 import { dropWork, sharedMark, sharedNote, shareWork } from './shared.ts';
 import { dropRound, rememberAsked, sayStopped, stewardHandback } from './steward.ts';
@@ -52,14 +53,14 @@ function writeRefused(r: Run, reason: string): void {
   try { writeAtomic(f, `${r.id}\n${reason}\n`); } catch { log(`could not write ${f}`); }
 }
 function comment(r: Run, name: string, text: string): void {
-  fs.writeFileSync(inRun(r, name), text);
+  fs.writeFileSync(inRun(r, name), byAi('note', text));
   commentOn(r.issue, inRun(r, name));
 }
-/** The same at the end of a claimed run: what GitHub does not take is kept for later. So is the comment of a label that is
+/** The hand-back at the end of a claimed run: what GitHub does not take is kept for later. So is the comment of a label that is
  *  still to come: it belongs after that. */
 function lastComment(r: Run, name: string, text: string): void {
   const file = inRun(r, name);
-  fs.writeFileSync(file, text);
+  fs.writeFileSync(file, byAi('question', text));
   if (!r.owed) {
     if (commentOn(r.issue, file)) return;
     log(`GitHub did not take the comment on #${r.issue}: the loop posts it at its next check`);
@@ -225,7 +226,9 @@ export function parkClaimed(r: Run, reason: string, category: string): void {
   outcome(r, 'parked', category, reason);
   // The label first: the queue reads it, and whatever ends this run early must not leave the issue in
   // progress.
-  const ours = endLabel(r, [LABEL.progress, ...(r.steward ? [LABEL.review] : []), ...r.alsoOn], LABEL.needsInfo) !== 'other';
+  // A request for changes that a person made meanwhile stays.
+  const states = reviewStatesOn(r.issue).filter((l) => l !== LABEL.changes);
+  const ours = endLabel(r, [LABEL.progress, ...(r.steward ? [LABEL.review] : []), ...states, ...r.alsoOn], LABEL.needsInfo) !== 'other';
   r.stage = 'parked';
   if (r.steward || r.merge) rememberAsked(r);
   if (r.steward && ours) sayStopped(r.pr, r.issue, r.steward.round, r.human!.head);

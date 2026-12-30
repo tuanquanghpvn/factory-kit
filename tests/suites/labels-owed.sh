@@ -10,10 +10,10 @@
 echo "== labels: refused once or twice"
 setup; refuse "add-label factory:needs-info" 2; run ask
 check "a hand-back tries again, and nothing is left to do" '[ "$RC" -eq 6 ] && settled factory:needs-info && jq -e .back_to_human "$(last_run_dir)/run.json" >/dev/null && [ "$(parks)" = 1 ]'
-setup; refuse "add-label factory:awaiting-review" 2; run good
-check "so does the end of a good run" '[ "$RC" -eq 0 ] && settled factory:awaiting-review'
+setup; refuse "add-label factory:human-review" 2; run good
+check "so does the end of a good run" '[ "$RC" -eq 0 ] && settled factory:human-review'
 setup; refuse "add-label factory:in-progress" 2; run good
-check "and a claim" '[ "$RC" -eq 0 ] && settled factory:awaiting-review'
+check "and a claim" '[ "$RC" -eq 0 ] && settled factory:human-review'
 
 echo "== labels: a hand-back that GitHub refuses"
 looped; refuse "add-label factory:needs-info"; run ask
@@ -28,13 +28,13 @@ refuse "issues/1/events"; tick; check "nothing is changed while GitHub cannot sa
 allow; tick
 check "then the loop finishes it: the label, then the comment" 'settled factory:needs-info && [ "$(parks)" = 1 ] && jq -e .back_to_human "$(last_run_dir)/run.json" >/dev/null && grep -q "#1 needs you" "$ST/news.jsonl" && [ "$(desk | jq -c ".repos[0].unfinished")" = "[]" ]'
 say_on 1 "Half up."; ready_again 1; run ask 1
-check "and the work goes on with the answer" '[ "$RC" -eq 0 ] && settled factory:awaiting-review && grep -q "Half up\." "$(last_run_dir)/guidance.md"'
+check "and the work goes on with the answer" '[ "$RC" -eq 0 ] && settled factory:human-review && grep -q "Half up\." "$(last_run_dir)/guidance.md"'
 looped; refuse "add-label factory:needs-info"; run api-error; allow; tick
 check "the news of a label that came late says why the run stopped" 'settled factory:needs-info && jq -s -e "last | .title == \"Factory: #1 needs you\" and .what == \"the run failed\"" "$ST/news.jsonl" >/dev/null'
 setup; refuse "add-label factory:needs-info"; run ask; allow; run good
 check "without the loop the next run does it first" '[ "$RC" -eq 0 ] && settled factory:needs-info && [ "$(parks)" = 1 ]'
 setup; refuse "add-label factory:needs-info"; run ask; allow; FAKE_SCENARIO=ask "${B}factory-batch" answer 1 "Half up." > "$W/ans" 2>&1; "${B}factory-batch" wait --timeout 60 >/dev/null 2>&1
-check "or the answer to its question" 'settled factory:awaiting-review'
+check "or the answer to its question" 'settled factory:human-review'
 setup; refuse "add-label factory:needs-info"; run ask; allow; "${B}factory-run" --dry-run >/dev/null 2>&1
 check "a dry run does not" 'owes factory:needs-info'
 "${B}factory-release" 1 --yes >/dev/null 2>&1
@@ -51,7 +51,7 @@ check "you have put it back yourself: left as it is" 'settled factory:ready-to-i
 looped; refuse "add-label factory:needs-info"; run ask; allow; gh issue close 1; tick
 check "closed: left as it is" 'settled factory:in-progress && [ "$(parks)" = 0 ]'
 setup; mkdir "$W/bin"; printf '#!/usr/bin/env bash\ncase "$*" in "pr create"*) "%s" "$@"; "%s" issue edit 1 --remove-label factory:in-progress; "%s" issue edit 1 --add-label factory:in-progress ;; *) exec "%s" "$@" ;; esac\n' "$HERE/fake/gh" "$HERE/fake/gh" "$HERE/fake/gh" "$HERE/fake/gh" > "$W/bin/gh"; chmod +x "$W/bin/gh"; PATH="$W/bin:$PATH"; run good
-check "claimed by another run while this one worked: its end changes no label, and says no other" 'settled factory:in-progress && ! grep -q -- "-> factory:awaiting-review" <<<"$OUT" && grep -q "another run has claimed #1 since" <<<"$OUT"'
+check "claimed by another run while this one worked: its end changes no label, and says no other" 'settled factory:in-progress && ! grep -q -- "-> factory:human-review" <<<"$OUT" && grep -q "another run has claimed #1 since" <<<"$OUT"'
 setup; export FAKE_SCENARIO=ask FAKE_SLEEP=60; "${B}factory-run" 1 > "$W/run.out" 2>&1 & P1=$!
 for _ in $(seq 1 100); do [ -e "$FAKE_CLAUDE_DIR/implementer.count" ] && break; sleep 0.2; done; taken; agents_go; wait "$P1"; unset FAKE_SLEEP
 check "nor does its hand-back, which says so only here" 'settled factory:in-progress && [ "$(parks)" = 0 ] && grep -q "Another run has claimed the issue since" "$ST/news.jsonl"'
