@@ -33,9 +33,11 @@ beforeEach(() => {
 test('the mark of a list never ends the command: without an answer there is none', () => {
   // First of all tests, as the library remembers who gh is signed in as.
   const unmarked = (why: string): void => {
-    let mark = true;
-    assert.equal(heard(() => { mark = startedByTriage(7, issue); }).ended, false, why);
-    assert.equal(mark, false, why);
+    let marks: boolean[] = [];
+    const { text, ended } = heard(() => { marks = [1, 2, 3].map(() => startedByTriage(7, issue)); });
+    assert.equal(ended, false, why);
+    assert.deepEqual(marks, [false, false, false], why);
+    assert.equal(text.split('[factory] error: ').length - 1, 1, `${why}: said once, not for each issue`);
   };
   Object.assign(config, { ALLOWED_AUTHORS: '', FACTORY_ACCOUNT: '' });
   write(path.join(dir, 'refuse'), 'api user');

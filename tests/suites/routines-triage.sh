@@ -155,7 +155,9 @@ check "you turn it off: what it found waits" '[ "$(checks)" = 1 ] && waits && bo
 echo "== preview"
 world; rt on sums; rt on sums --auto --yes
 check "seen without triage: --auto --yes is refused" '[ "$RC" -eq 1 ] && grep -q "not previewed" <<<"$OUT" && [ "$(checks)" = 0 ]'
+check "without it, a preview says what its session may cost" 'rt preview sums; grep -q "at most \$0.75 for each session$" <<<"$OUT"'
 rt on sums --auto
+check "...and with it, that there is one more for each finding" 'grep -q "at most \$0.75 for each session, and one more session for each finding" <<<"$OUT"'
 check "--auto shows what would run, and creates nothing" '[ "$RC" -eq 0 ] && grep -q "add() joins strings.*would run" <<<"$OUT" && [ "$(issues_of)" = 0 ] && [ ! -e "$ST/routines/auto.json" ]'
 echo '{"question": "Is it on purpose?"}' > "$C/triage-reply"; rt on sums --auto
 check "...and what would wait, with its question" 'grep -q "would wait: Is it on purpose?" <<<"$OUT" && [ "$(issues_of)" = 0 ] && ! jq -e .routines.sums.on "$ST/routines/state.json" >/dev/null'

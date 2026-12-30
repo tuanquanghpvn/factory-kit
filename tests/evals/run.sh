@@ -65,10 +65,10 @@ if [ "$LIST" -eq 1 ]; then printf '%s\n' "$CASES"; exit 0; fi
 export EVAL_CLAUDE EVAL_STAND_IN EVAL_CHANGE EVAL_TITLE EVAL_EXPECT EVAL_SAY EVAL_ROLE="$ROLE"
 WORLDS=(); trap 'cd /; for w in ${WORLDS[@]+"${WORLDS[@]}"}; do rm -rf "$w"; done' EXIT
 
-# trial TASK VARIANT : one run of the factory -> STATUS, COST, SAID, LOG
+# trial TASK VARIANT : one run of the factory -> STATUS, COST, SAID, REASON, LOG
 trial() {
   local dir="$EVALS/$ROLE/$1" verdict="" names
-  setup; WORLDS+=("$W"); LOG="$W/out.log"; COST=0; SAID=""
+  setup; WORLDS+=("$W"); LOG="$W/out.log"; COST=0; SAID=""; REASON=""
   EVAL_CHANGE="$dir/$2"; EVAL_TITLE="$(jq -r '.title // ""' "$dir/task.json")"
   EVAL_EXPECT="$(jq -r --arg v "$2" '.variants[$v].expect' "$dir/task.json")"
   names="$(jq -r --arg v "$2" '.variants[$v].names // ""' "$dir/task.json")"
@@ -90,7 +90,7 @@ real_sign_in() {
   [ -z "$EVAL_STAND_IN" ] || return 0
   if [ -n "$REAL_CONFIG_SET" ]; then export CLAUDE_CONFIG_DIR="$REAL_CONFIG"; else unset CLAUDE_CONFIG_DIR; fi
 }
-# judge_finding DIR : a preview of a routine that finds what the case says -> verdict, COST, SAID
+# judge_finding DIR : a preview of a routine that finds what the case says -> verdict, COST, SAID, REASON
 judge_finding() {
   local rd
   cp -R "$EVAL_CHANGE/." .; git add -A; git commit -q -m "feat: first version"; git push -q origin main
@@ -104,9 +104,9 @@ judge_finding() {
   COST="$(jq '.claude.cost_usd // 0' "$rd/run.json")"
   # A session that failed, or gave no valid answer, makes a finding wait too, and says nothing about the prompt's judgment.
   verdict="$(jq -r '.proposals[0] | if (.question // "" | startswith("triage did not finish")) then "" else {runs: "accepted", waits: "rejected"}[.triage // ""] // "" end' "$rd/run.json")"
-  # The reason that the runner gives, and the words of the session for a person. Not the rest: a name of a field, or a path, is no reason.
-  SAID="$(jq -r '.proposals[0].why // empty' "$rd/run.json"
-    jq -r '.result // empty' "$rd/triage-1-reply.json" 2>/dev/null | awk '/^```json/ { text = ""; on = 1; next } /^```/ { on = 0 } on { text = text $0 "\n" } END { printf "%s", text }' | jq -r '.question, .why' 2>/dev/null)"
+  REASON="$(jq -r '.proposals[0].why // empty' "$rd/run.json")"   # as the runner gives it: shown, and not what names the reason
+  # The words of the session for a person. Not the rest: a name of a field, or a path, is no reason.
+  SAID="$(jq -r '.result // empty' "$rd/triage-1-reply.json" 2>/dev/null | awk '/^```json/ { text = ""; on = 1; next } /^```/ { on = 0 } on { text = text $0 "\n" } END { printf "%s", text }' | jq -r '.question, .why' 2>/dev/null)"
 }
 # judge_change DIR TASK : a run whose author commits the change of the case -> verdict, COST, SAID
 judge_change() {
@@ -150,7 +150,7 @@ while IFS= read -r c; do
     case "$STATUS" in
       ok) ;;
       error) tail -n 15 "$LOG" | sed 's/^/    | /' ;;
-      *) printf '%s\n' "$SAID" | sed 's/^/    | /' ;;
+      *) printf '%s\n' ${REASON:+"$REASON"} "$SAID" | sed 's/^/    | /' ;;
     esac
     [ -z "$RESULTS" ] || jq -n -c --arg case "$c" --argjson trial "$k" --arg expect "$EVAL_EXPECT" --arg status "$STATUS" --argjson cost "$COST" \
       --arg model "${MODEL:-default}" --arg effort "${EFFORT:-default}" --arg said "$SAID" \

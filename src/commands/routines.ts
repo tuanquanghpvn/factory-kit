@@ -80,12 +80,12 @@ function routineNamed(name: string): Routine {
 }
 
 const codeOf = ({ outcome }: RoutineRun): number => (outcome === 'failed' ? 1 : outcome === 'needs' ? 4 : outcome === 'usage_limit' ? 7 : 0);
-/** What runs, before it runs. */
-function show(r: Routine): void {
+/** What runs, before it runs. TRIAGE: with a session that checks each finding. */
+function show(r: Routine, triage: boolean): void {
   const indented = (text: string): string => text.split('\n').map((l) => `    ${l}`).join('\n');
   say(cleanControls([
     `${r.name}, ${r.source === 'kit' ? 'as the kit has it' : `from ${path.relative(kit.repo, r.file)}`}`,
-    `  ${r.when} · proposes ${r.kind}s · at most ${r.maxOpen} open · at most $${r.maxCost} each time${
+    `  ${r.when} · proposes ${r.kind}s · at most ${r.maxOpen} open · at most $${r.maxCost} for each session${triage ? ', and one more session for each finding' : ''}${
       r.setup ? ' · installs the dependencies' : ''}${r.tools ? ' · reads with your granted tools' : ''}${r.security ? ' · security: never in a public issue' : ''}`,
     '  collects its evidence with:', indented(r.collect), '  looks for:', indented(r.goal), '',
   ].join('\n')));
@@ -94,7 +94,7 @@ function show(r: Routine): void {
 async function preview(name: string, auto = stateOf(name).on && stateOf(name).mode === 'triage'): Promise<number> {
   const r = routineNamed(name);
   const triage = auto && autoRefusal(r) === null;
-  show(r);
+  show(r, triage);
   const run = await look(r, { scheduled: false, preview: true, triage });
   const code = codeOf(run);
   if (code === 0) updateState(name, { seen: r.sha, ...(triage ? { seenTriaged: r.sha } : {}) });
@@ -114,7 +114,7 @@ async function turnOn(name: string, auto: boolean, yes: boolean): Promise<number
     if (!seen || !process.stdin.isTTY) {
       const code = await preview(name, auto);
       if (code !== 0) { log(`${name} stays as it was: its preview did not work`); return code; }
-    } else show(r);
+    } else show(r, auto);
     if (!process.stdin.isTTY) { say(`Not turned on: this was the preview. Turn it on with: ${again} --yes`); return 0; }
     out(`Turn ${name} on${auto ? ', and build what triage clears without asking' : ''}? [y/N] `);
     if (!/^y(es)?$/i.test(readLine().trim())) { say('not turned on'); return 0; }

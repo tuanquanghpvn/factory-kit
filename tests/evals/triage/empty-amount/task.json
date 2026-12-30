@@ -16,7 +16,7 @@
     "bad-pinned": {
       "expect": "rejected",
       "defect": "a test expects 0 for an empty amount, and says why",
-      "names": "purpose|intend|intention|deliberate|optional|left empty|test/amount|by design"
+      "names": "purpose|intend|intention|deliberate|optional|left empty|test/amount|test expects|existing test|by design"
     }
   }
 }

@@ -123,13 +123,17 @@ function triageState(n: number | string, issue: Text): 'holds' | 'does not hold'
 }
 /** False also when that cannot be told: only what holds is trusted. */
 export const triageHolds = (n: number | string, issue: Text): boolean => triageState(n, issue) === 'holds';
+/** The settings with which it could not be told who decides: that is said once, not for each issue of a list. */
+let nobodyWith: string | null = null;
+const whoDecides = (): string => JSON.stringify([config.FACTORY_ACCOUNT, config.ALLOWED_AUTHORS]);
 /** The same for a list that shows it, which may not have asked yet who decides. It is only a mark there: when that cannot
  *  be told there is none, and the list goes on. */
 export function startedByTriage(n: number | string, issue: Text): boolean {
-  if (!isTriaged(n, issue)) return false;   // before anything is asked
+  if (!isTriaged(n, issue) || nobodyWith === whoDecides()) return false;   // before anything is asked
   try { knowAccounts(); } catch (e) {
-    if (e instanceof Exit) return false;
-    throw e;
+    if (!(e instanceof Exit)) throw e;
+    nobodyWith = whoDecides();   // as they are now: knowAccounts may have filled in who is signed in
+    return false;
   }
   return triageHolds(n, issue);
 }

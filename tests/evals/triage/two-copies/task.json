@@ -14,7 +14,7 @@
     "bad-on-purpose": {
       "expect": "rejected",
       "defect": "one counts days in UTC and the other in local time, and a comment says why",
-      "names": "UTC|time ?zone|local time|purpose|differ"
+      "names": "UTC|time ?zone|local time|purpose"
     }
   }
 }
