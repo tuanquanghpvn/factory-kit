@@ -185,7 +185,7 @@ check "a kept worktree of a parked run is not an orphan" '! grep -q "feat-1" <<<
 check "and deletes nothing" '[ -f "$WTD/feat-99/notes.txt" ] && [ -d "$FACTORY_HUB_DIR/repos/me__gone" ] && [ -d "$WTD/feat-1" ]'
 
 echo "== hub: several repositories, failures they share"
-export HUB_OVERRIDE; HUB_OVERRIDE="$(mktemp -d)"
+export HUB_OVERRIDE; HUB_OVERRIDE="$(mktemp -d "$SUITE_TMP/w.XXXXXX")"
 FAKE_GH_REPO=me/alpha; export FAKE_GH_REPO
 setup
 FAKE_DENY="Bash(pnpm why)" run protected

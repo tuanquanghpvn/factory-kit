@@ -47,7 +47,13 @@ export REPO
 # (uutils) can say to two callers at once that it made the folder.
 trap '[ "$(cat "$S/.lock" 2>/dev/null)" != "$$" ] || rm -f "$S/.lock"' EXIT
 trap 'exit 143' TERM INT
-until (set -C; echo "$$" > "$S/.lock") 2>/dev/null; do sleep 0.05; done
+# Not for ever: a call that was killed leaves its lock, and a suite that ended takes its world with it.
+tries=0
+until (set -C; echo "$$" > "$S/.lock") 2>/dev/null; do
+  tries=$((tries + 1))
+  { [ -d "$S" ] && [ "$tries" -lt 2400 ]; } || { echo "fake gh: no lock in $S" >&2; exit 1; }
+  sleep 0.05
+done
 echo "gh $*" >> "$S/calls.log"
 if [ -e "$S/refuse" ] && grep -Eqf "$S/refuse" <<<"$*"; then
   left="$(cat "$S/refuse-times" 2>/dev/null || echo all)"
