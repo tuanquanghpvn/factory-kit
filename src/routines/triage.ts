@@ -41,9 +41,12 @@ export function triagePrompt(kind: ProposalKind, w: Workplace, p: Proposal): str
   });
 }
 
-/** What git has at PATH on the base branch: blob, tree (a folder), commit (a submodule), or ''. Not what only lies in the worktree. */
-const onBase = (w: Workplace, path: string): string =>
-  /^\d+ (\w+) /.exec(git(['--literal-pathspecs', 'ls-tree', w.sha, '--', path], w.dir) ?? '')?.[1] ?? '';
+/** What git has at PATH on the base branch: blob (a file), tree (a folder), commit (a submodule), or '' for nothing. Null
+ *  when git cannot tell. Not what only lies in the worktree. */
+function onBase(w: Workplace, path: string): string | null {
+  const listed = git(['--literal-pathspecs', 'ls-tree', w.sha, '--', path], w.dir);
+  return listed ? /^\d+ (\w+) /.exec(listed)?.[1] ?? null : listed;
+}
 
 const waits = (why: string): Verdict => ({ starts: false, question: '', why });
 const unfinished = (why: string): Triaged => ({ verdict: waits(`triage did not finish: ${why}`), answer: null });
@@ -59,7 +62,9 @@ export async function triage(r: Routine, run: RoutineRun, w: Workplace, p: Propo
   }
   const answer = readTriage(said.reply, r.kind);
   if (!answer) return unfinished('its answer is not valid');
-  const verdict = decide(answer, r.kind, (path) => onBase(w, path) !== '');
-  const folder = answer.files.find((path) => ['tree', 'commit'].includes(onBase(w, path)));
+  const found = new Map([...new Set([...answer.evidence.map((e) => e.path), ...answer.files])].map((path) => [path, onBase(w, path)]));
+  if ([...found.values()].includes(null)) return unfinished('git could not read the base branch');
+  const verdict = decide(answer, r.kind, (path) => found.get(path) === 'blob');
+  const folder = answer.files.find((path) => !['blob', ''].includes(found.get(path) ?? ''));
   return { verdict: verdict.starts && folder ? waits(`\`${folder}\` is a folder, so it is not known which files would change`) : verdict, answer };
 }

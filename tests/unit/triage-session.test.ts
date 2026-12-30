@@ -1,11 +1,13 @@
 // The session that checks one finding: what it is told, and what becomes of its answer. The Claude is tests/fake/claude.
-import { commit, hub, inWorld, repo, write } from './world.ts';
+import { commit, data, hub, inWorld, repo, write } from './world.ts';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { beforeEach, test } from 'node:test';
 import { config, loadConfig } from '../../src/lib/config.ts';
 import { inKit } from '../../src/lib/kit.ts';
+import { which } from '../../src/lib/proc.ts';
+import { toolsConfigured } from '../../src/lib/tools.ts';
 import type { Workplace } from '../../src/routines/collect.ts';
 import { parseRoutine, type ProposalKind, type Routine } from '../../src/routines/file.ts';
 import type { Proposal } from '../../src/routines/proposals.ts';
@@ -19,7 +21,7 @@ Object.assign(process.env, { FAKE_CLAUDE_DIR: fake, FAKE_SCENARIO: 'good' });
 beforeEach(() => {
   fs.rmSync(fake, { recursive: true, force: true });
   fs.mkdirSync(fake);
-  Object.assign(config, { CLAUDE_BIN: inKit('tests', 'fake', 'claude'), MAX_CHANGED_LINES: 400, MAX_TEST_LINES: 800, MAX_DELETED_LINES: 2000, MAX_COST_PER_RUN: '' });
+  Object.assign(config, { CLAUDE_BIN: inKit('tests', 'fake', 'claude'), MAX_CHANGED_LINES: 400, MAX_TEST_LINES: 800, MAX_DELETED_LINES: 2000, MAX_COST_PER_RUN: '', VERIFY_MODEL: '', VERIFY_EFFORT: '' });
 });
 
 write(path.join(repo, 'src/math.js'), 'x\n');
@@ -104,6 +106,39 @@ test('what is there is asked of the base branch: a folder, an existing test, and
   reply({ files: ['src/new[1].js'] });
   const t = await checked();
   assert.ok('verdict' in t && t.verdict.starts, JSON.stringify(t));
+});
+test('evidence is a file: a folder shows nothing', async () => {
+  reply({ evidence: [{ path: 'src', line: 1, what: 'x' }] });
+  assert.match(await waits(), /evidence names a file that does not exist: `src`/);
+});
+test('what git cannot tell of a path is not taken for "it is not there"', async () => {
+  // Only the look at the existing test fails: without it the finding would start.
+  const real = which('git');
+  const dir = inWorld('bin');
+  fs.chmodSync(write(path.join(dir, 'git'), `#!/bin/sh\ncase " $* " in *" ls-tree "*" test/add.test.js "*) exit 128 ;; esac\nexec "${real}" "$@"\n`), 0o755);
+  reply({ files: ['src/math.js', 'test/add.test.js'] });
+  const before = process.env['PATH'];
+  process.env['PATH'] = `${dir}:${before}`;
+  try {
+    assert.deepEqual(await checked(), { verdict: { starts: false, question: '', why: 'triage did not finish: git could not read the base branch' }, answer: null });
+  } finally { process.env['PATH'] = before; }
+});
+test('the model and effort of the verifier, and the lower of the two cost limits', async () => {
+  Object.assign(config, { MAX_COST_PER_RUN: '0.5', VERIFY_MODEL: 'some-model', VERIFY_EFFORT: 'high' });
+  await checked();
+  assert.match(saved('triage-1.args'), /--model some-model --effort high .*--max-budget-usd 0\.5$/m);
+});
+test('it gets no tools, also for a routine that has them', async () => {
+  const file = write(path.join(data, 'tools.json'), JSON.stringify({ mcp: ['mcp__logs__search'], bash: ['aws logs'], env: { AWS_PROFILE: 'granted' }, preflight: [] }));
+  try {
+    assert.ok(toolsConfigured());
+    const r = { ...routine('bug'), tools: true };
+    const run = createRecord(r, { scheduled: false, preview: false });
+    await triage(r, run, w, finding, 1);
+    const settings = JSON.parse(fs.readFileSync(inLook(run.id, 'triage-1-settings.json'), 'utf8')) as { permissions: { allow: string[] } };
+    assert.deepEqual(settings.permissions.allow, ['TodoWrite']);
+    assert.ok(!saved('triage-1.args').includes('mcp__') && !saved('triage-1.env').includes('AWS_PROFILE=granted'));
+  } finally { fs.rmSync(file); }
 });
 test('no valid answer, or a session that fails, waits', async () => {
   write(path.join(fake, 'triage-raw'), 'I think so');
