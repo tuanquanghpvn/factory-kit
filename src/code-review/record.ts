@@ -85,8 +85,11 @@ export function loadPrepared(id: string): Review | null {
 
 // ---- the tries of the loop -----------------------------------------------------
 /** What the reviews of the loop came to on this machine for the commit HEAD, since its label came on. FAILED counts one when it
- *  begins, so also one that is killed. VERDICT_ID: the review whose verdict GitHub did not take yet. */
-export interface Tries { head: string; since: string; failed: number; verdict_id: string | null }
+ *  begins, so also one that is killed. VERDICT_ID: the review whose verdict GitHub did not take yet. UNLISTED: after the review is posted, how often
+ *  GitHub did not take the list of what it leaves open. */
+export interface Tries { head: string; since: string; failed: number; verdict_id: string | null; unlisted?: number }
+/** So many failed ones on a commit, and it goes on to the human. */
+export const MAX_TRIES = 3;
 const triesFile = (pr: number): string => inData('reviews', 'tries', `${pr}.json`);
 export function triesOf(pr: number, head: string, since: string): Tries {
   const t = readJson<Tries>(triesFile(pr));

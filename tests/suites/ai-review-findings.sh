@@ -8,7 +8,7 @@
 . "$(dirname "$0")/lib/ai-review-loop.sh"
 
 echo "== findings: a round for each review, and the last review goes to the human"
-lw; one important "mul has no test" > "$W/f"; replies 1 needs_changes "$(cat "$W/f")"; cr 100 --post
+lw; found important "mul has no test" > "$W/f"; replies 1 needs_changes "$(cat "$W/f")"; cr 100 --post
 check "something to fix: changes-requested, and no news for the human" '[ "$RC" -eq 0 ] && is_on changes-requested && [ "$(turns)" = 0 ]'
 next_second; run good
 check "after the round it waits for the AI review again" '[ "$RC" -eq 0 ] && [ "$(labels_of 1)" = factory:ai-review ] && [ "$(turns)" = 0 ] && pr_says | grep -q "An AI reviews it next"'
@@ -19,13 +19,13 @@ next_second; add_review me comment "Say what mul does."; to human-review changes
 replies 4 needs_changes "$(cat "$W/f")"; cr 100 --post
 check "the human asked for changes: the next review is round 1" '[ "$(post_line 100 4 2)" = "🤖 **AI review** · round 1/3" ] && is_on changes-requested'
 next_second; printf 'x' > "$C/review-nocommit"; H="$(head_of factory/feat-1)"; run good; next_second
-replies 5 needs_changes "$(one important "still no test" 1.1)"; cr 100 --post
+replies 5 needs_changes "$(found important "still no test" 1.1)"; cr 100 --post
 check "a round without a commit: the same head is reviewed again" '[ "$(head_of factory/feat-1)" = "$H" ] && [ "$(posts)" = 5 ] && [ "$(post_line 100 5 2)" = "🤖 **AI review** · round 2/3" ]'
 
 echo "== what the agent declined and the review repeats"
 next_second; run good; next_second
 jq '(.[] | select(.number == 100) | .comments[-1].body) |= sub("2.1=[a-z]+"; "2.1=declined")' "$FAKE_GH_DIR/prs.json" > "$W/p" && mv "$W/p" "$FAKE_GH_DIR/prs.json"
-echo AI_REVIEW_ROUNDS=9 >> "$ST/config.conf"; replies 6 needs_changes "$(one important "still no test" 2.1)"; cr 100 --post
+echo AI_REVIEW_ROUNDS=9 >> "$ST/config.conf"; replies 6 needs_changes "$(found important "still no test" 2.1)"; cr 100 --post
 check "is for the human to settle" 'head -n 1 <<<"$(post_line 100 6 1)" | grep -q "round=3 .* result=human" && is_on human-review'
 
 echo "== the label on the pull request only, while its issue waits for the human"

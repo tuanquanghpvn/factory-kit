@@ -4,9 +4,9 @@ export AI_REVIEWS=on
 # lw [SETTING...] : a world where the loop is on, and the draft #100 of issue 1.
 lw() { setup; C="$FAKE_CLAUDE_DIR"; printf '%s\n' WATCH=true "$@" >> "$ST/config.conf"; run good; next_second; }
 cr() { OUT="$(FAKE_SCENARIO="${SCENARIO:-review}" "${B}factory-code-review" "$@" 2>&1)"; RC=$?; RV="$(ls -td "$ST"/reviews/2* | head -n 1)"; }
-# replies N VERDICT [FINDING...] : what review N of this world says, each finding from one.
+# replies N VERDICT [FINDING...] : what review N of this world says, each finding from found.
 replies() { local n="$1" v="$2"; shift 2; jq -n -c --arg v "$v" '{verdict: $v, summary: "Adds mul.", findings: ($ARGS.positional | map(fromjson))}' --args "$@" > "$C/code-review-$n"; }
-one() { jq -n -c --arg s "$1" --arg b "$2" --arg r "${3:-}" '{severity: $s, path: "src/math.js", line: 2, body: $b, repeats: (if $r == "" then null else $r end), in_task: false}'; }   # SEVERITY TEXT [REPEATS]
+found() { jq -n -c --arg s "$1" --arg b "$2" --arg r "${3:-}" '{severity: $s, path: "src/math.js", line: 2, body: $b, repeats: (if $r == "" then null else $r end), in_task: false}'; }   # SEVERITY TEXT [REPEATS]
 turns() { cat "$ST/news.jsonl" 2>/dev/null | jq -s 'map(select(.state == "turn")) | length'; }
 pr_labels() { jq -r --argjson n "${1:-100}" 'map(select(.number == $n))[0].labels | map(.name) | map(select(. != "factory:verified")) | join(",")' "$FAKE_GH_DIR/prs.json"; }
 posts() { local f n=0; for f in "$FAKE_GH_DIR/prs/review-${1:-100}-"*.json; do [ ! -e "$f" ] || n=$((n + 1)); done; echo "$n"; }   # how many reviews are on it

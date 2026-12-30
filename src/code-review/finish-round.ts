@@ -17,7 +17,7 @@ import { decide, findingMark, postedFindings, reviewMark, reviewMarks, type Aske
 import type { Verdict } from './claude.ts';
 import { placeOf } from './findings.ts';
 import { mustBePosted, postedAbout, postToGitHub, write, type Form } from './post.ts';
-import { inReview, updateRecord, type Review, type ReviewRecord } from './record.ts';
+import { inReview, MAX_TRIES, saveTries, triesOf, updateRecord, type Review, type ReviewRecord } from './record.ts';
 
 /** One of the loop, with MARK first: each of ALL its findings is there once, with its number and its marker. Those for the agent
  *  come first. TEXT: the review with this list of findings. */
@@ -87,13 +87,14 @@ export function applyPosted(asked: Asked, { round, result, at }: ReviewMark): vo
 /** One line of the list. The text is that of a model. The severity is not known of one that is read back from GitHub. */
 const openLine = (id: string, text: string, severity = ''): string => `- **${id}** ${severity && `[${severity}] `}${inertLine(text, 500)}`;
 /** Lists what the review leaves OPEN at the top of the description of the factory's own pull request, and puts factory:verified right.
- *  The list of the review before goes: a review names again what is still so. One that is not clean and names nothing did not judge. */
-function showOpen(asked: Asked, result: Result, open: readonly string[]): void {
-  if (asked.issue === null) return;
+ *  The list of the review before goes: a review names again what is still so. One that is not clean and names nothing did not judge.
+ *  False when GitHub did not take the list. */
+function showOpen(asked: Asked, result: Result, open: readonly string[]): boolean {
+  if (asked.issue === null) return true;
   let shown = true;
   if (open.length || result === 'clean') {
     const now = viewPr(asked.pr, ['body']);
-    const body = now && withAiOpen(now.body ?? '', open.length ? `${STILL_OPEN}\n\nThe AI review of commit \`${asked.head.slice(0, 12)}\` found this. Look at it before you merge.\n\n${
+    const body = now && withAiOpen(now.body ?? '', open.length ? `${STILL_OPEN}\n\nThe AI review of commit \`${asked.head.slice(0, 12)}\` found this. Look at it before you merge. A new AI review replaces this list: put \`${LABEL.aiReview}\` on the pull request.\n\n${
       fitting(OPEN_ROOM, OPEN_MAX, 'the review')(open).text}` : '');
     const file = path.join(tempDir('factory-open'), 'body.md');
     if (body !== null) fs.writeFileSync(file, body);
@@ -101,17 +102,29 @@ function showOpen(asked: Asked, result: Result, open: readonly string[]): void {
     if (!shown) log('  (could not write what is still open into the PR description)');
   }
   refreshVerified(asked.pr, !shown && open.length ? '' : undefined);
+  return shown;
+}
+/** Counts one more time that the list was not taken. False: that was the last try. */
+function triesAgain({ pr, head, since }: Asked): boolean {
+  const unlisted = (triesOf(pr, head, since).unlisted ?? 0) + 1;
+  saveTries(pr, { head, since, failed: 0, verdict_id: null, unlisted });
+  return unlisted < MAX_TRIES;
 }
 /** GitHub takes 65536 characters, and the lists of the run have their share. */
 const OPEN_ROOM = 6000;
 const OPEN_MAX = 12;
 
 /** What follows from the RESULT of a review that is posted. OPEN: the lines of what it leaves open. The label comes last: who finds it
- *  finds all else done, and until then the next check does this again. */
+ *  finds all else done, and until then the next check does this again. When GitHub never takes the list, the human hears that. */
 function applyResult(asked: Asked, result: Result, open: readonly string[], words: string = resultText[result], link = asked.url): void {
-  showOpen(asked, result, open);
+  const listed = showOpen(asked, result, open);
+  if (!listed && triesAgain(asked)) {
+    log(`${LABEL.aiReview} stays: the next check tries again to list what is still open, without another review`);
+    return;
+  }
+  if (!listed) log(`what is still open is not in the PR description after ${MAX_TRIES} tries: it is the turn of the human`);
   // Only a pull request of the factory gets a round.
-  const to = result === 'changes' && asked.issue !== null ? LABEL.changes : LABEL.review;
+  const to = result === 'changes' && asked.issue !== null && listed ? LABEL.changes : LABEL.review;
   if (!setReviewState(asked, to)) {
     log(`${LABEL.aiReview} was not changed: changes are requested, somebody has changed the label meanwhile, or GitHub did not take it`);
     return;
@@ -119,7 +132,8 @@ function applyResult(asked: Asked, result: Result, open: readonly string[], word
   log(`#${asked.on}: ${LABEL.aiReview} -> ${to}`);
   if (to !== LABEL.review) return;
   const about: About = asked.issue === null ? postedAbout(asked, words)
-    : { issue: asked.issue, title: asked.title, state: 'turn', what: `the draft PR is ready, and the AI review is done (${words})`, you: 'review it, then merge, request changes, or close' };
+    : { issue: asked.issue, title: asked.title, state: 'turn', what: `the draft PR is ready, and the AI review is done (${words})${listed ? '' : ', but the list of what is still open could not be written into the PR description'}`,
+      you: `${listed ? 'review it' : 'read the AI review on the PR'}, then merge, request changes, or close` };
   notify(asked.issue === null ? 'Factory: code review posted' : 'Factory: draft PR ready', `#${about.issue} ${asked.title} (${words})`, { link, about });
 }
 /** Moves the label on the issue first, then on the pull request, which shows the same; without an issue on the pull request alone.

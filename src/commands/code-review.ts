@@ -54,7 +54,7 @@ import { countBySeverity } from '../code-review/findings.ts';
 import { applyPosted, finishRound, giveUp, refuse } from '../code-review/finish-round.ts';
 import { finishReview, postChosen } from '../code-review/post.ts';
 import { prepare } from '../code-review/prepare.ts';
-import { createRecord, discardReview, dropHold, dropTries, inReview, loadPrepared, readRecord, reviewDir, savePrepared, saveTries, takeHold, triesOf, updateRecord, type Review, type Tries } from '../code-review/record.ts';
+import { createRecord, discardReview, dropHold, dropTries, inReview, loadPrepared, MAX_TRIES, readRecord, reviewDir, savePrepared, saveTries, takeHold, triesOf, updateRecord, type Review, type Tries } from '../code-review/record.ts';
 import { makeWorkplace, readSubject } from '../code-review/subject.ts';
 import { allowed, knowAccounts, writesForFactory } from '../lib/accounts.ts';
 import { loadConfig } from '../lib/config.ts';
@@ -189,8 +189,6 @@ async function review(pr: string, { preparing, post, whenAsked }: Options): Prom
   return 0;
 }
 
-/** So many failed tries on a commit, and the human reviews it without the AI. */
-const MAX_TRIES = 3;
 interface Place { worktree: string }
 /** A review that the label asks for. */
 async function reviewForLoop(id: string, asked: Asked, place: Place): Promise<number> {
@@ -210,7 +208,7 @@ async function reviewForLoop(id: string, asked: Asked, place: Place): Promise<nu
     return await tryForLoop(id, asked, tries, place);
   } finally {
     const outcome = readRecord(id)?.outcome;
-    if (outcome === 'reviewed') dropTries(asked.pr);
+    if (outcome === 'reviewed') { if (!triesOf(asked.pr, asked.head, asked.since).unlisted) dropTries(asked.pr); }
     else if (outcome === 'refused' || outcome === 'usage_limit') saveTries(asked.pr, { ...tries, failed: tries.failed - 1 });
     else if (tries.failed >= MAX_TRIES) giveUp(id, asked, tries.failed);
   }

@@ -45,7 +45,7 @@ check "a clean review that only the pull request asked for: changes stay request
 gh pr edit 100 --remove-label factory:changes-requested --add-label factory:human-review; to changes-requested human-review; rm -f "$C/reviewer.count"
 
 echo "== a pull request made by hand"
-one important "mul has no test" > "$W/f"
+found important "mul has no test" > "$W/f"
 add_pr 205 me false "Closes #1" factory:ai-review; replies 1 needs_changes "$(cat "$W/f")"; cr 205 --post
 check "it says Closes #1: that issue keeps its label, and the pull request waits for the human" '[ "$RC" -eq 0 ] && is_on human-review && [ "$(pr_labels 205)" = factory:human-review ] && ! grep -q "issue edit 205" "$FAKE_GH_DIR/calls.log"'
 add_pr 206 me false "" factory:ai-review; replies 2 cannot_judge; cr 206 --post

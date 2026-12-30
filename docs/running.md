@@ -445,10 +445,11 @@ pass. Then its description starts with **Still open**:
 - **a reviewer that did not read the final commit**, with the reason.
 
 What [the AI review](#the-ai-review) leaves open, for the factory or for you, stands in a **Still open** of its own at the very top: each finding with
-its number. The next review writes that list again, and a clean one empties it.
+its number. A new AI review replaces this list: put `factory:ai-review` on the pull request. A clean one empties it. When GitHub does not take
+the list three times, the pull request goes to you, and the news say so.
 
 With a question or a finding in one of the two, the PR does not have the label `factory:verified`. It comes back when a clean review
-empties the list and the verifier had accepted that very commit. Look at them before you merge. A round on your PR comments has to answer the findings, with a commit or with a reason; until
+empties the list and the verifier had accepted that very commit. An older pull request, whose description does not name that commit, gets its label back with its next run. Look at them before you merge. A round on your PR comments has to answer the findings, with a commit or with a reason; until
 then they stay listed. A round of the steward leaves them alone. Without this section, nothing `critical` or `important` is open.
 
 ### A page that explains a pull request

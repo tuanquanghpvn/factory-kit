@@ -24,7 +24,7 @@ next_second; to human-review ai-review; replies 4 looks_good; cr 100 --post
 check "the label put on again: it is reviewed" '[ "$RC" -eq 0 ] && is_on human-review && [ "$(posts)" = 2 ] && ! post_says 100 2 "Not reviewed by AI"'
 
 echo "== GitHub refuses the review once"
-next_second; to human-review ai-review; replies 5 needs_changes "$(one important "mul has no test")"; refuse "^api .*/reviews --method POST" 2; N="$(calls reviewer)"; cr 100 --post
+next_second; to human-review ai-review; replies 5 needs_changes "$(found important "mul has no test")"; refuse "^api .*/reviews --method POST" 2; N="$(calls reviewer)"; cr 100 --post
 check "not posted: the label stays, and it counts" '[ "$RC" -eq 1 ] && [ "$(posts)" = 2 ] && [ "$(labels_of 1)" = factory:ai-review ] && [ "$(failed)" = 1 ]'
 cr 100 --post
 check "the next try posts what was read, without a new session" '[ "$RC" -eq 0 ] && [ "$(calls reviewer)" = $((N + 1)) ] && [ "$(posts)" = 3 ] && grep -q "mul has no test" "$FAKE_GH_DIR/prs/review-100-3.json" && post_says 100 3 ", .0.25\." && is_on changes-requested'
