@@ -22,7 +22,7 @@ setup; N2="$(new_feature two)"; run ask 1; mkdir "$W/bin"; cat > "$W/bin/gh" <<S
 case "\$*" in "issue list "*factory:human-review*)
   if ! mkdir "$W/look-1" 2>/dev/null && mkdir "$W/look-2" 2>/dev/null; then
     "${B}factory-batch" answer 1 "Half up." > "$W/ans.txt" 2>&1
-    jq -n '[range(90; 99) | {number: ., createdAt: "2026-01-01T00:00:00Z"}]'; exit 0
+    jq -n '[range(90; 99) | {number: ., createdAt: "2026-01-01T00:00:00Z", labels: [{name: "factory:human-review"}]}]'; exit 0
   fi ;; esac
 exec "$HERE/fake/gh" "\$@"
 SH
@@ -39,7 +39,7 @@ case "\$*" in "issue list "*factory:human-review*)
     "${B}factory-batch" answer "$N3" "Half up." >> "$W/ans.txt" 2>&1
     kill -CONT "\$(cat "$ST/batch/worker.lock/pid")"
     for _ in \$(seq 1 100); do ! ls "$ST"/batch/*/running/1 "$ST"/batch/*/running/$N3 2>/dev/null | grep -q . || break; sleep 0.1; done
-    jq -n '[range(90; 99) | {number: ., createdAt: "2026-01-01T00:00:00Z"}]'; exit 0
+    jq -n '[range(90; 99) | {number: ., createdAt: "2026-01-01T00:00:00Z", labels: [{name: "factory:human-review"}]}]'; exit 0
   fi ;; esac
 exec "$HERE/fake/gh" "\$@"
 SH
