@@ -33,16 +33,16 @@ export const ghJson = <T>(args: readonly string[], options: RunOptions = quiet):
 
 type Listed<K extends keyof Issue> = Pick<Issue, K>[];
 /** The open issues with a label, oldest first; null when GitHub could not be asked. */
-export function issuesWithLabel<K extends keyof Issue>(label: string, fields: readonly K[]): Listed<K | 'number' | 'createdAt'> | null {
+export function issuesWithLabel<K extends keyof Issue>(label: string, fields: readonly K[], options: RunOptions = quiet): Listed<K | 'number' | 'createdAt'> | null {
   const list = ghJson<Listed<K | 'number' | 'createdAt'>>(['issue', 'list', '--state', 'open', '--label', label, '--limit', '100',
-    '--json', [...new Set(['number', 'createdAt', ...fields])].join(',')]);
+    '--json', [...new Set(['number', 'createdAt', ...fields])].join(',')], options);
   return list?.sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0)) ?? null;
 }
 export const issueNumbers = (label: string): number[] => (issuesWithLabel(label, []) ?? []).map((i) => i.number);
 /** As issuesWithLabel, for what only shows how things are: before the loop, a run or a batch has moved the repository to
  *  the label names of now, also the issues with the old name. Their labels come with the names of now. */
-export function issuesShown<K extends keyof Issue>(label: string, fields: readonly K[]): Listed<K | 'number' | 'createdAt' | 'labels'> | null {
-  const lists = labelNames(label).map((name) => issuesWithLabel(name, [...fields, 'labels']));
+export function issuesShown<K extends keyof Issue>(label: string, fields: readonly K[], options: RunOptions = quiet): Listed<K | 'number' | 'createdAt' | 'labels'> | null {
+  const lists = labelNames(label).map((name) => issuesWithLabel(name, [...fields, 'labels'], options));
   if (lists.includes(null)) return null;
   const all = lists.flatMap((l) => l ?? []).map((i) => ({ ...i, labels: i.labels.map((l) => ({ ...l, name: labelNow(l.name) })) }));
   return [...new Map(all.map((i) => [i.number, i])).values()];

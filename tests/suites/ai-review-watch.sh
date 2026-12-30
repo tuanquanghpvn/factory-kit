@@ -27,17 +27,26 @@ at alpha; echo WATCH=true >> "$ST/config.conf"; add_pr 201 me false "" factory:a
 FAKE_SCENARIO=good FAKE_SLEEP=60 "${B}factory-batch" start 1 >/dev/null 2>&1; until_running 1 7.
 most 0; tick
 check "WATCH_MAX_ACTIVE=0: nothing starts, a review neither" '[ -z "$STARTED" ]'
-most 1; tick
-check "one review starts beside the batch, on the whole machine" '[ "$STARTED" = "me__alpha code review #201" ] && [ "$(state_of alpha)" = "batch running" ] && [ "$(running_reviews)" = 1 ]'
+most 1; echo MAX_COST_PER_DAY=0.01 >> "$HUB/config.conf"; mkdir -p "$HUB/repos/me__beta/runs/spent"
+jq -n '{started_at: (now | todate), claude: {cost_usd: 1}}' > "$HUB/repos/me__beta/runs/spent/run.json"; tick
+check "over MAX_COST_PER_DAY no review starts beside it" '[ "$(running_reviews)" = 0 ] && jq -e ".skipped | startswith(\"budget\")" "$HUB/watch/last-tick.json" >/dev/null && [ ! -e "$ST/reviews/watch-pr201.log" ]'
+rm -r "$HUB/repos/me__beta/runs/spent"; sed -i.bak '/^MAX_COST_PER_DAY=/d' "$HUB/config.conf"
+# The review of #201 ends before it takes its lock; that of #202 takes it only after the check.
+cat > "$W/late.cjs" <<'JS'
+if (process.argv.includes('--when-asked') && process.argv.includes('201')) process.exit(1);
+if (process.argv.includes('--when-asked') && process.argv.includes('202')) {
+  for (let i = 0; i < 600 && !require('node:fs').existsSync(process.env.LATE); i++) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+}
+JS
+LATE="$W/late" NODE_OPTIONS="--require=$W/late.cjs" tick; BEFORE="$(running_reviews)"; : > "$W/late"; until_so '[ "$(running_reviews)" = 1 ]'
+check "one review starts beside the batch, on the whole machine: one that ended at once leaves its place, one that is slow to start keeps it" '[ "$BEFORE" = 0 ] && [ "$STARTED" = "me__alpha code review #201, me__alpha code review #202" ] && [ "$(state_of alpha)" = "batch running" ] && [ "$(running_reviews)" = 1 ]'
 tick; check "no second one while it runs, in the other repository neither" '[ -z "$STARTED" ] && [ "$(running_reviews)" = 1 ]'
 agents_go; "${B}factory-batch" wait --timeout 60 >/dev/null 2>&1; reviews_end
-check "both came to their end" '[ "$(labels_of 1)" = factory:human-review ] && [ -e "$FAKE_GH_DIR/prs/review-201-1.json" ]'
+check "both came to their end" '[ "$(labels_of 1)" = factory:human-review ] && [ -e "$FAKE_GH_DIR/prs/review-202-1.json" ]'
 
-echo "== with free slots, and over the budget"
-echo MAX_COST_PER_DAY=0.01 >> "$HUB/config.conf"; tick
-check "over MAX_COST_PER_DAY no review starts" '[ "$(running_reviews)" = 0 ] && jq -e ".skipped | startswith(\"budget\")" "$HUB/watch/last-tick.json" >/dev/null'
-sed -i.bak '/^MAX_COST_PER_DAY=/d' "$HUB/config.conf"; most 2; tick
-check "two free slots: two reviews" '[ "$STARTED" = "me__alpha code review #202, me__beta code review #301" ]'
+echo "== with free slots"
+most 2; tick
+check "two free slots: two reviews" '[ "$STARTED" = "me__alpha code review #201, me__beta code review #301" ]'
 reviews_end
 
 echo "== the status, the numbers and the desk show what waits for an AI review"

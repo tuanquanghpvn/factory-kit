@@ -124,7 +124,7 @@ const ghShown = <T>(args: readonly string[]): T => ghJson<T>(args, { stderr: 'sh
 /** The open issues with a label, the one that waits longest first; each question under its issue, and
  *  EACH under every one. */
 function issues(label: string, heading: string, { asked = [], each = [] }: { asked?: readonly Question[]; each?: readonly string[] } = {}): void {
-  const list = issuesShown(label, ['title', 'updatedAt']) ?? die(`could not read the issues with ${label} on GitHub`);
+  const list = issuesShown(label, ['title', 'updatedAt'], { stderr: 'show' }) ?? exit(1);
   list.sort((a, b) => (a.updatedAt < b.updatedAt ? -1 : a.updatedAt > b.updatedAt ? 1 : 0));
   section(`${heading} (${list.length})`, list.flatMap((i) => [
     `  #${i.number}  ${i.title}  (updated ${i.updatedAt.slice(0, 10)})`,
