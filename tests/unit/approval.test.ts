@@ -30,6 +30,21 @@ beforeEach(() => {
   noteAutoReady(7, issue);
 });
 
+test('the mark of a list never ends the command: without an answer there is none', () => {
+  // First of all tests, as the library remembers who gh is signed in as.
+  const unmarked = (why: string): void => {
+    let mark = true;
+    assert.equal(heard(() => { mark = startedByTriage(7, issue); }).ended, false, why);
+    assert.equal(mark, false, why);
+  };
+  Object.assign(config, { ALLOWED_AUTHORS: '', FACTORY_ACCOUNT: '' });
+  write(path.join(dir, 'refuse'), 'api user');
+  unmarked('GitHub does not say who is signed in');
+  fs.rmSync(path.join(dir, 'refuse'));
+  process.env['FAKE_GH_ACTOR'] = 'robot';
+  config.FACTORY_ACCOUNT = 'robot';
+  unmarked('nobody but the factory decides');
+});
 test('it holds for what triage started, with and without an account of the factory', () => {
   assert.equal(holds(), true);
   config.FACTORY_ACCOUNT = '';

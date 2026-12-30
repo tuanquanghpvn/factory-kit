@@ -123,10 +123,14 @@ function triageState(n: number | string, issue: Text): 'holds' | 'does not hold'
 }
 /** False also when that cannot be told: only what holds is trusted. */
 export const triageHolds = (n: number | string, issue: Text): boolean => triageState(n, issue) === 'holds';
-/** The same for a list that shows it, which may not have asked yet who decides. */
+/** The same for a list that shows it, which may not have asked yet who decides. It is only a mark there: when that cannot
+ *  be told there is none, and the list goes on. */
 export function startedByTriage(n: number | string, issue: Text): boolean {
   if (!isTriaged(n, issue)) return false;   // before anything is asked
-  knowAccounts();
+  try { knowAccounts(); } catch (e) {
+    if (e instanceof Exit) return false;
+    throw e;
+  }
   return triageHolds(n, issue);
 }
 /** Whether a person approved an issue that triage cleared and that may run. unknown: GitHub could not be read, or another

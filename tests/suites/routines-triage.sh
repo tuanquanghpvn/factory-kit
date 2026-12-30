@@ -36,6 +36,11 @@ by_triage() { "${B}factory-status" --json 2>/dev/null | jq -c "[.started_by_tria
 check "status and the desk say that triage started it" 'status_of "$BUG" | grep -q "started by triage" && [ "$(by_triage)" = "[[$BUG],[1,$BUG]]" ] && "${B}factory-status" --all 2>/dev/null | grep -q "2 ready (#$BUG started by triage)"'
 gh issue edit "$BUG" --remove-label factory:ready-to-implement --add-label factory:in-progress
 check "also while it runs" 'status_of "$BUG" | grep -q "started by triage" && [ "$(by_triage)" = "[[$BUG],[1]]" ] && "${B}factory-status" --all 2>/dev/null | grep -q "#$BUG .*, started by triage"'
+whole_status() { OUT="$("${B}factory-status" 2>/dev/null)"; RC=$?; [ "$RC" -eq 0 ] && grep -q "^  #$BUG .*updated" <<<"$OUT" && ! grep -q "started by triage" <<<"$OUT" && grep -q "^Read-only tools" <<<"$OUT"; }
+cp "$ST/config.conf" "$W/conf"; echo FACTORY_ACCOUNT=me >> "$ST/config.conf"
+check "nobody but the factory decides: status leaves the mark out, and shows the rest" whole_status
+cp "$W/conf" "$ST/config.conf"; echo "^api user" > "$FAKE_GH_DIR/refuse"
+check "nor does it end when GitHub does not say who is signed in" whole_status; rm "$FAKE_GH_DIR/refuse"
 gh issue edit "$BUG" --remove-label factory:in-progress --add-label factory:ready-to-implement
 run good "$BUG"; check "it runs, up to the root cause that a person approves" '[ "$RC" -eq 0 ] && [ "$(labels_of "$BUG")" = "factory:proposed,factory:fix-review" ]'
 check "the investigator is told who checked the report" 'grep -q "Bug report, written by a routine and checked by triage (no person approved it), binding" "$C/investigator-1.prompt" && ! grep -q "approved by the human" "$C/investigator-1.prompt" && is_triaged'
