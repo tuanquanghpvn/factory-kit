@@ -19,7 +19,7 @@ import { agentTurn, investigationStopped, prompt, recordRound, statusOf, stopInv
 import { changes, checkCommitted, checkGates, checking, fatal, fix, passes, pathsOf, protectedOnes, stopWhenFatal } from './checks.ts';
 import { clearScratch, handBack, removeProbes } from './handback.ts';
 import { allowAnsweredTests, contextFile, giveInvestigationGuidance } from './inputs.ts';
-import { endLabel, sayMove } from './labels.ts';
+import { endLabel, sayNext } from './labels.ts';
 import { addInvestigationAnswers, dropInvestigation } from './plan.ts';
 import { FINAL_INVESTIGATE, FIX_NAMED } from './rules.ts';
 import { keepWork, sharedMark, sharedNote, shareWork } from './shared.ts';
@@ -223,7 +223,7 @@ async function waitForApproval(r: Run): Promise<never> {
   await stopPoint(r);
   r.stage = 'done';
   const move = `read the root cause, comment to steer, put ${LABEL.ready} back to approve`;
-  sayMove(r, ended, LABEL.fixReview, `${move}.`);
+  sayNext(r, ended, LABEL.fixReview, `Your move: ${move}.`);
   notify('Factory: root cause ready', `#${r.issue} ${r.title}`,
     { link: r.url, about: { issue: r.issue, title: r.title, state: 'turn', what: 'the root cause is posted', you: move } });
   return endWith(r, 0, 'root_cause_posted', 'none', 'waiting for approval');

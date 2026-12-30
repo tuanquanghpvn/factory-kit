@@ -83,6 +83,7 @@ function whatWaits(n: number, issue: Shown): Waits {
     const text = unseen ? `${report}\n\n---\nThe issue itself, which nobody has approved as it is now:\n\n${issue.body ?? ''}` : report;
     return { kind, text, print: printOf(kind, issue) };
   }
+  if (hasLabel(issue, LABEL.aiReview)) refuse(`has a draft pull request that an AI reviews now: it is your turn after that. To ask for changes before: ${fcmd('batch')} review ${n}`);
   if (hasLabel(issue, LABEL.review)) refuse(`has a draft pull request: review and merge it on GitHub, or ask for changes with ${fcmd('batch')} review ${n}`);
   if (hasLabel(issue, LABEL.needsInfo) && !unseen) refuse(`waits for an answer: ${fcmd('batch')} answer ${n}`);
   if (hasLabel(issue, LABEL.changes) && !unseen) refuse('has review changes that run without another approval');

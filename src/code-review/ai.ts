@@ -2,7 +2,8 @@
 import { allowed, writesForFactory } from '../lib/accounts.ts';
 import { withoutAiPrefix } from '../lib/ai-comment.ts';
 import { config } from '../lib/config.ts';
-import { labeledAt } from '../lib/github.ts';
+import { hasLabel, issueOfPr, labeledAt, repoName, viewIssue, viewPr, type Issue, type PullRequest } from '../lib/github.ts';
+import { die } from '../lib/io.ts';
 import { LABEL } from '../lib/kit.ts';
 import { quote } from '../lib/text.ts';
 import { sentAt, talkOn, type Talk } from '../steward/people.ts';
@@ -94,6 +95,34 @@ export function chosenFindings(talk: Talk): Posted[] {
       .filter((l) => !inline.some((f, i) => f.at === at && l.includes(`\`${f.path}:${f.line}\` ${said[i]}`))).map((l) => one(l, at));
   })]);
 }
+
+// ---- the label that asks for a review ----------------------------------------------------------
+/** Whose label asks the loop for a review of a pull request: the number of its factory issue, when that has it, else its own. Null
+ *  when neither does, and while a run has the issue. */
+export function askedOn(pr: Pick<PullRequest, 'number' | 'labels'>, issue: Pick<Issue, 'number' | 'labels'> | null): number | null {
+  if (issue && hasLabel(issue, LABEL.progress)) return null;
+  return issue && hasLabel(issue, LABEL.aiReview) ? issue.number : hasLabel(pr, LABEL.aiReview) ? pr.number : null;
+}
+/** A pull request that waits for a review of the loop, as it is when that begins. ISSUE: the factory issue that it is for. ON: askedOn.
+ *  SINCE: when that label came on, '' when GitHub does not say. */
+export interface Asked { repo: string; pr: number; title: string; url: string; head: string; issue: number | null; on: number; since: string; marks: ReviewMark[] }
+/** Null when nothing asks for one, or it is not open. */
+export function readAsked(n: string): Asked | null {
+  const p = viewPr(n, ['number', 'title', 'url', 'state', 'labels', 'headRefName', 'headRefOid', 'isCrossRepository']);
+  if (p?.state !== 'OPEN') return null;
+  const issue = issueOfPr(p);
+  const on = askedOn(p, issue === null ? null : viewIssue(issue, ['number', 'labels']) ?? die(`could not read issue #${issue} of PR #${n}`));
+  if (on === null) return null;
+  const repo = repoName();
+  const since = labeledAt(repo, on, (l) => l === LABEL.aiReview);
+  const talk = talkOn(repo, p.number);
+  if (since === null || !talk) die(`could not read what was said on PR #${n}`);
+  return { repo, pr: p.number, title: p.title, url: p.url, head: p.headRefOid, issue, on, since, marks: reviewMarks(talk) };
+}
+/** The review that the label asks for, when it is posted already: only what follows from its result can be missing. One from before
+ *  the label is finished business. */
+export const postedSince = ({ marks, head, since }: Pick<Asked, 'marks' | 'head' | 'since'>): ReviewMark | null =>
+  (since ? marks.findLast((m) => m.head === head && m.at > since) ?? null : null);
 
 // ---- the rounds --------------------------------------------------------------------------------
 /** HUMAN_SINCE: when it last became the turn of the human, or ''. What they ask for then begins at round 1 again. */

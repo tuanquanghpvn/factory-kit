@@ -263,7 +263,7 @@ case "$1 ${2:-}" in
     jq --argjson n "$num" --arg t "$(opt title "$@")" --arg h "$head" --arg sha "$sha" --arg now "$NOW" --argjson d "$draft" --arg a "$ACTOR" \
       --rawfile body "$S/prs/body.md" --arg base "$(opt base "$@")" \
       '. + [{number: $n, url: "https://github.com/\(env.REPO)/pull/\($n)", title: $t, author: {login: $a}, headRefName: $h, baseRefName: $base, isDraft: $d,
-             state: "OPEN", createdAt: $now, mergedAt: null, closedAt: null, reviews: [], comments: [],
+             state: "OPEN", createdAt: $now, mergedAt: null, closedAt: null, labels: [], reviews: [], comments: [],
              review_comments: [], body: $body, commits: [{oid: $sha}]}]' "$P" > "$P.tmp" && mv "$P.tmp" "$P"
     echo "https://github.com/$REPO/pull/$num" ;;
   "pr view")
@@ -295,15 +295,11 @@ case "$1 ${2:-}" in
       n="$(printf '%s' "$3" | sed -E 's|.*/pull/([0-9]+)$|\1|')"; cp "$bf" "$S/prs/body-edit-$n.md"
       jq --argjson n "$n" --rawfile b "$bf" 'map(if .number == $n then .body = $b else . end)' "$P" > "$P.tmp" && mv "$P.tmp" "$P"
     fi
-    al="$(opt add-label "$@" || true)"
-    if [ -n "$al" ] && [ -f "$P" ]; then
+    al="$(opts add-label "$@")"; rl="$(opts remove-label "$@")"
+    if [ -n "$al$rl" ] && [ -f "$P" ]; then
       n="$(printf '%s' "$3" | sed -E 's|.*/pull/([0-9]+)$|\1|')"
-      jq --argjson n "$n" --arg l "$al" 'map(if .number == $n then .labels = ((.labels // []) | map(select(.name != $l))) + [{name: $l}] else . end)' "$P" > "$P.tmp" && mv "$P.tmp" "$P"
-    fi
-    rl="$(opt remove-label "$@" || true)"; P="$S/prs.json"
-    if [ -n "$rl" ] && [ -f "$P" ]; then
-      n="$(printf '%s' "$3" | sed -E 's|.*/pull/([0-9]+)$|\1|')"
-      jq --argjson n "$n" --arg l "$rl" 'map(if .number == $n then .labels = ((.labels // []) | map(select(.name != $l))) else . end)' "$P" > "$P.tmp" && mv "$P.tmp" "$P"
+      jq --argjson n "$n" --arg al "$al" --arg rl "$rl" '($al | split("\n")) as $on | ($rl | split("\n")) as $off
+        | map(if .number == $n then .labels = ((.labels // []) | map(select(.name | IN($on[], $off[]) | not))) + ($on | map(select(. != "") | {name: .})) else . end)' "$P" > "$P.tmp" && mv "$P.tmp" "$P"
     fi ;;
   "pr comment")
     P="$S/prs.json"; mkdir -p "$S/prs"

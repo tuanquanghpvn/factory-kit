@@ -21,7 +21,7 @@ import { recordApprovedChanges } from './checks.ts';
 import { passesFile } from './findings.ts';
 import { handBack } from './handback.ts';
 import { responseMark } from '../steward/people.ts';
-import { endLabel, sayMove, type Ended } from './labels.ts';
+import { endLabel, reviewStateAfterRun, reviewStatesOn, sayNext, type Ended } from './labels.ts';
 import { sharedPictures } from './pictures.ts';
 import { openPrs } from './plan.ts';
 import { notPushed, stewardReply, stillWanted } from './steward.ts';
@@ -39,17 +39,20 @@ function markVerified(r: Run, accepted: boolean, open: number | null | undefined
   if (gh(['pr', 'edit', r.pr, option, LABEL.verified], { stderr: 'drop' }) === null) log(`  (could not ${what} the label ${LABEL.verified} of the PR)`);
 }
 const accepted = (r: Run): boolean => r.verdict?.result === 'accepted';
-/** GitHub shows that it is the human's turn. A stop that comes meanwhile hands the issue back, and the
+/** GitHub shows whose turn it is: the AI review's or the human's. A stop that comes meanwhile hands the issue back, and the
  *  next run finishes. */
 async function toReview(r: Run): Promise<Ended> {
   await stopPoint(r);
   // After a round of the steward it waits for the same review as before: with the label put on again, what
   // people wrote meanwhile would count as dealt with.
-  const ended = endLabel(r, [LABEL.progress], r.steward ? null : LABEL.review);
+  const ended = r.steward ? endLabel(r, [LABEL.progress], null) : endLabel(r, [LABEL.progress, ...reviewStatesOn(r.issue)], reviewStateAfterRun());
   await stopPoint(r);
   r.stage = 'done';
   return ended;
 }
+/** An AI review comes before the human hears of it. */
+const aiIsNext = (r: Run): boolean => !r.steward && reviewStateAfterRun() === LABEL.aiReview;
+const AI_NEXT = 'An AI reviews it next; you are told when it is your turn.';
 
 // ---- the draft pull request ----------------------------------------------------------------------
 export async function openPr(r: Run, b: Build): Promise<void> {
@@ -166,10 +169,13 @@ async function finish(r: Run, head: string, rounds: number | null, diff: string)
   if (config.REMOVE_WORKTREE_ON_SUCCESS) removeWorktree(r);
   if (r.task.kind !== 'feature') remove(bugDir(r));
   log(`draft PR: ${r.pr}`);
-  const move = 'review it, then merge, request changes, or close';
-  sayMove(r, ended, LABEL.review, `${move}.`);
-  notify('Factory: draft PR ready', `#${r.issue} ${r.title}`,
-    { link: r.pr, about: { issue: r.issue, title: r.title, state: 'turn', what: 'the draft PR is ready', you: move } });
+  if (aiIsNext(r)) sayNext(r, ended, LABEL.aiReview, AI_NEXT);
+  else {
+    const move = 'review it, then merge, request changes, or close';
+    sayNext(r, ended, LABEL.review, `Your move: ${move}.`);
+    notify('Factory: draft PR ready', `#${r.issue} ${r.title}`,
+      { link: r.pr, about: { issue: r.issue, title: r.title, state: 'turn', what: 'the draft PR is ready', you: move } });
+  }
   say(r.pr);
 }
 /** For a run whose pull request the run before it had opened (r.finishOnly). */
@@ -224,8 +230,13 @@ export async function updatePr(r: Run, b: Build): Promise<void> {
   outcome(r, 'pr_updated', 'none', r.pr);
   if (config.REMOVE_WORKTREE_ON_SUCCESS) removeWorktree(r);
   log(`PR updated: ${r.pr}`);
+  if (aiIsNext(r)) {
+    sayNext(r, ended, LABEL.aiReview, AI_NEXT);
+    say(r.pr);
+    return;
+  }
   const move = 'read the answers on the PR, then merge, comment again, or close';
-  sayMove(r, ended, LABEL.review, `${move}.`);
+  sayNext(r, ended, LABEL.review, `Your move: ${move}.`);
   // Nobody asked the steward something, so there are no answers to read.
   const done = r.steward ? { what: 'the pull request is repaired', you: 'look at it, then merge, comment, or close' }
     : { what: 'your review is addressed', you: move };
@@ -248,7 +259,7 @@ function reviewReply(r: Run, human: HumanReview): string {
   const answers = new Map(human.items.flatMap((i) => (i.ai?.id ? [[i.ai.id, human.answers.get(i.id)?.split(' ')[0] ?? 'none'] as const] : [])));
   return `${responseMark(human.gathered, headOf(r))}\n${answers.size ? `${answersMark(answers)}\n` : ''}**Factory addressed the review.**\n\n${items.join('\n')}\n\n${open && `${open}\n`}**Evidence** (runner, not agent):\n\n${fence(evidence, 'text')}\n\n`
     + `- Whole PR: ${r.checks.diff}\n- This round: \`${sha12(human.head)}..${sha12(headOf(r))}\`\n- Run \`${r.id}\`\n\n`
-    + `If this settles your review, approve or merge as usual. If not, comment again and put \`${LABEL.changes}\` back.\n${reviewers && `\n${reviewers}\n`}`;
+    + `${aiIsNext(r) ? 'An AI reviews it next, then it is your turn.' : `If this settles your review, approve or merge as usual. If not, comment again and put \`${LABEL.changes}\` back.`}\n${reviewers && `\n${reviewers}\n`}`;
 }
 
 /** The description describes the PR as it is now, not as it was first opened. */

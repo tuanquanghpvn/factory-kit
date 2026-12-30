@@ -151,6 +151,8 @@ export function factoryIssueOf(branch: string): number | null {
   const issue = kind ? branch.slice(branchOf(kind, '').length) : '';
   return /^[0-9]+$/.test(issue) ? Number(issue) : null;
 }
+/** The issue that the factory opened a pull request for; null for one that it did not open. */
+export const issueOfPr = (p: Pick<PullRequest, 'headRefName' | 'isCrossRepository'>): number | null => (p.isCrossRepository ? null : factoryIssueOf(p.headRefName));
 
 /** N may be an issue or the factory's pull request for it (they share GitHub's numbering): the
  *  issue's number; null for a pull request that the factory did not open. */

@@ -15,7 +15,7 @@
 //                                     factory:changes-requested and run them (in the
 //                                     running batch, or a new one)
 //   factory-batch review N TEXT | --file PATH | --file -
-//                                     the same for one PR that awaits your review, with your
+//                                     the same for one PR that awaits a review, with your
 //                                     words on it first
 //   factory-batch answer N [TEXT | --file PATH | --file -] [--test-change "PATH: REASON"]...
 //                                     issue N was handed back to you: posts your words on it
@@ -179,14 +179,15 @@ async function review(args: string[], folder: string): Promise<void> {
   }
   const issues = args.map((n) => {
     const issue = issueOf(n);
+    const found = viewIssue(issue, ['state', 'labels']) ?? die(`could not read #${issue} on GitHub: nothing was changed`);
+    const from = [LABEL.review, LABEL.aiReview].filter((l) => hasLabel(found, l));
     if (words) {
       // Nobody reads them for a run that works already, here or on another machine.
-      const found = viewIssue(issue, ['state', 'labels']) ?? die(`could not read #${issue} on GitHub: nothing was posted`);
-      if (found.state !== 'OPEN' || !hasLabel(found, LABEL.review)) die(`#${issue} is not labeled ${LABEL.review}, so your words could get lost: nothing was posted. Wait until its run has ended, then say it again`);
+      if (found.state !== 'OPEN' || !from.length) die(`#${issue} is not labeled ${LABEL.review} or ${LABEL.aiReview}, so your words could get lost: nothing was posted. Wait until its run has ended, then say it again`);
       commentOnPr(issue, words);
     }
     // The label is the request; it counts because you (this machine's gh account) apply it.
-    if (!setLabel(issue, LABEL.review, LABEL.changes)) die(`could not label #${issue} ${LABEL.changes}`);
+    if (!setLabel(issue, from, LABEL.changes)) die(`could not label #${issue} ${LABEL.changes}`);
     say(`#${issue}: ${LABEL.changes}${issue === Number(n) ? '' : ` (PR #${n})`}`);
     return issue;
   });

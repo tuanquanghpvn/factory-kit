@@ -41,7 +41,8 @@ function handedBack(k: Left): boolean {
   if (hasLabel(issue, LABEL.progress)) {
     const event = lastLabelEvent(n, LABEL.progress);
     if (event === undefined) return false;
-    if (event !== null && event === a.claim) return handBack(k, issue, hasLabel(issue, LABEL.review) ? [LABEL.progress, LABEL.review] : LABEL.progress);   // both: a round of the steward
+    // Beside it: a round of the steward left human-review on, or a person put one on meanwhile.
+    if (event !== null && event === a.claim) return handBack(k, issue, [LABEL.progress, ...[LABEL.review, LABEL.aiReview].filter((l) => hasLabel(issue, l))]);
     tellOnly(k, issue);
     return true;
   }

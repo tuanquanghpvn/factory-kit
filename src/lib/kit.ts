@@ -32,6 +32,8 @@ export const LABEL = {
   tooHard: 'factory:too-hard',            // given up as too hard; another model may do it (lib/too-hard.ts)
   aiReview: 'factory:ai-review',          // on any PR: the factory reviews it (/factory:code-review)
 } as const;
+/** Whose turn it is on an open pull request, or on its issue: one of them at a time. */
+export const REVIEW_STATES: readonly string[] = [LABEL.aiReview, LABEL.review, LABEL.changes];
 /** The labels that older versions named otherwise: the new name to the old one (renameLabels in lib/labels.ts). */
 export const OLD_LABEL: Readonly<Record<string, string>> = {
   [LABEL.review]: 'factory:awaiting-review',

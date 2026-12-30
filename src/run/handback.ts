@@ -19,7 +19,7 @@ import { dropParked, questionRegion, saveEnv, savedStateOf, worktreePrint } from
 import { git } from '../lib/proc.ts';
 import { detailsBlock, linesOf, sanitizeAgentText, scrubSecrets, trimBlankLines } from '../lib/text.ts';
 import { isDirIn, removeIn } from '../lib/worktree-files.ts';
-import { endLabel } from './labels.ts';
+import { endLabel, reviewStatesOn } from './labels.ts';
 import { allMissing } from './missing.ts';
 import { dropWork, sharedMark, sharedNote, shareWork } from './shared.ts';
 import { dropRound, rememberAsked, sayStopped, stewardHandback } from './steward.ts';
@@ -226,7 +226,9 @@ export function parkClaimed(r: Run, reason: string, category: string): void {
   outcome(r, 'parked', category, reason);
   // The label first: the queue reads it, and whatever ends this run early must not leave the issue in
   // progress.
-  const ours = endLabel(r, [LABEL.progress, ...(r.steward ? [LABEL.review] : []), ...r.alsoOn], LABEL.needsInfo) !== 'other';
+  // A request for changes that a person made meanwhile stays.
+  const states = reviewStatesOn(r.issue).filter((l) => l !== LABEL.changes);
+  const ours = endLabel(r, [LABEL.progress, ...(r.steward ? [LABEL.review] : []), ...states, ...r.alsoOn], LABEL.needsInfo) !== 'other';
   r.stage = 'parked';
   if (r.steward || r.merge) rememberAsked(r);
   if (r.steward && ours) sayStopped(r.pr, r.issue, r.steward.round, r.human!.head);

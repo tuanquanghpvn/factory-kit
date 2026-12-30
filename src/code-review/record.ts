@@ -21,7 +21,7 @@ export interface ReviewRecord {
   schema: 1; review_id: string; started_at: string; pr: number; kit: string;
   outcome: 'refused' | 'prepared' | 'discarded' | 'reviewed' | 'post_failed' | 'usage_limit' | 'failed' | null;
   claude: { calls: Call[]; cost_usd: number; turns: number };
-  reason?: 'in_review' | 'not_open';
+  reason?: 'in_review' | 'not_open' | 'new_commits' | 'reviewed_elsewhere';
   finished_at?: string;
   title?: string; author?: string; head_sha?: string; pr_url?: string;
   mode?: 'ran-gates' | 'read-only'; read_only_reason?: string | null;
@@ -81,6 +81,18 @@ export function loadPrepared(id: string): Review | null {
     rel: e.REL, specIssue: e.SPEC_ISSUE, specNote: e.SPEC_NOTE, gatesLine: e.GATES_LINE, codexScope: e.CODEX_SCOPE === 'files' ? 'files' : 'diff',
   };
 }
+
+// ---- the tries of the loop -----------------------------------------------------
+/** What the reviews of the loop came to on this machine for the commit HEAD, since its label came on. FAILED counts one when it
+ *  begins, so also one that is killed. VERDICT_ID: the review whose verdict GitHub did not take yet. */
+export interface Tries { head: string; since: string; failed: number; verdict_id: string | null }
+const triesFile = (pr: number): string => inData('reviews', 'tries', `${pr}.json`);
+export function triesOf(pr: number, head: string, since: string): Tries {
+  const t = readJson<Tries>(triesFile(pr));
+  return t?.head === head && t.since === since ? t : { head, since, failed: 0, verdict_id: null };
+}
+export const saveTries = (pr: number, t: Tries): void => writeJson(triesFile(pr), t);
+export const dropTries = (pr: number): void => remove(triesFile(pr));
 
 // ---- the hold ------------------------------------------------------------------
 // The folder reviews/active/PR: a running review holds the pull request with its process (pid), a

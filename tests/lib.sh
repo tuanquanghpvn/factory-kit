@@ -37,6 +37,7 @@ kind_of() { jq -r --argjson n "$1" 'map(select(.number == $n))[0].labels | map(.
 
 # setup : fresh world in $W, cwd = repo, $B = how to call commands, $ST data, $WTD worktrees.
 # A run does not check that main is green first (that takes a fifth of it), unless BASELINE=full.
+# With WATCH=true its draft waits for the human and not for an AI review, unless AI_REVIEWS=on.
 setup() {
   W="$(mktemp -d "$SUITE_TMP/w.XXXXXX")"
   export FAKE_GH_DIR="$W/gh" FAKE_CLAUDE_DIR="$W/claude"
@@ -86,6 +87,7 @@ NOTIFY=false
 WATCH_LOOK=0
 CONF
   [ "${BASELINE:-none}" = full ] || echo 'BASELINE_GATES=none' >> "$ST/config.conf"
+  [ "${AI_REVIEWS:-off}" = on ] || echo 'AI_REVIEW=false' >> "$ST/config.conf"
   ISSUE_N="$("${B}factory-feature" --spec docs/superpowers/specs/2026-12-12-mul-design.md \
      --plan docs/superpowers/plans/2026-12-12-mul.md --title "Add mul" \
      --done-when "test/mul.test.js passes" 2>/dev/null)"

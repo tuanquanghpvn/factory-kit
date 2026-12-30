@@ -28,7 +28,7 @@ import { loadConfig, readEnv } from '../lib/config.ts';
 import { isDir, isFile, remove } from '../lib/files.ts';
 import { gh, ghMust, prsOfBranch } from '../lib/github.ts';
 import { die, exit, log, out, readLine, say, usage } from '../lib/io.ts';
-import { baseWorktree, branchExists, defaultBaseBranch, dropBaseWorktree, dropSideWorktree, enterRepo, fcmd, inData, kit, LABEL, requireSetup, sideWorktree, worktreeFor } from '../lib/kit.ts';
+import { baseWorktree, branchExists, defaultBaseBranch, dropBaseWorktree, dropSideWorktree, enterRepo, fcmd, inData, kit, LABEL, requireSetup, REVIEW_STATES, sideWorktree, worktreeFor } from '../lib/kit.ts';
 import { branchOf, folderOf, KINDS } from '../lib/kinds.ts';
 import { dropParked } from '../lib/parked.ts';
 import { git, gitOk, requireCommands } from '../lib/proc.ts';
@@ -195,7 +195,7 @@ function confirm(): void {
 }
 
 function setOnlyLabel(issue: string, label: string): void {
-  for (const l of [LABEL.progress, LABEL.needsInfo, LABEL.review, LABEL.fixReview, LABEL.ready, LABEL.changes, LABEL.steward]) {
+  for (const l of [LABEL.progress, LABEL.needsInfo, LABEL.fixReview, LABEL.ready, LABEL.steward, ...REVIEW_STATES]) {
     if (l !== label) gh(['issue', 'edit', issue, '--remove-label', l], { stderr: 'drop' });
   }
   ghMust(['issue', 'edit', issue, '--add-label', label]);

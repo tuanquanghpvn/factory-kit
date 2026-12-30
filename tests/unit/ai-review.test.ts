@@ -2,11 +2,12 @@
 import './world.ts';
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
-import { answersMark, CHOSEN_MARK, chosenFindings, decide, declinedIn, findingMark, humansWhenRepeated, nextRound, postedFindings, reviewMark, reviewMarks, type ReviewMark } from '../../src/code-review/ai.ts';
+import { answersMark, askedOn, CHOSEN_MARK, chosenFindings, decide, declinedIn, findingMark, humansWhenRepeated, nextRound, postedFindings, postedSince, reviewMark, reviewMarks, type ReviewMark } from '../../src/code-review/ai.ts';
 import type { Verdict } from '../../src/code-review/claude.ts';
 import { normalize } from '../../src/code-review/findings.ts';
 import { setSignedIn } from '../../src/lib/accounts.ts';
 import { config } from '../../src/lib/config.ts';
+import { LABEL } from '../../src/lib/kit.ts';
 import type { Talk } from '../../src/steward/people.ts';
 
 beforeEach(() => {
@@ -92,6 +93,24 @@ test('the next round: one more, or the first again after it was the turn of the 
   assert.equal(nextRound([first], at(5)), 2);
   assert.equal(nextRound([first], at(15)), 1);
   assert.equal(nextRound([first], at(10)), 1);   // the label came in the same second, after the review
+});
+test('whose label asks for a review: the issue\'s first, then the pull request\'s, and nothing while a run has the issue', () => {
+  const having = (number: number, ...labels: string[]) => ({ number, labels: labels.map((name) => ({ name })) });
+  assert.equal(askedOn(having(100, LABEL.aiReview), having(1, LABEL.aiReview)), 1);
+  assert.equal(askedOn(having(100), having(1, LABEL.aiReview)), 1);
+  assert.equal(askedOn(having(100, LABEL.aiReview), having(1, LABEL.review)), 100);
+  assert.equal(askedOn(having(100, LABEL.aiReview), null), 100);
+  assert.equal(askedOn(having(100, LABEL.review), having(1, LABEL.changes)), null);
+  assert.equal(askedOn(having(100, LABEL.aiReview), having(1, LABEL.progress, LABEL.aiReview)), null);
+});
+test('a review is done when it is of this commit and newer than the label', () => {
+  const of = (minute: number, head: string): ReviewMark => ({ round: 1, head, result: 'changes', at: at(minute) });
+  const marks = [of(10, 'abc'), of(20, 'def')];
+  assert.equal(postedSince({ marks, head: 'abc', since: at(5) })?.at, at(10));
+  assert.equal(postedSince({ marks, head: 'abc', since: at(15) }), null, 'the label came on again');
+  assert.equal(postedSince({ marks, head: 'abc', since: at(10) }), null, 'in the same second');
+  assert.equal(postedSince({ marks, head: '123', since: at(5) }), null, 'another commit');
+  assert.equal(postedSince({ marks, head: 'abc', since: '' }), null, 'GitHub does not say when');
 });
 test('what the agent declined: the latest answer counts, of these rounds only, and never a stranger\'s', () => {
   const said = (login: string, minute: number, ...answers: [string, string][]) =>
