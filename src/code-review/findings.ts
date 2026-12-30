@@ -80,7 +80,7 @@ export function diffLines(diff: string): Set<string> {
 export function reviewText(review: Review, { summary, findings }: Findings, more: { verdict: string; lead?: string; cost?: number; list?: string }): string {
   const ran = review.readOnly ? 'read only, nothing from this PR was run' : 'gates run on this commit';
   const footer = [
-    review.specIssue ? `Checked against the approved spec of #${review.specIssue}.` : 'No approved spec: checked against the PR description.',
+    review.specIssue ? `Checked against the ${review.specFrom ? '' : 'approved '}spec of #${review.specIssue}${review.specFrom && `, ${review.specFrom}`}.` : 'No approved spec: checked against the PR description.',
     review.readOnly ? `Read only because ${review.readOnly}.` : `\`${review.gatesLine}\`.`,
     `Comments only: the factory never approves, requests changes or merges. Review \`${review.id}\`${more.cost === undefined ? '' : `, $${more.cost}`}.`,
   ];

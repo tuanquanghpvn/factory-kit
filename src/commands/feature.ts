@@ -28,12 +28,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { loadConfig } from '../lib/config.ts';
-import { contractYaml, problemLines, readContract, type Contract } from '../lib/contracts.ts';
+import { problemLines, readContract, type Contract } from '../lib/contracts.ts';
+import { featureBody } from '../lib/feature-body.ts';
 import { die, err, usage } from '../lib/io.ts';
-import { docText, existingFile, fillTemplate, issueTemplate, refuseMarkers, testChangesBlock, testsForPeople } from '../lib/issues.ts';
-import { BLOCK, kit } from '../lib/kit.ts';
-import { enterRepoWith, gateLevel, handoffBlock, overviewSection, publish, readOptions, termsOf } from '../lib/new-issue.ts';
-import { chomp, oneLine } from '../lib/text.ts';
+import { existingFile, refuseMarkers } from '../lib/issues.ts';
+import { kit } from '../lib/kit.ts';
+import { enterRepoWith, gateLevel, publish, readOptions, termsOf } from '../lib/new-issue.ts';
+import { oneLine } from '../lib/text.ts';
 
 /** Where a document lands in the PR when SPEC_IN_PR=true: files inside the repository keep their own
  *  path. Those kept out of git (in the data folder's docs/specs, or under .git/) go to FOLDER. */
@@ -44,37 +45,14 @@ function pathInPr(file: string, folder: string): string {
 }
 
 /** The task contract, valid, and where it lands in the PR. */
-function contractFrom(name: string): { contract: Contract; file: string } {
+function contractFrom(name: string): { contract: Contract; path: string } {
   const [, file, id] = /^([^#]*)#([^]*)$/.exec(name) ?? die('--contract needs PLAN#ID, like docs/plans/export.md#export-t01');
   const plan = existingFile(file!, kit.repo);
   const found = readContract(plan, id!);
   err(problemLines(found));
   if (!found.contract) die(`--contract ${name} is not a valid task contract (factory plan validate)`);
   refuseMarkers(plan, fs.readFileSync(plan, 'utf8'));
-  return { contract: found.contract, file: pathInPr(plan, 'docs/plans') };
-}
-const contractSection = (contract: Contract, file: string): string => `## Task contract
-
-\`${contract.id}\` in \`${file}\`. The verifier checks each acceptance criterion; the runner runs each verification command.
-
-${BLOCK.contract[0]}
-\`\`\`yaml
-${contractYaml(contract)}\`\`\`
-${BLOCK.contract[1]}`;
-
-interface Glance { doneWhen: string; given: boolean; contract: Contract | null; settings: string; needsTest: string; tests: string }
-/** What a person has to know to approve the issue. */
-function atAGlance({ doneWhen, given, contract, settings, needsTest, tests }: Glance): string {
-  const items = (list: readonly string[]): string => list.map((x) => `- ${x}`).join('\n');
-  const acceptance = contract ? items(contract.acceptance) : '';
-  return [
-    `**Done when**\n${acceptance && !given ? acceptance : `- ${doneWhen}`}`,
-    ...(acceptance && given ? [`**Acceptance (task contract)**\n${acceptance}`] : []),
-    ...(contract?.non_goals.length ? [`**Not in scope**\n${items(contract.non_goals)}`] : []),
-    (contract ? `**Risk:** ${contract.risk} · **Depends on:** ${contract.depends_on.join(', ') || 'none'} · ` : '') + settings,
-    `**New test required:** ${needsTest}`,
-    tests,
-  ].join('\n\n');
+  return { contract: found.contract, path: pathInPr(plan, 'docs/plans') };
 }
 
 export default function feature(args: string[]): void {
@@ -91,39 +69,20 @@ export default function feature(args: string[]): void {
   if (execution !== 'subagent-driven' && execution !== 'native') die('--execution must be subagent-driven or native');
 
   const [specFile = '', planFile = ''] = enterRepoWith([spec, plan]);
-  create(contractName ? contractFrom(contractName) : null);
-
-  function create(task: { contract: Contract; file: string } | null): void {
-    const specPath = pathInPr(specFile, 'docs/superpowers/specs');
-    const planPath = pathInPr(planFile, 'docs/superpowers/plans');
-    const contract = task?.contract ?? null;
-    const title = oneLine(options.value('--title'));
-    const doneWhen = oneLine(given || (contract?.acceptance.join('; ') ?? ''));
-    for (const f of [specFile, planFile]) refuseMarkers(f, fs.readFileSync(f, 'utf8'));
-    const terms = termsOf(options);
-    const needsTest = !options.on('--no-test');
-    const section = task ? contractSection(task.contract, task.file) : '';
-
-    // The layout comes from templates/issue-feature.md (or its override in the data folder); the handoff
-    // block, the spec and plan between their markers, and the hash do not.
-    const needsTestText = needsTest ? 'yes' : 'no (no behavior change)';
-    const body = fillTemplate(issueTemplate('issue-feature.md', ['HANDOFF', 'SPEC', 'PLAN']), {
-      HANDOFF: handoffBlock({
-        kind: 'feature', spec_path: specPath, plan_path: planPath, done_when: doneWhen, gate_level: gate, execution,
-        requires_test: String(needsTest), base_branch: terms.base,
-        ...(task ? { task_id: task.contract.id, depends_on: task.contract.depends_on.join(','), contract_path: task.file } : {}),
-      }),
-      SPEC: `${BLOCK.spec[0]}\n${docText(specFile)}${BLOCK.spec[1]}`,
-      PLAN: `${BLOCK.plan[0]}\n${docText(planFile)}${BLOCK.plan[1]}`,
-      TITLE: title, DONE_WHEN: doneWhen, GATE: gate, EXECUTION: execution, REQUIRES_TEST: needsTestText,
-      BASE_BRANCH: terms.base, SPEC_PATH: specPath, PLAN_PATH: planPath, TESTS: testChangesBlock(terms.tests), CONTRACT: section,
-      OVERVIEW: overviewSection(options),
-      AT_A_GLANCE: chomp(atAGlance({
-        doneWhen, given: given !== '', contract, needsTest: needsTestText, tests: testsForPeople(terms.tests),
-        settings: `**Gate:** ${gate} · **Execution:** ${execution} · **Base:** ${terms.base}`,
-      })),
-    });
-    // A template without {{CONTRACT}} (an override from before contracts) gets it at the end.
-    publish('feature', options, title, body, terms, section && !body.split('\n').includes(BLOCK.contract[0]) ? `\n${section}\n` : '');
-  }
+  const contract = contractName ? contractFrom(contractName) : null;
+  const document = (file: string, folder: string): { path: string; text: string } => {
+    const text = fs.readFileSync(file, 'utf8');
+    refuseMarkers(file, text);
+    return { path: pathInPr(file, folder), text };
+  };
+  const title = oneLine(options.value('--title'));
+  const specText = document(specFile, 'docs/superpowers/specs');
+  const planText = document(planFile, 'docs/superpowers/plans');
+  const terms = termsOf(options);
+  const made = featureBody({
+    title, overview: options.value('--overview'), spec: specText, plan: planText, contract, doneWhen: given,
+    gate, execution, requiresTest: !options.on('--no-test'), terms,
+  });
+  if ('problem' in made) die(made.problem);
+  publish('feature', options, title, made.body, terms);
 }

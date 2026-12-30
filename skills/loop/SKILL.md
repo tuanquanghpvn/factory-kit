@@ -43,8 +43,8 @@ between.
      check (repaired, at most `STEWARD_ROUNDS` times each), stacked PRs moved onto what they build on after a merge,
      then the review changes (`factory:changes-requested`, by the human or the AI review) and the ready issues
      (`factory:ready-to-implement`), in dependency order; and when nothing waits, a routine that is
-     due (only those the human turned on with `/factory:routines`), which proposes issues and builds nothing
-     unless it was turned on with `--auto`;
+     due (only those the human turned on with `/factory:routines`), which proposes issues and builds nothing,
+     except what triage clears for one that was turned on with `--auto`;
    - it starts no new work while the decisions waiting for the human reach `MAX_REVIEW`
      (they review and answer first; review changes and answered issues still run), and
      nothing at all while `WATCH_MAX_ACTIVE` jobs already run on this machine

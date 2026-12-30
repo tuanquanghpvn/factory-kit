@@ -25,7 +25,8 @@ if (/factory-run$/.test(process.argv[1] ?? '')) {
 JS
   export STOP_AT="$1" NODE_OPTIONS="--import $W/stop-at.mjs"
 }
-stopped_run() { local t; t="$(date +%s)"; FAKE_SLEEP=20 run good 1; TOOK=$(( $(date +%s) - t )); unset STOP_AT NODE_OPTIONS; }
+# The agent would work for a minute; the limit below leaves room for a machine that is busy.
+stopped_run() { local t; t="$(date +%s)"; FAKE_SLEEP=60 run good 1; TOOK=$(( $(date +%s) - t )); unset STOP_AT NODE_OPTIONS; }
 no_agent() { ! pgrep -f "fake/claude.*$W/" >/dev/null; }
 handed_back() { [ "$RC" -eq 143 ] && [ "$(labels_of 1)" = factory:needs-info ] && [ "$(why)" = stopped_by_user ] && [ ! -e "$ST/active/1.json" ]; }
 
@@ -33,7 +34,7 @@ echo "== stop: a run that is about to start its agent"
 setup; stop_at prompt; stopped_run
 check "asked before the agent starts: it does not start" 'handed_back && [ ! -e "$FAKE_CLAUDE_DIR/implementer.count" ]'
 setup; stop_at start; stopped_run
-check "asked while the agent starts: the agent is ended, not waited for" 'handed_back && [ "$TOOK" -lt 15 ] && no_agent'
+check "asked while the agent starts: the agent is ended, not waited for" 'handed_back && [ "$TOOK" -lt 50 ] && no_agent'
 
 echo "== stop: a run whose reviewer works in the side worktree"
 with_claude claude; FAKE_SLEEP=60 FAKE_SLEEP_ROLE=reviewer "${B}factory-run" 1 > "$W/out" 2>&1 & RUN=$!

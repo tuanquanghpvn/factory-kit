@@ -37,6 +37,7 @@ export type Phase = 'feature' | 'investigate' | 'fix' | 'review';
 export interface Task {
   kind: Kind; doneWhen: string; gateLevel: string; base: string; hash: string;
   spec: string; plan: string; execution: string; skill: string; requiresTest: boolean;
+  checkedByTriage: boolean;   // the issue says so; it grants nothing
   dependsOn: string; origin: string;
   contract: { id: string; path: string; yaml: string; content: Contract } | null;
 }
@@ -109,6 +110,8 @@ export interface Run {
   issue: number; title: string; url: string; body: string;
   source: Pick<Issue, 'comments'>;   // its comments, only those that count
   leftOut: string;                   // says which were left out
+  triaged: boolean;                  // triage started it on this machine and that still holds: no person approved it
+  approvalKnown: boolean;            // false: whether a person approved what triage cleared cannot be told
   task: Task; phase: Phase;
   testChanges: TestChange[]; testChangesFrom: string;   // the existing tests that may change
 
@@ -243,8 +246,8 @@ export function newRun(dry: boolean): Run {
   const r: Run = {
     id, dir, dry, json: newRunJson(id), tools: tools(), stage: 'none', stop: { code: 0, ending: false, signal: promise, raise: resolve },
     lock: '', active: '', claim: null, alsoOn: [], owed: null,
-    issue: 0, title: '', url: '', body: '', source: { comments: [] }, leftOut: '',
-    task: { kind: 'feature', doneWhen: '', gateLevel: '', base: '', hash: '', spec: '', plan: '', execution: '-', skill: '', requiresTest: true, dependsOn: '', origin: '', contract: null },
+    issue: 0, title: '', url: '', body: '', source: { comments: [] }, leftOut: '', triaged: false, approvalKnown: true,
+    task: { kind: 'feature', doneWhen: '', gateLevel: '', base: '', hash: '', spec: '', plan: '', execution: '-', skill: '', requiresTest: true, checkedByTriage: false, dependsOn: '', origin: '', contract: null },
     phase: 'feature', testChanges: [], testChangesFrom: 'the approved issue',
     branch: '', worktree: '', base: '', trunk: '', stackedOn: '', stackedPr: '', baseSha: '', implBase: '', treeNote: '', shared: null, savedMark: '',
     parked: null, finishOnly: false, answers: [], answersFrom: '', handedBackAt: '',

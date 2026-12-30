@@ -8,7 +8,7 @@ import { addTestChanges, checkTestChange, createIssue, existingFile, finishIssue
   type TestChange } from './issues.ts';
 import type { Kind } from './kinds.ts';
 import { BLOCK, defaultBaseBranch, enterRepo, kit, repoProblem, requireSetup } from './kit.ts';
-import { oneLine } from './text.ts';
+import { chomp, oneLine } from './text.ts';
 
 /** The options with a value and the switches that all of them have. */
 const SHARED = ['--title', '--done-when', '--overview', '--gate', '--base'] as const;
@@ -41,7 +41,7 @@ export function readOptions<Name extends string>(args: readonly string[], names:
   }
   return { value: (name) => values.get(name)?.at(-1) ?? '', all: (name) => values.get(name) ?? [], on: (name) => on.has(name), testChanges };
 }
-export function gateLevel(options: Options<never>): string {
+export function gateLevel(options: Options<never>): 'fast' | 'full' {
   const gate = options.value('--gate') || 'full';
   return gate === 'fast' || gate === 'full' ? gate : die('--gate must be fast or full');
 }
@@ -69,15 +69,15 @@ export function handoffBlock(fields: Record<string, string>): string {
   return [BLOCK.handoff[0], '```yaml', ...Object.entries(all).map(([k, v]) => `${k}: ${v}`), '```', BLOCK.handoff[1]].join('\n');
 }
 /** The part for people is outside the markers and the hash; its text is printed as written. */
-export const overviewSection = (options: Options<never>): string => {
-  const text = options.value('--overview').replace(/\n+$/, '');
+export const overviewSection = (overview: string): string => {
+  const text = chomp(overview);
   return text && `## Overview\n\n${text}`;
 };
 
 /** Adds what the template had no place for and the hash, then creates the issue, or prints it. */
-export function publish(kind: Kind, options: Options<never>, title: string, filled: string, terms: Terms, more = ''): void {
+export function publish(kind: Kind, options: Options<never>, title: string, filled: string, terms: Terms): void {
   // Hashed is exactly what the runner will extract, so the two can never disagree.
-  const body = finishIssueBody(addTestChanges(filled, testChangesBlock(terms.tests)) + more, kind);
+  const body = finishIssueBody(addTestChanges(filled, testChangesBlock(terms.tests)), kind);
   if (options.on('--dry-run')) {
     out(body);
     err(`\n[factory] dry run: title "${title}", ${Buffer.byteLength(body)} bytes, not created\n`);

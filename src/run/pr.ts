@@ -6,7 +6,7 @@ import { config } from '../lib/config.ts';
 import { readJson, remove } from '../lib/files.ts';
 import { gh, ghMust, viewPr } from '../lib/github.ts';
 import { exit, log, say } from '../lib/io.ts';
-import { fcmd, inData, LABEL } from '../lib/kit.ts';
+import { fcmd, inData, kitFile, LABEL } from '../lib/kit.ts';
 import { notify } from '../lib/news.ts';
 import { answersForPr, byAgent, dropParked, issueAnswers } from '../lib/parked.ts';
 import { gitMust, run } from '../lib/proc.ts';
@@ -14,7 +14,7 @@ import { finishSaved } from '../lib/saved.ts';
 import { findingsForPr, readPasses } from '../lib/reviewers.ts';
 import type { RunJson } from '../lib/run-json.ts';
 import { trialForPr } from '../lib/tester.ts';
-import { aiOpenIn, conventionalTitle, detailsBlock, fence, replaceRegion, sanitizeAgentText, scrubSecrets, withAiOpen } from '../lib/text.ts';
+import { aiOpenIn, conventionalTitle, detailsBlock, fence, replaceRegion, sanitizeAgentText, scrubSecrets, withAiOpen, withPartials } from '../lib/text.ts';
 import { refreshVerified, withVerified } from '../lib/verified.ts';
 import { prompt } from './agent.ts';
 import type { Build } from './build.ts';
@@ -25,13 +25,14 @@ import { responseMark } from '../steward/people.ts';
 import { endLabel, reviewStateAfterRun, reviewStatesOn, sayNext, type Ended } from './labels.ts';
 import { sharedPictures } from './pictures.ts';
 import { openPrs } from './plan.ts';
+import { taskName, triageNote } from './rules.ts';
 import { notPushed, stewardReply, stillWanted } from './steward.ts';
 import { roundsToAccept } from './send-back.ts';
 import { openCount, stillOpenSection, summaryRegion, verdictLine } from './summary.ts';
 import { answerCount, bugDir, headOf, inContext, inRun, outcome, record, removeWorktree, sha12, step, stopPoint, textOf, type HumanReview, type Run } from './run.ts';
 
 /** What is still open is in the same text, and they share its room. */
-const reviewersSection = (r: Run): string => findingsForPr(r.reviewers.store, readPasses(passesFile(r)), headOf(r), stillOpenSection(r).length);
+const reviewersSection = (r: Run): string => findingsForPr(r.reviewers.store, readPasses(passesFile(r)), headOf(r), stillOpenSection(r).length, taskName(r));
 /** Can push its pictures (PR_PICTURES): once for a pull request or an answer. */
 const testerSection = (r: Run): string => (r.tester.trial ? trialForPr(r.tester.trial, sharedPictures(r, r.tester.trial)) : '');
 /** This commit, when the verifier accepted it and nothing is open; else ''. */
@@ -119,16 +120,20 @@ function prBody(r: Run, b: Build, region: string, stackNote: string): string {
   // The reviewers' section is outside the summary region, so a review round leaves it as it is.
   const reviewers = reviewersSection(r);
   const tester = testerSection(r);
+  const template = `pr-body-${task.kind}.md`;
+  const checked = triageNote(r);
   const sections = [
+    // An older template of the data folder has no place for it.
+    ...(checked && !withPartials(kitFile(`prompts/${template}`)).includes('{{TRIAGE_NOTE}}') ? [checked] : []),
     ...(answers === null ? [] : [`## Answered during the run\n\nQuestions the factory asked on #${r.issue}, and what the human wrote there.\n\n${ANSWERS}`]),
     ...(agentAnswers === null ? [] : [`## Answered by the agent, not by a person\n\nThe agent in the conversation answered these questions on #${r.issue} from what is written already. Check that each answer follows from its source.\n\n${AGENT_ANSWERS}`]),
     ...(c.approved.length ? [approvedChanges(r)] : []),
     ...(tester ? [TESTER] : []),
     ...(reviewers ? [REVIEWERS] : []),
   ];
-  const file = prompt(r, `pr-body-${task.kind}.md`, 'pr-body.md', {
+  const file = prompt(r, template, 'pr-body.md', {
     ...b.values, ROUND: r.round, VERDICT_LINE: verdictLine(r), GATES_LINE: c.gates, PROOF_LINE: c.proof, DIFF_STATS: c.diff, REPRO_LINE: r.bug.repro,
-    ORIGIN_LINE: task.origin && `\nFixes #${task.origin}`, SPEC_NOTE: r.notes.spec,
+    ORIGIN_LINE: task.origin && `\nFixes #${task.origin}`, SPEC_NOTE: r.notes.spec, TRIAGE_NOTE: checked,
     ROOTCAUSE: bug ? sanitizeAgentText(textOf(inContext(r, 'rootcause.md'))).replace(/^#/gm, '##') : '',
     RUN_ID: r.id, RUN_DIR: r.dir, VERIFY_FINDINGS: b.verdict, IMPL_SUMMARY: b.notes || '_(none)_',
     SUMMARY_REGION: SUMMARY,

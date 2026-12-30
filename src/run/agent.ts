@@ -15,14 +15,14 @@ import { newsStarted, notify } from '../lib/news.ts';
 import { savedStateOf } from '../lib/parked.ts';
 import { limitedCommand, NO_GITHUB, start, type Started } from '../lib/proc.ts';
 import type { RunJson } from '../lib/run-json.ts';
-import { chomp, fence, linesOf, render, replyBlock, sanitizeAgentText, withoutBlock } from '../lib/text.ts';
+import { chomp, fence, linesOf, render, replyBlock, sanitizeAgentText, withoutBlock, withPartials } from '../lib/text.ts';
 import { extraArgs } from '../lib/tools.ts';
 import { autoEnv, endedByAuto, handBackEarly, isAuto, refusedCalls, type Denial } from './auto.ts';
 import { findingsNote, takeAnswers } from './findings.ts';
 import { handBack, handbackQuestion, saveParked, signature, startOver } from './handback.ts';
 import { claimOf, endLabel, standing } from './labels.ts';
 import { missingIn, refusedAsMissing } from './missing.ts';
-import { contractNote, GATES, questionNote } from './rules.ts';
+import { approvalValues, approved, contractNote, GATES, questionNote, whoApproved, whoChose } from './rules.ts';
 import { sharedMark, sharedNote } from './shared.ts';
 import { dropRound, roundUndone } from './steward.ts';
 import { codeLimit, inRun, lastLine, outcome, record, removeWorktree, stopPoint, tail, textOf, type Run } from './run.ts';
@@ -32,15 +32,28 @@ export type Role = 'implementer' | 'investigator' | 'fixer' | 'verifier' | 'revi
  *  author's. */
 const judges = (role: Role): boolean => role === 'verifier' || role === 'reviewer' || role === 'tester';
 
+/** The prompts that say who approved the issue, and the placeholder with which each of them does. */
+const SAY_WHO: Record<string, string> = {
+  'feature-implement.md': 'APPROVED_BY', 'bug-investigate.md': 'APPROVED_BY', 'bug-fix.md': 'APPROVED_BY', 'try-app.md': 'TASK_WAS',
+  'review-change.md': 'TASK_IS', 'review-change-claude.md': 'TASK_IS', 'verify-feature.md': 'APPROVED_TASK', 'verify-bug.md': 'APPROVED_TASK',
+};
+/** Before an older copy of one in the data folder, which says that the human approved what only triage checked. */
+function correction(r: Run, template: string): string {
+  const word = SAY_WHO[template];
+  if (!r.task.checkedByTriage || !word || withPartials(kitFile(`prompts/${template}`)).includes(`{{${word}}}`)) return '';
+  return `What the issue asks for was ${whoApproved(r)}. Where the text below says that the human approved it, or that it is approved, that does not hold.${word === 'APPROVED_BY' ? '' : approvalValues(r)['TASK_DOUBT']}\n\n`;
+}
+
 /** Renders a prompt into a file of the run and gives its path. VALUES win over the shared ones. */
 export function prompt(r: Run, template: string, name: string, values: Record<string, string | number>): string {
   const file = inRun(r, name);
-  fs.writeFileSync(file, render(kitFile(`prompts/${template}`), {
+  fs.writeFileSync(file, correction(r, template) + render(kitFile(`prompts/${template}`), {
     ISSUE: r.issue, TITLE: r.title, DONE_WHEN: r.task.doneWhen, BRANCH: r.branch, IMPL_BASE: r.implBase, BASE_SHA: r.baseSha,
     GATES, GATE_LEVEL: r.task.gateLevel, TEST_RULE: r.notes.testRule, TEST_CHANGES_NOTE: r.notes.testChanges, PROTECTED: protectedGlobs(),
     MAX_LINES: codeLimit(r), MAX_TEST_LINES: config.MAX_TEST_LINES, MAX_DELETED_LINES: config.MAX_DELETED_LINES, MAX_ROUNDS: config.MAX_ROUNDS,
     CONTEXT_DIR: config.CONTEXT_DIR, TOOLS_NOTE: r.notes.tools, PRINCIPLES_NOTE: '', CONTRACT_NOTE: contractNote(r), QUESTION_NOTE: questionNote(r),
-    CHECKS_NOTE: r.checks.note, FINDINGS_NOTE: findingsNote(r), LOCKED_CSV: r.bug.locked.join(','), ...values,
+    CHECKS_NOTE: r.checks.note, FINDINGS_NOTE: findingsNote(r),
+    APPROVED_BY: whoApproved(r), APPROVED_PLAN: approved(r, 'plan'), WHO_CHOSE: whoChose(r), ...approvalValues(r), LOCKED_CSV: r.bug.locked.join(','), ...values,
   }));
   return file;
 }

@@ -2,7 +2,7 @@
 // is held and why. From GitHub and this machine's files; without a checkout here (kit.remote) from GitHub alone.
 import { batchStatus } from '../batch/status.ts';
 import { isActive } from '../batch/state.ts';
-import { waitsForApproval } from '../lib/approval.ts';
+import { startedByTriage, waitsForApproval } from '../lib/approval.ts';
 import { config } from '../lib/config.ts';
 import { readJson } from '../lib/files.ts';
 import { ghJson, hasLabel, isFactoryBranch, issuesShown, labeledAt, viewIssue, type Issue, type PullRequest } from '../lib/github.ts';
@@ -16,7 +16,7 @@ import type { RunJson } from '../lib/run-json.ts';
 import { goneElsewhere, sharedElsewhere } from '../lib/saved.ts';
 import { chomp, cleanControls } from '../lib/text.ts';
 import { memoryOf, stewardStop } from '../steward/memory.ts';
-import { proposalOf } from '../routines/marker.ts';
+import { proposalOf, triageQuestion } from '../routines/marker.ts';
 import { pausedNow } from '../watch/control.ts';
 import { loopProblem, noAiReview } from '../watch/health.ts';
 import { unfinished, type Unfinished } from '../watch/owed.ts';
@@ -35,6 +35,7 @@ export interface RepoState {
   changes: number[];                               // review changes that the factory will address
   repairs: number[];                               // pull requests that the steward repairs next: not to be reviewed until then
   ready: number[];                                 // can start
+  started_by_triage: number[];                     // of those that run or are ready, here or elsewhere: no person approved them
   held: { issue: number | null; why: string }[];   // issue null: it holds the whole repository
   loop: { on: boolean; runner: { pid: number; folder: string } | null; last_check: { at: string | null; state: string } | null } | null;
 }
@@ -91,8 +92,9 @@ export function repoState(): RepoState {
   for (const i of fixReview.filter(settled)) add('root_cause', i, batch('approve', i));
   for (const i of unapproved.filter(settled)) {
     const kind = proposalOf(i.body ?? '') ? 'proposal' : 'approval';
-    if (hasBlock('handoff', i.body ?? '')) add(kind, i, batch('approve', i));
-    else if (kind === 'proposal') add(kind, i, '', { next: `/factory:new ${i.number}, in a session of ${repo}; to reject it, close it` });
+    const question = triageQuestion(i.body ?? '');
+    if (hasBlock('handoff', i.body ?? '')) add(kind, i, batch('approve', i), { question });
+    else if (kind === 'proposal') add(kind, i, '', { question, next: `/factory:new ${i.number}, in a session of ${repo}; to reject it, close it` });
   }
   // A round of the steward leaves its issue waiting for the review: until it ends there is nothing to review.
   const repairs = review.filter((i) => hasLabel(i, LABEL.steward) && (kit.remote || config.STEWARD) && !hasLabel(i, LABEL.progress));
@@ -120,6 +122,7 @@ export function repoState(): RepoState {
     running, unfinished: left, elsewhere: progress.filter((i) => ![...running, ...left].some((r) => r.issue === i.number)).map((i) => ({ issue: i.number, title: cleanControls(i.title) })),
     queued: here?.batch && here.batch.state !== 'done' && here.batch.state !== 'died' ? here.batch.queued : [],
     ai_reviews: aiReview.map((i) => i.number), changes: changes.map((i) => i.number), repairs: repairs.map((i) => i.number), ready: runs,
+    started_by_triage: kit.remote ? [] : [...new Map([...progress, ...ready].map((i) => [i.number, i])).values()].filter((i) => startedByTriage(i.number, i)).map((i) => i.number),
     held: [...heldRepo(full, count, runs.length + changes.length + repairs.length, here?.batch ?? null), ...(noReview ? aiReview.map((i) => ({ issue: i.number, why: noReview })) : []),
       ...ready.filter((i) => !canStart.includes(i.number)).map((i) => ({ issue: i.number, why: whyHeld(i.number, reasons.get(i.number)) }))],
     loop: kit.remote ? null : loopHere(),

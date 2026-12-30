@@ -11,7 +11,7 @@ const SETUP = suite('setup', 60, 'docs/** skills/** *.md');
 
 test('the core always runs, and what covers the change', () => {
   const p = pick(['src/watch/tick.ts'], [...CORE, suite('watch', 50, 'src/watch/**'), suite('bugs', 90, 'src/run/**')], 4);
-  assert.deepEqual(p, { run: ['unit', 'smoke', 'watch'], left: [], uncovered: [], all: false });
+  assert.deepEqual(p, { run: ['unit', 'smoke', 'watch'], left: [], uncovered: [] });
 });
 test('a changed suite covers itself', () => {
   const p = pick(['tests/suites/bugs.sh'], [...CORE, suite('bugs', 90, 'src/run/**')], 4);
@@ -30,10 +30,10 @@ test('the limit is about the time they take together, not about their sum', () =
   assert.deepEqual(pick(['src/a.ts'], [...CORE, ...more], 4, 100).left, []);
   assert.equal(pick(['src/a.ts'], [...CORE, ...more], 1, 200).left.length, 2);
 });
-test('test code that all share matches every suite, and says so', () => {
+test('test code that all share matches every suite', () => {
   for (const file of ['tests/lib.sh', 'tests/run.sh', 'tests/unit/pick.ts', 'tests/fake/gh']) {
     const p = pick([file], [...CORE, suite('bugs', 90, 'src/run/**')], 4);
-    assert.deepEqual(p, { run: ['unit', 'smoke', 'bugs'], left: [], uncovered: [], all: true }, file);
+    assert.deepEqual(p, { run: ['unit', 'smoke', 'bugs'], left: [], uncovered: [] }, file);
   }
 });
 test('only docs: the suite that checks them, and nothing end to end', () => {
@@ -45,7 +45,7 @@ test('a file that no suite but the core covers is named, and the core runs', () 
   assert.deepEqual([p.run, p.uncovered], [['unit', 'smoke'], ['src/new.ts']]);
 });
 test('nothing changed: nothing runs', () => {
-  assert.deepEqual(pick([], [...CORE, SETUP], 4), { run: [], left: [], uncovered: [], all: false });
+  assert.deepEqual(pick([], [...CORE, SETUP], 4), { run: [], left: [], uncovered: [] });
 });
 
 // ---- the headers of the real suites ---------------------------------------------------------------

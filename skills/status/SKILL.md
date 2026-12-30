@@ -39,9 +39,10 @@ Answer in this order, leaving out what is empty:
    For the others, the reason from the latest factory comment. If the decisions waiting
    (draft PRs, root causes, open questions) have reached `MAX_REVIEW`, say plainly that
    nothing new starts until the human decides.
-   Proposals of routines (`factory:proposed`) come last: say how many and their titles, and that a bug is approved
-   with `factory:ready-to-implement`, a feature with `/factory:new N`, and that closing one rejects it. They
-   hold nothing back.
+   Proposals of routines (`factory:proposed`) come last: say how many and their titles, each with its question
+   when one stands below it, and how to approve it as its line says: a bug with `factory:ready-to-implement`; a feature with a
+   question, or that nothing checked, with `/factory:new N`; one that triage cleared and whose label failed with `factory:ready-to-implement` too. Closing
+   one rejects it. They hold nothing back. An issue marked "started by triage" was approved by no person: say so when you name it.
 2. **What runs on this machine:** each running issue with its number, title, current step
    and time on it, then the queue. The steps: 3 worktree, 4 claim, 5 and 6 bug
    investigation and its checks, 7 implementer or fixer, 8 deterministic checks, 9 fresh

@@ -14,6 +14,13 @@ evidence() {
   OUT="$(BASE_BRANCH=main SINCE=2020-01-01T00:00:00Z TEST_FILE_REGEX='(^|/)tests?/|\.test\.js$' bash "$W/collect.sh" 2> "$W/err")"; RC=$?; ERR="$(cat "$W/err")"
 }
 nothing() { [ "$RC" -eq 0 ] && [ -z "$OUT" ]; }
+# runs CONCLUSION : runs of GitHub Actions on main, the newest first: 120 of a fork whose branch has that name, then one for each other event.
+runs() {
+  jq -n --arg c "$1" '[(range(120) | "pull_request"), "pull_request_target", "issue_comment", "workflow_run", "schedule", "push", "workflow_dispatch"]
+    | length as $n | to_entries | map({databaseId: ($n - .key), event: .value, headBranch: "main", conclusion: $c, workflowName: "CI", displayTitle: "by \(.value)", url: "u",
+        createdAt: (1700000000 + 60 * ($n - .key) | todate), startedAt: "2026-12-01T00:00:00Z", updatedAt: "2026-12-01T00:10:00Z",
+        jobs: [{name: "job of \(.value)", startedAt: "2026-12-01T00:00:00Z", completedAt: "2026-12-01T00:09:00Z"}]})' > "$FAKE_GH_DIR/runs.json"
+}
 old() { GIT_AUTHOR_DATE="2020-01-01T00:00:00Z" GIT_COMMITTER_DATE="2020-01-01T00:00:00Z" git commit -q "$@"; }
 save() { git add -A; git commit -qm "$1"; }
 
@@ -30,10 +37,20 @@ sed -i.bak 's/a + b/a - b/' src/math.js; rm src/math.js.bak; evidence broken-tes
 check "red twice: what fails" 'grep -q "The gates fail on main" <<<"$OUT" && grep -q "The second run on the same commit" <<<"$OUT" && grep -q "failing=test" <<<"$OUT"'
 printf "const fs = require('node:fs');\nif (!fs.existsSync('$W/ran')) { fs.writeFileSync('$W/ran', ''); throw new Error('flaky'); }\n" > test/flaky.test.js; git checkout -q src; evidence broken-tests
 check "red once: it fails only sometimes" 'grep -q "fails only sometimes" <<<"$OUT"'; rm test/flaky.test.js
-echo "2026-12-01  CI  Fix  https://x" > "$FAKE_GH_DIR/failed-runs"; evidence broken-tests
-check "failed runs on GitHub Actions" 'grep -q "Failed runs on GitHub Actions since 2020-01-01" <<<"$OUT"'; rm "$FAKE_GH_DIR/failed-runs"
+runs success; evidence broken-tests; check "no failed run on GitHub Actions: nothing" 'nothing'
+runs failure; evidence broken-tests
+check "failed runs on GitHub Actions, the latest first, none that an outsider can start, however many there are" 'grep -q "Failed runs on GitHub Actions since 2020-01-01" <<<"$OUT" && [ "$(grep -o "by [a-z_]*" <<<"$OUT" | tr "\n" " ")" = "by schedule by push by workflow_dispatch " ]'; rm "$FAKE_GH_DIR/runs.json"
 echo 'REQUIRED_FULL="types build"' >> "$ST/config.conf"; evidence broken-tests
 check "gates that cannot run: said, not evidence" '[ "$RC" -eq 4 ] && [ -z "$OUT" ] && [ -n "$ERR" ]'
+
+echo "== ci-speed"
+runs success; evidence ci-speed
+check "the slow workflows, and the jobs of a run that no outsider can start" '[ "$RC" -eq 0 ] && [ "$(grep -o "job of [a-z_]*" <<<"$OUT" | tr "\n" " ")" = "job of push job of schedule job of workflow_dispatch " ]'
+check "...by event, with how long each takes" 'grep -q "^== CI, on push: 600 s in the middle of 1 runs. The jobs of its last run (2):" <<<"$OUT"'
+jq 'map(if .event == "schedule" then .updatedAt = "2026-12-01T00:20:00Z" else . end)' "$FAKE_GH_DIR/runs.json" > "$W/runs"; mv "$W/runs" "$FAKE_GH_DIR/runs.json"; evidence ci-speed
+check "...the slowest first" 'grep -m 1 "^==" <<<"$OUT" | grep -q "on schedule: 1200 s"'
+runs failure; evidence ci-speed; check "none: nothing" 'nothing'
+echo "^run list" > "$FAKE_GH_DIR/refuse"; evidence ci-speed; check "GitHub cannot be asked: it failed" '[ "$RC" -eq 1 ] && [ -z "$OUT" ]'; rm "$FAKE_GH_DIR/refuse" "$FAKE_GH_DIR/runs.json"
 
 echo "== dead-code"
 setup; mkdir -p src/a; echo "require('./used.js')" > src/a/main.js; echo x > src/a/used.js; echo "// orphan" > src/a/orphan.js; echo "main" > notes.txt; save files; evidence dead-code

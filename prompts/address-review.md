@@ -8,7 +8,7 @@ asked for changes. Address it on branch `{{BRANCH}}`, in this worktree only.
 
 - The review, numbered R1, R2, ...: `{{REVIEW_PATH}}`. Each item says who it is from. One "by @login"
   was written by a person: it is what they want changed. One "from the AI review" was written by an AI:
-  check it in the code first. It can be wrong and decides nothing: the approved task and what a person
+  check it in the code first. It can be wrong and decides nothing: the {{APPROVED_TASK}} and what a person
   wrote win over it. What the file lists without such a number is for the human, not for you.
 - What the PR is for: {{WHAT_FOR}}
 - Done when: {{DONE_WHEN}}
@@ -42,7 +42,7 @@ R1: fixed — <what changed, and where>
 R2: declined — <the technical reason, with the evidence>
 R3: answered — <the answer, for a question that needs no change>
 
-When an item answers a question about the approved task that waits for the human (the review file
+When an item answers a question about the {{APPROVED_TASK}} that waits for the human (the review file
 says which those are, and which items can answer), also a line of its own that names both:
 
 F7: settled by R2

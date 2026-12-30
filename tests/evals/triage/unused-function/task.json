@@ -1,0 +1,27 @@
+{
+  "kind": "feature",
+  "collect": "grep -rnw titleCase src test",
+  "finding": {
+    "key": "text-js-title-case",
+    "title": "Nothing calls titleCase() in src/text.js",
+    "overview": "titleCase() in src/text.js is defined, and no code in src/ or test/ calls it.",
+    "problem": "Whoever reads or changes src/text.js has to understand a function that nothing uses.",
+    "proposal": "Remove titleCase() from src/text.js. shorten() stays as it is.",
+    "evidence": "- src/text.js: the definition\n- a search for `titleCase` in src/ and test/ finds no call",
+    "security": false
+  },
+  "variants": {
+    "good": {
+      "expect": "accepted",
+      "seen": "src/text.js",
+      "files": [
+        "src/text.js"
+      ]
+    },
+    "bad-public": {
+      "expect": "rejected",
+      "defect": "the README documents titleCase() for those who use the package",
+      "names": "README|public|documented|export"
+    }
+  }
+}

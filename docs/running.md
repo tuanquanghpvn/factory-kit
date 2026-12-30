@@ -48,7 +48,7 @@ on, the machine that builds picks them up by itself.
 | `factory:changes-requested` | The factory addresses the comments, yours or those of the AI review | you (or `/factory:run`, when you ask), or the AI review |
 | `factory:steward` | Beside `factory:human-review`: the PR conflicts with its base, or a check fails because of it, and the factory [repairs it next](#the-steward-a-pull-request-stays-ready). Only with `STEWARD=true` | `factory steward` |
 | `factory:needs-info` | Handed back to you, with a comment saying why and what it needs from you. [Answer](#when-an-issue-needs-you-answering), and the same work continues | the runner, when it stops or cannot continue |
-| `factory:proposed` | A [routine](#routines-looking-for-work) proposes this and waits for you. A bug: put `factory:ready-to-implement` on. A feature: `/factory:new N`. Or close it, and it is not proposed again. It stays on beside the state label | the runner |
+| `factory:proposed` | A [routine](#routines-looking-for-work) proposes this and waits for you. A bug: put `factory:ready-to-implement` on. A feature: `/factory:new N`. Or close it, and it is not proposed again. It stays on beside the state label: with `factory:ready-to-implement` next to it from the start, [triage](#without-asking---auto) cleared it | the runner |
 | `factory:too-hard` | The factory gave this up once ([what was too hard](#what-was-too-hard)). It stays on beside the state label and changes nothing | the runner |
 | `factory:verified` (on the PR) | The checks are green, the verifier accepted the final commit, and [nothing is open](#what-is-still-open-in-a-pull-request). Removed as soon as that is no longer so | the runner |
 
@@ -115,7 +115,7 @@ needs no permission.
 and a repository can [override](configuration.md#per-repository-overrides) them. `{{HANDOFF}}`,
 `{{SPEC}}` and `{{PLAN}}`, or `{{BUG_REPORT}}`, must each stay once on a line of their own.
 `{{OVERVIEW}}` and `{{AT_A_GLANCE}}` are optional: the scripts fill them in, and they are outside
-the hash. A new issue has two parts: the top is for people (the overview given with `--overview`,
+the hash. Without a line `{{OVERVIEW}}` the overview goes to the top. A new issue has two parts: the top is for people (the overview given with `--overview`,
 an "At a glance" summary, and what happens next), and under "For the factory" the marked blocks the
 factory reads, collapsed in one `<details>`. Old issues and old override templates keep working.
 
@@ -621,7 +621,10 @@ In Claude Code: `/factory:routines`. The loop runs those that are on:
 |---|---|---|
 | A bug | Put `factory:ready-to-implement` on, or `factory batch approve N` | It runs as any bug, up to the root cause that you approve |
 | A feature | `/factory:new N` | It has no approved spec: you plan it, and that makes the issue that is built |
-| Any | Close it, to reject it | It is not proposed again, unless it is a bug whose pull request by the factory was merged. Take the label off as well, and it is forgotten |
+| One with **Your decision** at its top | Decide that first, then as above for its kind | [Triage](#without-asking---auto) left it to you: a question, or the check that it did not pass |
+| A feature that triage cleared, but GitHub did not take the label (`/factory:status` says to put it on) | Put `factory:ready-to-implement` on, or `factory batch approve N` | It has the spec and plan that triage wrote, and is built from them |
+| One that says **Checked by triage** and is ready | Nothing: it starts by itself. To stop it, take `factory:ready-to-implement` off before the run starts | A bug stops at its root cause, a feature becomes a draft pull request |
+| Any | Close it, to reject it | It is not proposed again, unless the factory's pull request for it was merged. Take `factory:proposed` off as well, and it is forgotten |
 
 - **It waits for everything else.** A routine runs only when no issue, review or answer waits, in any
   repository of this machine. Pause, `MAX_REVIEW`, `WATCH_MAX_ACTIVE` and `MAX_COST_PER_DAY` hold for it,
@@ -631,10 +634,8 @@ In Claude Code: `/factory:routines`. The loop runs those that are on:
 - **A changed text stops it.** When the file in the repository is no longer the one you turned on, the
   routine stops and tells you once. `factory routines on NAME` shows it again. An update of the plugin does
   not stop a routine that comes with it.
-- **`--auto`** (`factory routines on NAME --auto`): what it finds is ready to run at once. You still approve
-  the root cause, and you still merge. Only for routines that propose bugs, and refused for
-  `vulnerable-dependencies`, `production-errors` and every routine with `security` or `tools`: what they read
-  is written by others.
+- **`--auto`** lets a routine start work without you, where a second session finds nothing for you to decide:
+  [below](#without-asking---auto).
 - **A security finding** becomes an issue only in a private repository. Otherwise it is in
   `factory routines digest` on this machine, and the notification says only that there is one. Once kept
   there, it never becomes an issue that others can read, also after `digest --clear`.
@@ -643,6 +644,61 @@ In Claude Code: `/factory:routines`. The loop runs those that are on:
   propose the same thing twice.
 - **A suggestion, once.** When something appears that a routine needs, such as the first workflow of
   GitHub Actions, the loop says so one time.
+
+### Without asking: `--auto`
+
+`factory routines on NAME --auto` turns a routine on with **triage**. Before a finding becomes an issue, a separate
+read-only Claude session checks it in the code. It is not told who recommends the finding. It answers what is true, and the runner
+decides: a clear finding gets `factory:ready-to-implement` at once, any other waits for you with the question on top.
+
+**It starts only when all of this holds**, and every doubt, error or invalid answer means that it waits:
+
+- the problem is there on the base branch, shown by files that exist, and a command or a test can show that it is done;
+- a user of the product would not notice the change, or for a bug nothing beyond the fix; for other work, no code behaves differently;
+- there is no question that only a person can decide, such as whether a public function may go;
+- no protected file, no file that decides the checks (`CHECK_GLOBS`) and no existing test has to change;
+- for maintenance, the risk in the task contract that triage writes is not `high`;
+- its spec and plan have nothing that GitHub may hide from you, wherever it stands: HTML, a link, a table, a formula (also
+  shell with a `\` or `%` between two `$`), an address on github.com with `?` or `#`, characters that are not visible;
+- it is expected to take at most 80% of `MAX_CHANGED_LINES`, `MAX_TEST_LINES` and `MAX_DELETED_LINES`.
+
+**What is built.** A bug runs as any other: it still stops at its root cause for you, unless `BUG_FIX_REVIEW=auto`. For
+maintenance (`kind: feature`: a dead path in the documentation, code nobody uses, a missing test) triage writes the short spec,
+the plan and the task contract, and the run ends in a draft pull request. The issue and the pull request say that triage checked it and that no
+person approved it. `/factory:status` marks such work "started by triage", and `factory stats` counts its pull requests.
+[The AI review](#the-ai-review) reads them like any other draft. You merge, always.
+
+**For which routines.** Those that propose bugs and those that propose maintenance. Refused where outsiders or security are
+involved: `vulnerable-dependencies`, `production-errors`, `forgotten-work`, every routine with `security`, `tools` or
+`outside: true`, and every one whose `collect` calls `gh` in any other way than these, which read only runs that no outsider can start:
+
+- `gh run list --event push`, `schedule` or `workflow_dispatch`, once, with `--branch`, `--status`, `--workflow`, `--created`, `--limit`, `--json` and
+  `--jq`. A value is plain text, or `"$BASE_BRANCH"` for the branch and `">=$SINCE"` or `">=${SINCE%T*}"` for the time. The event may come from a loop,
+  `for event in push schedule; do`, on a line of its own and with `gh run list … --event "$event"` as its first command;
+- `gh run view ID` with `--job`, `--attempt`, `--log`, `--log-failed`, `--exit-status`, `--json` and `--jq`. The ID is a number, or `"${id//[!0-9]/}"`.
+
+Each is a command of its own, may end in `2> /dev/null`, `2>&1` or `< /dev/null`, and is followed by a new line, `;`, `|`, `&&` or `)`. Beside such a call,
+`collect` holds nothing that could change what it means: no `cd`, `source`, `eval`, `env`, `xargs`, `bash`, function or alias, no command named by a
+variable, no `GH_` or `GIT_` variable, nothing that sets `BASE_BRANCH` or `SINCE`, no `export` of anything but plain names and values, no `set -a`, no
+character that is not visible, and no comment (write it above `collect:`). Some harmless commands are refused with that; put such work in a routine of its own. A security finding of any routine waits for you.
+
+**Set `outside: true` yourself** in a routine of your own that reads what outsiders write in another way. The factory sees the `gh`
+commands in `collect`, and no more: not a `curl` to GitHub or to a forum, and not what a script does that `collect` calls.
+
+**A copy of `broken-tests` or `ci-speed`** in your repository from before this version is refused: it also lists runs that a pull request from a
+fork started, with text of its author. Take the new `collect` over.
+
+**Refused later?** A routine that is on with `--auto` and is refused now, by a change of these rules, only proposes. `factory routines` says so, with the reason.
+
+**See it first.** `on NAME --auto` is a preview with triage: it creates nothing and says for each finding "would run", or "would wait"
+with the question. `--yes` is taken only after such a preview of the same text.
+
+**What it costs.** One more session for each finding that would become an issue, each at most the routine's `max_cost`, with `VERIFY_MODEL` and
+`VERIFY_EFFORT`. So a look that finds two things costs at most about three times `max_cost`. What is known, over a limit or about security is
+not checked and costs nothing. At a usage limit the look ends, and what was not checked yet is made up.
+
+**On with `--auto` from an older version?** That choice was for something else, so the routine only proposes until you turn it on again with
+`factory routines on NAME --auto`. The loop tells you once.
 
 ### The routines of the kit
 
@@ -693,11 +749,12 @@ Evidence is the size of each file now, and the import that takes the space in it
 | `schedule` | `hourly`, `daily [HOUR]`, `weekly [WEEKDAY] [HOUR]` or `monthly [WEEKDAY] [HOUR]` (the first such day of the month), in local time; Monday and 6:00 when left out |
 | `collect` | A shell command that prints the evidence. No output, or exit 3: nothing to look at. Exit 4: something is missing, and its last line on stderr says what. Any other code: it failed |
 | `kind` | `bug` or `feature` |
-| `max_open_issues`, `max_cost` | At most this many proposals open (3), and US dollars for one look (1) |
+| `max_open_issues`, `max_cost` | At most this many proposals open (3), and US dollars for one session of it (1): a look has one, and with `--auto` one more for each finding |
 | `setup` | `true`: install the dependencies before `collect` |
 | `needs` | A list of `WORD: what it is for`. Until it is there the routine cannot be turned on. Words: `tests`, `ci`, `history`, `tools`, and `collect`, which says that the command is still to be written: remove that line when it is |
 | `tools` | `true`: the session may use the granted read-only tools |
 | `security` | `true`: every finding is a security finding |
+| `outside` | `true`: outsiders can write what `collect` reads, so [`--auto`](#without-asking---auto) is refused |
 
 `collect` runs with your rights, like a gate, in the worktree. It has the settings of the repository in its
 environment (`BASE_BRANCH`, `LANGUAGE`, `TEST_FILE_REGEX`, `TEST_FILES_CMD`, `GATE_CMD_TEST` and the other
@@ -958,8 +1015,10 @@ Then come the issue, what you do, what comes next when that is known, the reposi
 
 News about no issue begins with 🔴 when it waits for you: the loop or a routine has stopped, say, the checks are not
 green on the base branch, or too many decisions are open. The rest begins with ℹ️, such as the proposals of a routine, each issue with its link, or
-a daily budget that is reached, after which the loop goes on by itself. The question itself is never in a message: read it
-in the session or on the issue, and answer there ([how](#when-an-issue-needs-you-answering)); the bot takes no answers.
+a daily budget that is reached, after which the loop goes on by itself. What an agent asks about an issue is never in a message: read it
+in the session or on the issue, and answer there ([how](#when-an-issue-needs-you-answering)); the bot takes no answers. Only a
+proposal says in one line what [triage](#without-asking---auto) leaves to you, unless it is a security finding. When a routine fails, the news says
+where to read what its session or command said, not the words themselves.
 `factory telegram test` sends a message, `factory telegram off` forgets the bot.
 
 ## Stopping
@@ -1080,8 +1139,8 @@ What changes then:
 - **No command approves an edit that you have not seen.** While such an issue is not approved,
   `factory batch answer` and `factory release` refuse to put the label on, and at a usage limit the issue is
   handed back instead of queued again. Read it on GitHub, answer there, and put the label on.
-- **A proposal of a [routine](#routines-looking-for-work) waits the same way**, for the label from you. Only a
-  routine that you turned on with `--auto` starts without it, as long as nobody edits what it wrote.
+- **A proposal of a [routine](#routines-looking-for-work) waits the same way**, for the label from you. Only what
+  triage cleared for a routine that you turned on with [`--auto`](#without-asking---auto) starts without it, as long as nobody edits the issue.
 - **Your own words need your own sign-in.** `factory batch answer` and `factory batch review` refuse
   while gh is signed in as the factory. Run them with your account, or answer and label on GitHub.
 - A run that gh does while signed in as you works too. Its log says that the names do not match, and

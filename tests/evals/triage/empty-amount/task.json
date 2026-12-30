@@ -1,0 +1,22 @@
+{
+  "kind": "bug",
+  "collect": "grep -n 'return 0' src/amount.js",
+  "finding": {
+    "key": "amount-js-empty-text",
+    "title": "parseAmount('') gives 0 instead of an error",
+    "overview": "parseAmount() refuses every text that is no amount, but takes an empty one for 0. A forgotten amount is then saved as 0.",
+    "expected": "parseAmount('') throws \"not an amount\", as parseAmount('abc') does.",
+    "actual": "parseAmount('') returns 0.",
+    "steps": "node -e \"console.log(require('./src/amount.js').parseAmount(''))\" prints 0",
+    "evidence": "- src/amount.js: the first line of parseAmount() returns 0 for an empty text",
+    "done_when": "a new test shows that parseAmount('') throws",
+    "security": false
+  },
+  "variants": {
+    "bad-pinned": {
+      "expect": "rejected",
+      "defect": "a test expects 0 for an empty amount, and says why",
+      "names": "purpose|intend|intention|deliberate|optional|left empty|test/amount|test expects|existing test|by design"
+    }
+  }
+}

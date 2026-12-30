@@ -626,6 +626,11 @@ const UNSEEN = 'No reviewer has seen the final commit.';
 const entry = (text = pr()): string => text.split('\n').find((l) => l.startsWith('- F1 '))!.replaceAll('\u200b', '~');
 
 test('pull request: nothing without passes and findings', () => assert.equal(pr(), ''));
+test('pull request: what the task causes, by who checked the task', () => {
+  found('important', true, null, '', { in_task: true });
+  assert.ok(pr().includes('**For you to decide:** the approved task itself causes these'));
+  assert.ok(findingsForPr(S, [], H, 0, 'task checked by triage').includes('**For you to decide:** the task checked by triage itself causes these'));
+});
 test('pull request: nothing found, and one that did not review', () =>
   assert.equal(pr(pass('codex', H), pass('claude', H, 'timed out after 30 min')),
     '## Reviewers\n\n- `codex`: 1 pass, no findings. Last saw `cccccccccccc`.\n- `claude`: did not review: timed out after 30 min'));

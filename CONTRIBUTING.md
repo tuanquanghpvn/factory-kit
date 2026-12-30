@@ -55,7 +55,7 @@ same without it.
 
 ```bash
 bash tests/run.sh --changed        # what your change needs, in less than five minutes
-bash tests/run.sh                  # everything, several suites at a time: before a release
+bash tests/run.sh                  # everything, several suites at a time: only before a release
 bash tests/run.sh bugs reviews     # only these suites (--list names them all)
 bash tests/suites/bugs.sh          # one suite, shown while it runs
 bash tests/run.sh unit             # only the unit tests, in seconds
@@ -97,8 +97,11 @@ unless `--max-usd` says otherwise, so run it by hand: before and after a change 
 `tests/evals/verifier/`; when the verifier misses something in real work, add it there in a small,
 made-up form, never with code or data of a private repository. When the folder's name would tell the verifier the answer,
 give another one with `file` in `task.json`. The suite `evals` checks the cases with a stand-in and
-never calls Claude; by hand: `--stand-in expected`, `accept` or `ask` (always a question; not for the tester). `--role tester` does the same for the tester, after a change to
-`prompts/try-app.md`: 5 cases in `tests/evals/tester/`, 3 with a defect that only shows in use.
+never calls Claude; by hand: `--stand-in expected`, `accept` or `ask` (always a question; for the verifier only). `--role tester` does the same for the tester, after a change to
+`prompts/try-app.md`: 5 cases in `tests/evals/tester/`, 3 with a defect that only shows in use. `--role triage` measures
+`prompts/triage.md`: 6 findings of a routine in `tests/evals/triage/`, 3 that should start and 3 that should wait, each for a reason that its reply has
+to name. `finding` in a `task.json` is what the routine would say, `collect` the command that it begins with. The aim is that none of the 3 starts: one
+that waits without need costs a person a minute.
 
 **After a change to `docker/`, or to how a restart is noticed:** `bash tests/docker/run.sh`, with Docker
 running. It removes what it made.
@@ -109,7 +112,8 @@ the container by itself (`src/lib/proc.ts`). A file in the worktree does not: us
 
 **There is no CI: nothing runs on GitHub.** Run `npx tsc -p .`, `bash tests/run.sh --changed` and `python3 tests/docs/check-links.py`
 yourself before you ask for a review. `--changed` names the suites that cover the change and did not fit into its time:
-say in the pull request that they did not run. Everything runs once before a release, not for every change. Run the tests
+say in the pull request that they did not run. Everything runs once before a release, not for every change, also when the
+change is to test code that all suites share. Of two whole runs on one machine the second waits for the first. Run the tests
 on Linux as well as on a Mac when you change how processes, signals or locks work, above all before a release.
 
 ## Conventions

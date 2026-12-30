@@ -8,6 +8,7 @@ import { installDeps, namesDependencies } from '../lib/kit.ts';
 import { changeStart, isAncestor, mergeTree } from '../lib/merges.ts';
 import { git, gitMust, gitOk, run } from '../lib/proc.ts';
 import { fatal, fix } from './checks.ts';
+import { approved } from './rules.ts';
 import { inRun, isLocked, sha12, stopPoint, type Checks, type Merge, type Run } from './run.ts';
 
 /** The merge that this round starts with, or null: a conflict with the base is resolved in it, and checks
@@ -84,7 +85,7 @@ These existing tests are resolved already, as \`${r.base}\` has them, and stay s
 ${list(m.taken)}
 Put the cases that this pull request had in them into a new test file (\`git show ${head}:<file>\`).
 ` : ''}
-Keep what both sides are for: the approved task of this pull request, and what \`${r.base}\` does now. Where both cannot be true at once, do not choose: stop with \`status=blocked\` and say what each side wants and what you would do.${earlier && `
+Keep what both sides are for: the ${approved(r, 'task')} of this pull request, and what \`${r.base}\` does now. Where both cannot be true at once, do not choose: stop with \`status=blocked\` and say what each side wants and what you would do.${earlier && `
 
 The factory stopped at this conflict before, and asked the human this. Their answer is among the other items:
 

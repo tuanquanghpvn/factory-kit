@@ -4,8 +4,8 @@ it and you have no stake in it. Find what is wrong with it before a human has to
 ## Inputs (facts from the runner, not from the author)
 
 - GitHub issue #{{ISSUE}}: "{{TITLE}}"
-- The task: {{INPUTS}}. Approved: work that follows it is not a deviation. The task can still be
-  wrong (see `in_task` below).
+- The task: {{INPUTS}}. {{TASK_IS}}: work that follows it is not a deviation. The task can still be
+  wrong (see `in_task` below).{{TASK_DOUBT}}
 - Done when: {{DONE_WHEN}}
 - The change: `git diff {{IMPL_BASE}}..HEAD` on branch `{{BRANCH}}`. You may read the rest of
   the repository to judge it.
@@ -58,7 +58,7 @@ It ends with exactly one JSON object, in a fenced `json` block. Without findings
 - `severity`: `critical`, `important` or `minor`, as above.
 - `introduced`: `true` when this change brings the problem or leaves the task unmet, `false` when
   it is an older problem that the task does not ask to solve.
-- `in_task`: `true` when the approved task itself is the cause, or does not decide what is right: the
+- `in_task`: `true` when the {{APPROVED_TASK}} itself is the cause, or does not decide what is right: the
   human decides, the author is not asked. `false` when the author can fix it and still follow the
   task.
 - `path`: the file, relative to the repository root; `""` when it is about no one file.

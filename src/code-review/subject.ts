@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { inContainers } from '../container/settings.ts';
 import { allowed, isFactoryAccount } from '../lib/accounts.ts';
-import { distrusted } from '../lib/approval.ts';
+import { checkedByTriage, distrusted, personApproval, taskDoubt } from '../lib/approval.ts';
 import { config } from '../lib/config.ts';
 import { remove, writeJson } from '../lib/files.ts';
 import { isFactoryBranch, issueOfPr, repoName, viewIssue, viewPr } from '../lib/github.ts';
@@ -15,6 +15,7 @@ import { git, gitMust, gitOk, must } from '../lib/proc.ts';
 import { runLong } from '../lib/stop.ts';
 import { aiOpenIn, linesOf, stillOpenIn } from '../lib/text.ts';
 import { proposalOf } from '../routines/marker.ts';
+import { CHECKED_BY } from '../routines/proposals.ts';
 import { inReview, updateRecord, type Review } from './record.ts';
 
 export interface Subject extends Omit<Review, 'work' | 'rel' | 'specNote' | 'gatesLine' | 'codexScope'> {
@@ -23,6 +24,7 @@ export interface Subject extends Omit<Review, 'work' | 'rel' | 'specNote' | 'gat
   factoryIssue: number | null;   // the issue that the factory opened it for
   linkedIssue: string;    // the issue the pull request says it closes, a factory issue or not
   specFiles: string[];    // of the approved spec, in the folder of the review
+  specDoubt: string;      // what its reviewer is told when no person approved that spec, else ''
   stillOpen: string;      // what a pull request of the factory lists as still open, from the AI review and from its run; '' when there is nothing
 }
 
@@ -60,12 +62,12 @@ export function readSubject(id: string, pr: string): Subject {
   updateRecord(id, { diff: diff.diffStats });
 
   const linkedIssue = /(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?) #([0-9]+)/i.exec(body)?.[1] ?? '';
-  const specFiles = linkedIssue ? approvedSpec(id, linkedIssue) : [];
+  const { specFiles, specFrom, specDoubt } = linkedIssue ? approvedSpec(id, linkedIssue) : NO_SPEC;
   updateRecord(id, { spec_issue: specFiles.length ? Number(linkedIssue) : null });
   return {
     id, pr, title: p.title, url: p.url, repo, headSha: p.headRefOid, readOnly, author, base: p.baseRefName, mergeBase, fork: p.isCrossRepository,
     factoryIssue: issueOfPr(p),
-    ...diff, linkedIssue, specIssue: specFiles.length ? linkedIssue : '', specFiles,
+    ...diff, linkedIssue, specIssue: specFiles.length ? linkedIssue : '', specFiles, specFrom, specDoubt,
     stillOpen: !p.isCrossRepository && isFactoryBranch(p.headRefName) ? [aiOpenIn(body), stillOpenIn(body)].filter(Boolean).join('\n\n') : '',
     worktree: readOnly ? '' : path.join(kit.worktrees, `review-pr-${pr}`),
   };
@@ -90,21 +92,25 @@ function saveDiff(id: string, from: string, to: string): { diffStats: string; si
   };
 }
 
-/** Saves what the human approved in the issue, when it is a factory issue that nobody changed since.
- *  The names of the files. */
-function approvedSpec(id: string, issue: string): string[] {
+type Spec = Pick<Subject, 'specFiles' | 'specFrom' | 'specDoubt'>;
+const NO_SPEC: Spec = { specFiles: [], specFrom: '', specDoubt: '' };
+/** Saves what the human approved in the issue, or triage checked, when it is a factory issue that nobody changed since. */
+function approvedSpec(id: string, issue: string): Spec {
   const i = viewIssue(issue, ['number', 'title', 'body', 'author']);
   const body = i?.body ?? '';
   const author = i?.author?.login ?? '';
-  if (!i || !hasBlock('handoff', body) || (isFactoryAccount(author) || proposalOf(body) ? distrusted(issue, i) !== null : !allowed(author))) return [];
+  if (!i || !hasBlock('handoff', body) || (isFactoryAccount(author) || proposalOf(body) ? distrusted(issue, i) !== null : !allowed(author))) return NO_SPEC;
   const handoff = block('handoff', body);
   const kind = handoffField('kind', handoff) || 'feature';
-  if (!isKind(kind) || handoffField('content_sha256', handoff) !== contentHash(kind, body)) return [];
+  if (!isKind(kind) || handoffField('content_sha256', handoff) !== contentHash(kind, body)) return NO_SPEC;
   const blocks = kind === 'feature' ? ['spec', 'plan'] as const : [kind];
-  return blocks.map((name) => {
+  const specFiles = blocks.map((name) => {
     fs.writeFileSync(inReview(id, `${name}.md`), block(name, body) + '\n');
     return `${name}.md`;
   });
+  if (handoffField('checked_by', handoff) !== CHECKED_BY) return { ...NO_SPEC, specFiles };
+  const person = personApproval(issue, i);
+  return { specFiles, specFrom: checkedByTriage(kind, person), specDoubt: taskDoubt(person) };
 }
 
 /** Where the reviewer works, with the diff and the spec: a worktree in which the gates ran, or a copy
@@ -112,10 +118,11 @@ function approvedSpec(id: string, issue: string): string[] {
 export async function makeWorkplace(s: Subject): Promise<Review> {
   const at = s.readOnly ? copyFiles(s) : { work: s.worktree, rel: `${config.CONTEXT_DIR}/`, gatesLine: await checkOut(s) };
   for (const f of ['pr.diff', 'pr-body.md', ...s.specFiles]) fs.copyFileSync(inReview(s.id, f), path.join(at.work, at.rel, f));
-  const note = (what: string): string => `Approved ${what} (pinned by the issue's hash).`;
+  const note = (what: string, where: string): string => (s.specFrom ? `The ${what} of issue #${s.specIssue}, ${s.specFrom}` : `Approved ${what} of issue #${s.specIssue}`)
+    + `, binding: ${where} (pinned by the issue's hash).${s.specDoubt}`;
   const specNote = !s.specIssue ? 'No approved spec: the PR does not close a factory issue. Judge it against its description.'
-    : s.specFiles.includes('bug.md') ? note(`bug report of issue #${s.specIssue}, binding: \`${at.rel}bug.md\``)
-      : note(`spec of issue #${s.specIssue}, binding: \`${at.rel}spec.md\`, and its plan \`${at.rel}plan.md\``);
+    : s.specFiles.includes('bug.md') ? note('bug report', `\`${at.rel}bug.md\``)
+      : note('spec', `\`${at.rel}spec.md\`, and its plan \`${at.rel}plan.md\``);
   return { ...s, ...at, specNote, codexScope: 'diff' };
 }
 function copyFiles(s: Subject): { work: string; rel: string; gatesLine: string } {

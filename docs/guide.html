@@ -238,7 +238,7 @@ flowchart TD
 </script>
 <h3>Which gates are there, and who opens them?</h3>
 <div class="scroll"><table class="wide"><tr><th>Gate</th><th>Who opens it</th><th>How</th></tr>
-<tr><td>The task may be built</td><td><span class="who you">You</span></td><td>You approve the issue in <code>/factory:new</code></td></tr>
+<tr><td>The task may be built</td><td><span class="who you">You</span></td><td>You approve the issue in <code>/factory:new</code>. Only for a routine that you turned on with <code>--auto</code>, a second check may open it for small, clear work</td></tr>
 <tr><td>The issue is still what you approved, and comes from someone you trust</td><td><span class="who sc">A script</span></td><td>It compares the hash, and looks whether the author is in <code>ALLOWED_AUTHORS</code></td></tr>
 <tr><td>The issues it depends on have a pull request</td><td><span class="who sc">A script</span></td><td>It reads <code>depends_on</code> in the task contract</td></tr>
 <tr><td>Your checks are green before the work starts</td><td><span class="who sc">A script</span></td><td>It runs them on the base branch</td></tr>
@@ -454,7 +454,7 @@ flowchart TD
 <div class="scroll"><table class="wide"><tr><th>You want</th><th>What it does</th><th>How</th></tr>
 <tr><td>It to build by itself</td><td>The <a href="https://github.com/tuanquanghpvn/factory-kit/blob/main/docs/running.md#the-loop-working-by-itself">loop</a> checks GitHub every few minutes and builds what you marked ready</td><td><code>/factory:loop start</code></td></tr>
 <tr><td>One conversation for every repository</td><td>The <a href="https://github.com/tuanquanghpvn/factory-kit/blob/main/docs/running.md#the-desk-every-repository-in-one-conversation">desk</a> tells the news, shows what needs you first and puts your answers on the right issue</td><td><code>/factory:desk</code></td></tr>
-<tr><td>It to find work</td><td><a href="https://github.com/tuanquanghpvn/factory-kit/blob/main/docs/running.md#routines-looking-for-work">Routines</a> look for failing checks, dead code, old documentation and more, and propose issues</td><td><code>/factory:routines</code></td></tr>
+<tr><td>It to find work</td><td><a href="https://github.com/tuanquanghpvn/factory-kit/blob/main/docs/running.md#routines-looking-for-work">Routines</a> look for failing checks, dead code, old documentation and more, and propose issues. A routine that you turn on with <code>--auto</code> also starts by itself what a second check finds clear</td><td><code>/factory:routines</code></td></tr>
 <tr><td>Pull requests that stay ready</td><td>The <a href="https://github.com/tuanquanghpvn/factory-kit/blob/main/docs/running.md#the-steward-a-pull-request-stays-ready">steward</a> resolves conflicts and repairs checks that the change broke. It never merges</td><td><code>STEWARD=true</code></td></tr>
 <tr><td>Someone to try the app</td><td>The <a href="https://github.com/tuanquanghpvn/factory-kit/blob/main/docs/configuration.md#the-tester">tester</a> uses the running app and tries each acceptance criterion</td><td class="w"><code>.claude/skills/verify/SKILL.md</code>, drafted by <code>/factory:init</code></td></tr>
 <tr><td>Another model to read each change</td><td><a href="https://github.com/tuanquanghpvn/factory-kit/blob/main/docs/configuration.md#independent-reviewers">Independent reviewers</a>, such as Codex or a second Claude, read it last, once the verifier has judged it</td><td><code>REVIEWERS="codex"</code></td></tr>

@@ -1,14 +1,17 @@
 ---
 schedule: monthly monday 6:00
-# The middle duration of each workflow on the base branch, when one takes five minutes or more.
+# The middle duration of each workflow on the base branch, when one takes five minutes or more. Without the runs that
+# an outsider can start: a pull request from a fork can have a branch of the same name, and names its own jobs.
 collect: |
-  slow="$(gh run list --branch "$BASE_BRANCH" --status success --limit 100 --json workflowName,startedAt,updatedAt,databaseId --jq '
-    group_by(.workflowName) | map({name: .[0].workflowName, runs: length, last: (map(.databaseId) | max),
+  slow="$(for event in push schedule workflow_dispatch; do
+    gh run list --branch "$BASE_BRANCH" --event "$event" --status success --limit 100 --json event,workflowName,startedAt,updatedAt,databaseId --jq '
+    group_by(.workflowName) | map({name: "\(.[0].workflowName), on \(.[0].event)", runs: length, last: (map(.databaseId) | max),
       seconds: (map((.updatedAt | fromdate) - (.startedAt | fromdate)) | sort | .[length / 2 | floor])})
-    | map(select(.seconds >= 300)) | sort_by(-.seconds) | .[] | "\(.last)\t\(.seconds) s in the middle of \(.runs) runs\t\(.name)"')" || exit 1
-  printf '%s' "$slow" | while IFS="$(printf '\t')" read -r id time name || [ -n "$id" ]; do
+    | map(select(.seconds >= 300)) | sort_by(-.seconds) | .[] | "\(.last)\t\(.seconds) s in the middle of \(.runs) runs\t\(.name)"' || exit 1
+  done)" || exit 1
+  printf '%s' "$slow" | sort -t "$(printf '\t')" -s -k 2,2nr | while IFS="$(printf '\t')" read -r id time name || [ -n "$id" ]; do
     echo "== $name: $time. The jobs of its last run ($id):"
-    gh run view "$id" --json jobs,url --jq '"  \(.url)", (.jobs[] | "  \((.completedAt | fromdate) - (.startedAt | fromdate)) s  \(.name)")' < /dev/null
+    gh run view "${id//[!0-9]/}" --json jobs,url --jq '"  \(.url)", (.jobs[] | "  \((.completedAt | fromdate) - (.startedAt | fromdate)) s  \(.name)")' < /dev/null
   done
 max_open_issues: 1
 max_cost: 1

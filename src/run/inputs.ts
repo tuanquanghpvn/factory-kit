@@ -13,6 +13,7 @@ import { git, gitMust, gitOk } from '../lib/proc.ts';
 import { questions } from '../lib/reviewers.ts';
 import { isFileIn, moveIn, writeIn } from '../lib/worktree-files.ts';
 import { answerCount, hasAiFindings, headOf, inContext, inRun, isLocked, isResumedBuild, record, sha12, type ReviewItem, type Run } from './run.ts';
+import { approved } from './rules.ts';
 import { testChangeOf } from './task.ts';
 
 /** A file in CONTEXT_DIR as the prompts name it. */
@@ -22,7 +23,7 @@ function give(r: Run, name: string, text: string): void {
   writeIn(inContext(r, name), text);
   fs.writeFileSync(inRun(r, name), text);
 }
-const approved = (r: Run, name: 'spec' | 'plan' | 'bug'): string => { const text = block(name, r.body); return text && text + '\n'; };
+const blockOf = (r: Run, name: 'spec' | 'plan' | 'bug'): string => { const text = block(name, r.body); return text && text + '\n'; };
 
 export function writeInputs(r: Run): void {
   makeSelfIgnoring(inContext(r));   // hidden from git by its own .gitignore; nothing written to .git
@@ -35,28 +36,28 @@ export function writeInputs(r: Run): void {
 function writeFeature(r: Run): void {
   const { spec, plan, hash } = r.task;
   if (!config.SPEC_IN_PR) {
-    writeIn(inContext(r, 'spec.md'), approved(r, 'spec'));
-    writeIn(inContext(r, 'plan.md'), approved(r, 'plan'));
+    writeIn(inContext(r, 'spec.md'), blockOf(r, 'spec'));
+    writeIn(inContext(r, 'plan.md'), blockOf(r, 'plan'));
     r.task.spec = contextFile('spec.md');
     r.task.plan = contextFile('plan.md');
     r.notes.spec = `Spec and plan are not committed (SPEC_IN_PR=false); they live in issue #${r.issue}, hash \`${sha12(hash)}\`.`;
   } else {
     if (r.phase !== 'review' && !isResumedBuild(r)) commitSpec(r);   // else an earlier run committed them
-    r.notes.spec = `Spec \`${spec}\` and plan \`${plan}\` are committed in this PR; their hash \`${sha12(hash)}\` matches the approved issue.`;
+    r.notes.spec = `Spec \`${spec}\` and plan \`${plan}\` are committed in this PR; their hash \`${sha12(hash)}\` matches the ${approved(r, 'issue')}.`;
   }
   if (r.phase !== 'review' && !isResumedBuild(r)) r.implBase = headOf(r);
 }
 function commitSpec(r: Run): void {
   const { spec, plan } = r.task;
-  for (const [file, text] of [[spec, approved(r, 'spec')], [plan, approved(r, 'plan')]] as const) {
+  for (const [file, text] of [[spec, blockOf(r, 'spec')], [plan, blockOf(r, 'plan')]] as const) {
     writeIn(path.join(r.worktree, file), text);
   }
   gitMust(['add', '--', spec, plan], r.worktree);
-  if (!gitOk(['diff', '--cached', '--quiet'], r.worktree)) gitMust(['commit', '-q', '-m', `docs(factory): approved spec and plan for #${r.issue}`], r.worktree);
+  if (!gitOk(['diff', '--cached', '--quiet'], r.worktree)) gitMust(['commit', '-q', '-m', `docs(factory): ${approved(r, 'spec and plan')} for #${r.issue}`], r.worktree);
 }
 
 function writeBug(r: Run): void {
-  writeIn(inContext(r, 'bug.md'), approved(r, 'bug'));
+  writeIn(inContext(r, 'bug.md'), blockOf(r, 'bug'));
   if (r.phase === 'fix' && !isResumedBuild(r)) r.implBase = r.bug.sha;
   if (r.phase !== 'investigate') return;
   if (r.parked) {
@@ -94,7 +95,7 @@ function questionsNote(r: Run, items: readonly ReviewItem[]): string {
   const waiting = questions(r.reviewers.store, 'asked').map((f) => f.id);
   if (!waiting.length) return '';
   const can = items.filter((i) => i.trusted).map((i) => i.id);
-  return `**Questions about the approved task that wait for the human: ${waiting.join(', ')}**, in \`${contextFile('findings.md')}\`. `
+  return `**Questions about the ${approved(r, 'task')} that wait for the human: ${waiting.join(', ')}**, in \`${contextFile('findings.md')}\`. `
     + (can.length ? `Only ${can.join(', ')} can answer them. An item that does is binding and wins over the spec, unlike the others: do what it says, and add a line \`${waiting[0]}: settled by ${can[0]}\` with the two numbers to your reply. `
       : 'No item here can answer them: none is of a person who decides. ')
     + 'Leave a question without an answer, and what it is about, as they are.\n\n';

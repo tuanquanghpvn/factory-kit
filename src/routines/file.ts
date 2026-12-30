@@ -20,6 +20,7 @@ export interface Routine {
   needs: Need[];
   security: boolean;   // what it finds never goes to a public issue
   tools: boolean;      // its session gets the read-only tools granted for the repository
+  outside: boolean;    // outsiders write what it reads: it never starts work by itself
   setup: boolean;      // the dependencies are installed before collect
   goal: string; summary: string;
 }
@@ -63,7 +64,7 @@ function readFrontMatter(text: string): FrontMatter | string {
   return { values, needs, body: lines.slice(end + 1).join('\n').trim() };
 }
 
-const KEYS = ['schedule', 'collect', 'max_open_issues', 'max_cost', 'kind', 'needs', 'security', 'tools', 'setup'];
+const KEYS = ['schedule', 'collect', 'max_open_issues', 'max_cost', 'kind', 'needs', 'security', 'tools', 'outside', 'setup'];
 /** The routine, or what is wrong with its text. */
 export function parseRoutine(name: string, source: Source, file: string, text: string): Routine | string {
   const read = readFrontMatter(text);
@@ -83,14 +84,14 @@ export function parseRoutine(name: string, source: Source, file: string, text: s
   if (!/^[1-9][0-9]?$/.test(maxOpen)) return 'max_open_issues must be a whole number from 1 to 99';
   const maxCost = values.get('max_cost') ?? '1';
   if (!/^[0-9]+(\.[0-9]+)?$/.test(maxCost) || Number(maxCost) <= 0) return 'max_cost must be an amount in US dollars, such as 1.50';
-  const flags = ['security', 'tools', 'setup'] as const;
+  const flags = ['security', 'tools', 'outside', 'setup'] as const;
   const odd = flags.find((f) => !['true', 'false', undefined].includes(values.get(f)));
   if (odd) return `${odd} must be true or false`;
   if (!body) return 'the goal is missing: say below the front matter, in plain words, what to look for and what to propose';
   const on = (f: (typeof flags)[number]): boolean => values.get(f) === 'true';
   return {
     name, source, file, text, sha: sha256(text), schedule, when, collect, maxOpen: Number(maxOpen), maxCost: Number(maxCost), kind, needs,
-    security: on('security'), tools: on('tools'), setup: on('setup'), goal: body, summary: shorten(body.split('\n\n')[0]!.replace(/\s+/g, ' '), 160),
+    security: on('security'), tools: on('tools'), outside: on('outside'), setup: on('setup'), goal: body, summary: shorten(body.split('\n\n')[0]!.replace(/\s+/g, ' '), 160),
   };
 }
 

@@ -139,8 +139,12 @@ export function handbackHeadline(reason: string): string {
 const MARKER = /<!-- \/?factory-/;
 /** The text without lines holding a factory marker comment. */
 export const stripMarkerLines = (text: string): string => linesOf(text).filter((l) => !MARKER.test(l)).join('\n');
+/** What is wrong with a text that holds a factory marker comment; '' when there is none. */
+export const markerProblem = (what: string, text: string): string =>
+  (MARKER.test(text) ? `${what} contains a factory marker comment; remove it first` : '');
 export function refuseMarkers(what: string, text: string): void {
-  if (MARKER.test(text)) die(`${what} contains a factory marker comment; remove it first`);
+  const problem = markerProblem(what, text);
+  if (problem) die(problem);
 }
 
 // ---- making an issue -----------------------------------------------------------------
@@ -153,24 +157,25 @@ export function existingFile(file: string, root: string): string {
   if (!f) die(`no such file: ${file}`);
   return path.join(fs.realpathSync(path.dirname(f)), path.basename(f));
 }
-/** Its text without CR, and with a newline at the end. */
-export function docText(file: string): string {
-  const text = fs.readFileSync(file, 'utf8').replaceAll('\r', '');
+/** A text without CR, and with a newline at the end. */
+export function asDocText(written: string): string {
+  const text = written.replaceAll('\r', '');
   return text.endsWith('\n') ? text : text + '\n';
 }
+export const docText = (file: string): string => asDocText(fs.readFileSync(file, 'utf8'));
 
 /** templates/NAME (or this repository's override), after checking that it has each block placeholder
  *  (a line `{{BLOCK}}`, exactly once) and no factory marker of its own: the markers and the hash
  *  come only from the placeholders. */
-export function issueTemplate(name: string, blocks: readonly string[]): string {
+export function readIssueTemplate(name: string, blocks: readonly string[]): { text: string } | { problem: string } {
   const f = kitFile(`templates/${name}`);
-  if (!isFile(f)) die(`template not found: templates/${name}`);
+  if (!isFile(f)) return { problem: `template not found: templates/${name}` };
   const text = fs.readFileSync(f, 'utf8');
-  if (MARKER.test(text)) die(`${f} contains a factory marker comment; use the {{...}} placeholders instead`);
+  if (MARKER.test(text)) return { problem: `${f} contains a factory marker comment; use the {{...}} placeholders instead` };
   for (const b of blocks) {
-    if (linesOf(text).filter((l) => l.trimEnd() === `{{${b}}}`).length !== 1) die(`${f} must contain the line {{${b}}} exactly once`);
+    if (linesOf(text).filter((l) => l.trimEnd() === `{{${b}}}`).length !== 1) return { problem: `${f} must contain the line {{${b}}} exactly once` };
   }
-  return text;
+  return { text };
 }
 /** Replaces each {{KEY}} in one pass, so text inside a value is never expanded again. One-line
  *  values have | escaped (they may sit in a table cell); unknown placeholders stay as they are. */
@@ -180,15 +185,26 @@ export const fillTemplate = (template: string, values: Record<string, string>): 
     return v === undefined ? all : v.includes('\n') ? v : v.replaceAll('|', '\\|');
   });
 
+/** The same with the part for people, which must not get lost: a template without the line {{OVERVIEW}} gets it at the top. */
+export function fillIssue(template: string, overview: string, values: Record<string, string>): string {
+  if (!overview || linesOf(template).some((l) => l.trimEnd() === '{{OVERVIEW}}')) return fillTemplate(template, { ...values, OVERVIEW: overview });
+  return `${overview}\n\n${fillTemplate(template, { ...values, OVERVIEW: '' })}`;
+}
+
 /** Fills in the content hash and checks the size. */
-export function finishIssueBody(body: string, kind: Kind): string {
+export function finishedBody(body: string, kind: Kind): { body: string } | { problem: string } {
   const lines = body.split('\n');
   const at = lines.indexOf('content_sha256: PENDING', Math.max(lines.indexOf(BLOCK.handoff[0]), 0));
   if (at >= 0 && lines.includes(BLOCK.handoff[0])) lines[at] = `content_sha256: ${contentHash(kind, body)}`;
   const done = lines.join('\n');
   const size = Buffer.byteLength(done);
-  if (size > 65000) die(`issue body is ${size} bytes; GitHub allows 65536. Split the work into smaller issues.`);
-  return done;
+  if (size > 65000) return { problem: `issue body is ${size} bytes; GitHub allows 65536. Split the work into smaller issues.` };
+  return { body: done };
+}
+/** The finished body; ends the command when there is a problem. */
+export function finishIssueBody(body: string, kind: Kind): string {
+  const finished = finishedBody(body, kind);
+  return 'problem' in finished ? die(finished.problem) : finished.body;
 }
 
 /** Creates the issue, and queues it unless ON_HOLD. The factory's own account queues none: the label that

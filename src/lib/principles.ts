@@ -40,12 +40,13 @@ const HOW: Record<PrincipleReader, string> = {
 - A risk that the threat model accepts is no finding, unless the approved task asks for protection against it.`,
 };
 /** What the prompt of READER says about them; '' when COMMIT has none for it. The text is always the one at
- *  COMMIT, the base of the change: what the branch says does not count. */
-export function principlesNote(reader: PrincipleReader, commit: string, dir?: string): string {
+ *  COMMIT, the base of the change: what the branch says does not count. BYTRIAGE: triage checked the task, so it is not
+ *  called approved. */
+export function principlesNote(reader: PrincipleReader, commit: string, dir?: string, byTriage = false): string {
   const list = principlesFor(reader, commit, dir);
   if (!list.length) return '';
   return `**Principles of this repository**, written or approved by its humans. Read them as they are on the base commit:
 ${list.map((p) => `- \`git show ${commit}:${p.path}\`: ${ABOUT[p.role]}`).join('\n')}
 
-${HOW[reader]}`;
+${byTriage ? HOW[reader].replace(/approved (?=task|input)/g, '') : HOW[reader]}`;
 }

@@ -22,5 +22,5 @@ one critical or important finding), or `cannot_judge` (you could not review it p
 say why in `summary`). `findings` may be empty. Of each finding:
 
 - `repeats`: the number of the finding of an earlier round that it is again, such as `"1.2"`; else `null`.
-- `in_task`: `true` when the approved task itself causes it, or does not decide what is right: then a person decides, and
+- `in_task`: `true` when the task itself causes it, or does not decide what is right: then a person decides, and
   `body` begins with the question and goes on in the layout below. `false` when the author can fix it and still follow the task.

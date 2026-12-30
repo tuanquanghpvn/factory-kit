@@ -36,6 +36,29 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 - One AI review may run also when `WATCH_MAX_ACTIVE` jobs run already.
 - The label `factory:ai-review` on a pull request ends in `factory:human-review`; before, the label was only taken off. The review uses Claude Code's
   `code-review` skill where the code may run, and so does `factory code-review N` in a terminal: it costs more than before.
+- **`--auto` of a routine starts only what triage clears.** A separate read-only session checks each finding in the code. What is clear gets the ready
+  label; the rest waits for you, with the question or the reason on top of the issue, in `/factory:status` and in the news. Any doubt or
+  error means that it waits. It costs one more session for each finding, at most `max_cost` each
+  ([how it works](docs/running.md#without-asking---auto)). A bug still stops at its root cause, unless `BUG_FIX_REVIEW=auto`.
+- **`--auto` works for maintenance routines too** (`kind: feature`): triage writes the short spec, the plan and the task contract, and the run ends in a
+  draft pull request. The issue and the pull request say that no person approved it, status marks it "started by triage", and
+  `factory stats` counts such pull requests.
+- **Turn it on again:** a routine that was on with `--auto` only proposes until you type `factory routines on NAME --auto`, which first shows what
+  would run and what would wait. The loop tells you once.
+- **`--auto` is refused for more routines:** `forgotten-work`, any with the new key `outside: true`, and any whose `collect` calls `gh`, since outsiders
+  write there. Allowed are only [a few exact calls](docs/running.md#without-asking---auto) of `gh run view`, and of `gh run list` with `--event push`, `schedule` or
+  `workflow_dispatch`, with no `cd`, `source` and the like beside them. Set `outside: true` in your own when
+  it reaches such a place by `curl` or a script. `factory routines` says which one is on with `--auto` and only proposes for such a reason.
+- **`broken-tests` and `ci-speed` read only runs of `push`, `schedule` and `workflow_dispatch`.** Others can be started by an outsider and carry their text. A copy
+  in your repository needs the new `collect`: until then `--auto` is refused for it.
+- **Your own copies of prompts:** `prompts/feature-implement.md`, `bug-investigate.md`, `bug-fix.md` and the pull request templates `pr-body-feature.md` and
+  `pr-body-bug.md`, and those of the reviewers, the verifiers and the tester, have [new placeholders](docs/configuration.md#per-repository-overrides)
+  that say who approved the work. An older copy still works. New: `prompts/triage.md`.
+- **An issue always shows its overview.** Your own copy of `issue-bug.md` or `issue-feature.md` without the line `{{OVERVIEW}}` now gets it at the top, where
+  the question of triage stands. So `factory bug` and `factory feature` show it there too: it was left out before.
+- **The news of a proposal says what you have to decide**, in one line and also on Telegram, but not for a security finding. The news of a
+  routine that failed no longer quotes its session or command: it says where to read that on this machine.
+- **`factory feature` refuses a factory marker that is split by a carriage return** in a spec or plan, as it does any other.
 
 ### Fixed
 

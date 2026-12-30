@@ -82,8 +82,9 @@ stopped, and offer to release it, with the command in `next`.
 
 It does not become a fix here: the loop runs it, or the human starts it.
 
-**A proposal of a routine** (`proposal`), always last: nothing waits for it. A bug: its `next` is `approve`, as
-above. A feature has no spec yet: `/factory:new N` in a session of that repository plans it. To reject
+**A proposal of a routine** (`proposal`), always last: nothing waits for it. Its `question`, when it has one, is
+what triage left to the human: ask it. When its `next` is `approve` (a bug, or a feature that triage wrote a spec for), as above.
+Another feature has no spec yet: `/factory:new N` in a session of that repository plans it. To reject
 one, the human closes it on GitHub, and it is not proposed again.
 
 **A draft pull request** (`review`). Give the link, the risk and what the description says to check; explain

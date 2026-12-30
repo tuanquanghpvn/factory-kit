@@ -261,7 +261,7 @@ async function askTester(r: Run, dir: string, criteria: string[], app: App | nul
   writeSkill(r);
   const file = prompt(r, 'try-app.md', `tester-${number}.prompt.md`, {
     APPROVED: r.task.kind === 'bug' ? `the bug report \`${contextFile('bug.md')}\`: its expected behavior defines what is right` : `the spec \`${r.task.spec}\``,
-    SKILL_PATH: contextFile('verify-skill.md'), SKILL_DIR: TESTER_SKILL, APP_NOTE: appNote(app), HUMAN_NOTE: humanNote(r), PRINCIPLES_NOTE: principlesNote('tester', r.baseSha, r.worktree), SCREENSHOTS: contextFile('screenshots'),
+    SKILL_PATH: contextFile('verify-skill.md'), SKILL_DIR: TESTER_SKILL, APP_NOTE: appNote(app), HUMAN_NOTE: humanNote(r), PRINCIPLES_NOTE: principlesNote('tester', r.baseSha, r.worktree, r.task.checkedByTriage), SCREENSHOTS: contextFile('screenshots'),
     // Last: nothing is filled in inside a criterion.
     CRITERIA: criteria.map((c, i) => `${i + 1}. ${c}`).join('\n'),
   });

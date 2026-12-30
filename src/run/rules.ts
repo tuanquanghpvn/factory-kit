@@ -1,6 +1,7 @@
 // What the agents may do and what they are told about it: their settings files, and the texts that the
 // prompts share.
 import path from 'node:path';
+import { checkedByTriage, taskDoubt, type PersonApproval } from '../lib/approval.ts';
 import { config } from '../lib/config.ts';
 import { isFile, names, parseJson, writeJson } from '../lib/files.ts';
 import type { TestChange } from '../lib/issues.ts';
@@ -67,6 +68,29 @@ FACTORY_MISSING: end`;
 /** A review round saves nothing to continue, so it has no place for a question. */
 export const questionNote = (r: Run): string => (r.phase === 'review' ? '' : QUESTION_NOTE);
 
+/** Whether a person approved, as well, what triage checked. */
+const personOf = (r: Run): PersonApproval => (r.triaged ? 'none' : r.approvalKnown ? 'possible' : 'unknown');
+/** Who stands for what the issue says, for the agents. */
+export const whoApproved = (r: Run): string => (r.task.checkedByTriage ? checkedByTriage(r.task.kind, personOf(r)) : 'approved by the human');
+/** The same in the pull request, which says nothing when a person wrote or approved the issue as usual. */
+export function triageNote(r: Run): string {
+  if (!r.task.checkedByTriage) return '';
+  const [said, person] = whoApproved(r).split(/ \(|\)$/);
+  return `${r.task.kind === 'bug' ? 'Bug report' : 'Spec'} ${said}.${person ? ` ${capital(person)}.` : ''}`;
+}
+const capital = (text: string): string => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+/** WHAT with "approved" before it, unless only triage is known to have checked it. */
+export const approved = (r: Run, what: string): string => (r.task.checkedByTriage ? what : `approved ${what}`);
+/** What the change is built from, for people: "the ..." */
+export const taskName = (r: Run): string => (r.task.checkedByTriage ? 'task checked by triage' : 'approved task');
+/** What the prompts of those who judge the work say of who approved it. */
+export function approvalValues(r: Run): Record<string, string> {
+  const by = r.task.checkedByTriage ? whoApproved(r) : 'approved';
+  return { APPROVED_TASK: approved(r, 'task'), APPROVED_INPUT: approved(r, 'input'), TASK_WAS: by, TASK_IS: capital(by), TASK_DOUBT: r.task.checkedByTriage ? taskDoubt(personOf(r)) : '' };
+}
+/** Who chose how the plan is executed. */
+export const whoChose = (r: Run): string => (r.task.checkedByTriage ? 'The factory' : 'The human');
+
 // ---- settings --------------------------------------------------------------------------
 /** The same base for the implementer, investigator and fixer; the guard narrows each role. The verifier
  *  only reads, and so does Claude as a reviewer in a container run, with the same settings. Elsewhere that
@@ -120,9 +144,9 @@ const changeList = (changes: readonly TestChange[]): string => changes.map((c) =
 /** Which existing tests, and which files that decide the checks, may change. `lockedTestRule` is the
  *  rule without the exceptions, for the investigator. */
 function testRules(r: Run): Pick<Run['notes'], 'testRule' | 'lockedTestRule' | 'testChanges'> {
-  const from = r.testChangesFrom;
+  const from = r.task.checkedByTriage ? r.testChangesFrom.replace('the approved issue', 'the issue') : r.testChangesFrom;
   const all = changeList(r.testChanges);
-  let testRule = 'You may change existing tests only where the approved input changes the behavior they pin; say which and why.';
+  let testRule = `You may change existing tests only where the ${approved(r, 'input')} changes the behavior they pin; say which and why.`;
   let testChanges = '';
   if (config.TESTS_ARE_LOAD_BEARING) testRule = 'Do not modify, rename or delete any existing test file. Add new test files instead.';
   let lockedTestRule = testRule;
@@ -132,7 +156,7 @@ ${all}
   Change each one only as far as its reason requires (for example, remove only the cases of the removed API), and say in your summary what you changed in each. New cases go in new test files.`;
     testChanges = `**Existing tests the human allowed to change**, from ${from} (the runner has checked that no other existing test changed):
 ${all}
-For each one the diff changes, check that the change stays within its reason. Removing or adapting the cases of behavior that the approved input changes or removes is fine; weakening, skipping or deleting checks of behavior that still exists is \`[important]\`.`;
+For each one the diff changes, check that the change stays within its reason. Removing or adapting the cases of behavior that the ${approved(r, 'input')} changes or removes is fine; weakening, skipping or deleting checks of behavior that still exists is \`[important]\`.`;
   }
   // The same list can allow files that decide the checks, whatever the rule for tests.
   let checkRule = 'Do not change what decides the checks: lint, type and test configuration, and in `package.json` the existing scripts (a new dependency is fine).';
@@ -155,7 +179,7 @@ export function contractNote(r: Run): string {
   const { path: file, content: c } = r.task.contract;
   const items = (list: readonly string[]): string => (list.length ? list.map((i) => `- ${i}`).join('\n') : '- (none)');
   return [
-    '## The task contract (approved with the spec; binding)',
+    `## The task contract (${r.task.checkedByTriage ? 'written and checked by triage, as the spec was' : 'approved with the spec'}; binding)`,
     `\`${c.id}\` in \`${file}\`: ${c.goal} Risk: ${c.risk}.`,
     `Acceptance criteria, each one must be true:\n${c.acceptance.map((a, i) => `${i + 1}. ${a}`).join('\n')}`,
     `Non-goals, work that does any of these is out of scope:\n${items(c.non_goals)}`,

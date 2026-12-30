@@ -31,7 +31,9 @@ import { oneLine } from '../lib/text.ts';
 
 /** Expected behavior is the one field that the factory cannot invent. */
 function checkReport(report: string): void {
-  const section = missingSection(report);
+  const found = missingSection(report);
+  if ('problem' in found) die(found.problem);
+  const section = found.missing;
   if (section === undefined) return;
   die(`the report needs a filled-in '${section}' section (see ${kitFile('templates/bug-report.md').replace(`${kit.repo}/`, '')})${
     section.toLowerCase() === 'expected behavior' ? ": what correct looks like is your call, not the agent's" : ''}`);
@@ -56,6 +58,7 @@ export default function bug(args: string[]): void {
   refuseMarkers(reportFile, report);
   const terms = termsOf(options);
   checkReport(report);
-  const body = bugIssueBody({ title, report, doneWhen, gate, terms, origin, overview: overviewSection(options), confirmed: 'confirmed by you, binding' });
-  publish('bug', options, title, body, terms);
+  const made = bugIssueBody({ title, report, doneWhen, gate, terms, origin, overview: overviewSection(options.value('--overview')), confirmed: 'confirmed by you, binding' });
+  if ('problem' in made) die(made.problem);
+  publish('bug', options, title, made.body, terms);
 }

@@ -254,10 +254,20 @@ changed_kit; git -C "$K" rm -q src/routines/due.ts; changed; check "one that is 
 changed_kit; git -C "$K" mv src/routines/due.ts src/due.ts; changed; check "one that moved counts at its old place too" names
 changed_kit; mkdir "$K/docs"; echo x > "$K/docs/a.md"; changed; check "only docs: no suite that runs the factory" '[ "$OUT" = setup ]'
 changed_kit; echo x > "$K/src/orphan.zz"; changed; check "a file that no suite covers is named" 'grep -qx "no suite covers src/orphan.zz" <<<"$OUT"'
-changed_kit; echo "# x" >> "$K/tests/lib.sh"; changed; check "shared test code: what was left out is named, and that everything has to run once" 'grep -q "^not run, for lack of time: ." <<<"$OUT" && grep -q "^shared test code changed: run everything once" <<<"$OUT"'
+changed_kit; echo "# x" >> "$K/tests/lib.sh"; changed; check "shared test code: what was left out is named, and nobody is told to run everything" '[ "$RC" -eq 0 ] && grep -q "^not run, for lack of time: ." <<<"$OUT" && ! grep -q "run everything" <<<"$OUT"'
 mkdir "$W/no-diff"; printf '#!/usr/bin/env bash\ncase " $* " in *" diff "*) exit 128 ;; esac\nexec "%s" "$@"\n' "$(command -v git)" > "$W/no-diff/git"; chmod +x "$W/no-diff/git"
 changed_kit; P0="$PATH"; PATH="$W/no-diff:$PATH"; changed; PATH="$P0"; check "git cannot say what changed: refused, not taken for no change" '[ "$RC" -eq 2 ] && grep -q "could not tell" <<<"$OUT"'
 changed no-such-ref; check "a base that is not there is refused, not taken for no change" '[ "$RC" -eq 2 ] && grep -q "no commit no-such-ref" <<<"$OUT"'
 OUT="$(bash "$K/tests/run.sh" --changed --shard 1/2 2>&1)"; RC=$?; check "--changed does not go with --shard" '[ "$RC" -eq 2 ] && grep -q "goes with neither" <<<"$OUT"'
+# Two whole runs, with a lock of their own: this suite may be part of a whole run.
+K="$(mktemp -d "$W/kit.XXXXXX")"; cp -R "$KIT_SRC/tests" "$K"; rm "$K"/tests/suites/*.sh; export FACTORY_TESTS_LOCK="$K/lock"
+printf '%s\n' ": > \"$K/ran\"" 'sleep 20 > /dev/null 2>&1 &' 'echo "1 passed, 0 failed"' > "$K/tests/suites/one.sh"
+perl -MFcntl=:flock -e 'open F, ">>", "$ARGV[0]/lock"; flock F, LOCK_EX; open R, ">", "$ARGV[0]/held"; close R; for (1..300) { last if -e "$ARGV[0]/go"; select undef, undef, undef, 0.2 }' "$K" & HOLDER=$!
+until_so '[ -e "$K/held" ]'; bash "$K/tests/run.sh" > "$K/out" 2>&1 & SECOND=$!
+until_so 'grep -q "another whole run" "$K/out"'; check "a second whole run on the machine waits, and says so" '[ ! -e "$K/ran" ] && kill -0 "$SECOND"'
+OUT="$(bash "$K/tests/run.sh" one 2>&1)"; RC=$?; check "a run of named suites does not wait" '[ "$RC" -eq 0 ] && [ -e "$K/ran" ]'; rm -f "$K/ran"
+: > "$K/go"; wait "$HOLDER"; wait "$SECOND"; RC=$?; check "it runs when the first has ended" '[ "$RC" -eq 0 ] && [ -e "$K/ran" ]'
+OUT="$(bash "$K/tests/run.sh" 2>&1)"; RC=$?; check "what a suite left running does not keep the lock" '[ "$RC" -eq 0 ] && ! grep -q "another whole run" <<<"$OUT"'
+unset FACTORY_TESTS_LOCK
 
 finish
