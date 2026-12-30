@@ -2,7 +2,7 @@
 import './world.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { fence, firstFew, PR_REGION, stillOpenIn } from '../../src/lib/text.ts';
+import { AI_REGION, aiOpenIn, fence, firstFew, PR_REGION, stillOpenIn, withAiOpen } from '../../src/lib/text.ts';
 
 test('an ordinary text is as it was', () => assert.equal(fence('a\nb', 'text'), '```text\na\nb\n```'));
 test('the fence is longer than any in the text', () => {
@@ -29,4 +29,24 @@ test('what is still open: that section of the summary, with its heading and noth
 });
 test('...and nothing when the summary does not begin with it, or there is none', () => {
   for (const body of [described('## What & why\n\nx\n', `${open}\n`), described('## Still open to debate\n\nx\n'), described(), open, '', `${PR_REGION[1]}${PR_REGION[0]}\n${open}`]) assert.equal(stillOpenIn(body), '', body);
+});
+
+test('what the AI review leaves open is at the top, once, and the rest of the description stays', () => {
+  const body = described('## What & why\n\nx\n');
+  const first = withAiOpen(body, open);
+  assert.equal(first, `${AI_REGION[0]}\n${open}\n${AI_REGION[1]}\n\n${body}`);
+  assert.equal(aiOpenIn(first), open);
+  assert.equal(stillOpenIn(first), '', 'the list of the run is another one');
+  assert.equal(withAiOpen(first, '## Still open\n\n$& $1'), first.replace(open, () => '## Still open\n\n$& $1'));
+  assert.equal(withAiOpen(first, ''), `${AI_REGION[0]}\n${AI_REGION[1]}\n\n${body}`);
+  assert.equal(aiOpenIn(withAiOpen(first, '')), '');
+});
+test('...also when the description was edited on GitHub', () => {
+  const edited = withAiOpen('x\n', open).replaceAll('\n', '\r\n');
+  assert.equal(aiOpenIn(edited), open);
+  assert.equal(aiOpenIn(withAiOpen(edited, '')), '');
+});
+test('nothing open and no such region: the description is not changed, and markers inside a line are none', () => {
+  assert.equal(withAiOpen('x\n', ''), 'x\n');
+  assert.equal(aiOpenIn(`a ${AI_REGION[0]}\nb\n${AI_REGION[1]}`), '');
 });

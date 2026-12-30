@@ -223,6 +223,19 @@ export function stillOpenIn(body: string): string {
   return region.startsWith(`${STILL_OPEN}\n`) ? chomp(region.split(/\n(?=## )/)[0]!) : '';
 }
 
+/** What the AI review leaves open is in a region of its own at the top, which a round of the factory does not write. */
+export const AI_REGION: readonly [string, string] = ['<!-- factory-ai-review:begin -->', '<!-- factory-ai-review:end -->'];
+// No text of an agent has a line that begins with a marker (sanitizeAgentText).
+const AI_PART = new RegExp(`^${AI_REGION[0]}\\r?\\n([^]*?)^${AI_REGION[1]}`, 'm');
+/** The section in it, with its heading; '' when nothing is open there. */
+export const aiOpenIn = (body: string): string => (AI_PART.exec(body)?.[1] ?? '').replaceAll('\r\n', '\n').trim();
+/** BODY with this SECTION in that region; '' empties it, and does not add one. */
+export function withAiOpen(body: string, section: string): string {
+  if (!section && !AI_PART.test(body)) return body;
+  const region = `${AI_REGION[0]}\n${section && `${section}\n`}${AI_REGION[1]}`;
+  return AI_PART.test(body) ? body.replace(AI_PART, () => region) : `${region}\n\n${body}`;
+}
+
 /** A collapsed block; the empty lines keep markdown inside it working. */
 export const detailsBlock = (summary: string, body: string): string => `<details><summary>${summary}</summary>\n\n${body}\n\n</details>`;
 /** Text as a markdown quote, so that no line of it passes for one of the kit's own. */

@@ -320,8 +320,8 @@ const sentence = (t: string, max: number): string => inertLine(t, max).replace(/
 export const placeOf = (f: Finding): string => (f.path ? ` \`${inertLine(f.path.replaceAll('`', ''), 200)}${f.line > 0 ? `:${f.line}` : ''}\`` : '');
 /** How many characters of findings a pull request gets, in all its lists, since GitHub limits a description. */
 export const FINDINGS_ROOM = 18000;
-/** Gives of each list the lines that fit, at most COUNT, and how many those are; ROOM is for all its lists. */
-export function fitting(room: number, count = 30): (lines: readonly string[]) => { text: string; shown: number } {
+/** Gives of each list the lines that fit, at most COUNT, and how many those are; ROOM is for all its lists. WHERE the others are. */
+export function fitting(room: number, count = 30, where = "the run's logs"): (lines: readonly string[]) => { text: string; shown: number } {
   let left = room;
   return (lines) => {
     const kept: string[] = [];
@@ -331,7 +331,7 @@ export function fitting(room: number, count = 30): (lines: readonly string[]) =>
       left -= l.length;
     }
     const more = lines.length - kept.length;
-    return { text: [...kept, ...(more ? [`- ... and ${more} more in the run's logs`] : [])].join('\n'), shown: kept.length };
+    return { text: [...kept, ...(more ? [`- ... and ${more} more in ${where}`] : [])].join('\n'), shown: kept.length };
   };
 }
 /** Questions for the human, whole, so that their options can be read, and harmless on GitHub as inertLine makes it. One

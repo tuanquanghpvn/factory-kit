@@ -51,7 +51,7 @@ import { askedOn, postedSince, readAsked, readRound, type Asked } from '../code-
 import { askClaude, type Verdict } from '../code-review/claude.ts';
 import { codexReview } from '../code-review/codex.ts';
 import { countBySeverity } from '../code-review/findings.ts';
-import { applyResult, finishRound, giveUp, refuse } from '../code-review/finish-round.ts';
+import { applyPosted, finishRound, giveUp, refuse } from '../code-review/finish-round.ts';
 import { finishReview, postChosen } from '../code-review/post.ts';
 import { prepare } from '../code-review/prepare.ts';
 import { createRecord, discardReview, dropHold, dropTries, inReview, loadPrepared, readRecord, reviewDir, savePrepared, saveTries, takeHold, triesOf, updateRecord, type Review, type Tries } from '../code-review/record.ts';
@@ -198,7 +198,7 @@ async function reviewForLoop(id: string, asked: Asked, place: Place): Promise<nu
   if (done) {
     log(`round ${done.round} of the AI review is posted already: only its result is applied`);
     updateRecord(id, { outcome: 'reviewed', posted: false, round: done.round, result: done.result });
-    applyResult(asked, done.result);
+    applyPosted(asked, done);
     return 0;
   }
   const tries = triesOf(asked.pr, asked.head, asked.since);

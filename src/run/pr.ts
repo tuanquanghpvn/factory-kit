@@ -14,7 +14,8 @@ import { finishSaved } from '../lib/saved.ts';
 import { findingsForPr, readPasses } from '../lib/reviewers.ts';
 import type { RunJson } from '../lib/run-json.ts';
 import { trialForPr } from '../lib/tester.ts';
-import { conventionalTitle, detailsBlock, fence, replaceRegion, sanitizeAgentText, scrubSecrets } from '../lib/text.ts';
+import { aiOpenIn, conventionalTitle, detailsBlock, fence, replaceRegion, sanitizeAgentText, scrubSecrets, withAiOpen } from '../lib/text.ts';
+import { refreshVerified, withVerified } from '../lib/verified.ts';
 import { prompt } from './agent.ts';
 import type { Build } from './build.ts';
 import { recordApprovedChanges } from './checks.ts';
@@ -33,12 +34,8 @@ import { answerCount, bugDir, headOf, inContext, inRun, outcome, record, removeW
 const reviewersSection = (r: Run): string => findingsForPr(r.reviewers.store, readPasses(passesFile(r)), headOf(r), stillOpenSection(r).length);
 /** Can push its pictures (PR_PICTURES): once for a pull request or an answer. */
 const testerSection = (r: Run): string => (r.tester.trial ? trialForPr(r.tester.trial, sharedPictures(r, r.tester.trial)) : '');
-/** Only when the verifier accepted this commit and nothing is OPEN; else the label goes. */
-function markVerified(r: Run, accepted: boolean, open: number | null | undefined): void {
-  const [option, what] = accepted && open === 0 ? ['--add-label', 'add'] : ['--remove-label', 'remove'];
-  if (gh(['pr', 'edit', r.pr, option, LABEL.verified], { stderr: 'drop' }) === null) log(`  (could not ${what} the label ${LABEL.verified} of the PR)`);
-}
-const accepted = (r: Run): boolean => r.verdict?.result === 'accepted';
+/** This commit, when the verifier accepted it and nothing is open; else ''. */
+const verifiedHead = (r: Run): string => (r.verdict?.result === 'accepted' && openCount(r) === 0 ? headOf(r) : '');
 /** GitHub shows whose turn it is: the AI review's or the human's. A stop that comes meanwhile hands the issue back, and the
  *  next run finishes. NEXT: the label. */
 async function toReview(r: Run): Promise<{ ended: Ended; next: string }> {
@@ -67,7 +64,8 @@ export async function openPr(r: Run, b: Build): Promise<void> {
   // A run before this one may have opened it: GitHub takes one open pull request for a branch, so that
   // one is updated. Its description goes first and the push last: with this commit on it, the next run
   // would take it for finished (r.finishOnly).
-  r.pr = (openPrs(r) ?? exit(1))[0]?.url ?? '';
+  const before = (openPrs(r) ?? exit(1))[0];
+  r.pr = before?.url ?? '';
   const push = async (): Promise<void> => {
     gitMust(['push', '-q', 'origin', `HEAD:refs/heads/${r.branch}`], r.worktree);
     await stopPoint(r);
@@ -78,7 +76,7 @@ export async function openPr(r: Run, b: Build): Promise<void> {
   if (title) log(`  PR title from the verifier's summary: ${title}`);
   const target = prBase(r);
   const file = inRun(r, 'pr-body.scrubbed.md');
-  fs.writeFileSync(file, prBody(r, b, region, target.note));
+  fs.writeFileSync(file, withAiOpen(withVerified(prBody(r, b, region, target.note), verifiedHead(r)), aiOpenIn(before?.body ?? '')));
   const fields = ['--base', target.base, '--title', conventionalTitle(({ feature: 'feat', bug: 'fix' } as const)[r.task.kind], title || r.title), '--body-file', file];
   if (r.pr) {
     log(`${r.pr} is open already: updating it`);
@@ -89,7 +87,7 @@ export async function openPr(r: Run, b: Build): Promise<void> {
     r.pr = ghMust(['pr', 'create', '--draft', '--head', r.branch, ...fields]).trim();
     await stopPoint(r);
   }
-  markVerified(r, accepted(r), openCount(r));
+  refreshVerified(r.pr, verifiedHead(r));
   await finish(r, headOf(r), roundsToAccept(r), r.checks.diff);
 }
 
@@ -206,7 +204,7 @@ export async function finishOpenPr(r: Run): Promise<void> {
     return finish(r, p.PARKED_SHA, null, diff);
   }
   record(r, { rounds_to_accept: count, diff, ...(open === undefined ? {} : { open_findings: open }) });
-  markVerified(r, count !== null, open);
+  refreshVerified(r.pr, count !== null && open === 0 ? p.PARKED_SHA : '');
   await finish(r, p.PARKED_SHA, count, diff);
 }
 
@@ -222,7 +220,7 @@ export async function updatePr(r: Run, b: Build): Promise<void> {
     if (r.steward) notPushed(r, push.stderr);
     handBack(r, `Could not push to \`${r.branch}\`: it moved on origin while the factory worked (someone pushed to the PR). The PR is unchanged. To retry: \`${fcmd('release')} ${r.issue}\` (keeps the PR), then put \`${LABEL.changes}\` back.`, 'branch_moved');
   }
-  markVerified(r, accepted(r), openCount(r));
+  refreshVerified(r.pr, verifiedHead(r));
   await stopPoint(r);
   const reply = inRun(r, 'review-reply.md');
   fs.writeFileSync(reply, r.steward ? byAi('note', stewardReply(r)) : byAi('fix', scrubSecrets(reviewReply(r, human))));   // keeps its marker: never read back as review
@@ -271,8 +269,11 @@ function reviewReply(r: Run, human: HumanReview): string {
 /** The description describes the PR as it is now, not as it was first opened. */
 function updateDescription(r: Run, b: Build): void {
   const { region } = summaryRegion(r, b, `Updated after ${r.steward ? 'a round of the steward' : 'review'} (run \`${r.id}\`): this part describes the whole PR as it is now.`);
-  const body = replaceRegion(viewPr(r.pr, ['body'])?.body ?? '', scrubSecrets(region));
-  if (body === null) { log('  the PR description has no summary region (opened by an older factory): left as it is'); return; }
+  const now = viewPr(r.pr, ['body'])?.body ?? '';
+  const described = replaceRegion(now, scrubSecrets(region));
+  if (described === null) log('  the PR description has no summary region (opened by an older factory): it stays as it is');
+  const body = withVerified(described ?? now, verifiedHead(r));
+  if (body === now) return;
   const file = inRun(r, 'pr-body.md');
   fs.writeFileSync(file, body);
   log(gh(['pr', 'edit', r.pr, '--body-file', file], { stderr: 'drop' }) !== null ? '  PR description updated' : '  (could not update the PR description)');

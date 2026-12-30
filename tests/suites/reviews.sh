@@ -15,7 +15,7 @@ check "implementer told to use test-driven-development and verification-before-c
 check "verifier: critical / important / minor, the first two block" 'grep -q "\[critical\]" "$FAKE_CLAUDE_DIR/verifier-1.prompt" && grep -q "Any \`\[critical\]\` or \`\[important\]\` finding means \`rejected\`" "$FAKE_CLAUDE_DIR/verifier-1.prompt"'
 check "verifier gets superpowers' code-reviewer checklist inside the worktree" 'grep -q ".factory-context/code-reviewer.md" "$FAKE_CLAUDE_DIR/verifier-1.prompt" && grep -q "code-reviewer checklist" "$(last_run_dir)/run.log"'
 check "verifier runs the plan's own verification steps" 'grep -q "The plan lists" "$FAKE_CLAUDE_DIR/verifier-1.prompt"'
-check "the PR body records where the change starts" 'jq -r ".[0].body" "$FAKE_GH_DIR/prs.json" | grep -Eq "factory-pr:v1 impl_base=[0-9a-f]{40} base_sha=[0-9a-f]{40} trunk=main stacked_on= locked_tests= -->"'
+check "the PR body records where the change starts" 'jq -r ".[0].body" "$FAKE_GH_DIR/prs.json" | grep -Eq "factory-pr:v1 impl_base=[0-9a-f]{40} verified=[0-9a-f]{40} base_sha=[0-9a-f]{40} trunk=main stacked_on= locked_tests= -->"'
 
 echo "== review: you request changes on the draft PR, the factory addresses them"
 next_second

@@ -23,7 +23,7 @@ import path from 'node:path';
 import { byAi } from '../lib/ai-comment.ts';
 import { config, loadConfig } from '../lib/config.ts';
 import { onEnd, remove, tempDir } from '../lib/files.ts';
-import { gh, ghJson, isFactoryBranch, prOfBranch, type PullRequest } from '../lib/github.ts';
+import { gh, ghJson, isFactoryBranch, prOfBranch, viewPr, type PullRequest } from '../lib/github.ts';
 import { die, log, out, say, usage } from '../lib/io.ts';
 import { defaultBaseBranch, enterRepo, inData, inKit, LABEL, requireSetup } from '../lib/kit.ts';
 import { claimFolder } from '../lib/loop.ts';
@@ -32,6 +32,7 @@ import { git, gitOk, requireCommands, run } from '../lib/proc.ts';
 import { prMarkerField } from '../lib/queue.ts';
 import { cleanUpWhenStopped } from '../lib/stop.ts';
 import { scrubSecrets } from '../lib/text.ts';
+import { refreshVerified, withVerified } from '../lib/verified.ts';
 import { replay, type Range, type Replayed } from '../restack/replay.ts';
 
 type Listed = Pick<PullRequest, 'number' | 'url' | 'headRefName' | 'baseRefName' | 'body'>;
@@ -111,10 +112,10 @@ async function restackOne(p: Listed, job: Job): Promise<boolean> {
 }
 const tip = (branch: string): string | null => git(['rev-parse', '--verify', `refs/remotes/origin/${branch}`]);
 
-function onlyRetarget({ number, url, body, parent, trunk, base }: Stacked, belowUrl: string, job: Job): boolean {
+function onlyRetarget({ number, url, parent, trunk, base }: Stacked, belowUrl: string, job: Job): boolean {
   if (job.dry) { say(`#${number}: would target ${trunk} (${parent} merged with a merge commit)`); return true; }
   if (gh(['pr', 'edit', url, '--base', trunk], { stderr: 'drop' }) === null) { say(`#${number}: could not change its base to ${trunk}`); return false; }
-  setBody(url, unstacked(body, `_Was stacked on \`${parent}\`; it merged, so this PR targets \`${trunk}\` now (\`factory restack\`)._`), job);
+  changeBody(url, (body) => unstacked(body, `_Was stacked on \`${parent}\`; it merged, so this PR targets \`${trunk}\` now (\`factory restack\`)._`), job);
   comment(url, `<!-- factory-restack -->
 **Factory moved this PR onto \`${trunk}\`.** ${belowUrl} merged with a merge commit, so the commits this PR was built on are in \`${trunk}\` as they were: nothing was rewritten, only the base changed. The gates ran on \`${base.slice(0, 12)}\`; \`${trunk}\` may have more since, which CI checks.`, job);
   say(`#${number}: now targets ${trunk} (${parent} merged with a merge commit)`);
@@ -131,19 +132,25 @@ async function move(pr: Stacked, to: string, onto: string, why: string, job: Job
   const moved = await replay(pr.number, pr, onto, job.temp);
   if (moved.status !== 'done') { reportNotMoved(pr, to, onto, why, moved, job); return false; }
   if (toTrunk && gh(['pr', 'edit', pr.url, '--base', to], { stderr: 'drop' }) === null) log(`  (could not change the base of ${pr.url} to ${to})`);
-  const body = setMarker(setMarker(pr.body, 'base_sha', onto), 'impl_base', moved.implBase);
-  setBody(pr.url, toTrunk
-    ? unstacked(body, `_Was stacked on \`${pr.parent}\`; it merged, so this PR was moved onto \`${to}\` (\`factory restack\`)._`)
-    : body, job);
+  changeBody(pr.url, (now) => {
+    const body = verifiedAfter(setMarker(setMarker(now, 'base_sha', onto), 'impl_base', moved.implBase), pr, moved);
+    return toTrunk ? unstacked(body, `_Was stacked on \`${pr.parent}\`; it merged, so this PR was moved onto \`${to}\` (\`factory restack\`)._`) : body;
+  }, job);
   reportMoved(pr, to, why, moved, job);
   return true;
 }
 
-function reportMoved({ number, url, head }: Stacked, to: string, why: string, moved: Extract<Replayed, { status: 'done' }>, job: Job): void {
-  const green = moved.gates.includes('status=GREEN');
+type Moved = Extract<Replayed, { status: 'done' }>;
+const isGreen = (moved: Moved): boolean => moved.gates.includes('status=GREEN');
+/** What the verifier accepted is the same change on another base: with green gates it stays accepted. */
+const verifiedAfter = (body: string, { head }: Stacked, moved: Moved): string =>
+  !isGreen(moved) ? withVerified(body, '') : prMarkerField(body, 'verified') === head ? withVerified(body, moved.head) : body;
+
+function reportMoved({ number, url, head }: Stacked, to: string, why: string, moved: Moved, job: Job): void {
+  const green = isGreen(moved);
   const verdict = green ? 'green' : 'NOT green';
   if (!green) {
-    gh(['pr', 'edit', url, '--remove-label', LABEL.verified], { stderr: 'drop' });
+    refreshVerified(url, '');
     notify('Factory: gates not green after a restack', `#${number}`, { link: url, attention: true });
   }
   comment(url, `<!-- factory-restack -->
@@ -209,10 +216,12 @@ function comment(url: string, text: string, { temp }: Job): void {
   fs.writeFileSync(file, byAi('note', scrubSecrets(text)) + '\n');
   if (gh(['pr', 'comment', url, '--body-file', file], { stderr: 'drop' }) === null) log(`  (could not comment on ${url})`);
 }
-function setBody(url: string, body: string, { temp }: Job): void {
+/** Read again right before: an AI review can have written in it since. */
+function changeBody(url: string, change: (body: string) => string, { temp }: Job): void {
   const file = path.join(temp, 'body.md');
-  fs.writeFileSync(file, body);
-  if (gh(['pr', 'edit', url, '--body-file', file], { stderr: 'drop' }) === null) log(`  (could not update the marker of ${url})`);
+  const now = viewPr(url, ['body']);
+  if (now) fs.writeFileSync(file, change(now.body ?? ''));
+  if (!now || gh(['pr', 'edit', url, '--body-file', file], { stderr: 'drop' }) === null) log(`  (could not update the marker of ${url})`);
 }
 /** Changes one value of the factory-pr:v1 marker. */
 const setMarker = (body: string, key: string, value: string): string =>

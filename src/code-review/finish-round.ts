@@ -1,14 +1,19 @@
 // The end of a review of the loop: it is posted with its round and its result, and the label says whose turn it is.
-import { byAi } from '../lib/ai-comment.ts';
-import { writeJson } from '../lib/files.ts';
-import { ghJson, hasLabel, setLabel, unlabel, viewIssue, viewPr } from '../lib/github.ts';
+import fs from 'node:fs';
+import path from 'node:path';
+import { byAi, withoutAiPrefix } from '../lib/ai-comment.ts';
+import { tempDir, writeJson } from '../lib/files.ts';
+import { gh, ghJson, hasLabel, setLabel, unlabel, viewIssue, viewPr } from '../lib/github.ts';
 import { die, log } from '../lib/io.ts';
 import { LABEL, REVIEW_STATES } from '../lib/kit.ts';
 import { notify } from '../lib/news.ts';
 import type { About } from '../lib/news-text.ts';
+import { fitting } from '../lib/reviewers.ts';
+import { inertLine, STILL_OPEN, withAiOpen } from '../lib/text.ts';
+import { refreshVerified } from '../lib/verified.ts';
 import { talkOn } from '../steward/people.ts';
 import { putOnPr, showOnPr } from '../watch/mirror.ts';
-import { decide, findingMark, reviewMark, reviewMarks, type Asked, type For, type Judged, type Result, type Round } from './ai.ts';
+import { decide, findingMark, postedFindings, reviewMark, reviewMarks, type Asked, type For, type Judged, type Result, type ReviewMark, type Round } from './ai.ts';
 import type { Verdict } from './claude.ts';
 import { placeOf } from './findings.ts';
 import { mustBePosted, postedAbout, postToGitHub, write, type Form } from './post.ts';
@@ -57,7 +62,7 @@ export function finishRound(r: Review, verdict: Verdict, asked: Asked, round: Ro
   if (overtaken(r.id, asked)) return 6;
   const mark = reviewMark({ round: round.round, head: r.headSha, result });
   const posted = mustBePosted(r, postToGitHub(r, findings, loopForm(round, mark, findings.length, textWith)));
-  applyResult(asked, result, words, posted.url);
+  applyResult(asked, result, findings.filter((f) => f.for !== 'nobody').map((f) => openLine(f.id, placeOf(f) + f.body, f.severity)), words, posted.url);
   return 0;
 }
 /** After TRIES failed tries on a commit: the human reviews it without the AI, and the pull request says so. */
@@ -69,12 +74,42 @@ export function giveUp(id: string, asked: Asked, tries: number): void {
     + `Why is in the log of review \`${id}\`, on the machine that runs the loop.\n\nIt is your turn: review it yourself, or put \`${LABEL.aiReview}\` back to have the AI try again.\n`) });
   const sent = ghJson<{ html_url?: string }>(['api', `repos/${asked.repo}/pulls/${asked.pr}/reviews`, '--method', 'POST', '--input', file], { stderr: 'show' });
   if (!sent) { log(`could not say on PR #${asked.pr} that no AI reviewed it: the next try says it`); return; }
-  applyResult(asked, 'human', NOT_REVIEWED, sent.html_url || asked.url);
+  applyResult(asked, 'human', [], NOT_REVIEWED, sent.html_url || asked.url);
+}
+/** For a review that is posted already: what follows from it was stopped, or GitHub did not take it. */
+export function applyPosted(asked: Asked, { round, result, at }: ReviewMark): void {
+  const talk = talkOn(asked.repo, asked.pr) ?? die(`could not read what was said on PR #${asked.pr}`);
+  const its = postedFindings(talk).filter((f) => f.at >= at && f.id.startsWith(`${round}.`) && f.for !== 'nobody');
+  applyResult(asked, result, its.map((f) => openLine(f.id, (f.path ? `\`${f.path}:${f.line}\` ` : '') + withoutAiPrefix(f.text).replace(/^\*\*[\d.]+\*\* /, ''))));
 }
 
-/** What follows from the RESULT of a review that is posted. The label comes last: who finds it finds all else done, and until then the
- *  next check does this again. */
-export function applyResult(asked: Asked, result: Result, words: string = resultText[result], link = asked.url): void {
+// ---- what it leaves open -------------------------------------------------------------------------
+/** One line of the list. The text is that of a model. The severity is not known of one that is read back from GitHub. */
+const openLine = (id: string, text: string, severity = ''): string => `- **${id}** ${severity && `[${severity}] `}${inertLine(text, 500)}`;
+/** Lists what the review leaves OPEN at the top of the description of the factory's own pull request, and puts factory:verified right.
+ *  The list of the review before goes: a review names again what is still so. One that is not clean and names nothing did not judge. */
+function showOpen(asked: Asked, result: Result, open: readonly string[]): void {
+  if (asked.issue === null) return;
+  let shown = true;
+  if (open.length || result === 'clean') {
+    const now = viewPr(asked.pr, ['body']);
+    const body = now && withAiOpen(now.body ?? '', open.length ? `${STILL_OPEN}\n\nThe AI review of commit \`${asked.head.slice(0, 12)}\` found this. Look at it before you merge.\n\n${
+      fitting(OPEN_ROOM, OPEN_MAX, 'the review')(open).text}` : '');
+    const file = path.join(tempDir('factory-open'), 'body.md');
+    if (body !== null) fs.writeFileSync(file, body);
+    shown = body !== null && (body === now?.body || gh(['pr', 'edit', String(asked.pr), '--body-file', file], { stderr: 'drop' }) !== null);
+    if (!shown) log('  (could not write what is still open into the PR description)');
+  }
+  refreshVerified(asked.pr, !shown && open.length ? '' : undefined);
+}
+/** GitHub takes 65536 characters, and the lists of the run have their share. */
+const OPEN_ROOM = 6000;
+const OPEN_MAX = 12;
+
+/** What follows from the RESULT of a review that is posted. OPEN: the lines of what it leaves open. The label comes last: who finds it
+ *  finds all else done, and until then the next check does this again. */
+function applyResult(asked: Asked, result: Result, open: readonly string[], words: string = resultText[result], link = asked.url): void {
+  showOpen(asked, result, open);
   // Only a pull request of the factory gets a round.
   const to = result === 'changes' && asked.issue !== null ? LABEL.changes : LABEL.review;
   if (!setReviewState(asked, to)) {

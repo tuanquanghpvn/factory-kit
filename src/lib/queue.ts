@@ -82,7 +82,9 @@ export const reviewRounds = (): number[] => [...new Set([...issueNumbers(LABEL.c
 export const wantsRound = (issue: Pick<Issue, 'labels'>): boolean => hasLabel(issue, LABEL.changes) || (config.STEWARD && hasLabel(issue, LABEL.steward));
 
 /** A value of the factory-pr:v1 marker of a PR body; '' without it. */
-export function prMarkerField(body: string, key: string): string {
+export const prMarkerField = (body: string, key: string): string => prMarkerValue(body, key) ?? '';
+/** The same; undefined when the marker does not have that field. */
+export function prMarkerValue(body: string, key: string): string | undefined {
   const marker = body.match(/<!-- factory-pr:v1 [^>\n]*-->/g)?.at(-1) ?? '';
-  return marker.split(' ').find((w) => w.startsWith(`${key}=`))?.slice(key.length + 1) ?? '';
+  return marker.split(' ').find((w) => w.startsWith(`${key}=`))?.slice(key.length + 1);
 }

@@ -13,7 +13,7 @@ import { inKit, installDeps, kit, makeSelfIgnoring } from '../lib/kit.ts';
 import { isKind } from '../lib/kinds.ts';
 import { git, gitMust, gitOk, must } from '../lib/proc.ts';
 import { runLong } from '../lib/stop.ts';
-import { linesOf, stillOpenIn } from '../lib/text.ts';
+import { aiOpenIn, linesOf, stillOpenIn } from '../lib/text.ts';
 import { proposalOf } from '../routines/marker.ts';
 import { inReview, updateRecord, type Review } from './record.ts';
 
@@ -23,7 +23,7 @@ export interface Subject extends Omit<Review, 'work' | 'rel' | 'specNote' | 'gat
   factoryIssue: number | null;   // the issue that the factory opened it for
   linkedIssue: string;    // the issue the pull request says it closes, a factory issue or not
   specFiles: string[];    // of the approved spec, in the folder of the review
-  stillOpen: string;      // what a pull request of the factory lists as still open; '' when there is nothing
+  stillOpen: string;      // what a pull request of the factory lists as still open, from the AI review and from its run; '' when there is nothing
 }
 
 /** Reads and records it; ends the command when it cannot be reviewed. */
@@ -66,7 +66,7 @@ export function readSubject(id: string, pr: string): Subject {
     id, pr, title: p.title, url: p.url, repo, headSha: p.headRefOid, readOnly, author, base: p.baseRefName, mergeBase, fork: p.isCrossRepository,
     factoryIssue: issueOfPr(p),
     ...diff, linkedIssue, specIssue: specFiles.length ? linkedIssue : '', specFiles,
-    stillOpen: !p.isCrossRepository && isFactoryBranch(p.headRefName) ? stillOpenIn(body) : '',
+    stillOpen: !p.isCrossRepository && isFactoryBranch(p.headRefName) ? [aiOpenIn(body), stillOpenIn(body)].filter(Boolean).join('\n\n') : '',
     worktree: readOnly ? '' : path.join(kit.worktrees, `review-pr-${pr}`),
   };
 }
