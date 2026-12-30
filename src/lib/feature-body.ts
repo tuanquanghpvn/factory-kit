@@ -1,6 +1,6 @@
 // The body of a feature issue, from texts: of a human's files (factory-feature) or of a routine.
 import { contractYaml, type Contract } from './contracts.ts';
-import { addTestChanges, asDocText, fillTemplate, markerProblem, readIssueTemplate, testChangesBlock, testsForPeople } from './issues.ts';
+import { addTestChanges, asDocText, fillIssue, markerProblem, readIssueTemplate, testChangesBlock, testsForPeople } from './issues.ts';
 import { BLOCK } from './kit.ts';
 import { handoffBlock, overviewSection, type Terms } from './new-issue.ts';
 import { chomp, oneLine } from './text.ts';
@@ -76,13 +76,12 @@ export function featureBody(p: FeatureParts): { body: string } | { problem: stri
   };
   const wrong = handoffProblem(p.handoff ?? {}, fields);
   if (wrong) return { problem: wrong };
-  const filled = fillTemplate(template.text, {
+  const filled = fillIssue(template.text, overviewSection(p.overview), {
     HANDOFF: handoffBlock({ ...fields, ...p.handoff }),
     SPEC: `${BLOCK.spec[0]}\n${spec}${BLOCK.spec[1]}`,
     PLAN: `${BLOCK.plan[0]}\n${plan}${BLOCK.plan[1]}`,
     TITLE: oneLine(p.title), DONE_WHEN: doneWhen, GATE: gate, EXECUTION: execution, REQUIRES_TEST: needsTest,
     BASE_BRANCH: terms.base, SPEC_PATH: p.spec.path, PLAN_PATH: p.plan.path, TESTS: tests, CONTRACT: section,
-    OVERVIEW: overviewSection(p.overview),
     AT_A_GLANCE: chomp(atAGlance({
       doneWhen, given: p.doneWhen !== '', contract, needsTest, tests: testsForPeople(terms.tests),
       settings: `**Gate:** ${gate} · **Execution:** ${execution} · **Base:** ${terms.base}`,

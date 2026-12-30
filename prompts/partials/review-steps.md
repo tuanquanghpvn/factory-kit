@@ -4,7 +4,7 @@ Use `superpowers:receiving-code-review`:
    for. If one is ambiguous, pick the most sensible reading and say which in your answer:
    nobody will reply to a question.
 2. **Check each point against the code.** Reviewers can be wrong. If a point is technically
-   incorrect, would break something, or contradicts the approved task (spec, contract, bug
+   incorrect, would break something, or contradicts the {{APPROVED_TASK}} (spec, contract, bug
    report), decline it and give the evidence. Do not implement something you believe is
    wrong just to agree, and do not agree performatively.
 3. **Work through the accepted points one at a time.** A change in behavior starts with a

@@ -42,6 +42,7 @@ export interface Review {
   worktree: string;     // '' when read only
   work: string;         // the folder the reviewer works in
   rel: string;          // the folder of the diff and the spec, seen from there: '' or 'NAME/'
+  specFrom: string;     // who checked that spec when no person is known to have approved it, else ''
   specIssue: string; specNote: string; gatesLine: string;
   codexScope: 'files' | 'diff';
 }
@@ -68,15 +69,15 @@ export function updateRecord(id: string, change: Partial<ReviewRecord> | ((r: Re
 export function savePrepared(r: Review): void {
   saveEnv(inReview(r.id, 'prepared.env'), {
     PR: r.pr, TITLE: r.title, URL: r.url, NWO: r.repo, HEAD_SHA: r.headSha, WHY_READONLY: r.readOnly, WT: r.worktree, WORK: r.work,
-    REL: r.rel, SPEC_ISSUE: r.specIssue, SPEC_NOTE: r.specNote, GATES_LINE: r.gatesLine, CODEX_SCOPE: r.codexScope,
+    REL: r.rel, SPEC_ISSUE: r.specIssue, SPEC_NOTE: r.specNote, SPEC_FROM: r.specFrom, GATES_LINE: r.gatesLine, CODEX_SCOPE: r.codexScope,
   });
 }
 export function loadPrepared(id: string): Review | null {
   const e = readEnv(inReview(id, 'prepared.env'), ['PR', 'TITLE', 'URL', 'NWO', 'HEAD_SHA', 'WHY_READONLY', 'WT', 'WORK', 'REL',
-    'SPEC_ISSUE', 'SPEC_NOTE', 'GATES_LINE', 'CODEX_SCOPE']);
+    'SPEC_ISSUE', 'SPEC_NOTE', 'SPEC_FROM', 'GATES_LINE', 'CODEX_SCOPE']);
   return e && {
     id, pr: e.PR, title: e.TITLE, url: e.URL, repo: e.NWO, headSha: e.HEAD_SHA, readOnly: e.WHY_READONLY, worktree: e.WT, work: e.WORK,
-    rel: e.REL, specIssue: e.SPEC_ISSUE, specNote: e.SPEC_NOTE, gatesLine: e.GATES_LINE, codexScope: e.CODEX_SCOPE === 'files' ? 'files' : 'diff',
+    rel: e.REL, specIssue: e.SPEC_ISSUE, specNote: e.SPEC_NOTE, specFrom: e.SPEC_FROM, gatesLine: e.GATES_LINE, codexScope: e.CODEX_SCOPE === 'files' ? 'files' : 'diff',
   };
 }
 

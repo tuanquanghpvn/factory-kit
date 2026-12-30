@@ -4,6 +4,7 @@ import { allowed, allowedAuthors, isFactoryAccount, knowAccounts } from './accou
 import { config } from './config.ts';
 import { isLabeled, issueEdit, issueEvents, viewIssue, type Edit, type Issue, type IssueEvent } from './github.ts';
 import { Exit, exit, log } from './io.ts';
+import type { Kind } from './kinds.ts';
 import { LABEL } from './kit.ts';
 import { isAutoReady, isTriaged, madeHere, proposalOf } from '../routines/marker.ts';
 
@@ -137,13 +138,26 @@ export function startedByTriage(n: number | string, issue: Text): boolean {
   }
   return triageHolds(n, issue);
 }
+export type PersonApproval = 'none' | 'possible' | 'unknown';
 /** Whether a person approved an issue that triage cleared and that may run. unknown: GitHub could not be read, or another
  *  machine started it. There the ready label of the factory looks like a person's, unless the factory has its own account. */
-export function personApproval(n: number | string, issue: Text): 'none' | 'possible' | 'unknown' {
+export function personApproval(n: number | string, issue: Text): PersonApproval {
   const state = triageState(n, issue);
   if (state !== 'does not hold') return state === 'holds' ? 'none' : 'unknown';
   return madeHere(n) || isFactoryAccount(issue.author?.login ?? '') ? 'possible' : 'unknown';
 }
+
+/** Whether a person approved, as well, what triage checked; '' when one may have. */
+const personSaid = (person: PersonApproval): string =>
+  (person === 'none' ? 'no person approved it' : person === 'unknown' ? 'whether a person approved it is not known here' : '');
+/** Who wrote and checked the text of an issue when it was no person: a routine wrote the report of a bug, triage a spec. */
+export function checkedByTriage(kind: Kind, person: PersonApproval): string {
+  const said = personSaid(person);
+  return `${kind === 'bug' ? 'written by a routine and checked by triage' : 'written and checked by triage'}${said && ` (${said})`}`;
+}
+/** For who judges such work, after a sentence; '' when a person may have approved it. */
+export const taskDoubt = (person: PersonApproval): string =>
+  (person === 'none' ? ' No person approved this task. It is the task all the same, but a doubt about the task itself is worth a finding.' : '');
 
 /** Who approved a root cause, as the state of its fix keeps it. */
 export const approvedBy = (login: string): string => `approved by @${login}`;

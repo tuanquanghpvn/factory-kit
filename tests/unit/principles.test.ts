@@ -43,6 +43,8 @@ test('only files of the commit count, not folders and links; each reader has its
   assert.ok(principlesNote('verifier', base, repo).includes('git show ' + base + ':docs/THREAT_MODEL.md'));
   const seen = principlesNote('tester', base, repo);
   assert.ok(seen.includes('git show ' + base + ':docs/PRODUCT.md') && seen.includes('never decide a criterion alone') && !seen.includes('THREAT_MODEL'));
+  assert.ok(seen.includes('The approved input and the criteria win'));
+  for (const who of ['tester', 'reviewer', 'verifier'] as const) assert.ok(!/approved (task|input)/i.test(principlesNote(who, base, repo, true)), who);
   assert.equal(principlesNote('tester', 'no-such-commit', repo), '');
   assert.equal(principlesNote('verifier', 'no-such-commit', repo), '');
 });

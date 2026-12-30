@@ -185,6 +185,12 @@ export const fillTemplate = (template: string, values: Record<string, string>): 
     return v === undefined ? all : v.includes('\n') ? v : v.replaceAll('|', '\\|');
   });
 
+/** The same with the part for people, which must not get lost: a template without the line {{OVERVIEW}} gets it at the top. */
+export function fillIssue(template: string, overview: string, values: Record<string, string>): string {
+  if (!overview || linesOf(template).some((l) => l.trimEnd() === '{{OVERVIEW}}')) return fillTemplate(template, { ...values, OVERVIEW: overview });
+  return `${overview}\n\n${fillTemplate(template, { ...values, OVERVIEW: '' })}`;
+}
+
 /** Fills in the content hash and checks the size. */
 export function finishedBody(body: string, kind: Kind): { body: string } | { problem: string } {
   const lines = body.split('\n');

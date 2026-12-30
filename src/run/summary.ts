@@ -12,7 +12,7 @@ import { bullets, inertLine, linesOf, PR_REGION, quote, STILL_OPEN, summarySecti
 import { readIn } from '../lib/worktree-files.ts';
 import type { Build } from './build.ts';
 import { askedOf, onlyReport, passesFile, passesOnHead } from './findings.ts';
-import { approved } from './rules.ts';
+import { approved, taskName } from './rules.ts';
 import { inRun, inWorktree, sha12, textOf, type Run } from './run.ts';
 import { sideAllowed } from './side.ts';
 
@@ -31,9 +31,9 @@ export function stillOpenSection(r: Run): string {
   const found = stillOpenLines(r.reviewers.store, FINDINGS_ROOM - asked.length);
   const report = onlyReport(r) ? quote(fitting(FINDINGS_ROOM - asked.length - found.length, Infinity)(linesOf(r.verdict!.report).map((l) => inertLine(l, 1000))).text) : '';
   const parts = [
-    ...(asked ? [`**Waits for your answer:** the approved task itself causes this, or does not decide it. Answer in a comment on this pull request, then put \`${LABEL.changes}\` on #${r.issue}. Your answer wins over the task.\n\n${asked}`] : []),
+    ...(asked ? [`**Waits for your answer:** the ${taskName(r)} itself causes this, or does not decide it. Answer in a comment on this pull request, then put \`${LABEL.changes}\` on #${r.issue}. Your answer wins over the task.\n\n${asked}`] : []),
     ...(found ? [`Look at these before you merge: the factory did not settle them.\n\n${found}`] : []),
-    ...(report ? [`The verifier ${r.verdict!.result === 'rejected' ? 'rejected this change' : 'has a question about the approved task'}, and its findings could not be listed one by one. Its report:\n\n${report}`] : []),
+    ...(report ? [`The verifier ${r.verdict!.result === 'rejected' ? 'rejected this change' : `has a question about the ${taskName(r)}`}, and its findings could not be listed one by one. Its report:\n\n${report}`] : []),
     notReviewedLines(reviewerNames(), passesOnHead(r)).map((l) => `- ${l}`).join('\n'),
   ].filter(Boolean);
   return parts.length ? `${STILL_OPEN}\n\n${parts.join('\n\n')}\n` : '';
@@ -124,7 +124,7 @@ function howChecked(r: Run): string {
     ...(c.contract ? [`The task contract's verification commands, run by the runner: \`${c.contract}\``] : []),
     `The new tests fail without the change: \`${c.proof}\``,
     ...(r.tester.trial ? [`A tester, a fresh session, used ${r.tester.trial.withApp ? 'the running app' : 'it'} as a person would: ${trialLine(r.tester.trial)}`] : []),
-    `A separate verifier, which ${saw}, ${{ accepted: 'accepted it', rejected: 'rejected it', spec_question: 'has a question about the approved task (above)' }[r.verdict?.result ?? 'rejected']}: fresh session, round ${r.round}`,
+    `A separate verifier, which ${saw}, ${{ accepted: 'accepted it', rejected: 'rejected it', spec_question: `has a question about the ${taskName(r)} (above)` }[r.verdict?.result ?? 'rejected']}: fresh session, round ${r.round}`,
     ...(contract ? [`Task contract \`${contract.id}\` (risk: ${contract.content.risk}): the verifier checked each of its ${contract.content.acceptance.length} acceptance criteria`] : []),
     `Done when: ${doneWhen}`,
     `Diff: ${c.diff}`,

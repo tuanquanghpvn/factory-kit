@@ -10,7 +10,8 @@ import { digest, dropFromDigest, keepInDigest, keptPrivate } from '../../src/rou
 import { dueRoutine, suggestRoutines } from '../../src/routines/due.ts';
 import type { Earlier, Known } from '../../src/routines/earlier.ts';
 import { findRoutine, parseRoutine, templateNames, type Routine } from '../../src/routines/file.ts';
-import { dropAutoReady, isAutoReady, isTriaged, noteAutoReady, proposalOf } from '../../src/routines/marker.ts';
+import { listRoutines, printList } from '../../src/routines/list.ts';
+import { dropAutoReady, isAutoReady, isTriaged, noteAutoReady, proposalOf, triageQuestion } from '../../src/routines/marker.ts';
 import { unmet } from '../../src/routines/needs.ts';
 import { judge, plainText, proposalBody, readReply, reportProblem, type Proposal } from '../../src/routines/proposals.ts';
 import { lastTime, nextTime, parseSchedule } from '../../src/routines/schedule.ts';
@@ -101,11 +102,42 @@ test('--auto is refused for security and for what outsiders write, not for maint
   assert.ok(autoRefusal({ ...plain, name: 'vulnerable-dependencies' }) && autoRefusal({ ...plain, name: 'production-errors' }));
   assert.ok(autoRefusal(parsed(file('security: true\n'))) && autoRefusal(parsed(file('tools: true\n'))));
 });
-test('--auto is refused for a command that reads issues or pull requests, however it is written', () => {
+test('--auto is refused for a command that calls gh, unless it reads only runs that no outsider can start', () => {
   const refusal = (collect: string): string | null => autoRefusal({ ...parsed(file()), collect });
+  const loop = (body: string, words = 'push schedule workflow_dispatch'): string => `for event in ${words}; do\n  ${body}\ndone`;
+  const list = 'gh run list --event "$event"';
   for (const c of ['gh issue list', 'gh pr list', 'gh api x', 'x="$(gh  pr view 3)"', 'git log\ngh api x', 'gh \\\n  issue list', 'gh -R me/demo issue list',
-    'gh --repo me/demo --x=y pr list', '/usr/bin/gh api x', '"gh" issue list', "gh 'issue' list", 'gh search issues x', 'gh status']) assert.match(refusal(c) ?? '', /only proposes/, c);
-  for (const c of ['gh run list', "gh run list --json event --jq 'select(.event != \"pull_request\")'", 'git log --grep issue', 'echo high pr', 'gh run list | grep pr']) assert.equal(refusal(c), null, c);
+    'gh --repo me/demo --x=y pr list', '/usr/bin/gh api x', '"gh" issue list', "gh 'issue' list", 'gh search issues x', 'gh status',
+    // Not in the list of what is allowed, whatever it is.
+    'gh release list', 'gh gist list', 'gh repo view', 'gh workflow run x', 'gh run download 3', 'gh run', 'gh', 'gh "$what" list', 'gh run "$what"', 'GH api x',
+    // Written so that it is not seen at once.
+    "g'h' api x", 'g\\h api x', 'x=gh; $x api y', '${GH:-gh} api x', "bash -c 'gh api x'", 'gh run view 3; gh api x', 'gh run view 3 | gh api x', '# $(gh api x)',
+    // Runs that an outsider can start, or where that cannot be told.
+    'gh run list', 'gh run list | grep push', "gh run list --json event --jq 'select(.event != \"pull_request\")'", 'gh run list --event pull_request', 'gh run list --event',
+    'gh run list --event push --event pull_request', 'gh run list --event=pull_request', 'gh run list -e issue_comment', 'gh run list -epush', 'gh run list "--event push"',
+    'gh run list --branch --event push', 'gh run list --event push $more', 'gh run list --event push --limit $more', 'gh run list --event {push,pull_request}', 'gh run list --event pus*',
+    'gh run list --event push > x --event pull_request', 'gh run list --event push &> x --event pull_request', 'gh run list --event "$(cat x)"', 'gh run list --event "push', 'gh run list --new push --event push',
+    'gh run list --user x # --event push', 'echo --event push; gh run list', 'gh run list; echo --event push',
+    // Of another repository, where others can push.
+    'gh run list -R a/b --event push', 'gh run list --event push --repo a/b', 'gh run view 3 -R a/b', 'gh run view 3 -vRa/b', 'gh run view 3 --repo=a/b', 'GH_REPO=a/b gh run list --event push',
+    // An event from anything but a loop over exactly the allowed ones.
+    list, "event=pull_request\n" + list, loop(list, 'push pull_request'), loop(list, '$events'), loop(list, '"$@"'), loop(':') + '\n' + list, list + '\n' + loop(':'),
+    loop(`event=pull_request; ${list}`), loop(`read -r event < x; ${list}`), loop(list) + '\n' + loop(list, 'pull_request'), loop('gh run list --event "$other"'), loop('gh run list --event "x$event"'),
+    loop('gh run list --event "${event:-pull_request}"'), `echo "for event in push; do"\n${list}`]) assert.match(refusal(c) ?? '', /only proposes/, c);
+  for (const c of ['gh run view 3', 'gh run view "$id" --json jobs,url --jq ".jobs[]" < /dev/null', 'gh run view $id --log-failed 2>&1 | tail -n 5', 'gh run list --event push', 'gh run list --event=schedule -L 5', 'gh run list -e "workflow_dispatch"',
+    'gh \\\n  run list --branch "$BASE_BRANCH" \\\n --event push 2> /dev/null || true', 'x="$(gh run list --branch $BASE_BRANCH --event push --json url --jq \'.[] | "\(.url)"\')"', 'gh run list --event push > x; gh run view 3',
+    loop(list), loop('gh run list --event $event --limit 5'), loop('gh run list --event="${event}"', 'push schedule'), `x="$(${loop(`${list} || exit 1`)})"`, loop(`for b in a b; do echo "$b"; done; ${list}`),
+    '# Ask GitHub with gh.\ngh run list --event push', 'git log --grep issue', 'echo high pr', 'curl https://github.com/x', 'cat ghost']) assert.equal(refusal(c), null, c);
+});
+test('the kit\'s broken-tests and ci-speed may use --auto; a copy from before they named the events may not', () => {
+  for (const name of ['broken-tests', 'ci-speed']) {
+    const r = findRoutine(name)!.routine!;
+    assert.equal(autoRefusal(r), null, name);
+    const older = r.collect.replaceAll(' --event "$event"', '');
+    assert.ok(older !== r.collect, name);
+    assert.match(autoRefusal({ ...r, collect: older }) ?? '', /outsiders/, name);
+    assert.notEqual(autoRefusal({ ...r, collect: r.collect.replace('in push ', 'in push pull_request ') }), null, name);
+  }
 });
 test("the kit's forgotten-work is refused, and so is a copy of it under another name", () => {
   const { text } = findRoutine('forgotten-work')!.routine!;
@@ -197,6 +229,20 @@ test('the old mode auto of a routine that may not use --auto is told why, and no
   assert.equal(dueRoutine(), 'sums');
   assert.match(news(), /outsiders/);
   assert.doesNotMatch(news(), /on sums --auto/);
+});
+test('the list says that one that is on with --auto only proposes when --auto is refused for it now, and why', () => {
+  own('sums', file().replace('collect: echo x', 'collect: gh run list'));
+  own('clear', file());
+  setClock('2026-12-24T12:00');
+  for (const name of ['sums', 'clear']) { on(name, '2026-12-20T12:00'); updateState(name, { mode: 'triage' }); }
+  const listed = (name: string): string => listRoutines().routines.find((r) => r.name === name)!.refused;
+  assert.match(listed('sums'), /outsiders/);
+  assert.deepEqual([listed('clear'), listed('broken-tests')], ['', '']);
+  const { text } = heard(printList);
+  assert.match(text, /  sums .*\n      daily 6:00, next .*, only proposes: --auto is refused for it now\n      its collect command .*outsiders/);
+  assert.match(text, /  clear .*\n      daily 6:00, next .*, runs what triage clears\n/);
+  updateState('sums', { mode: 'propose' });
+  assert.equal(listed('sums'), '');
 });
 test('a file of the repository that takes the place of the kit\'s stops it, and so does one that is gone', () => {
   setClock('2026-12-24T12:00');
@@ -400,6 +446,18 @@ test('a proposal after triage: what starts says who checked it, what waits begin
   const top = (question: string): string => bodyOf(one(), bug, { starts: false, question, why: 'it is protected' }).split('\n')[0]!;
   assert.deepEqual([top('Is it public?'), top('')], ['**Your decision:** Is it public?', '**Your decision:** it is protected']);
   for (const verdict of [null, { starts: false, question: '', why: 'x' }] as const) assert.ok(!bodyOf(one(), bug, verdict).includes('checked_by'));
+});
+test('an older template of the repository without {{OVERVIEW}} hides neither the question nor who checked it', () => {
+  const file = path.join(data, 'templates/issue-bug.md');
+  const bug = { name: 'r', kind: 'bug' as const };
+  try {
+    write(file, '# Ours\n\n{{AT_A_GLANCE}}\n\n{{HANDOFF}}\n\n{{BUG_REPORT}}\n');
+    const waits = bodyOf(one(), bug, { starts: false, question: 'Is it | public?', why: 'x' });
+    assert.ok(waits.startsWith('**Your decision:** Is it | public?\n\n## Overview\n\nIt is wrong.\n'), waits.slice(0, 200));
+    assert.equal(triageQuestion(waits), 'Is it | public?');
+    const starts = bodyOf(one(), bug, { starts: true, why: 'It is there.', evidence: ['src/a.js:1'] });
+    assert.ok(starts.includes('**Checked by triage, not by a person.**') && starts.indexOf('Checked by triage') < starts.indexOf('# Ours'), starts.slice(0, 300));
+  } finally { fs.rmSync(file, { force: true }); }
 });
 test('only a routine that is on with --auto, with this text, may start something', () => {
   const r = { ...parsed(file()), source: 'repository' as const };

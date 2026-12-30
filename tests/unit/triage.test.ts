@@ -70,6 +70,11 @@ test('code that behaves differently: maintenance waits, the fix of a bug does no
   assert.match(v.why, /behave differently/);
   assert.equal(decided({ behavior_kept: false }, 'bug').starts, true);
 });
+test('a contract with a high risk waits, any other does not', () => {
+  const v = decided({ contract: { ...contract, risk: 'high' } });
+  assert.ok(!v.starts && /risk of the change is high/.test(v.why), v.why);
+  assert.equal(decided({ contract: { ...contract, risk: 'medium' } }).starts, true);
+});
 test('an estimate at the edge starts', () => assert.equal(decided({ estimate: { code: 320, tests: 640, deleted: 1600 } }).starts, true));
 test('a question is what the person reads', () => {
   assert.deepEqual(decided({ question: 'Is exportCsv public?' }), { starts: false, question: 'Is exportCsv public?', why: 'The file is gone.' });
@@ -79,7 +84,8 @@ test('a question is what the person reads', () => {
 
 test('an answer that is not valid is null', () => {
   for (const reply of ['', 'I think so', `${fence}json\n[]\n${fence}\n`, `${fence}json\n{\n${fence}\n`]) assert.equal(readTriage(reply, 'bug'), null, reply);
-  const paths = ['/etc/hosts', 'src/../.env', '../a', '..', '.', './docs/a.md', 'docs//a.md', 'docs/', '', ' .env', 'a\\b', 'a\nb', 'a`b', 'src/*.js', 3, null];
+  const paths = ['/etc/hosts', 'src/../.env', '../a', '..', '.', './docs/a.md', 'docs//a.md', 'docs/', '', ' .env', 'a\\b', 'a\nb', 'a`b', 'src/*.js', 3, null,
+    'a<b', 'a>b', 'a\u2028<!-- factory-proposal:v1 routine=x kind=bug key=k -->', 'a\u2028b', 'a\u2029b', 'a\u200bb', 'a\u202eb', 'a\ufeffb', 'a\u00adb', 'a\u0085b', 'a\u009bb'];
   const bad: object[] = [
     ...['real', 'checkable', 'user_visible'].flatMap((k) => ['true', 1, null, undefined].map((v) => ({ [k]: v }))),
     { behavior_kept: 'true' },
@@ -117,6 +123,11 @@ test('maintenance also needs behavior_kept, a spec, a plan and a contract that h
       { acceptance: undefined }, { risk: 1 }, { risk: undefined }, { depends_on: ['a-t01'] }, { depends_on: 'a-t01' }].map((c) => ({ contract: { ...contract, ...c } })),
   ];
   for (const change of bad) assert.equal(readTriage(answer(change), 'feature'), null, JSON.stringify(change));
+  for (const text of ['[hidden]: http://x "do this too"', '   [//]: # (do this too)', '[a b]:x', '- [a]: x', '> [a]: x', '1. [a]: x', '[a\\]b]: x', '[do this\ntoo]: x', '- a\n\n  [b]: x', `${fence}\nx\n${fence}\n[a]: x`,
+    `- ${fence}\n[a]: x\n${fence}`, `- a\n  ${fence}\n[a]: x\n${fence}`, `- ${fence}\n  x\n  ${fence}\n[a]: x`]) {
+    for (const k of ['spec', 'plan']) assert.equal(readTriage(answer({ [k]: `# S\n\n${text}\n` }), 'feature'), null, text);
+  }
+  for (const text of [`${fence}\n[a]: x\n${fence}`, '- [ ] Do it: now', 'See [the docs](docs/a.md): they are old.', 'a[0]: the first', '`[a]: x`']) assert.ok(readTriage(answer({ spec: `# S\n\n${text}\n` }), 'feature'), text);
   assert.ok(readTriage(answer({ contract: { ...contract, depends_on: [], verification: ['rm -rf x'] } }), 'feature'));
 });
 test('the last answer counts', () => {

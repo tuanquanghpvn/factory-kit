@@ -65,10 +65,11 @@ only them, not your notes.
 - `spec`: Markdown, short. What is wrong now, what is there afterwards, and what stays as it is.
 - `plan`: Markdown, short. The steps in order, each with the exact files and what changes in them, and the command that shows that it worked.
 - `contract`: `goal` in one sentence; `non_goals`, what is not to be touched, at least one; `acceptance`, at least one, each a fact that can
-  be checked in the code or by a command; `risk`: `low`, `medium` or `high`.
+  be checked in the code or by a command; `risk`: `low`, `medium` or `high`. **`high` makes the finding wait.**
 - Each text of the contract is one line of plain words. It never holds `TODO`, `TBD`, `FIXME`, `XXX` or a word in angle brackets such as
   `<UPPER_CASE>`: they count as places that were not filled in. When the work is about such a comment, say where it is instead.
-- No HTML comment anywhere in the spec or the plan.
+- No HTML comment anywhere in the spec or the plan, and outside a code block no link definition (a line such as `[name]: address`): people would
+  not see it, so either makes your answer invalid. Write a link as `[text](address)`.
 
 ## Your reply
 

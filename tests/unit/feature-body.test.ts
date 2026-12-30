@@ -73,7 +73,7 @@ test('a title is one line', () => {
   const file = path.join(data, 'templates/issue-feature.md');
   try {
     write(file, 'T: {{TITLE}}\n{{HANDOFF}}\n{{SPEC}}\n{{PLAN}}\n');
-    assert.ok(finished({ title: 'Add\nmul' }).startsWith('T: Add mul\n'));
+    assert.ok(finished({ title: 'Add\nmul', overview: '' }).startsWith('T: Add mul\n'));
   } finally { fs.rmSync(file, { force: true }); }
 });
 test('a body over 65000 bytes is a problem', () => {
@@ -91,6 +91,19 @@ test('a template of the repository: not valid is a problem, without places for c
     assert.deepEqual([count('## Task contract', body), count('## Tests that may change', body)], [1, 1]);
     assert.ok(body.indexOf('## Tests that may change') < body.indexOf('## Task contract'));
     assert.equal(block('tests', body), '- `test/a.test.js`: moves');
+  } finally { fs.rmSync(file, { force: true }); }
+});
+test('a template of the repository without the line {{OVERVIEW}}: the overview comes first, once', () => {
+  const file = path.join(data, 'templates/issue-feature.md');
+  try {
+    for (const intro of ['Ours.', 'Ours: {{OVERVIEW}}', '> {{OVERVIEW}}', '  {{OVERVIEW}}']) {
+      write(file, `${intro}\n\n{{HANDOFF}}\n{{SPEC}}\n{{PLAN}}\n`);
+      const body = finished();
+      assert.ok(body.startsWith('## Overview\n\nCallers can multiply.\n\n') && body.split('Callers can multiply.').length === 2, body.slice(0, 200));
+      assert.equal(handoffField('content_sha256', block('handoff', body)), contentHash('feature', body));
+    }
+    write(file, 'Ours.\n\n{{OVERVIEW}}\n\n{{HANDOFF}}\n{{SPEC}}\n{{PLAN}}\n');
+    assert.ok(finished().startsWith('Ours.\n\n## Overview\n\nCallers can multiply.\n'));
   } finally { fs.rmSync(file, { force: true }); }
 });
 test('a missing template is a problem; finishIssueBody ends the command with the message of the problem', () => {

@@ -27,7 +27,7 @@ here, and stop.
 ## Overview
 
 `factory-routines list --json`. In a few lines, leaving out what is empty: those that are on, with the
-next time and what the last look did; those that stopped because their text changed (`state` is
+next time and what the last look did (`refused` is not empty: on with `--auto`, and it only proposes, for that reason); those that stopped because their text changed (`state` is
 `stopped`: offer to look at it again, as in Turn on); how many proposals wait in the digest. Then
 recommend **at most three** that fit (`state` is `fits`) and would find something here, one line each
 with why, from what you see in the repository. Name the ones that need something only when it is
@@ -54,9 +54,9 @@ easy to give. Ask which one to preview.
 
 Then steps 1 to 4 with `factory-routines on NAME --auto` and `factory-routines on NAME --auto --yes`. This preview says for each finding "would run" or
 "would wait" with the question: show both, and only then ask. When the command refuses, give its reason; there is no way around it. Before that, read
-`collect` yourself: when it reaches GitHub or another place where outsiders write by `curl` or by a script, or when it is an older copy of
-`broken-tests` or `ci-speed` (its `gh run list` has no `--event`), the command does not notice. Say so, and propose `outside: true`, which
-rules `--auto` out, or for such a copy the kit's new `collect`.
+`collect` yourself: when it reaches GitHub or another place where outsiders write by `curl` or by a script, the command does not notice. Say so,
+and propose `outside: true`, which rules `--auto` out. Of `gh` it allows only `gh run view`, and `gh run list` with `--event push`, `schedule` or
+`workflow_dispatch`. An older copy of `broken-tests` or `ci-speed` has no `--event` and is refused: propose the kit's new `collect`.
 
 On with `--auto` from an older version, it only proposes until the human turns it on again this way.
 

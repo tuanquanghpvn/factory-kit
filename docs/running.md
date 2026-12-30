@@ -107,7 +107,7 @@ needs no permission.
 and a repository can [override](configuration.md#per-repository-overrides) them. `{{HANDOFF}}`,
 `{{SPEC}}` and `{{PLAN}}`, or `{{BUG_REPORT}}`, must each stay once on a line of their own.
 `{{OVERVIEW}}` and `{{AT_A_GLANCE}}` are optional: the scripts fill them in, and they are outside
-the hash. A new issue has two parts: the top is for people (the overview given with `--overview`,
+the hash. Without a line `{{OVERVIEW}}` the overview goes to the top. A new issue has two parts: the top is for people (the overview given with `--overview`,
 an "At a glance" summary, and what happens next), and under "For the factory" the marked blocks the
 factory reads, collapsed in one `<details>`. Old issues and old override templates keep working.
 
@@ -642,6 +642,7 @@ decides: a clear finding gets `factory:ready-to-implement` at once, any other wa
 - a user of the product would not notice the change, or for a bug nothing beyond the fix; for other work, no code behaves differently;
 - there is no question that only a person can decide, such as whether a public function may go;
 - no protected file, no file that decides the checks (`CHECK_GLOBS`) and no existing test has to change;
+- for maintenance, the risk in the task contract that triage writes is not `high`;
 - it is expected to take at most 80% of `MAX_CHANGED_LINES`, `MAX_TEST_LINES` and `MAX_DELETED_LINES`.
 
 **What is built.** A bug runs as any other: it still stops at its root cause for you, unless `BUG_FIX_REVIEW=auto`. For
@@ -651,13 +652,17 @@ person approved it. `/factory:status` marks such work "started by triage", and `
 
 **For which routines.** Those that propose bugs and those that propose maintenance. Refused where outsiders or security are
 involved: `vulnerable-dependencies`, `production-errors`, `forgotten-work`, every routine with `security`, `tools` or
-`outside: true`, and every one whose `collect` calls `gh issue`, `gh pr`, `gh api`, `gh search` or `gh status`. A security finding of
-any routine waits for you.
+`outside: true`, and every one whose `collect` calls `gh`, unless each call only reads runs that no outsider can start: `gh run view`, or
+`gh run list` with `--event push`, `schedule` or `workflow_dispatch` (also from a loop over these, as in `ci-speed`), and never with `--repo`.
+What the factory cannot tell from the text is refused too: write each `gh` command plainly. A security finding of any routine waits for you.
 
 **Set `outside: true` yourself** in a routine of your own that reads what outsiders write in another way. The factory sees the `gh`
-commands in `collect`, and no more: not a `curl` to GitHub or to a forum, and not what a script does that `collect` calls. The same goes for a
-copy of `broken-tests` or `ci-speed` in your repository from before this version: it also lists runs that a pull request from a fork
-started, with text of its author. Take the new `collect` over, or set `outside: true`.
+commands in `collect`, and no more: not a `curl` to GitHub or to a forum, and not what a script does that `collect` calls.
+
+**A copy of `broken-tests` or `ci-speed`** in your repository from before this version is refused: it also lists runs that a pull request from a
+fork started, with text of its author. Take the new `collect` over.
+
+**Refused later?** A routine that is on with `--auto` and is refused now, by a change of these rules, only proposes. `factory routines` says so, with the reason.
 
 **See it first.** `on NAME --auto` is a preview with triage: it creates nothing and says for each finding "would run", or "would wait"
 with the question. `--yes` is taken only after such a preview of the same text.

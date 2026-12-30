@@ -133,7 +133,8 @@ const unasked = (j: Judged): Judged => ({ ...j, fate: 'failed', why: 'GitHub cou
 
 type Checked = Exclude<Triaged, { usageLimit: string }>;
 interface Draft { body: string; verdict: Verdict | null }
-/** The issue of a proposal. Its verdict waits when the spec of triage cannot be built. A problem: there can be no issue. */
+/** The issue of a proposal. Its verdict waits when the spec of triage cannot be built, or when only the words of triage make
+ *  it too large. A problem: there can be no issue. */
 function draftOf(r: Routine, w: Workplace, p: Proposal, checked: Checked | null): Draft | { problem: string } {
   let verdict = checked?.verdict ?? null;
   if (verdict?.starts && r.kind === 'feature') {
@@ -141,7 +142,11 @@ function draftOf(r: Routine, w: Workplace, p: Proposal, checked: Checked | null)
     if ('body' in made) return { body: made.body, verdict };
     verdict = waits(made.problem);
   }
-  const made = proposalBody(p, r, w.base, verdict);
+  let made = proposalBody(p, r, w.base, verdict);
+  if ('problem' in made && verdict) {   // without these words there can be an issue, or triage would not have been asked
+    verdict = waits('too large with what triage wrote');
+    made = proposalBody(p, r, w.base, verdict);
+  }
   return 'problem' in made ? made : { body: made.body, verdict };
 }
 

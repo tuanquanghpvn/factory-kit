@@ -1,12 +1,10 @@
 // --auto: whether what a routine finds may start without a person.
 import type { Routine } from './file.ts';
+import { readsOnlyOurRuns } from './gh-calls.ts';
 import { isChanged, stateOf } from './state.ts';
 
 /** What they find comes from outside or is about security: a person looks at it first. */
 const NEVER = ['vulnerable-dependencies', 'production-errors'];
-/** A command of gh that prints what anybody may write on GitHub, also with options before its name. */
-const READS_OUTSIDERS = /\bgh["']?(?:\s+-\S*(?:\s+[^\s-]\S*)??)*\s+["']?(?:issue|pr|api|search|status)\b/;
-const readsOutsiders = (collect: string): boolean => READS_OUTSIDERS.test(collect.replace(/\\\r?\n/g, ' '));
 
 /** Why this routine only proposes, or null. */
 export function autoRefusal(r: Pick<Routine, 'name' | 'security' | 'tools' | 'outside' | 'collect'>): string | null {
@@ -15,7 +13,9 @@ export function autoRefusal(r: Pick<Routine, 'name' | 'security' | 'tools' | 'ou
   if (r.tools) return 'a routine with tools: true reads data from outside the repository, so it only proposes';
   if (r.outside) return 'a routine with outside: true reads what outsiders write, so it only proposes';
   // Also without that key: a copy may be older than it, or have lost it.
-  if (readsOutsiders(r.collect)) return 'its collect command reads issues, pull requests or the API of GitHub, where outsiders write, so it only proposes';
+  if (!readsOnlyOurRuns(r.collect)) {
+    return 'its collect command calls gh where outsiders may write (allowed: gh run view, and gh run list with --event push, schedule or workflow_dispatch), so it only proposes';
+  }
   return null;
 }
 

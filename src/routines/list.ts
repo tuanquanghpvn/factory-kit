@@ -1,6 +1,7 @@
 // factory routines list: every routine there is here, and how it is.
 import { cleanControls } from '../lib/text.ts';
 import { say } from '../lib/io.ts';
+import { autoRefusal } from './auto.ts';
 import { digest } from './digest.ts';
 import { findRoutine, routineNames, type Need } from './file.ts';
 import { needsText, unmet } from './needs.ts';
@@ -12,6 +13,8 @@ export interface Listed {
   name: string; on: boolean; mode: Mode; source: 'kit' | 'repository' | null; summary: string; schedule: string; kind: string;
   /** on: runs when due. stopped: on, and its text changed or cannot be used. fits: could be turned on. */
   state: 'on' | 'stopped' | 'fits' | 'needs something' | 'not usable';
+  /** Why it only proposes although it is on with --auto, or ''. */
+  refused: string;
   problem: string; needs: Need[]; next: string | null; last: Last | null;
 }
 export function listRoutines(): { routines: Listed[]; running: string | null; digest: number } {
@@ -25,7 +28,7 @@ export function listRoutines(): { routines: Listed[]; running: string | null; di
     return {
       name, on: s.on, mode: s.mode, source: found?.source ?? null, summary: r?.summary ?? '', schedule: r?.when ?? '', kind: r?.kind ?? '',
       state: s.on ? (problem ? 'stopped' : 'on') : problem ? 'not usable' : needs.length ? 'needs something' : 'fits',
-      problem, needs, next: s.on && !problem ? new Date(nextTime(r!.schedule, clock()) * 1000).toISOString() : null, last: s.last,
+      refused: s.on && s.mode === 'triage' && r ? autoRefusal(r) ?? '' : '', problem, needs, next: s.on && !problem ? new Date(nextTime(r!.schedule, clock()) * 1000).toISOString() : null, last: s.last,
     };
   });
   return { routines, running: activeRoutine()?.routine ?? null, digest: digest().length };
@@ -40,7 +43,8 @@ export function printList(): void {
   const at = (state: Listed['state']): Listed[] => routines.filter((r) => r.state === state);
   say(cleanControls([
     `Routines: ${at('on').length} on${running ? `, ${running} runs now` : ''}${kept ? `, ${kept} kept in the digest (factory routines digest)` : ''}`,
-    ...lines('On', at('on'), (r) => [`${r.schedule}, next ${local(r.next!)}${r.mode === 'triage' ? ', runs what triage clears' : ''}`, ...lastLine(r)]),
+    ...lines('On', at('on'), (r) => [`${r.schedule}, next ${local(r.next!)}${r.refused ? ', only proposes: --auto is refused for it now' : r.mode === 'triage' ? ', runs what triage clears' : ''}`,
+      ...(r.refused ? [r.refused] : []), ...lastLine(r)]),
     ...lines('Stopped until you look', at('stopped'), (r) => [r.problem, `look at it and turn it on again: factory routines on ${r.name}`]),
     ...lines('Could be on here', at('fits'), (r) => [`${r.schedule}, proposes ${r.kind}s`, ...lastLine(r)]),
     ...lines('Need something first', at('needs something'), (r) => [needsText(r.needs)]),

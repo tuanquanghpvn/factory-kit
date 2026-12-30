@@ -1,5 +1,5 @@
 // The body of a bug issue, from a report: of a human (factory-bug) or of a routine.
-import { fillTemplate, mdSection, readIssueTemplate, testChangesBlock, testsForPeople } from './issues.ts';
+import { fillIssue, mdSection, readIssueTemplate, testChangesBlock, testsForPeople } from './issues.ts';
 import { BLOCK } from './kit.ts';
 import { handoffBlock, type Terms } from './new-issue.ts';
 import { chomp, linesOf } from './text.ts';
@@ -50,12 +50,11 @@ export function bugIssueBody({ title, report: written, doneWhen, gate, terms, or
     ['Scope', '**Must not change**'],
   ] as const).flatMap(([section, label]) => { const text = mdSection(section, report); return text ? [`${label}\n${text}`] : []; });
 
-  const body = fillTemplate(template.text, {
+  const body = fillIssue(template.text, overview, {
     HANDOFF: handoffBlock({ kind: 'bug', origin_issue: origin, done_when: doneWhen, gate_level: gate, base_branch: terms.base, ...(checkedBy ? { checked_by: checkedBy } : {}) }),
     BUG_REPORT: [BLOCK.bug[0], report, BLOCK.bug[1]].join('\n'),
     TITLE: title, DONE_WHEN: doneWhen, GATE: gate, BASE_BRANCH: terms.base, ORIGIN: origin ? `#${origin}` : '—',
     TESTS: testChangesBlock(terms.tests),
-    OVERVIEW: overview,
     AT_A_GLANCE: [
       `**Done when:** ${doneWhen}`, ...cut,
       `${origin && `**Reported in:** #${origin} · `}**Gate:** ${gate} · **Base:** ${terms.base}`,

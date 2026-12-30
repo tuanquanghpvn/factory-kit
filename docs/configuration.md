@@ -607,7 +607,8 @@ settings/reviewer.json          # the same for the reviewer claude
 A changed or new routine is no override in the data folder: it is a file in the repository,
 `.factory/routines/NAME.md` ([your own](running.md#a-routine-of-your-own)).
 
-In the three issue templates, `{{OVERVIEW}}` and `{{AT_A_GLANCE}}` are optional: the scripts fill them in, outside the hash.
+In the three issue templates, `{{OVERVIEW}}` and `{{AT_A_GLANCE}}` are optional: the scripts fill them in, outside the hash. The overview is never
+left out: without a line `{{OVERVIEW}}` it goes to the top of the issue.
 
 Overrides survive plugin updates. After an update, compare them with the new kit files
 (`diff -u <kit>/prompts/feature-implement.md <data>/prompts/feature-implement.md`): an
@@ -618,12 +619,16 @@ lines in your copy: those parts then still follow the plugin, or your override o
 one that the kit's file has now: the [changelog](../CHANGELOG.md) names them.
 
 The same goes for placeholders. Since [triage](running.md#without-asking---auto) can clear work that no person approved, these files say who
-did, and your copy needs the new placeholder where it said "approved by the human":
+did, and your copy needs the new placeholder where it said "approved" or "approved by the human":
 
 | File | New placeholder |
 |---|---|
 | `prompts/feature-implement.md` | `{{APPROVED_BY}}`, `{{APPROVED_PLAN}}`, `{{WHO_CHOSE}}` |
 | `prompts/bug-investigate.md`, `prompts/bug-fix.md` | `{{APPROVED_BY}}` |
+| `prompts/review-change.md`, `prompts/review-change-claude.md` | `{{TASK_IS}}`, `{{TASK_DOUBT}}`, `{{APPROVED_TASK}}` |
+| `prompts/try-app.md` | `{{TASK_WAS}}`, `{{APPROVED_INPUT}}` |
+| `prompts/partials/verifier-findings.md` | `{{APPROVED_TASK}}`, `{{TASK_DOUBT}}` |
+| `prompts/partials/review-steps.md`, `prompts/address-review.md` | `{{APPROVED_TASK}}` |
 | `prompts/pr-body-feature.md`, `prompts/pr-body-bug.md` | `{{TRIAGE_NOTE}}`, on a line of its own |
 
 A copy without them still works: for work that triage cleared, the factory puts a correction at the top of the prompt and the note into the pull

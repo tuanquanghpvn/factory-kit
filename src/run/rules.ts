@@ -1,6 +1,7 @@
 // What the agents may do and what they are told about it: their settings files, and the texts that the
 // prompts share.
 import path from 'node:path';
+import { checkedByTriage, taskDoubt, type PersonApproval } from '../lib/approval.ts';
 import { config } from '../lib/config.ts';
 import { isFile, names, parseJson, writeJson } from '../lib/files.ts';
 import type { TestChange } from '../lib/issues.ts';
@@ -67,22 +68,26 @@ FACTORY_MISSING: end`;
 /** A review round saves nothing to continue, so it has no place for a question. */
 export const questionNote = (r: Run): string => (r.phase === 'review' ? '' : QUESTION_NOTE);
 
-/** What nobody but triage checked: whether a person approved it as well, '' when one may have. */
-const personSaid = (r: Run): string => (r.triaged ? 'no person approved it' : r.approvalKnown ? '' : 'whether a person approved it is not known here');
-/** Who wrote and checked what the issue says when it was no person. */
-const writtenBy = (r: Run): string => (r.task.kind === 'bug' ? 'written by a routine and checked by triage' : 'written and checked by triage');
+/** Whether a person approved, as well, what triage checked. */
+const personOf = (r: Run): PersonApproval => (r.triaged ? 'none' : r.approvalKnown ? 'possible' : 'unknown');
 /** Who stands for what the issue says, for the agents. */
-export function whoApproved(r: Run): string {
-  const person = personSaid(r);
-  return r.task.checkedByTriage ? `${writtenBy(r)}${person && ` (${person})`}` : 'approved by the human';
-}
+export const whoApproved = (r: Run): string => (r.task.checkedByTriage ? checkedByTriage(r.task.kind, personOf(r)) : 'approved by the human');
 /** The same in the pull request, which says nothing when a person wrote or approved the issue as usual. */
 export function triageNote(r: Run): string {
-  const person = personSaid(r);
-  return r.task.checkedByTriage ? `${r.task.kind === 'bug' ? 'Bug report' : 'Spec'} ${writtenBy(r)}.${person && ` ${person[0]!.toUpperCase()}${person.slice(1)}.`}` : '';
+  if (!r.task.checkedByTriage) return '';
+  const [said, person] = whoApproved(r).split(/ \(|\)$/);
+  return `${r.task.kind === 'bug' ? 'Bug report' : 'Spec'} ${said}.${person ? ` ${capital(person)}.` : ''}`;
 }
+const capital = (text: string): string => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 /** WHAT with "approved" before it, unless only triage is known to have checked it. */
 export const approved = (r: Run, what: string): string => (r.task.checkedByTriage ? what : `approved ${what}`);
+/** What the change is built from, for people: "the ..." */
+export const taskName = (r: Run): string => (r.task.checkedByTriage ? 'task checked by triage' : 'approved task');
+/** What the prompts of those who judge the work say of who approved it. */
+export function approvalValues(r: Run): Record<string, string> {
+  const by = r.task.checkedByTriage ? whoApproved(r) : 'approved';
+  return { APPROVED_TASK: approved(r, 'task'), APPROVED_INPUT: approved(r, 'input'), TASK_WAS: by, TASK_IS: capital(by), TASK_DOUBT: r.task.checkedByTriage ? taskDoubt(personOf(r)) : '' };
+}
 /** Who chose how the plan is executed. */
 export const whoChose = (r: Run): string => (r.task.checkedByTriage ? 'The factory' : 'The human');
 
@@ -141,7 +146,7 @@ const changeList = (changes: readonly TestChange[]): string => changes.map((c) =
 function testRules(r: Run): Pick<Run['notes'], 'testRule' | 'lockedTestRule' | 'testChanges'> {
   const from = r.testChangesFrom;
   const all = changeList(r.testChanges);
-  let testRule = 'You may change existing tests only where the approved input changes the behavior they pin; say which and why.';
+  let testRule = `You may change existing tests only where the ${approved(r, 'input')} changes the behavior they pin; say which and why.`;
   let testChanges = '';
   if (config.TESTS_ARE_LOAD_BEARING) testRule = 'Do not modify, rename or delete any existing test file. Add new test files instead.';
   let lockedTestRule = testRule;

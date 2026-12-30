@@ -6,7 +6,7 @@ import { isCheckFile } from '../lib/checks.ts';
 import { config, isTestFile, protectedMatch } from '../lib/config.ts';
 import { contractYaml, parseContract, type Contract } from '../lib/contracts.ts';
 import { parseJson } from '../lib/files.ts';
-import { lastJsonBlock, looksSecret, oneLine, scrubSecrets } from '../lib/text.ts';
+import { fenceAfter, lastJsonBlock, looksSecret, oneLine, scrubSecrets } from '../lib/text.ts';
 import type { ProposalKind } from './file.ts';
 import { isObject, plainText, plainTextCuts, quietLine, quietMentions } from './proposals.ts';
 
@@ -18,9 +18,10 @@ export interface TriageAnswer {
   spec: string; plan: string; contract: Pick<Contract, 'goal' | 'non_goals' | 'acceptance' | 'risk'> | null;   // of kind feature only
 }
 
-/** Relative, normal and of one file: only such a path can be compared with the protected ones. */
+/** Relative, normal and of one file: only such a path can be compared with the protected ones. Nor can it begin a line, or
+ *  hold HTML or what nobody sees, in the text that names it. */
 export const isPlainPath = (file: string): boolean =>
-  file !== '' && file === file.trim() && !/[\x00-\x1f\x7f\\`*]/.test(file) && !file.endsWith('/')
+  file !== '' && file === file.trim() && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\\`*<>]/u.test(file) && !file.endsWith('/')
   && !path.posix.isAbsolute(file) && path.posix.normalize(file) === file && !/^\.\.?(\/|$)/.test(file);
 
 // ---- reading -------------------------------------------------------------------------
@@ -41,11 +42,23 @@ const said = (v: unknown): string => sentence(v) || invalid();
 /** The same for what a person decides on or what is built: with a part left out it would say less than was meant. */
 const whole = (v: unknown): string => (typeof v === 'string' && !plainTextCuts(v) ? sentence(v) : invalid());
 const saidWhole = (v: unknown): string => whole(v) || invalid();
-/** A spec or plan. An HTML comment is hidden from people, and the implementer would read it. */
+/** A link reference definition, `[name]: address "title"`: GitHub shows nothing of it. Also in a list or a quote, and with a
+ *  name on several lines. */
+const LINK_DEFINITION = /^(?:[ \t>]|[-*+][ \t]|\d{1,9}[.)][ \t])*\[(?:\\.|[^\]\\]){1,999}\]:/m;
+/** TEXT without the lines of its code blocks. Only a fence at the start of a line counts: one in a list ends with the list. */
+function outsideCode(text: string): string {
+  let fence = '';
+  return text.split('\n').map((l) => {
+    const inFence = fence !== '';
+    if (inFence || /^[`~]/.test(l)) fence = fenceAfter(l, fence);
+    return inFence || fence ? '' : l;
+  }).join('\n');
+}
+/** A spec or plan. An HTML comment or a link definition is hidden from people, and the implementer would read it. */
 function documentText(v: unknown): string {
   if (typeof v !== 'string') return invalid();
   const text = v.replaceAll('\r', '');
-  return !text.trim() || text.includes('<!--') ? invalid() : quietMentions(scrubSecrets(text));
+  return !text.trim() || text.includes('<!--') || LINK_DEFINITION.test(outsideCode(text)) ? invalid() : quietMentions(scrubSecrets(text));
 }
 function contractFields(v: unknown): NonNullable<TriageAnswer['contract']> {
   if (!isObject(v)) return invalid();
@@ -105,6 +118,7 @@ function problemOf(a: TriageAnswer, kind: ProposalKind, exists: (path: string) =
   if (!a.checkable) return 'no command or test can show that it is done';
   if (a.userVisible) return 'a user of the product would notice the change';
   if (kind === 'feature' && !a.behaviorKept) return 'code would behave differently after the change';
+  if (a.contract?.risk === 'high') return 'the risk of the change is high';
   if (!a.evidence.length) return 'there is no evidence for it';
   const gone = a.evidence.find((e) => !exists(e.path));
   if (gone) return `the evidence names a file that does not exist: ${code(gone.path)}`;

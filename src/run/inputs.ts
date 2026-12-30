@@ -93,7 +93,7 @@ function questionsNote(r: Run, items: readonly ReviewItem[]): string {
   const waiting = questions(r.reviewers.store, 'asked').map((f) => f.id);
   if (!waiting.length) return '';
   const can = items.filter((i) => i.trusted).map((i) => i.id);
-  return `**Questions about the approved task that wait for the human: ${waiting.join(', ')}**, in \`${contextFile('findings.md')}\`. `
+  return `**Questions about the ${approved(r, 'task')} that wait for the human: ${waiting.join(', ')}**, in \`${contextFile('findings.md')}\`. `
     + (can.length ? `Only ${can.join(', ')} can answer them. An item that does is binding and wins over the spec, unlike the others: do what it says, and add a line \`${waiting[0]}: settled by ${can[0]}\` with the two numbers to your reply. `
       : 'No item here can answer them: none is of a person who decides. ')
     + 'Leave a question without an answer, and what it is about, as they are.\n\n';
