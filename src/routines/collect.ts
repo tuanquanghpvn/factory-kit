@@ -38,7 +38,7 @@ export async function makeWorkplace(r: Routine, id: string): Promise<Workplace |
 const TOLD = ['LANGUAGE', 'TEST_FILE_REGEX', 'TEST_FILES_CMD', 'GENERATED_GLOBS', 'REQUIRED_FAST', 'REQUIRED_FULL',
   'GATE_CMD_TYPES', 'GATE_CMD_LINT', 'GATE_CMD_TEST', 'GATE_CMD_BUILD', 'CHECK_TIMEOUT', 'FEATURE_BRANCH_PREFIX', 'BUG_BRANCH_PREFIX'] as const satisfies readonly (keyof Config)[];
 
-export type Collected = { state: 'found' | 'nothing' } | { state: 'needs'; why: string } | { state: 'failed'; why: string };
+export type Collected = { state: 'found' | 'nothing' } | { state: 'needs'; why: string } | { state: 'failed'; why: string; said?: string /* its last line on stderr, which stays on this machine */ };
 /** Runs the command in the worktree. Exit 0 with output: evidence. No output, or exit 3: nothing to look
  *  at. Exit 4: the last line on stderr says what is missing here. SINCE: the last look, or the start. */
 export async function collect(r: Routine, w: Workplace, id: string, since: number): Promise<Collected> {
@@ -53,7 +53,7 @@ export async function collect(r: Routine, w: Workplace, id: string, since: numbe
   const last = (): string => linesOf(readText(err) ?? '').findLast((l) => l.trim())?.trim().slice(0, 300) ?? '';
   if (code === 124) return { state: 'failed', why: `collect ran longer than ROUTINE_TIMEOUT (${config.ROUTINE_TIMEOUT} s)` };
   if (code === 4) return { state: 'needs', why: last() || 'collect says that something is missing here (exit 4)' };
-  if (code !== 0 && code !== 3) return { state: 'failed', why: `collect ended with ${code}${last() && `: ${last()}`}` };
+  if (code !== 0 && code !== 3) return { state: 'failed', why: `collect ended with ${code}`, said: last() };
   const evidence = readText(out) ?? '';
   if (code === 3 || !evidence.trim()) return { state: 'nothing' };
   const cut = evidence.length > MAX_EVIDENCE;

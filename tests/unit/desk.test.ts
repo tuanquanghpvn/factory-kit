@@ -7,6 +7,8 @@ import { setSignedIn } from '../../src/lib/accounts.ts';
 import { PARK_MARK } from '../../src/lib/kit.ts';
 import { questionOn, questionRegion } from '../../src/lib/parked.ts';
 import { takeRepo } from '../../src/lib/at-repo.ts';
+import type { RepoState } from '../../src/desk/state.ts';
+import { hubText } from '../../src/desk/text.ts';
 import { newDecisions, toldAfter } from '../../src/loop/wait-all.ts';
 import { markerLine, triageQuestion } from '../../src/routines/marker.ts';
 
@@ -66,6 +68,18 @@ test('the question of triage: from a proposal only, one line, without characters
   assert.equal(triageQuestion(`## Overview\n\n**Your decision:** not of triage\n\n## Problem\n\n${mark}\n`), '', 'text of the proposal itself');
   assert.equal(triageQuestion('**Your decision:** Is x public?\n\n## Overview\n'), '', 'no proposal');
   assert.equal(triageQuestion(''), '');
+});
+
+test('what triage started is said where it runs and where it is ready', () => {
+  const state: RepoState = {
+    repo: 'me/a', checkout: '/a', decisions: [], waiting: 0, max_review: 3, full: false, unfinished: [], queued: [], changes: [], repairs: [], held: [], loop: null,
+    running: [1, 2].map((issue) => ({ issue, title: 'T', stage: '7. build', elapsed_s: 5, run_id: 'R' })), elsewhere: [{ issue: 3, title: 'T' }], ready: [4, 5, 6], started_by_triage: [1, 3, 5, 6],
+  };
+  const text = (s: RepoState): string[] => hubText({ decisions: [], repos: [s], errors: [] }).split('\n');
+  const lines = text(state);
+  for (const line of ['  me/a  #1  T  7. build (5 s), started by triage', '  me/a  #2  T  7. build (5 s)', '  me/a  #3  T  on another machine, started by triage']) assert.ok(lines.includes(line), line);
+  assert.ok(lines.some((l) => l.includes(' 3 ready (#5 #6 started by triage), ')));
+  assert.ok(!text({ ...state, started_by_triage: [] }).join().includes('triage'));
 });
 
 test('--repo takes one full name', () => {

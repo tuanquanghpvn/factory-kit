@@ -103,24 +103,39 @@ export function waitsForApproval(n: number | string, issue: Text): string | null
   return typeof found === 'string' ? `Whether #${n} is approved is not known: ${found}.` : found?.why ?? null;
 }
 
-/** Triage started issue N on this machine, its text is unchanged and nobody took the label off. False when that cannot be
- *  told. ISSUE is as it was read before this is called. Who put the label on since is not asked. */
-export function triageHolds(n: number | string, issue: Text): boolean {
+/** Whether what triage started still holds: issue N was started on this machine, its text is unchanged and nobody took the
+ *  label off. ISSUE is as it was read before this is called. Who put the label on since is not asked. */
+function triageState(n: number | string, issue: Text): 'holds' | 'does not hold' | 'unknown' {
+  if (!proposalOf(issue.body ?? '') || !isTriaged(n, issue)) return 'does not hold';
   // Without anybody who decides, nobody's word against it would be heard.
-  if (!allowedAuthors().length || !proposalOf(issue.body ?? '') || !isTriaged(n, issue)) return false;
+  if (!allowedAuthors().length) return 'unknown';
   try {
     const edit = trustedEdit(n, issue);
-    if (typeof edit === 'string' || 'category' in edit) return false;
+    if (typeof edit === 'string') return 'unknown';
+    if ('category' in edit) return 'does not hold';
     const events = eventsOfText(n, issue, edit);
-    return typeof events !== 'string' && !takenOff(events, LABEL.ready);
+    if (typeof events === 'string') return 'unknown';
+    return takenOff(events, LABEL.ready) ? 'does not hold' : 'holds';
   } catch (e) {
-    if (e instanceof Exit) return false;   // GitHub did not say which repository this is
+    if (e instanceof Exit) return 'unknown';   // GitHub did not say which repository this is
     throw e;
   }
 }
-/** Of an issue that triage cleared and that may run: whether this machine can tell if a person approved it. Elsewhere the ready
- *  label of the factory looks like a person's, unless the factory has an account of its own. */
-export const approvalKnown = (n: number | string, issue: Text): boolean => madeHere(n) || isFactoryAccount(issue.author?.login ?? '');
+/** False also when that cannot be told: only what holds is trusted. */
+export const triageHolds = (n: number | string, issue: Text): boolean => triageState(n, issue) === 'holds';
+/** The same for a list that shows it, which may not have asked yet who decides. */
+export function startedByTriage(n: number | string, issue: Text): boolean {
+  if (!isTriaged(n, issue)) return false;   // before anything is asked
+  knowAccounts();
+  return triageHolds(n, issue);
+}
+/** Whether a person approved an issue that triage cleared and that may run. unknown: GitHub could not be read, or another
+ *  machine started it. There the ready label of the factory looks like a person's, unless the factory has its own account. */
+export function personApproval(n: number | string, issue: Text): 'none' | 'possible' | 'unknown' {
+  const state = triageState(n, issue);
+  if (state !== 'does not hold') return state === 'holds' ? 'none' : 'unknown';
+  return madeHere(n) || isFactoryAccount(issue.author?.login ?? '') ? 'possible' : 'unknown';
+}
 
 /** Who approved a root cause, as the state of its fix keeps it. */
 export const approvedBy = (login: string): string => `approved by @${login}`;

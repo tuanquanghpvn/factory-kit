@@ -56,9 +56,9 @@ function summary({ runs: all, outcomes }: History, { since, until }: Period) {
     hours_to_merge: mean(merged.map((p) => p.hours_to_merge ?? 0)),
     reworked: merged.filter((p) => (p.commits_after_factory ?? 0) > 0).length,
     revised: prs.filter((p) => (p.factory_revisions ?? 0) > 0).length, reverted: prs.filter((p) => p.reverted).length,
-    /** Pull requests of work that triage started and no person approved; closed: without being merged. */
+    /** Pull requests of work that triage started and no person approved. */
     triaged: {
-      opened: byTriage.size, merged: prsByTriage.filter((p) => p.merged).length, closed: prsByTriage.filter((p) => p.state === 'CLOSED').length,
+      opened: byTriage.size, merged: prsByTriage.filter((p) => p.merged).length, closed_unmerged: prsByTriage.filter((p) => p.state === 'CLOSED').length,
       revised: prsByTriage.filter((p) => (p.factory_revisions ?? 0) > 0).length,
     },
     rc_approved: rootCauses.filter((c) => c.state === 'approved').length, rc_rejected: rootCauses.filter((c) => c.state === 'rejected').length,

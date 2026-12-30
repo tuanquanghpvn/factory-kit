@@ -72,7 +72,8 @@ function prompt(r: Routine, w: Workplace, known: Known, room: number, granted: T
   });
 }
 
-export type Answer = { reply: string } | { outcome: 'failed' | 'usage_limit'; why: string };
+/** said: what the session or the program said about it, which stays on this machine. */
+export type Answer = { reply: string } | { outcome: 'failed' | 'usage_limit'; why: string; said?: string };
 /** Asks it. ROOM: how many proposals can still become issues. */
 export const ask = (r: Routine, run: RoutineRun, w: Workplace, known: Known, room: number, granted: Tools): Promise<Answer> =>
   askReadOnly(r, run, w, '', prompt(r, w, known, room, granted), granted);
@@ -116,5 +117,5 @@ function noReply(r: Routine, out: string, code: number, result: ClaudeResult | u
     return { outcome: 'usage_limit', why: 'Claude usage limit reached' };
   }
   const said = result?.result ?? linesOf(readText(`${out}.err`) ?? '').at(-1) ?? '';
-  return { outcome: 'failed', why: `the Claude Code call failed (exit ${code})${said && `: ${said.slice(0, 300)}`}` };
+  return { outcome: 'failed', why: `the Claude Code call failed (exit ${code})`, said: said.slice(0, 300) };
 }

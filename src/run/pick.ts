@@ -1,6 +1,6 @@
 // Which issue this run works on, and whether its text and comments may be acted on.
 import fs from 'node:fs';
-import { approvalKnown, distrusted, triageHolds } from '../lib/approval.ts';
+import { distrusted, personApproval } from '../lib/approval.ts';
 import { config } from '../lib/config.ts';
 import { writeJson } from '../lib/files.ts';
 import { hasLabel, issueNumbers, resolveIssueNumber, viewIssue } from '../lib/github.ts';
@@ -93,8 +93,9 @@ function readIssue(r: Run): void {
     endWith(r, 6, 'refused', doubt.category, doubt.by);
   }
   if (proposalOf(r.body)) {
-    r.triaged = triageHolds(n, issue);
-    r.approvalKnown = r.triaged || approvalKnown(n, issue);
+    const person = personApproval(n, issue);
+    r.triaged = person === 'none';
+    r.approvalKnown = person !== 'unknown';
     if (r.triaged) record(r, { triaged: true });
   }
   // Comments become instructions too: from here on only those that count are there.

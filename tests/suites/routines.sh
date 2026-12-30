@@ -156,7 +156,10 @@ jq '.[0].state = "MERGED"' "$FAKE_GH_DIR/prs.json" > "$W/prs" && mv "$W/prs" "$F
 check "merged: it can come back" '[ "$(fates)" = created ] && [ "$(issues_of)" = 2 ]'
 world; rt preview sums
 export FAKE_SCENARIO=no-json; rt run sums; check "a reply without a list" '[ "$RC" -eq 1 ] && grep -q "no valid list" <<<"$OUT"'
-export FAKE_SCENARIO=api-error; rt run sums; check "a call that failed" '[ "$RC" -eq 1 ] && grep -q "Authentication error" <<<"$OUT"'
+export FAKE_SCENARIO=api-error; rt run sums; check "a call that failed" '[ "$RC" -eq 1 ] && grep -q "Authentication error" <<<"$OUT" && last_look | jq -r .note | grep -q "Authentication error"'
+check "the news says so and where to read it, not what the session said" 'tail -n 1 "$ST/news.jsonl" | grep -q "the Claude Code call failed (exit 1); what it said: .*/run.json" && ! grep -q "Authentication error" "$ST/news.jsonl"'
+export FAKE_SCENARIO=good; rm "$EVIDENCE"; rt run sums
+check "the same for what collect printed" '[ "$RC" -eq 1 ] && grep -q "collect ended with 1: .*No such file" <<<"$OUT" && tail -n 1 "$ST/news.jsonl" | grep -q "collect ended with 1; what it said: .*/run.json" && ! grep -q "No such file" "$ST/news.jsonl"'
 
 echo "== mode auto"
 world; routine less feature; rt on less --auto

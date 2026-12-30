@@ -525,8 +525,10 @@ alerts) and proposes work. Every one is off until you turn it on.
   ([reviewers](#independent-reviewers)). Nothing of this is scrubbed first.
 - Notifications, on Telegram too, carry the state of an issue, a short reason from a fixed list (with a number, a model
   or a GitHub login where it has one), what to do next, titles and links, never the question of an agent that works on an
-  issue, or its text. One thing of a session goes with them: what you have to decide about a routine's proposal, in one line
-  that has passed the scrubbing of secrets, and never about a security finding. The token of your Telegram bot is in
+  issue, or its text. Of a routine they carry three things more, scrubbed of secrets: the titles of its proposals and what
+  you have to decide about each, in one line, but neither of a security finding; the path of a file on this machine or a
+  command of yours that failed; and what its `collect` says is missing (exit 4). What a session or `collect` said when it
+  failed stays in the log and the record on this machine. The token of your Telegram bot is in
   `~/.factory-hub/telegram.conf`, readable by your user only. The bot takes no commands: whoever writes to it changes nothing.
 - Logs, transcripts and the hub stay on your machine. `factory history share` writes a
   copy only when you ask, numbers and categories only unless you add `--with-text`.

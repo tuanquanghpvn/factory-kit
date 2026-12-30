@@ -42,9 +42,9 @@ export async function look(r: Routine, how: How): Promise<RoutineRun> {
   onEnd(() => { if (run.outcome === null) finish(run, 'stopped', 'stopped before it ended', before.slot); });
   log(`routine ${r.name} (${r.source === 'kit' ? 'from the kit' : r.file})${how.preview ? ': a preview, which creates nothing' : ''}`);
 
-  const { outcome, note } = await work(r, run, how);
+  const { outcome, note, news } = await work(r, run, how);
   finish(run, outcome, note, before.slot);
-  tell(r, run, before.last?.outcome === outcome && before.last.note === note);
+  tell(r, run, news, before.last?.outcome === outcome && before.last.note === note);
   return run;
 }
 
@@ -60,8 +60,12 @@ function since(name: string): number {
   const { covered } = stateOf(name);
   return covered > 0 && covered <= clock() ? covered : clock() - 30 * 86_400;
 }
-type End = { outcome: Outcome; note: string };
-const end = (outcome: Outcome, note = ''): End => ({ outcome, note });
+/** news: the note as it may leave this machine. */
+type End = { outcome: Outcome; note: string; news: string };
+const end = (outcome: Outcome, note = ''): End => ({ outcome, note, news: note });
+/** SAID: words of a session or a command, for the note only. The news says where to read them. */
+const endQuoting = (run: RoutineRun, outcome: Outcome, why: string, said = ''): End =>
+  (said ? { outcome, note: `${why}: ${said}`, news: `${why}; what it said: ${inLook(run.id, 'run.json')}` } : end(outcome, why));
 async function work(r: Routine, run: RoutineRun, how: How): Promise<End> {
   const told = run.proposals;
   const missing = unmet(r);
@@ -79,10 +83,10 @@ async function work(r: Routine, run: RoutineRun, how: How): Promise<End> {
   log('collecting evidence');
   const found = await collect(r, w, run.id, since(r.name));
   if (found.state === 'nothing') return end('nothing', 'nothing to look at: collect found no evidence, so Claude was not called');
-  if ('why' in found) return end(found.state, found.why);
+  if ('why' in found) return endQuoting(run, found.state, found.why, 'said' in found ? found.said : '');
 
   const answer = await ask(r, run, w, before, Math.max(room, 1), granted);
-  if (!('reply' in answer)) return end(answer.outcome, answer.why);
+  if (!('reply' in answer)) return endQuoting(run, answer.outcome, answer.why, answer.said);
   const reply = readReply(answer.reply, r.kind);
   if (!reply) return end('failed', `the session gave no valid list of proposals, see ${inLook(run.id, 'reply.json')}`);
   for (const { title, why } of reply.invalid) told.push({ key: '', title, kind: r.kind, fate: 'invalid', why, issue: null });
@@ -210,7 +214,7 @@ const FATES: Record<Told['fate'], string> = {
 const triageSaid = (p: Told): string => (p.triage === 'runs' ? ' starts by itself: triage cleared it'
   : p.triage === 'waits' ? ` waits for your decision${p.security || !p.question ? '' : `: ${shorten(p.question, 300)}`}` : '');
 /** What it did, for the one who runs it, and as news what the human has to know. */
-function tell(r: Routine, run: RoutineRun, again: boolean): void {   // AGAIN: it ended like the time before
+function tell(r: Routine, run: RoutineRun, news: string, again: boolean): void {   // NEWS: the note as it may leave this machine; AGAIN: it ended like the time before
   const { outcome, note, proposals } = run;
   say(cleanControls([
     '', `${r.name}: ${OUTCOMES[outcome!]}${note && ` - ${note}`}`,
@@ -228,6 +232,6 @@ function tell(r: Routine, run: RoutineRun, again: boolean): void {   // AGAIN: i
   } else if (kept.length) notify(`Factory: ${r.name} kept ${plural(kept.length, 'proposal')} in the digest`, `no issue was made of them; what they say, and why: ${fcmd('routines')} digest`);
   // Nothing about it in a message that leaves this machine.
   if (of('private').length) notify('Factory: a security finding needs you', `read it on this machine: ${fcmd('routines')} digest`, { attention: true });
-  if ((outcome === 'failed' || outcome === 'needs') && !again) notify(`Factory: routine ${r.name} ${outcome === 'needs' ? 'cannot look' : 'failed'}`, note, { attention: true });
+  if ((outcome === 'failed' || outcome === 'needs') && !again) notify(`Factory: routine ${r.name} ${outcome === 'needs' ? 'cannot look' : 'failed'}`, news, { attention: true });
   if (outcome === 'usage_limit') notify('Factory paused: Claude usage limit', `the routine ${r.name} is made up after it resets`, { everywhere: true });
 }

@@ -2,7 +2,7 @@
 // is held and why. From GitHub and this machine's files; without a checkout here (kit.remote) from GitHub alone.
 import { batchStatus } from '../batch/status.ts';
 import { isActive } from '../batch/state.ts';
-import { waitsForApproval } from '../lib/approval.ts';
+import { startedByTriage, waitsForApproval } from '../lib/approval.ts';
 import { config } from '../lib/config.ts';
 import { readJson } from '../lib/files.ts';
 import { ghJson, hasLabel, isFactoryBranch, issuesWithLabel, labeledAt, viewIssue, type Issue, type PullRequest } from '../lib/github.ts';
@@ -34,6 +34,7 @@ export interface RepoState {
   changes: number[];                               // review changes that the factory will address
   repairs: number[];                               // pull requests that the steward repairs next: not to be reviewed until then
   ready: number[];                                 // can start
+  started_by_triage: number[];                     // of those that run or are ready, here or elsewhere: no person approved them
   held: { issue: number | null; why: string }[];   // issue null: it holds the whole repository
   loop: { on: boolean; runner: { pid: number; folder: string } | null; last_check: { at: string | null; state: string } | null } | null;
 }
@@ -119,6 +120,7 @@ export function repoState(): RepoState {
     running, unfinished: left, elsewhere: progress.filter((i) => ![...running, ...left].some((r) => r.issue === i.number)).map((i) => ({ issue: i.number, title: cleanControls(i.title) })),
     queued: here?.batch && here.batch.state !== 'done' && here.batch.state !== 'died' ? here.batch.queued : [],
     changes: changes.map((i) => i.number), repairs: repairs.map((i) => i.number), ready: runs,
+    started_by_triage: kit.remote ? [] : [...new Map([...progress, ...ready].map((i) => [i.number, i])).values()].filter((i) => startedByTriage(i.number, i)).map((i) => i.number),
     held: [...heldRepo(full, count, runs.length + changes.length + repairs.length, here?.batch ?? null), ...ready.filter((i) => !canStart.includes(i.number)).map((i) => ({ issue: i.number, why: whyHeld(i.number, reasons.get(i.number)) }))],
     loop: kit.remote ? null : loopHere(),
   };

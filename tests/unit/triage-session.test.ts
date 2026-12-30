@@ -148,14 +148,13 @@ test('no valid answer, or a session that fails, waits', async () => {
   const t = await checked();
   assert.deepEqual(t, { verdict: { starts: false, question: '', why: 'triage did not finish: its answer is not valid' }, answer: null });
   process.env['FAKE_SCENARIO'] = 'api-error';
-  try { assert.match(await waits(), /^triage did not finish: .*Authentication error/); } finally { process.env['FAKE_SCENARIO'] = 'good'; }
+  try { assert.equal(await waits(), 'triage did not finish: the Claude Code call failed (exit 1)'); } finally { process.env['FAKE_SCENARIO'] = 'good'; }
 });
-test('what a failed session said mentions nobody and keeps no secret', async () => {
+test('what a failed session said is not in the reason, which stands in the issue and the news', async () => {
   const bin = write(inWorld('broken'), `#!/bin/sh\necho "@victim ghp_${'a1B2'.repeat(9)}" >&2\nexit 1\n`);
   fs.chmodSync(bin, 0o755);
   config.CLAUDE_BIN = bin;
-  const why = await waits();
-  assert.ok(why.includes('@\u200bvictim') && !why.includes('ghp_'), why);
+  assert.equal(await waits(), 'triage did not finish: the Claude Code call failed (exit 1)');
 });
 test('a usage limit is no verdict, and pauses the loop', async () => {
   write(path.join(fake, 'triage-limit-2'), '');

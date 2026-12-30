@@ -106,7 +106,7 @@ export interface Run {
   source: Pick<Issue, 'comments'>;   // its comments, only those that count
   leftOut: string;                   // says which were left out
   triaged: boolean;                  // triage started it on this machine and that still holds: no person approved it
-  approvalKnown: boolean;            // false: triage started it on another machine, and whether a person approved it cannot be told
+  approvalKnown: boolean;            // false: whether a person approved what triage cleared cannot be told
   task: Task; phase: Phase;
   testChanges: TestChange[]; testChangesFrom: string;   // the existing tests that may change
 

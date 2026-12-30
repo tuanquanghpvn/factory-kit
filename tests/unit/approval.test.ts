@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { beforeEach, test } from 'node:test';
-import { approvalKnown, triageHolds } from '../../src/lib/approval.ts';
+import { personApproval, startedByTriage, triageHolds } from '../../src/lib/approval.ts';
 import { config } from '../../src/lib/config.ts';
 import { inData, inKit, LABEL } from '../../src/lib/kit.ts';
 import { sha256 } from '../../src/lib/text.ts';
@@ -74,14 +74,39 @@ test('not after someone in ALLOWED_AUTHORS took the label off; a claim and other
 });
 test('who approved what triage cleared is known where it was made, or when the factory has its own account', () => {
   const mine = { ...issue, author: { login: 'boss' } };
-  assert.equal(approvalKnown(7, mine), true);
+  github(mine);
+  assert.equal(personApproval(7, mine), 'none');
+  github({ ...mine, events: [started, event('unlabeled', 'boss', LABEL.ready, 20)] });
+  assert.equal(personApproval(7, mine), 'possible', 'someone took it back');
   dropAutoReady(7);
-  assert.equal(approvalKnown(7, mine), true, 'GitHub did not take the label: a person put it on');
+  assert.equal(personApproval(7, mine), 'possible', 'GitHub did not take the label: a person put it on');
   assert.equal(holds(), false);
-  assert.equal(approvalKnown(8, mine), false, 'another machine');
-  assert.equal(approvalKnown(8, issue), true, 'written by the account of the factory, whose label approves nothing');
+  assert.equal(personApproval(8, mine), 'unknown', 'another machine');
+  assert.equal(personApproval(8, issue), 'possible', 'written by the account of the factory, whose label approves nothing');
   config.FACTORY_ACCOUNT = '';
-  assert.equal(approvalKnown(8, issue), false);
+  assert.equal(personApproval(8, issue), 'unknown');
+});
+test('what cannot be read is unknown, not the approval of a person, and gives no trust', () => {
+  const unknown = (why: string): void => {
+    assert.equal(heard(() => assert.equal(personApproval(7, issue), 'unknown', why)).ended, false);
+    assert.equal(holds(), false, why);
+  };
+  for (const call of ['repo view', 'api graphql', '/events']) {
+    write(path.join(dir, 'refuse'), call);
+    unknown(call);
+  }
+  fs.rmSync(path.join(dir, 'refuse'));
+  github({ body: `${issue.body}\nMore.` });
+  unknown('edited while it was read');
+  github();
+  config.ALLOWED_AUTHORS = '';
+  unknown('nobody is known to decide');
+});
+test('only what triage started and still holds is shown as started by it', () => {
+  assert.equal(startedByTriage(7, issue), true);
+  assert.equal(startedByTriage(8, issue), false);
+  github({ events: [started, event('unlabeled', 'boss', LABEL.ready, 20)] });
+  assert.equal(startedByTriage(7, issue), false);
 });
 test('not when GitHub cannot be read, whatever it is asked, or when nobody is known to decide', () => {
   for (const call of ['repo view', 'api graphql', '/events']) {

@@ -3,13 +3,14 @@
 import { config, protectedGlobs } from '../lib/config.ts';
 import { featureBody } from '../lib/feature-body.ts';
 import { utc } from '../lib/files.ts';
+import { log } from '../lib/io.ts';
 import { finishedBody } from '../lib/issues.ts';
 import { kitFile } from '../lib/kit.ts';
 import { git } from '../lib/proc.ts';
-import { fence, oneLine, render } from '../lib/text.ts';
+import { cleanControls, fence, oneLine, render } from '../lib/text.ts';
 import { EVIDENCE, type Workplace } from './collect.ts';
 import type { ProposalKind, Routine } from './file.ts';
-import { CHECKED_BY, markOf, plainText, proposalText, quietLine, startedOverview, type Proposal } from './proposals.ts';
+import { CHECKED_BY, markOf, proposalText, startedOverview, type Proposal } from './proposals.ts';
 import type { RoutineRun } from './record.ts';
 import { askReadOnly, NO_TOOLS } from './session.ts';
 import { contractId, contractOf, decide, mostOf, needsNewTest, pathProblem, readTriage, type TriageAnswer, type Verdict } from './triage-answer.ts';
@@ -60,8 +61,9 @@ export type Triaged = { verdict: Verdict; answer: TriageAnswer | null } | { usag
 export async function triage(r: Routine, run: RoutineRun, w: Workplace, p: Proposal, nth: number): Promise<Triaged> {
   const said = await askReadOnly(r, run, w, `triage-${nth}`, triagePrompt(r.kind, w, p), NO_TOOLS);
   if (!('reply' in said)) {
-    // The reason may quote the session, and it stands in the issue.
-    return said.outcome === 'usage_limit' ? { usageLimit: said.why } : unfinished(quietLine(oneLine(plainText(said.why))));
+    if (said.outcome === 'usage_limit') return { usageLimit: said.why };
+    if (said.said) log(`  triage: ${said.why}: ${cleanControls(oneLine(said.said))}`);   // not in the reason, which stands in the issue and the news
+    return unfinished(said.why);
   }
   const answer = readTriage(said.reply, r.kind);
   if (!answer) return unfinished('its answer is not valid');

@@ -18,6 +18,7 @@ import { hubState } from '../desk/all.ts';
 import { repoState } from '../desk/state.ts';
 import { hubText } from '../desk/text.ts';
 import { tooHardLines, tooHardOnes } from '../history/too-hard.ts';
+import { startedByTriage } from '../lib/approval.ts';
 import { takeRepo } from '../lib/at-repo.ts';
 import { config, loadConfig, principles } from '../lib/config.ts';
 import { isFile } from '../lib/files.ts';
@@ -31,7 +32,7 @@ import { git, requireCommands } from '../lib/proc.ts';
 import { reviewerList } from '../lib/reviewers.ts';
 import { SUPERPOWERS, superpowers, superpowersInstalled } from '../lib/superpowers.ts';
 import { tools } from '../lib/tools.ts';
-import { isTriaged, triageQuestion } from '../routines/marker.ts';
+import { triageQuestion } from '../routines/marker.ts';
 import { UNFINISHED, unfinished, unfinishedLine } from '../watch/owed.ts';
 
 export default function status(args: string[]): number | void | Promise<number> {
@@ -121,11 +122,11 @@ const ghShown = <T>(args: readonly string[]): T => ghJson<T>(args, { stderr: 'sh
 
 /** The open issues with a label, the one that waits longest first; each question under its issue. */
 function issues(label: string, heading: string, asked: readonly Question[] = []): void {
-  const list = ghShown<Pick<Issue, 'number' | 'title' | 'body' | 'updatedAt'>[]>(
-    ['issue', 'list', '--state', 'open', '--label', label, '--limit', '100', '--json', 'number,title,body,updatedAt']);
+  const list = ghShown<Pick<Issue, 'number' | 'title' | 'body' | 'author' | 'updatedAt'>[]>(
+    ['issue', 'list', '--state', 'open', '--label', label, '--limit', '100', '--json', 'number,title,body,author,updatedAt']);
   list.sort((a, b) => (a.updatedAt < b.updatedAt ? -1 : a.updatedAt > b.updatedAt ? 1 : 0));
   section(`${heading} (${list.length})`, list.flatMap((i) => [
-    `  #${i.number}  ${i.title}  (updated ${i.updatedAt.slice(0, 10)}${isTriaged(i.number, i) ? ', cleared by triage' : ''})`,
+    `  #${i.number}  ${i.title}  (updated ${i.updatedAt.slice(0, 10)}${startedByTriage(i.number, i) ? ', started by triage' : ''})`,
     ...asked.filter((q) => q.issue === i.number).flatMap(questionLines),
   ]));
 }

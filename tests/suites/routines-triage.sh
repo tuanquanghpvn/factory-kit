@@ -32,7 +32,11 @@ check "a bug: ready, with its kind, and noted with its text" '[ "$RC" -eq 0 ] &&
 check "it says who checked it, and that nobody else did" 'body_of "$BUG" | grep -qF "> **Checked by triage, not by a person.** Why: It is there. Evidence: \`src/math.js:1\`. It runs by itself while \`factory:ready-to-implement\` is on; to stop it, take that label off before the run starts." && body_of "$BUG" | grep -qx "checked_by: triage"'
 check "the record says so, and the cost counts triage" 'last_look | jq -e ".triage and .proposals[0].triage == \"runs\" and .claude.cost_usd == 0.5" >/dev/null'
 check "the news says that it starts by itself" 'said_in_news "1 proposal from sums: 1 starts by itself" && said_in_news "add() joins strings starts by itself: triage cleared it"'
-check "status says that triage cleared it" 'status_of "$BUG" | grep -q "cleared by triage"'
+by_triage() { "${B}factory-status" --json 2>/dev/null | jq -c "[.started_by_triage, .ready]"; }
+check "status and the desk say that triage started it" 'status_of "$BUG" | grep -q "started by triage" && [ "$(by_triage)" = "[[$BUG],[1,$BUG]]" ] && "${B}factory-status" --all 2>/dev/null | grep -q "2 ready (#$BUG started by triage)"'
+gh issue edit "$BUG" --remove-label factory:ready-to-implement --add-label factory:in-progress
+check "also while it runs" 'status_of "$BUG" | grep -q "started by triage" && [ "$(by_triage)" = "[[$BUG],[1]]" ] && "${B}factory-status" --all 2>/dev/null | grep -q "#$BUG .*, started by triage"'
+gh issue edit "$BUG" --remove-label factory:in-progress --add-label factory:ready-to-implement
 run good "$BUG"; check "it runs, up to the root cause that a person approves" '[ "$RC" -eq 0 ] && [ "$(labels_of "$BUG")" = "factory:proposed,factory:fix-review" ]'
 check "the investigator is told who checked the report" 'grep -q "Bug report, written by a routine and checked by triage (no person approved it), binding" "$C/investigator-1.prompt" && ! grep -q "approved by the human" "$C/investigator-1.prompt" && is_triaged'
 ready me "$BUG"; run good "$BUG"
@@ -47,7 +51,7 @@ check "...and nowhere that a person approved or chose something" '! grep -qi "ap
 check "so is who reads the pull request" 'pr_body | grep -qx "Spec written and checked by triage. No person approved it." && ! pr_body | grep -qi "approved spec\|approved issue\|{{" && ! git log --format=%s "origin/factory/feat-$F" | grep -q "approved"'
 check "run.json says so" is_triaged
 "${B}factory-history" sync --quiet >/dev/null 2>&1; T="$("${B}factory-stats" --json 2>/dev/null | jq -c .current.triaged)"
-check "the numbers: opened, not merged yet" '[ "$T" = "{\"opened\":2,\"merged\":0,\"closed\":0,\"revised\":0}" ]'
+check "the numbers: opened, not merged yet" '[ "$T" = "{\"opened\":2,\"merged\":0,\"closed_unmerged\":0,\"revised\":0}" ]'
 
 echo "== built, and found again"
 gh issue close "$F"; look less
@@ -112,7 +116,9 @@ check "nor can it be taken off: the log and the news say where to look" 'waits &
 
 triaged less; found "$(feature_of drop-x "Drop x")"; export FAKE_GH_FAIL_LABEL=factory:ready-to-implement; look less; unset FAKE_GH_FAIL_LABEL
 check "maintenance whose label failed: status and the desk say to put it on, not to plan it" 'waits && [ "$(kind_of "$N")" = factory:feature ] && status_of "$N" | grep -q "approve: put factory:ready-to-implement on" && desk_of "$N" | jq -e ".kind == \"proposal\" and (.next | test(\"batch approve\"))" >/dev/null'
-ready me "$N"; run tidy "$N"
+ready me "$N"
+check "a person puts the label on: the desk does not say that triage started it" '[ "$(by_triage)" = "[[],[1,$N]]" ]'
+run tidy "$N"
 check "a person started it: only who wrote it is said, and it is not counted" '[ "$RC" -eq 0 ] && pr_body | grep -qx "Spec written and checked by triage." && ! is_triaged && grep -q "Spec, written and checked by triage, binding" "$C/implementer-1.prompt"'
 check "the numbers show no row for it" '[ "$("${B}factory-stats" --json 2>/dev/null | jq .current.triaged.opened)" = 0 ] && ! "${B}factory-stats" 2>/dev/null | grep -q "Started by triage"'
 triaged less; found "$(feature_of drop-x "Drop x")"; look less; rm "$ST/routines/auto.json"
