@@ -65,6 +65,11 @@ check "the one added last stays" 'is_on ai-review'
 both in-progress; gh issue edit 1 --add-label factory:human-review; tick
 check "while a run has it they stay: a round of the steward keeps human-review" '[ "$(labels_of 1)" = factory:in-progress,factory:human-review ] && [ "$(pr_labels)" = factory:in-progress ]'
 
+both needs-info; gh issue edit 1 --add-label factory:changes-requested; on_pr needs-info in-progress; tick
+check "a request for changes beside a hand-back: both stay, and the pull request shows the hand-back" '[ "$(labels_of 1)" = factory:needs-info,factory:changes-requested ] && [ "$(pr_labels)" = factory:needs-info ]'
+next_second; on_pr needs-info changes-requested; tick
+check "...and a request on the pull request after it ends the hand-back" 'is_on changes-requested'
+
 echo "== what is left alone"
 both human-review; gh pr edit 100 --add-label factory:verified --add-label mine; to human-review ai-review; tick
 check "other labels of the pull request" '[ "$(labels_of 1)" = factory:ai-review ] && [ "$(pr_labels)" = mine,factory:ai-review ] && jq -e "any(.[0].labels[]; .name == \"factory:verified\")" "$FAKE_GH_DIR/prs.json" >/dev/null'

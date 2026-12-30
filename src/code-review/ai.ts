@@ -2,7 +2,7 @@
 import { allowed, writesForFactory } from '../lib/accounts.ts';
 import { withoutAiPrefix } from '../lib/ai-comment.ts';
 import { config } from '../lib/config.ts';
-import { hasLabel, issueOfPr, labeledAt, repoName, viewIssue, viewPr, type Issue, type PullRequest } from '../lib/github.ts';
+import { cameOn, eventsOf, hasLabel, issueOfPr, labeledAt, repoName, viewIssue, viewPr, type Issue, type PullRequest } from '../lib/github.ts';
 import { die } from '../lib/io.ts';
 import { LABEL, REVIEW_STATES } from '../lib/kit.ts';
 import { quote } from '../lib/text.ts';
@@ -129,10 +129,13 @@ export const postedSince = ({ marks, head, since }: Pick<Asked, 'marks' | 'head'
   (since ? marks.findLast((m) => m.head === head && m.at > since) ?? null : null);
 
 // ---- the rounds --------------------------------------------------------------------------------
-/** HUMAN_SINCE: when it last became the turn of the human, or ''. What they ask for then begins at round 1 again. */
-export function nextRound(marks: readonly ReviewMark[], humanSince: string): number {
+/** HUMAN_SINCE: when it last became the turn of the human, or ''. What they ask for then begins at round 1 again, also when that was
+ *  while the last review was reading. ASKED: when the label that asks for a review came on, each time. */
+export function nextRound(marks: readonly ReviewMark[], humanSince: string, asked: readonly string[] = []): number {
   const last = marks.at(-1);
-  return last && last.at > humanSince ? last.round + 1 : 1;
+  if (!last || last.at <= humanSince) return 1;
+  const answered = asked.filter((at) => at <= last.at).sort().at(-1) ?? last.at;   // the label that the last review was for
+  return answered >= humanSince ? last.round + 1 : 1;
 }
 /** The round that a review of the loop is. LAST: the review before it, null in round 1. HUMANS: humansWhenRepeated. EARLIER: the findings so far with their
  *  answers, and what the people who decide said on the pull request; '' without any. */
@@ -140,10 +143,11 @@ export interface Round { round: number; limit: number; last: ReviewMark | null; 
 /** Null when GitHub cannot be asked. */
 export function readRound(s: Subject): Round | null {
   const talk = talkOn(s.repo, Number(s.pr));
-  const humanSince = labeledAt(s.repo, s.factoryIssue ?? Number(s.pr), (l) => l === LABEL.review);
-  if (!talk || humanSince === null) return null;
+  const events = eventsOf(s.factoryIssue ?? s.pr);
+  const onPr = s.factoryIssue === null ? [] : eventsOf(s.pr);   // it can have been asked for there
+  if (!talk || !events || !onPr) return null;
   const marks = reviewMarks(talk);
-  const round = nextRound(marks, humanSince);
+  const round = nextRound(marks, cameOn(events, LABEL.review).at(-1)?.created_at ?? '', [events, onPr].flatMap((list) => cameOn(list, LABEL.aiReview)).map((e) => e.created_at));
   const last = round > 1 ? marks.at(-1)! : null;
   return { round, limit: config.AI_REVIEW_ROUNDS, last, humans: last ? humansWhenRepeated(talk) : new Set(), earlier: earlierText(talk, last ? begunAt(marks) : null) };
 }

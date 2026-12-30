@@ -19,7 +19,7 @@
 //                                              last line "CODEX: status=reviewed|off|failed ..."
 //   factory-code-review --post-review ID [--changes-requested]
 //                                              post the findings in the review's chosen.json;
-//                                              with the flag, the factory issue it closes goes
+//                                              with the flag, the issue of a factory PR goes
 //                                              from factory:human-review to changes-requested
 //   factory-code-review --discard ID           end it without posting
 //
@@ -51,7 +51,7 @@ import { askedOn, postedSince, readAsked, readRound, type Asked } from '../code-
 import { askClaude, type Verdict } from '../code-review/claude.ts';
 import { codexReview } from '../code-review/codex.ts';
 import { countBySeverity } from '../code-review/findings.ts';
-import { applyPosted, finishRound, giveUp, refuse } from '../code-review/finish-round.ts';
+import { applyPosted, finishRound, giveUp, overtaken, refuse } from '../code-review/finish-round.ts';
 import { finishReview, postChosen } from '../code-review/post.ts';
 import { prepare } from '../code-review/prepare.ts';
 import { createRecord, discardReview, dropHold, dropTries, inReview, loadPrepared, MAX_TRIES, readRecord, reviewDir, savePrepared, saveTries, takeHold, triesOf, updateRecord, type Review, type Tries } from '../code-review/record.ts';
@@ -62,8 +62,9 @@ import { onEnd, parseJson, readJson, utc } from '../lib/files.ts';
 import { ghMust, hasLabel, issueOfPr, issuesWithLabel, lastLabeled, viewIssue, type PullRequest } from '../lib/github.ts';
 import { die, err, exit, log, out, say, teeTo, usage } from '../lib/io.ts';
 import { ensureDataDirs, enterRepo, LABEL, requireSetup } from '../lib/kit.ts';
-import { leaveClaudeSession, requireCommands } from '../lib/proc.ts';
+import { leaveClaudeSession, requireCommands, sleep } from '../lib/proc.ts';
 import { cleanUpWhenStopped } from '../lib/stop.ts';
+import { retryUnit } from '../run/labels.ts';
 
 type Step = 'codex' | 'post-review' | 'discard';
 interface Options { pr: string; post: boolean; whenAsked: boolean; pending: boolean; preparing: boolean; changes: boolean; step: { name: Step; id: string } | null }
@@ -171,7 +172,7 @@ async function review(pr: string, { preparing, post, whenAsked }: Options): Prom
   });
 
   const asked = post ? readAsked(pr) : null;
-  if (asked) return reviewForLoop(id, asked, place);
+  if (asked) return reviewForLoop(id, asked, place, whenAsked);
   if (whenAsked) {
     updateRecord(id, { outcome: 'refused', reason: 'not_asked' });
     log(`nothing asks for a review of PR #${pr} any more: nothing was read or posted`);
@@ -191,7 +192,7 @@ async function review(pr: string, { preparing, post, whenAsked }: Options): Prom
 
 interface Place { worktree: string }
 /** A review that the label asks for. */
-async function reviewForLoop(id: string, asked: Asked, place: Place): Promise<number> {
+async function reviewForLoop(id: string, asked: Asked, place: Place, byLoop: boolean): Promise<number> {
   const done = postedSince(asked);
   if (done) {
     log(`round ${done.round} of the AI review is posted already: only its result is applied`);
@@ -205,7 +206,7 @@ async function reviewForLoop(id: string, asked: Asked, place: Place): Promise<nu
   tries.failed++;
   saveTries(asked.pr, tries);
   try {
-    return await tryForLoop(id, asked, tries, place);
+    return await tryForLoop(id, asked, tries, place, byLoop);
   } finally {
     const outcome = readRecord(id)?.outcome;
     if (outcome === 'reviewed') { if (!triesOf(asked.pr, asked.head, asked.since).unlisted) dropTries(asked.pr); }
@@ -213,7 +214,7 @@ async function reviewForLoop(id: string, asked: Asked, place: Place): Promise<nu
     else if (tries.failed >= MAX_TRIES) giveUp(id, asked, tries.failed);
   }
 }
-async function tryForLoop(id: string, asked: Asked, tries: Tries, place: Place): Promise<number> {
+async function tryForLoop(id: string, asked: Asked, tries: Tries, place: Place, byLoop: boolean): Promise<number> {
   const subject = readSubject(id, String(asked.pr));
   if (subject.headSha !== asked.head) { refuse(id, asked, 'new_commits'); return 6; }
   const round = readRound(subject);
@@ -229,6 +230,9 @@ async function tryForLoop(id: string, asked: Asked, tries: Tries, place: Place):
   }
   place.worktree = subject.worktree;
   const workplace = await makeWorkplace(subject);
+  // The gates took a while, and another machine can have posted its review. Two loops that saw the label together do not look together.
+  if (byLoop) await sleep(Math.random() * 5 * retryUnit());
+  if (overtaken(id, asked)) return 6;
   const verdict = await askClaude(subject, workplace, round);
   savePrepared(workplace);
   tries.verdict_id = id;

@@ -667,7 +667,8 @@ decides: a clear finding gets `factory:ready-to-implement` at once, any other wa
 maintenance (`kind: feature`: a dead path in the documentation, code nobody uses, a missing test) triage writes the short spec,
 the plan and the task contract, and the run ends in a draft pull request. The issue and the pull request say that triage checked it and that no
 person approved it. `/factory:status` marks such work "started by triage", and `factory stats` counts its pull requests.
-[The AI review](#the-ai-review) reads them like any other draft. You merge, always.
+[The AI review](#the-ai-review) reads them like any other draft. You merge, always. Drafts in the AI review do not count for
+`MAX_REVIEW`, so new work can start meanwhile, and what waits for you can grow above that limit by those.
 
 **For which routines.** Those that propose bugs and those that propose maintenance. Refused where outsiders or security are
 involved: `vulnerable-dependencies`, `production-errors`, `forgotten-work`, every routine with `security`, `tools` or
@@ -839,7 +840,7 @@ prepare ──> Claude: /code-review high ──┐
    comment on each finding whose line is part of the diff. Never Approve or Request
    changes, never a push to the PR. Text is scrubbed of secrets first. If the PR got new
    commits while you were reading, nothing is posted and you are told to review again.
-6. **The label.** When the PR closes a factory issue that waits in
+6. **The label.** When the factory opened the PR and its issue waits in
    `factory:human-review`, you are also asked whether to move it to
    `factory:changes-requested`, which makes the factory address the comments
    (`/factory:run`, or the loop). It is never moved without that answer. In `factory:ai-review` the label stays, and the loop
@@ -915,6 +916,8 @@ PR's code [may run](#code-review-factorycode-review), it uses Claude Code's `cod
   [never taken for a person's words](security.md#who-can-make-the-factory-work).
 - **When something changes while it reads:** with new commits nothing is posted and the new ones are reviewed; on a PR that was closed or merged,
   or that another machine reviewed meanwhile, nothing is posted either.
+- **One machine per repository.** Run the loop of a repository on one machine. Two that see the label at the same time may both pay
+  for the same review; only one is posted, as a rule.
 - **One may always run,** also when no slot is free, since a batch keeps its slot for as long as it finds work. Budgets and pauses hold it
   back, and so does `WATCH_MAX_ACTIVE=0`.
 - **No loop runs any more?** Then the PR waits. `factory status` and the desk say "waits for the AI review, no loop runs here":

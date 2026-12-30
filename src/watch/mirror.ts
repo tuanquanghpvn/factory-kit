@@ -45,17 +45,28 @@ function sync(issue: number, on: readonly string[], pr: number, shownNow: readon
     if (shownNow.join() !== LABEL.progress) showOnPr(pr, LABEL.progress);
     return;
   }
-  if (on.length === 1 && shownNow.join() === on[0]) return;
-  const state = wins(issue, on, pr, shownNow);
+  // Of the review states only one stays. A hand-back is none: a request for changes beside it stays on the issue for the next round.
+  const own = on.includes(LABEL.needsInfo) ? [LABEL.needsInfo] : on;
+  if (own.length === 1 && shownNow.join() === own[0]) return;
+  const state = wins(issue, own, pr, shownNow);
   if (state === null) return;
   // A run can have claimed it, or somebody changed it, since it was read.
   const now = viewIssue(issue, ['state', 'labels']);
   if (now?.state !== 'OPEN' || statesOf(now).join() !== on.join()) return;
-  if (on.length > 1 || on[0] !== state) {
+  if (own.length > 1 || own[0] !== state) {
     if (!setLabel(issue, on.filter((l) => l !== state), state)) return;
     log(`#${issue}: -> ${state}, the label that was put on last`);
   }
   showOnPr(pr, state);
+}
+/** The review state that somebody who decides put on the pull request after the issue got the one that it HAS; null without one,
+ *  undefined when GitHub does not say. */
+export function newerOnPr(issue: number, has: string, pr: number): string | null | undefined {
+  const now = viewPr(pr, ['labels']);
+  if (!now) return undefined;
+  const others = REVIEW_STATES.filter((l) => l !== LABEL.aiReview && l !== has && hasLabel(now, l));
+  const state = wins(issue, [has], pr, others);
+  return state === has ? null : state ?? undefined;
 }
 /** The state that both get; null when GitHub does not say. Events are read only where they decide. */
 function wins(issue: number, on: readonly string[], pr: number, shownNow: readonly string[]): string | null {

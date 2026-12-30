@@ -52,4 +52,14 @@ check "the review is posted, and the label is as it was" '[ "$RC" -ne 0 ] && [ "
 cr 100 --post
 check "the next check sets the label, without a new session or review" '[ "$RC" -eq 0 ] && [ "$(calls reviewer)" = $((N + 1)) ] && [ "$(posts)" = 6 ] && is_on changes-requested && [ "$(turns)" = "$T0" ]'
 
+echo "== a label on the pull request, and a review of another machine before the session"
+next_second; to changes-requested ai-review; next_second; gh pr edit 100 --remove-label factory:changes-requested --add-label factory:ai-review
+on_pr() { next_second; gh pr edit 100 --remove-label factory:ai-review --add-label "factory:$1"; }
+while_it_reads on_pr human-review
+check "a person sets human-review on the pull request while it reads: their label stands on both" '[ "$RC" -eq 0 ] && post_line 100 7 1 | grep -q "result=changes" && is_on human-review'
+next_second; to human-review ai-review; next_second; N="$(calls reviewer)"; K="$(posts)"
+jq -n --arg b "<!-- factory-ai-review:v1 round=1 head=$T result=clean -->" '{event: "COMMENT", body: $b, comments: []}' > "$W/other.json"
+echo "SETUP_CMD=\"gh api repos/me/demo/pulls/100/reviews --method POST --input $W/other.json\"" >> "$ST/config.conf"; cr 100 --post --when-asked
+check "another machine posts while the gates run: no session is paid for" '[ "$RC" -eq 6 ] && [ "$(calls reviewer)" = "$N" ] && [ "$(posts)" = $((K + 1)) ] && [ "$(jq -r .reason "$RV/review.json")" = reviewed_elsewhere ] && [ "$(failed)" = 0 ]'
+
 finish

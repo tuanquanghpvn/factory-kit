@@ -10,8 +10,10 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 
 - **Two labels have new names:** `factory:awaiting-review` is now `factory:human-review`, and `factory:review-requested` is
   `factory:ai-review`. The first check of the loop, run or batch of this version moves them on GitHub; no review starts because of
-  that. Change your own scripts and filters that use the old names.
+  that. `factory release`, `factory steward` and `factory code-review` by hand do not move them. Change your own scripts and filters that use
+  the old names.
 - **Update every machine first.** An older version does not know the new names, and does not see what waits under them.
+- **Run the loop of a repository on one machine.** Two machines may both pay for the same AI review.
 - **An AI reviews each draft before you do** (`AI_REVIEW=true`), where the loop is on. Up to 3 reviews for a pull request, with a full run
   of fixes between two of them. A review took 3 to 8 minutes and 2 to 4 USD when we measured it; it counts for `MAX_COST_PER_DAY`. To turn it
   off, put `AI_REVIEW=false` in the hub's `config.conf`.
@@ -34,7 +36,8 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 - **`factory:verified` also means that the AI review left nothing open.** What it leaves open is at the top of the description.
 - `MAX_REVIEW` counts only the drafts in `factory:human-review`, not those in the AI review.
 - One AI review may run also when `WATCH_MAX_ACTIVE` jobs run already.
-- The label `factory:ai-review` on a pull request ends in `factory:human-review`; before, the label was only taken off. The review uses Claude Code's
+- The label `factory:ai-review` on a pull request without a factory issue ends in `factory:human-review`; before, the label was only taken
+  off. One of the factory can go to `factory:changes-requested` first. The review uses Claude Code's
   `code-review` skill where the code may run, and so does `factory code-review N` in a terminal: it costs more than before.
 - **`--auto` of a routine starts only what triage clears.** A separate read-only session checks each finding in the code. What is clear gets the ready
   label; the rest waits for you, with the question or the reason on top of the issue, in `/factory:status` and in the news. Any doubt or

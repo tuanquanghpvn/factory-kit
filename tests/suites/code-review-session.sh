@@ -44,7 +44,11 @@ add_pr 302 me true ""
 prep 302 --prepare
 check "prepare, a fork: Codex would get the diff only" '[ "$(pj .mode)" = read-only ] && [ "$(pj .codex_scope)" = diff ]'
 add_pr 303 me false "Closes #1"; gh issue edit 1 --add-label factory:human-review >/dev/null
-prep 303 --prepare
+prep 303 --prepare; HAND="$(pj .can_request_changes)"; "${B}factory-code-review" --discard "$(pj .review_id)" >/dev/null 2>&1
+# opened_by_factory N : its branch is that of issue 1.
+opened_by_factory() { jq --argjson n "$1" 'map(if .number == $n then .headRefName = "factory/feat-1" else . end)' "$FAKE_GH_DIR/prs.json" > "$W/p" && mv "$W/p" "$FAKE_GH_DIR/prs.json"; }
+opened_by_factory 303; prep 303 --prepare
+check "prepare: a pull request made by hand only says that it closes the issue, so no label is offered" '[ "$HAND" = false ]'
 check "prepare: the factory issue waits for review, so its label may be offered" '[ "$(pj .can_request_changes)" = true ]'
 # described N BRANCH : its description lists what is still open, as the factory writes it.
 described() {
@@ -133,15 +137,15 @@ check "without --changes-requested the issue's label stays" 'has_label 1 factory
 check "the label that asks the loop for a review stays on the PR; worktree and lock are gone; the record says what was posted" 'jq -e "map(select(.number == 320))[0].labels | map(.name) == [\"factory:ai-review\"]" "$FAKE_GH_DIR/prs.json" >/dev/null && [ ! -d "$WTD/review-pr-320" ] && [ ! -e "$ST/reviews/active/320" ] && jq -e ".outcome == \"reviewed\" and .posted == true and .inline_comments == 1 and .chosen == {important: 1, minor: 2} and .label == null and (.posted_url | length > 0)" "$ST/reviews/$ID/review.json" >/dev/null'
 post "$ID"
 check "a review is posted once" '[ "$POST_RC" -eq 1 ] && [ ! -e "$FAKE_GH_DIR/prs/review-320-2.json" ]'
-add_pr 321 me false "Closes #1"; prep 321 --prepare; ID="$(pj .review_id)"
+add_pr 321 me false "Closes #1"; opened_by_factory 321; prep 321 --prepare; ID="$(pj .review_id)"
 echo '{"summary": "", "findings": [{"severity": "minor", "path": "src/math.js", "line": 2, "body": "name it multiply", "found_by": ["claude"]}]}' | chosen "$ID"
 post "$ID" --changes-requested; BODY="$(jq -r .body "$FAKE_GH_DIR/prs/review-321-1.json" 2>/dev/null)"
 check "--changes-requested: the factory issue goes from human-review to changes-requested" '[ "$POST_RC" -eq 0 ] && has_label 1 factory:changes-requested && ! has_label 1 factory:human-review && jq -e ".label == \"changes-requested\"" "$ST/reviews/$ID/review.json" >/dev/null'
 check "minor findings only, Codex did not review: no verdict, Claude alone" '! grep -q "Needs changes" <<<"$BODY" && grep -q "1 finding, chosen by @me from a review by Claude\\." <<<"$BODY" && ! grep -q Codex <<<"$BODY"'
-add_pr 322 me false ""; prep 322 --prepare; ID="$(pj .review_id)"
+gh issue edit 1 --remove-label factory:changes-requested --add-label factory:human-review; add_pr 322 me false "Closes #1"; prep 322 --prepare; ID="$(pj .review_id)"
 echo '{"summary": "", "findings": [{"severity": "minor", "path": "src/math.js", "line": 2, "body": "name it multiply", "found_by": ["claude"]}]}' | chosen "$ID"
 FAKE_GH_REVIEW_422=1 post "$ID" --changes-requested
-check "no factory issue waits for review: posted, and it says the label was left" '[ "$POST_RC" -eq 0 ] && grep -q "label" <<<"$POST_OUT" && jq -e ".label == \"unchanged\"" "$ST/reviews/$ID/review.json" >/dev/null'
+check "made by hand, though it closes a factory issue that waits: posted, and it says the label was left" '[ "$POST_RC" -eq 0 ] && has_label 1 factory:human-review && grep -q "label" <<<"$POST_OUT" && jq -e ".label == \"unchanged\"" "$ST/reviews/$ID/review.json" >/dev/null'
 check "inline comments refused (422): posted without them" 'jq -e ".comments == []" "$FAKE_GH_DIR/prs/review-322-1.json" >/dev/null && jq -r .body "$FAKE_GH_DIR/prs/review-322-1.json" | grep -q "src/math.js:2"'
 add_pr 324 me false ""; prep 324 --prepare; ID="$(pj .review_id)"
 three | jq '.findings += [{severity: "important", path: "src/math.js", line: 2, body: "listed already", known: true, found_by: ["claude"]}] | del(.findings[0])' | chosen "$ID"; post "$ID"

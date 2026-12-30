@@ -94,6 +94,9 @@ test('the next round: one more, or the first again after it was the turn of the 
   assert.equal(nextRound([first], at(5)), 2);
   assert.equal(nextRound([first], at(15)), 1);
   assert.equal(nextRound([first], at(10)), 1);   // the label came in the same second, after the review
+  assert.equal(nextRound([first], at(8), [at(5)]), 1, 'the turn of the human while it was reading');
+  assert.equal(nextRound([first], at(4), [at(5), at(12)]), 2, 'the label after the review is that of the next one');
+  assert.equal(nextRound([first], at(8), [at(5), at(9)]), 2, 'asked for again after the human had it');
 });
 test('whose label asks for a review: the issue\'s first, then the pull request\'s, and nothing while a run has the issue', () => {
   const having = (number: number, ...labels: string[]) => ({ number, labels: labels.map((name) => ({ name })) });

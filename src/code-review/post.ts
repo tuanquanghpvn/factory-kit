@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { isFactoryAccount } from '../lib/accounts.ts';
 import { byAi } from '../lib/ai-comment.ts';
 import { parseJson, readJson, readText, utc, writeJson } from '../lib/files.ts';
-import { ghJson, hasLabel, setLabel, viewIssue, viewPr, type Login } from '../lib/github.ts';
+import { ghJson, hasLabel, issueOfPr, setLabel, viewIssue, viewPr, type Login } from '../lib/github.ts';
 import { die, log, say } from '../lib/io.ts';
 import { LABEL } from '../lib/kit.ts';
 import { notify } from '../lib/news.ts';
@@ -97,7 +97,7 @@ export function postChosen(r: Review, requestChanges: boolean): number {
     log(`nothing was chosen, so there is nothing to post: discard the review instead (factory code-review --discard ${r.id})`);
     return 1;
   }
-  const now = viewPr(r.pr, ['headRefOid', 'state']) ?? die(`could not read PR #${r.pr}`);
+  const now = viewPr(r.pr, ['headRefOid', 'state', 'headRefName', 'isCrossRepository']) ?? die(`could not read PR #${r.pr}`);
   const refuse = (why: string): number => { discardReview(r.id); log(why); return 6; };
   if (now.state !== 'OPEN') return refuse(`PR #${r.pr} is not open any more (${now.state}): nothing was posted, and the review is discarded`);
   if (now.headRefOid !== r.headSha) {
@@ -114,7 +114,7 @@ export function postChosen(r: Review, requestChanges: boolean): number {
   const posted = postToGitHub(r, findings, chosenForm(r, chosenBy)) ?? die(`could not post the review on PR #${r.pr}: it still waits, so try again`);
   updateRecord(r.id, {
     outcome: 'reviewed', posted: true, posted_url: posted.url, inline_comments: posted.inline, finished_at: utc(),
-    label: requestChanges ? askForChanges(r.specIssue, login ?? '') : null, chosen: countBySeverity(findings),
+    label: requestChanges ? askForChanges(issueOfPr(now), login ?? '') : null, chosen: countBySeverity(findings),
     new_findings: countBySeverity(findings.filter((f) => !f.known)),
   });
   discardReview(r.id);   // its worktree and its hold; the outcome stays
@@ -124,17 +124,17 @@ export function postChosen(r: Review, requestChanges: boolean): number {
   say(`POSTED: ${posted.url}`);
   return 0;
 }
-/** Hands the factory issue back to the factory, when it waits for the human's review. */
-function askForChanges(issue: string, login: string): 'changes-requested' | 'unchanged' {
+/** Hands the ISSUE that the factory opened the pull request for back to the factory, when it waits for the human's review. */
+function askForChanges(issue: number | null, login: string): 'changes-requested' | 'unchanged' {
   if (isFactoryAccount(login)) {
     log(`the label was left as it is: gh is signed in as the factory's own account, and only a person can ask for changes. Put ${LABEL.changes} on the issue yourself`);
     return 'unchanged';
   }
-  const i = issue ? viewIssue(issue, ['labels']) : null;
-  if (i && hasLabel(i, LABEL.review) && setLabel(issue, LABEL.review, LABEL.changes)) {
+  const i = issue === null ? null : viewIssue(issue, ['labels']);
+  if (issue !== null && i && hasLabel(i, LABEL.review) && setLabel(issue, LABEL.review, LABEL.changes)) {
     log(`issue #${issue}: ${LABEL.review} -> ${LABEL.changes}`);
     return 'changes-requested';
   }
-  log(`the label was left as it is: this pull request closes no factory issue in ${LABEL.review}`);
+  log(`the label was left as it is: the factory did not open this pull request for an issue in ${LABEL.review}`);
   return 'unchanged';
 }

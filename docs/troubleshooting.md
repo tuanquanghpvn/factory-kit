@@ -334,6 +334,8 @@ version it uses on its first line.
 - **The review fails:** after three tries on one commit the PR comes to you and says **Not reviewed by AI**. Why is in the log of the review,
   `reviews/<id>/review.log` in the data folder. Put `factory:ai-review` back to try again.
 - **A machine with an older version** does not know the new label names: update every machine.
+- **The old labels came back** (`factory:awaiting-review`, `factory:review-requested`): an older version made them again. Update it, then
+  delete the file `labels-named` in the data folder of the repository: the next check of the loop moves them again.
 
 ## The steward did nothing on a pull request
 

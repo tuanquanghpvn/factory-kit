@@ -12,7 +12,7 @@ import { fitting } from '../lib/reviewers.ts';
 import { inertLine, STILL_OPEN, withAiOpen } from '../lib/text.ts';
 import { refreshVerified } from '../lib/verified.ts';
 import { talkOn } from '../steward/people.ts';
-import { putOnPr, showOnPr } from '../watch/mirror.ts';
+import { newerOnPr, putOnPr, showOnPr } from '../watch/mirror.ts';
 import { decide, findingMark, postedFindings, reviewMark, reviewMarks, type Asked, type For, type Judged, type Result, type ReviewMark, type Round } from './ai.ts';
 import type { Verdict } from './claude.ts';
 import { placeOf } from './findings.ts';
@@ -40,8 +40,8 @@ const NOT_REVIEWED = 'not reviewed by AI';
 const WHY_NOT = {
   not_open: 'it is not open any more', new_commits: 'it has new commits since this review began', reviewed_elsewhere: 'another review of it was posted meanwhile',
 } as const;
-/** Looks again right before something is posted: why nothing may be posted any more, or null. Then nothing is, and the record says so. */
-function overtaken(id: string, asked: Asked): keyof typeof WHY_NOT | null {
+/** Looks again right before a session is paid for or something is posted: why nothing may be posted any more, or null. Then nothing is, and the record says so. */
+export function overtaken(id: string, asked: Asked): keyof typeof WHY_NOT | null {
   const now = viewPr(asked.pr, ['state', 'headRefOid']);
   const talk = now && talkOn(asked.repo, asked.pr);
   if (!now || !talk) return die(`could not read PR #${asked.pr} again, so nothing was posted`);
@@ -138,7 +138,8 @@ function applyResult(asked: Asked, result: Result, open: readonly string[], word
 }
 /** Moves the label on the issue first, then on the pull request, which shows the same; without an issue on the pull request alone.
  *  When only the pull request was labeled, the issue goes on from the review state that it had. Read again right before: a label that
- *  somebody has set meanwhile stays, and so does a request for changes. False when nothing went to TO. */
+ *  somebody has set meanwhile stays, on the issue or on the pull request, and so does a request for changes. False when nothing went
+ *  to TO. */
 function setReviewState({ issue, pr, on, state }: Asked, to: string): boolean {
   if (issue === null || state === null) return putOnPr(pr, to, LABEL.aiReview);
   if (on === pr && !hasLabel(viewPr(pr, ['labels']) ?? { labels: [] }, LABEL.aiReview)) return false;
@@ -146,9 +147,12 @@ function setReviewState({ issue, pr, on, state }: Asked, to: string): boolean {
   if (!now) return false;
   // A person's request for changes stays, whatever the review says: the round for it comes next.
   const asks = hasLabel(now, LABEL.changes);
-  const moved = !asks && hasLabel(now, state) && (state === to || setLabel(issue, state, to));
+  const theirs = asks ? null : newerOnPr(issue, state, pr);
+  if (theirs === undefined) return false;   // the next check does this again
+  const next = theirs ?? to;
+  const moved = !asks && hasLabel(now, state) && (state === next || setLabel(issue, state, next));
   if (asks && state !== LABEL.changes && hasLabel(now, state)) unlabel(issue, state);
-  const shown = moved ? to : asks ? LABEL.changes : REVIEW_STATES.find((l) => l !== state && hasLabel(now, l));
+  const shown = moved ? next : asks ? LABEL.changes : REVIEW_STATES.find((l) => l !== state && hasLabel(now, l));
   if (shown) showOnPr(pr, shown);
-  return moved || (asks && to === LABEL.changes);
+  return (moved && next === to) || (asks && to === LABEL.changes);
 }

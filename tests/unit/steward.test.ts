@@ -110,6 +110,12 @@ test('who reviews now', () => {
   const own: Talk = { ...quiet, reviews: [{ id: 9, user: user('ann'), state: 'COMMENTED', submitted_at: at(5), body: '<!-- factory-code-review:v1 -->' }],
     inline: [{ user: user('ann'), created_at: at(5), body: 'a bug', pull_request_review_id: 9 }] };
   assert.equal(reviewingNow(own, at(4)), '');
+  for (const mark of ['ai-review:v1 round=1 head=abc result=clean', 'chosen-review:v1']) {
+    const body = `<!-- factory-${mark} -->\nx`;
+    const theirs: Talk = { ...quiet, reviews: [{ id: 9, user: user('bob'), state: 'COMMENTED', submitted_at: at(5), body }], inline: [{ user: user('bob'), created_at: at(5), body: 'a bug', pull_request_review_id: 9 }] };
+    assert.equal(reviewingNow(theirs, at(4)), '', `${mark}, posted by the account of another machine`);
+    assert.equal(reviewingNow(comment('bob', 5, `I read this: ${body}`), at(4)), 'bob', 'it has to begin with it');
+  }
 });
 test('changes requested on GitHub', () => {
   const review = (login: string, state: string, minute: number): Talk['reviews'][number] => ({ id: minute, user: user(login), state, submitted_at: at(minute) });
