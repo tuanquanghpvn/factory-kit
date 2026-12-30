@@ -1,0 +1,65 @@
+// Checks one finding of a routine before its issue exists: a new read-only session looks at it in the code, and the
+// runner decides by its answer. What goes wrong here waits for a person.
+import { config, protectedGlobs } from '../lib/config.ts';
+import { kitFile } from '../lib/kit.ts';
+import { git } from '../lib/proc.ts';
+import { fence, oneLine, render } from '../lib/text.ts';
+import { EVIDENCE, type Workplace } from './collect.ts';
+import type { ProposalKind, Routine } from './file.ts';
+import { plainText, proposalText, quietLine, type Proposal } from './proposals.ts';
+import type { RoutineRun } from './record.ts';
+import { askReadOnly, NO_TOOLS } from './session.ts';
+import { decide, mostOf, readTriage, type TriageAnswer, type Verdict } from './triage-answer.ts';
+
+// The values only show the shape: they are those that wait.
+const FORMAT = {
+  real: false, checkable: false, user_visible: true, behavior_kept: false,
+  question: 'Empty, or the one thing that only a person can decide.', why: 'One or two sentences for a person.',
+  evidence: [{ path: 'folder/file', line: 12, what: 'What is there.' }], files: ['folder/file'], existing_tests: [],
+  estimate: { code: 0, tests: 0, deleted: 0 },
+};
+const FEATURE_FORMAT = {
+  spec: 'Markdown', plan: 'Markdown',
+  contract: { goal: 'One sentence.', non_goals: ['What stays as it is.'], acceptance: ['What can be checked when it is done.'], risk: 'low' },
+};
+function formatOf(kind: ProposalKind): string {
+  const { behavior_kept, ...both } = FORMAT;
+  return JSON.stringify(kind === 'feature' ? { ...FORMAT, ...FEATURE_FORMAT } : both, null, 2);
+}
+const limitsText = (): string => [
+  `- Size: at most ${mostOf(config.MAX_CHANGED_LINES)} changed lines of code, ${mostOf(config.MAX_TEST_LINES)} of tests, and ${mostOf(config.MAX_DELETED_LINES)} in files that are deleted whole.`,
+  `- Protected files: \`${protectedGlobs()}\``,
+  `- Files that decide the checks: \`${config.CHECK_GLOBS}\``,
+  `- Test files are those whose path matches \`${config.TEST_FILE_REGEX}\``,
+].join('\n');
+
+export function triagePrompt(kind: ProposalKind, w: Workplace, p: Proposal): string {
+  const finding = [`# ${p.title}`, proposalText(p), ...(kind === 'bug' ? [`### Done when\n\n${p.doneWhen}`] : [])].join('\n\n');
+  return render(kitFile('prompts/triage.md'), {
+    KIND: kind, BASE_BRANCH: w.base, SHA: w.sha.slice(0, 12), EVIDENCE: `${config.CONTEXT_DIR}/${EVIDENCE}`, LIMITS: limitsText(), FORMAT: formatOf(kind),
+    FINDING: fence(finding, '', Infinity),   // last: nothing in it is replaced
+  });
+}
+
+/** What git has at PATH on the base branch: blob, tree (a folder), commit (a submodule), or ''. Not what only lies in the worktree. */
+const onBase = (w: Workplace, path: string): string =>
+  /^\d+ (\w+) /.exec(git(['--literal-pathspecs', 'ls-tree', w.sha, '--', path], w.dir) ?? '')?.[1] ?? '';
+
+const waits = (why: string): Verdict => ({ starts: false, question: '', why });
+const unfinished = (why: string): Triaged => ({ verdict: waits(`triage did not finish: ${why}`), answer: null });
+
+/** usageLimit: there is no verdict, and the look has to end. */
+export type Triaged = { verdict: Verdict; answer: TriageAnswer | null } | { usageLimit: string };
+/** Whether this finding starts without a person. NTH: which one of the look it is, from 1. */
+export async function triage(r: Routine, run: RoutineRun, w: Workplace, p: Proposal, nth: number): Promise<Triaged> {
+  const said = await askReadOnly(r, run, w, `triage-${nth}`, triagePrompt(r.kind, w, p), NO_TOOLS);
+  if (!('reply' in said)) {
+    // The reason may quote the session, and it stands in the issue.
+    return said.outcome === 'usage_limit' ? { usageLimit: said.why } : unfinished(quietLine(oneLine(plainText(said.why))));
+  }
+  const answer = readTriage(said.reply, r.kind);
+  if (!answer) return unfinished('its answer is not valid');
+  const verdict = decide(answer, r.kind, (path) => onBase(w, path) !== '');
+  const folder = answer.files.find((path) => ['tree', 'commit'].includes(onBase(w, path)));
+  return { verdict: verdict.starts && folder ? waits(`\`${folder}\` is a folder, so it is not known which files would change`) : verdict, answer };
+}

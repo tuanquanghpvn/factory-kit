@@ -8,7 +8,7 @@ import { contractYaml, parseContract, type Contract } from '../lib/contracts.ts'
 import { parseJson } from '../lib/files.ts';
 import { lastJsonBlock, looksSecret, oneLine, scrubSecrets } from '../lib/text.ts';
 import type { ProposalKind } from './file.ts';
-import { isObject, plainText, quietLine, quietMentions } from './proposals.ts';
+import { isObject, plainText, plainTextCuts, quietLine, quietMentions } from './proposals.ts';
 
 /** Changed lines, as the session expects them. */
 export interface Estimate { code: number; tests: number; deleted: number }
@@ -38,6 +38,9 @@ function sentence(v: unknown): string {
   return !text && v.trim() ? invalid() : text;
 }
 const said = (v: unknown): string => sentence(v) || invalid();
+/** The same for what a person decides on or what is built: with a part left out it would say less than was meant. */
+const whole = (v: unknown): string => (typeof v === 'string' && !plainTextCuts(v) ? sentence(v) : invalid());
+const saidWhole = (v: unknown): string => whole(v) || invalid();
 /** A spec or plan. An HTML comment is hidden from people, and the implementer would read it. */
 function documentText(v: unknown): string {
   if (typeof v !== 'string') return invalid();
@@ -48,7 +51,7 @@ function contractFields(v: unknown): NonNullable<TriageAnswer['contract']> {
   if (!isObject(v)) return invalid();
   const needs = v['depends_on'];
   if (needs !== undefined && !(Array.isArray(needs) && !needs.length)) return invalid();
-  return { goal: said(v['goal']), non_goals: list(v['non_goals'], said), acceptance: list(v['acceptance'], said), risk: said(v['risk']) };
+  return { goal: saidWhole(v['goal']), non_goals: list(v['non_goals'], saidWhole), acceptance: list(v['acceptance'], saidWhole), risk: saidWhole(v['risk']) };
 }
 function answerOf(raw: unknown, kind: ProposalKind): TriageAnswer {
   if (!isObject(raw)) return invalid();
@@ -57,7 +60,7 @@ function answerOf(raw: unknown, kind: ProposalKind): TriageAnswer {
   return {
     real: flag(raw['real']), checkable: flag(raw['checkable']), userVisible: flag(raw['user_visible']),
     behaviorKept: !feature && raw['behavior_kept'] === undefined ? false : flag(raw['behavior_kept']),
-    question: sentence(raw['question']), why: said(raw['why']),
+    question: whole(raw['question']), why: said(raw['why']),
     evidence: list(raw['evidence'], (e) => (isObject(e) ? { path: plainPath(e['path']), line: count(e['line']) || invalid(), what: said(e['what']) } : invalid())),
     files: list(raw['files'], plainPath), existingTests: list(raw['existing_tests'], plainPath),
     estimate: { code: count(estimate['code']), tests: count(estimate['tests']), deleted: count(estimate['deleted']) },
@@ -83,14 +86,16 @@ export function pathProblem(files: readonly string[]): string {
   }
   return '';
 }
-/** Why a change of this size does not start; '' when it is at most 80% of each limit, as an estimate can be wrong. */
+/** What an estimate may use of a limit: 80%, as it can be wrong. */
+export const mostOf = (limit: number): number => Math.floor(limit * 4 / 5);
+/** Why a change of this size does not start; '' when it is small enough. */
 export function sizeProblem(e: Estimate): string {
   const sizes = [
     [e.code, config.MAX_CHANGED_LINES, 'changed lines of code'], [e.tests, config.MAX_TEST_LINES, 'changed lines of tests'],
     [e.deleted, config.MAX_DELETED_LINES, 'lines in deleted files'],
   ] as const;
   for (const [lines, limit, what] of sizes) {
-    const most = Math.floor(limit * 4 / 5);
+    const most = mostOf(limit);
     if (!(lines <= most)) return `it takes about ${lines} ${what}, and without a person at most ${most} are allowed`;
   }
   return '';

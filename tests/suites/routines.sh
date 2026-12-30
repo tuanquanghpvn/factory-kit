@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # weight: 90
-# covers: src/routines/** src/commands/routines.ts prompts/routine.md settings/routine.json bin/factory-routines
+# covers: src/routines/** src/commands/routines.ts prompts/routine.md prompts/triage.md settings/routine.json bin/factory-routines
 # shellcheck disable=SC2016,SC2034,SC2154
 # shellcheck source=../lib.sh
 . "$(dirname "$0")/../lib.sh"

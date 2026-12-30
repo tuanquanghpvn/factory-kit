@@ -4,7 +4,7 @@ import { parseJson, utc } from '../lib/files.ts';
 import { bugIssueBody, missingSection } from '../lib/bug-issue.ts';
 import { finishIssueBody } from '../lib/issues.ts';
 import { LABEL } from '../lib/kit.ts';
-import { fenceAfter, lastJsonBlock, linesOf, oneLine, sanitizeAgentText, scrubSecrets, sha256, shorten } from '../lib/text.ts';
+import { chomp, fenceAfter, lastJsonBlock, linesOf, oneLine, sanitizeAgentText, scrubSecrets, sha256, shorten } from '../lib/text.ts';
 import type { Known } from './earlier.ts';
 import { openOf } from './earlier.ts';
 import type { ProposalKind, Routine } from './file.ts';
@@ -51,13 +51,19 @@ function outsideFences(text: string, change: (line: string) => string): string {
 }
 /** A whole document that mentions nobody outside code; the rest stays as it is. */
 export const quietMentions = (text: string): string => outsideFences(text, quietLine);
+const MAX_TEXT = 4000;   // characters
 /** Text of a session as it may stand in an issue: no secrets, no line that passes for one of the kit's, no
  *  HTML comment, nobody mentioned, no heading of its own, and every code fence closed. */
-export function plainText(value: unknown, max = 4000): string {
+export function plainText(value: unknown, max = MAX_TEXT): string {
   if (typeof value !== 'string') return Array.isArray(value) ? plainText(value.map((v) => `- ${String(v)}`).join('\n'), max) : '';
   // Scrubbed as a whole, then cut: half a key would not be known as one.
   const text = [...sanitizeAgentText(value.replaceAll('\r', ''))].slice(0, max).join('').replaceAll('<!--', '&lt;!--');
   return outsideFences(text, (l) => quietLine(l.replace(/^(\s*)#/, '$1\\#'))).trim();
+}
+/** Whether plainText leaves out more of it than secrets: a line that passes for one of the kit's, or the end of a long text. */
+export function plainTextCuts(value: string): boolean {
+  const text = scrubSecrets(value.replaceAll('\r', ''), { quiet: true });
+  return [...chomp(text)].length > MAX_TEXT || sanitizeAgentText(text) !== chomp(text);
 }
 const slug = (text: string): string => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 /** A short name that stays the same; one that is long, or has no Latin letter, is told apart by its hash. */

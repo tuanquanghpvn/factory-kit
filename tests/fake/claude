@@ -20,8 +20,12 @@ if [ -z "${FACTORY_ROLE:-}" ]; then
   exit 0
 fi
 role="${FACTORY_ROLE:?}"
+cat > "$D/prompt.$$"
+# The session that checks a routine's finding (prompts/triage.md) has the role of a routine, and is counted by itself.
+first=""; IFS= read -r first < "$D/prompt.$$" || true
+case "$role:$first" in "routine:You check one finding about this repository"*) role=triage ;; esac
 n=$(( $(cat "$D/$role.count" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$D/$role.count"
-cat > "$D/$role-$n.prompt"
+mv "$D/prompt.$$" "$D/$role-$n.prompt"
 printf '%s\n' "$*" > "$D/$role-$n.args"
 echo $$ > "$D/$role-$n.pid"
 # The servers it was told to load, and who can read that file, which is gone after the run.
@@ -78,7 +82,7 @@ fi
 DENIED='[]'; [ -n "${FAKE_DENY:-}" ] && DENIED="$(jq -n -c --arg t "$FAKE_DENY" '[{tool_name: $t, tool_use_id: "t9", tool_input: {}}]')"
 # Like the real CLI: the cost of a resumed session is all it has cost so far, not this call's.
 CALLS=1
-case "$role" in verifier|reviewer|reader|tester|routine) ;; *)
+case "$role" in verifier|reviewer|reader|tester|routine|triage) ;; *)
   case " $* " in *" --resume "*) CALLS=$(( $(cat "$D/session.calls" 2>/dev/null || echo 0) + 1 )) ;; esac
   echo "$CALLS" > "$D/session.calls" ;;
 esac
@@ -120,6 +124,22 @@ if [ "$role" = routine ]; then
   [ "$SC" != no-json ] || { reply_json "I found something."; exit 0; }
   list='[]'; [ ! -e "$D/routine-reply" ] || list="$(cat "$D/routine-reply")"
   reply_json "I looked."$'\n\n```json\n'"$(jq -n --argjson p "$list" '{summary: "Looked at the evidence.", proposals: $p}')"$'\n```'
+  exit 0
+fi
+
+# Triage: triage-reply-N, else triage-reply, is JSON put over a valid answer that starts; triage-raw is the whole reply.
+# triage-limit-N: the Nth reaches the usage limit.
+if [ "$role" = triage ]; then
+  [ ! -e "$D/triage-limit-$n" ] || usage_limit sess-triage
+  if [ -e "$D/triage-raw" ]; then reply_json "$(cat "$D/triage-raw")"; exit 0; fi
+  change='{}'; for f in "$D/triage-reply" "$D/triage-reply-$n"; do [ ! -e "$f" ] || change="$(cat "$f")"; done
+  kind=feature; ! grep -q '^- The finding is of kind `bug`' "$D/triage-$n.prompt" || kind=bug
+  reply_json "I checked it."$'\n\n```json\n'"$(jq -n --arg kind "$kind" --argjson change "$change" '({
+    real: true, checkable: true, user_visible: false, question: "", why: "It is there.", evidence: [{path: "src/math.js", line: 1, what: "add() is here"}],
+    files: ["src/math.js"], existing_tests: [], estimate: {code: 2, tests: 0, deleted: 0}}
+    + (if $kind == "bug" then {} else {behavior_kept: true, spec: "# Tidy the sums\n\nadd() stays as it is.", plan: "# Plan\n\n1. Change src/math.js.",
+      contract: {goal: "The sums are tidy.", non_goals: ["Other files"], acceptance: ["add(2, 3) is 5"], risk: "low"}} end))
+    * $change')"$'\n```'
   exit 0
 fi
 
