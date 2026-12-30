@@ -65,13 +65,18 @@ next_second; add_review me comment "Words from before."
 post_review me "$(review_text "$(of_round 3 "$GONE" changes)" "$(finding 3.1 agent "an old finding")")"
 next_second; swap robot human-review changes-requested
 gh label list --json name | jq -r '.[].name' | grep -v ai-review > "$W/names" && mv "$W/names" "$FAKE_GH_DIR/label-names"
-N="$(calls implementer)"; go good
+printf 'AI_REVIEW=true\nWATCH=true\n' >> "$ST/config.conf"
+echo "^pr comment" > "$FAKE_GH_DIR/refuse"; N="$(calls implementer)"; go good
+check "GitHub does not take the comment about it: the label stays" '[ "$RC" -eq 1 ] && [ "$(labels_of 1)" = factory:changes-requested ] && [ "$(calls implementer)" = "$N" ]'
+rm "$FAKE_GH_DIR/refuse"; go good
 check "nothing is refused and no agent starts: it goes to the AI review again" '[ "$RC" -eq 0 ] && [ "$(rjq .outcome)" = called_off ] && [ "$(labels_of 1)" = factory:ai-review ] && [ "$(calls implementer)" = "$N" ]'
 check "...with a label that an older repository did not have" 'grep -qx factory:ai-review "$FAKE_GH_DIR/label-names"'
 check "...and says so on the pull request" 'last_reply | head -n 1 | grep -q "^<!-- factory-steward:v1 said=withdrawn gathered=" && [ "$(last_reply | sed -n 2p)" = "🤖 **AI note**" ]'
-rm "$FAKE_GH_DIR/label-names"
-post_review me "$(review_text "$(of_round 4 "$(head_of factory/feat-1)" changes)" "$(finding 4.1 agent "a new finding")")"
+rm "$FAKE_GH_DIR/label-names"; echo WATCH=false >> "$ST/config.conf"
 next_second; swap robot ai-review changes-requested; go good
+check "without the loop it goes to the human" '[ "$RC" -eq 0 ] && [ "$(rjq .outcome)" = called_off ] && [ "$(labels_of 1)" = factory:human-review ] && last_reply | grep -q "the next look is yours"'
+post_review me "$(review_text "$(of_round 4 "$(head_of factory/feat-1)" changes)" "$(finding 4.1 agent "a new finding")")"
+next_second; swap robot human-review changes-requested; go good
 check "what a person wrote before is an item of the next round, and of the AI reviews the last one counts" 'updated && [ "$(items "map(.ai.id) | join(\" \")")" = " 4.1" ] && rv_file | grep -q "Words from before" && ! rv_file | grep -q "an old finding"'
 unset FAKE_GH_ACTOR
 

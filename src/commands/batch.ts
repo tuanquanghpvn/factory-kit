@@ -177,15 +177,19 @@ async function review(args: string[], folder: string): Promise<void> {
   if (config.FACTORY_ACCOUNT && isFactoryAccount(me())) {
     die(`gh is signed in as the factory's own account (FACTORY_ACCOUNT), and only a person can ask for changes: put ${LABEL.changes} on the issue yourself. Nothing was changed`);
   }
-  const issues = args.map((n) => {
+  // All are read before the first one changes.
+  const found = args.map((n) => {
     const issue = issueOf(n);
-    const found = viewIssue(issue, ['state', 'labels']) ?? die(`could not read #${issue} on GitHub: nothing was changed`);
-    const from = [LABEL.review, LABEL.aiReview].filter((l) => hasLabel(found, l));
-    if (words) {
-      // Nobody reads them for a run that works already, here or on another machine.
-      if (found.state !== 'OPEN' || !from.length) die(`#${issue} is not labeled ${LABEL.review} or ${LABEL.aiReview}, so your words could get lost: nothing was posted. Wait until its run has ended, then say it again`);
-      commentOnPr(issue, words);
+    const now = viewIssue(issue, ['state', 'labels']) ?? die(`could not read #${issue} on GitHub: nothing was changed`);
+    const from = [LABEL.review, LABEL.aiReview].filter((l) => hasLabel(now, l));
+    // Nobody reads the words for a run that works already, here or on another machine.
+    if (words && (now.state !== 'OPEN' || !from.length)) {
+      die(`#${issue} is not labeled ${LABEL.review} or ${LABEL.aiReview}, so your words could get lost: nothing was posted. Wait until its run has ended, then say it again`);
     }
+    return { n, issue, from };
+  });
+  const issues = found.map(({ n, issue, from }) => {
+    if (words) commentOnPr(issue, words);
     // The label is the request; it counts because you (this machine's gh account) apply it.
     if (!setLabel(issue, from, LABEL.changes)) die(`could not label #${issue} ${LABEL.changes}`);
     say(`#${issue}: ${LABEL.changes}${issue === Number(n) ? '' : ` (PR #${n})`}`);

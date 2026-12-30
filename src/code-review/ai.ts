@@ -4,7 +4,7 @@ import { withoutAiPrefix } from '../lib/ai-comment.ts';
 import { config } from '../lib/config.ts';
 import { hasLabel, issueOfPr, labeledAt, repoName, viewIssue, viewPr, type Issue, type PullRequest } from '../lib/github.ts';
 import { die } from '../lib/io.ts';
-import { LABEL } from '../lib/kit.ts';
+import { LABEL, REVIEW_STATES } from '../lib/kit.ts';
 import { quote } from '../lib/text.ts';
 import { sentAt, talkOn, type Talk } from '../steward/people.ts';
 import type { Verdict } from './claude.ts';
@@ -86,13 +86,15 @@ export function chosenFindings(talk: Talk): Posted[] {
   const chosen = (c: { user: { login: string } | null; body?: string | null }): boolean => counts(c) && (c.body ?? '').startsWith(CHOSEN_MARK);
   const one = (text: string, at: string, path = '', line = 0): Posted => ({ id: '', for: 'agent', path, line, text, at });
   const lf = (body: string | null | undefined): string => (body ?? '').replaceAll('\r\n', '\n');
-  const inline = talk.inline.filter(chosen).map((c) => one(lf(c.body).slice(CHOSEN_MARK.length + 1).trimEnd(), sentAt(talk, c), c.path, c.line ?? c.original_line ?? 0));
-  const said = inline.map((f) => withoutAiPrefix(f.text).replace(/^\*\*\[\w+\]\*\* /, '').replaceAll('\n', ' '));
+  const comments = talk.inline.filter(chosen);
+  const inline = comments.map((c) => one(lf(c.body).slice(CHOSEN_MARK.length + 1).trimEnd(), sentAt(talk, c), c.path, c.line ?? c.original_line ?? 0));
+  // As the list has it, which names the line of that time: a push can have moved it since.
+  const said = inline.map((f, i) => `\`${f.path}:${comments[i]!.original_line ?? f.line}\` ${withoutAiPrefix(f.text).replace(/^\*\*\[\w+\]\*\* /, '').replaceAll('\n', ' ')}`);
   return byTime([...inline, ...talk.reviews.filter(chosen).flatMap((v) => {
     const at = v.submitted_at ?? '';
     const list = lf(v.body).split(/^### Findings \(\d+\)$/m).slice(1).at(-1) ?? '';
     return [...list.matchAll(/^- (\*\*\[(?:critical|important|minor)\]\*\* .*)$/gm)].map((m) => m[1]!)
-      .filter((l) => !inline.some((f, i) => f.at === at && l.includes(`\`${f.path}:${f.line}\` ${said[i]}`))).map((l) => one(l, at));
+      .filter((l) => !inline.some((f, i) => f.at === at && l.includes(said[i]!))).map((l) => one(l, at));
   })]);
 }
 
@@ -103,21 +105,23 @@ export function askedOn(pr: Pick<PullRequest, 'number' | 'labels'>, issue: Pick<
   if (issue && hasLabel(issue, LABEL.progress)) return null;
   return issue && hasLabel(issue, LABEL.aiReview) ? issue.number : hasLabel(pr, LABEL.aiReview) ? pr.number : null;
 }
-/** A pull request that waits for a review of the loop, as it is when that begins. ISSUE: the factory issue that it is for. ON: askedOn.
- *  SINCE: when that label came on, '' when GitHub does not say. */
-export interface Asked { repo: string; pr: number; title: string; url: string; head: string; issue: number | null; on: number; since: string; marks: ReviewMark[] }
+/** A pull request that waits for a review of the loop, as it is when that begins. ISSUE: the factory issue that it is for, and STATE the
+ *  review state of that, null without one. ON: askedOn. SINCE: when that label came on, '' when GitHub does not say. */
+export interface Asked { repo: string; pr: number; title: string; url: string; head: string; issue: number | null; state: string | null; on: number; since: string; marks: ReviewMark[] }
 /** Null when nothing asks for one, or it is not open. */
 export function readAsked(n: string): Asked | null {
   const p = viewPr(n, ['number', 'title', 'url', 'state', 'labels', 'headRefName', 'headRefOid', 'isCrossRepository']);
   if (p?.state !== 'OPEN') return null;
   const issue = issueOfPr(p);
-  const on = askedOn(p, issue === null ? null : viewIssue(issue, ['number', 'labels']) ?? die(`could not read issue #${issue} of PR #${n}`));
+  const its = issue === null ? null : viewIssue(issue, ['number', 'labels']) ?? die(`could not read issue #${issue} of PR #${n}`);
+  const on = askedOn(p, its);
   if (on === null) return null;
+  const state = its && (REVIEW_STATES.find((l) => hasLabel(its, l)) ?? null);
   const repo = repoName();
   const since = labeledAt(repo, on, (l) => l === LABEL.aiReview);
   const talk = talkOn(repo, p.number);
   if (since === null || !talk) die(`could not read what was said on PR #${n}`);
-  return { repo, pr: p.number, title: p.title, url: p.url, head: p.headRefOid, issue, on, since, marks: reviewMarks(talk) };
+  return { repo, pr: p.number, title: p.title, url: p.url, head: p.headRefOid, issue, state, on, since, marks: reviewMarks(talk) };
 }
 /** The review that the label asks for, when it is posted already: only what follows from its result can be missing. One from before
  *  the label is finished business. */

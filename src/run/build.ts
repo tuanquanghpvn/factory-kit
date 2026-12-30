@@ -23,7 +23,7 @@ import { FINAL_IMPLEMENT, FIX_CAUSE, SAME_MISTAKE } from './rules.ts';
 import { sendBack, sentBackText, type Sender } from './send-back.ts';
 import { stewardNote } from './steward.ts';
 import { testerDue, tryApp } from './tester.ts';
-import { answerCount, bugDir, headOf, inContext, inRun, inWorktree, isResumedBuild, lastLine, parkedDir, record, sha12, step, uncommitted, type HumanReview, type Run } from './run.ts';
+import { answerCount, bugDir, hasAiFindings, headOf, inContext, inRun, inWorktree, isResumedBuild, lastLine, parkedDir, record, sha12, step, uncommitted, type HumanReview, type Run } from './run.ts';
 
 export interface Build {
   role: 'implementer' | 'fixer';
@@ -115,7 +115,7 @@ function planAnswers(r: Run, human: HumanReview): Build {
     ? `a fix for the bug in \`${contextFile('bug.md')}\` (root cause in the PR description: \`${contextFile('rootcause.md')}\`)${locked && `; the regression tests ${locked} stay locked`}`
     : `the spec \`${r.task.spec}\` and the plan \`${r.task.plan}\``;
   if (answerCount(r)) whatFor += `; and ${answersInput(r, answersPath(r))}`;
-  const byAi = human.items.some((i) => i.ai);
+  const byAi = hasAiFindings(human);
   const points = r.steward ? 'what keeps the PR from being ready,' : 'the review comments';
   r.notes.testRule += ` Test files this PR added (absent at \`${sha12(r.baseSha)}\`) may be changed where the ${r.steward ? 'points below ask' : 'review asks'}.`;
   r.notes.review = r.steward ? `${stewardNote(r)} What was found is in \`${review}\`, and the author's one-line response to each item in \`${contextFile('review-responses.md')}\`. Nothing may change beyond that, except ${SAME_MISTAKE}. `

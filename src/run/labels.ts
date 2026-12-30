@@ -33,8 +33,13 @@ export const reviewStateAfterRun = (): string => (config.AI_REVIEW && config.WAT
 /** The review states that an issue has now, for the change that takes them off. Only those: gh refuses a label that the repository
  *  does not have. */
 export function reviewStatesOn(issue: number): string[] {
-  const now = viewIssue(issue, ['labels']);
-  return now ? REVIEW_STATES.filter((l) => hasLabel(now, l)) : [];
+  let on: string[] = [];
+  patiently(() => {
+    const now = viewIssue(issue, ['labels']);
+    if (now) on = REVIEW_STATES.filter((l) => hasLabel(now, l));
+    return now !== null;
+  });
+  return on;
 }
 
 export function standing(issue: number, { claim, started_at }: Claim, wanted: Change): Standing {

@@ -8,6 +8,7 @@ import { normalize } from '../../src/code-review/findings.ts';
 import { setSignedIn } from '../../src/lib/accounts.ts';
 import { config } from '../../src/lib/config.ts';
 import { LABEL } from '../../src/lib/kit.ts';
+import { hasAiFindings } from '../../src/run/run.ts';
 import type { Talk } from '../../src/steward/people.ts';
 
 beforeEach(() => {
@@ -153,4 +154,19 @@ test('of a review whose findings a person chose, each finding is read once, and 
     { id: '', for: 'agent', path: 'src/a.js', line: 2, text: '🤖 **AI review** · chosen by @ann\n\n**[important]** one\nand more', at: at(10) },
     { id: '', for: 'agent', path: '', line: 0, text: '**[minor]** `src/b.js:7` two (found by Codex)', at: at(10) },
   ]);
+});
+test('a chosen finding whose line a push has moved is still the one that the list names', () => {
+  const list = '- **[important]** `src/a.js:2` one (found by Claude)';
+  const moved = { user: user('ann'), created_at: at(9), pull_request_review_id: 1, path: 'src/a.js', line: 12, original_line: 2, body: `${CHOSEN_MARK}\n🤖 **AI review** · chosen by @ann\n\n**[important]** one` };
+  const t = talk({ reviews: [review(1, 'ann', 10, `${CHOSEN_MARK}\nSummary\n\n### Findings (1)\n\n${list}\n`)], inline: [moved] });
+  assert.deepEqual(chosenFindings(t).map((f) => [f.path, f.line]), [['src/a.js', 12]]);
+});
+test('the agents are told of AI findings also when all of them wait for the human', () => {
+  const item = { id: 'R1', kind: 'comment', by: 'ann', assoc: 'OWNER', bot: false, trusted: true, at: at(1), where: null, hunk: null, body: 'x' };
+  const human = { items: [item], forHuman: [], from: '', prBody: '', head: '', gathered: '', markImplBase: '', markBaseSha: '', answers: new Map(), settled: new Map() };
+  const ai = { ...item, id: '', trusted: false, ai: { id: '1.1', for: 'human' as const } };
+  assert.equal(hasAiFindings(null), false);
+  assert.equal(hasAiFindings(human), false);
+  assert.equal(hasAiFindings({ ...human, forHuman: [ai] }), true);
+  assert.equal(hasAiFindings({ ...human, items: [item, ai] }), true);
 });

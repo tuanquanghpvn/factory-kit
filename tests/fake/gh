@@ -317,11 +317,11 @@ case "$1 ${2:-}" in
     [ -z "${FAKE_GH_NO_PRS:-}" ] || { echo "gh: HTTP 502" >&2; exit 1; }
     P="$S/prs.json"; [ -f "$P" ] || echo '[]' > "$P"
     heads='{}'; case "$(opt json "$@" || true)" in *headRefOid*) heads="$({ git ls-remote origin 'refs/heads/*' 2>/dev/null || true; } | jq -R 'split("\t") | {(.[1] | ltrimstr("refs/heads/")): .[0]}' | jq -s 'add // {}')" ;; esac
-    st="$(opt state "$@" || echo open)"; q="$(opt search "$@" || true)"; hd="$(opt head "$@" || true)"; lb="$(opt label "$@" || true)"
-    jq --arg st "$st" --arg q "$q" --arg hd "$hd" --arg lb "$lb" --argjson heads "$heads" '[.[] | select(($st == "all") or (.state | ascii_downcase) == $st)
+    st="$(opt state "$@" || echo open)"; q="$(opt search "$@" || true)"; hd="$(opt head "$@" || true)"; lb="$(opt label "$@" || true)"; most="$(opt limit "$@" || echo 1000000)"
+    jq --arg st "$st" --arg q "$q" --arg hd "$hd" --arg lb "$lb" --argjson most "$most" --argjson heads "$heads" '[.[] | select(($st == "all") or (.state | ascii_downcase) == $st)
        | select($hd == "" or .headRefName == $hd)
        | select($lb == "" or ([(.labels // [])[].name] | index($lb) != null))
        | select($q == "" or ($q | startswith("Revert") | not) or (.title | startswith("Revert")))
-       | . + {body: (.body // ""), closingIssuesReferences: (.closingIssuesReferences // []), isCrossRepository: (.isCrossRepository // false), headRefOid: (.headRefOid // $heads[.headRefName // ""] // "")}]' "$P" ;;
+       | . + {body: (.body // ""), closingIssuesReferences: (.closingIssuesReferences // []), isCrossRepository: (.isCrossRepository // false), headRefOid: (.headRefOid // $heads[.headRefName // ""] // "")}] | .[:$most]' "$P" ;;
   *) echo "fake gh: unsupported: $*" >&2; exit 1 ;;
 esac

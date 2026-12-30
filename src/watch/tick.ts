@@ -177,7 +177,7 @@ async function startReviews(c: Slots): Promise<void> {
     if (!free(c) || heldNow(kit.key)) return;
     const held = (): boolean => reviewLockHeld(inData('reviews', 'active', pr));
     if (held()) continue;
-    const { child, pid, done } = start(command, [pr, '--post'], { stdout: inData('reviews', `watch-pr${pr}.log`), detached: true });
+    const { child, pid, done } = start(command, [pr, '--post', '--when-asked'], { stdout: inData('reviews', `watch-pr${pr}.log`), detached: true });
     let ended = false;
     void done.then(() => { ended = true; });
     for (let i = 0; i < 100 && !ended && !held(); i++) await sleep(100);

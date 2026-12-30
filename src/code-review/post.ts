@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { isFactoryAccount } from '../lib/accounts.ts';
 import { byAi } from '../lib/ai-comment.ts';
 import { parseJson, readJson, readText, utc, writeJson } from '../lib/files.ts';
-import { ghJson, hasLabel, setLabel, viewIssue, viewPr, type Login } from '../lib/github.ts';
+import { ghJson, hasLabel, setLabel, unlabel, viewIssue, viewPr, type Login } from '../lib/github.ts';
 import { die, log, say } from '../lib/io.ts';
 import { LABEL, REVIEW_STATES } from '../lib/kit.ts';
 import { notify } from '../lib/news.ts';
@@ -151,8 +151,7 @@ export function giveUp(id: string, asked: Asked, tries: number): void {
 export function applyResult(asked: Asked, result: Result, words: string = resultText[result], link = asked.url): void {
   // Only a pull request of the factory gets a round.
   const to = result === 'changes' && asked.issue !== null ? LABEL.changes : LABEL.review;
-  // With the label on the pull request only, its issue is not in this state.
-  if (!setReviewState(asked.on === asked.pr ? null : asked.issue, asked.pr, LABEL.aiReview, to)) {
+  if (!setReviewState(asked, to)) {
     log(`${LABEL.aiReview} was not changed: somebody has changed the label meanwhile, or GitHub did not take it`);
     return;
   }
@@ -163,13 +162,19 @@ export function applyResult(asked: Asked, result: Result, words: string = result
   notify(asked.issue === null ? 'Factory: code review posted' : 'Factory: draft PR ready', `#${about.issue} ${asked.title} (${words})`, { link, about });
 }
 /** Moves the label on the issue first, then on the pull request, which shows the same; without an issue on the pull request alone.
- *  Read again right before: a label that somebody has set meanwhile stays. False when FROM did not go to TO. */
-export function setReviewState(issue: number | null, pr: number, from: string, to: string): boolean {
-  if (issue === null) return putOnPr(pr, to, from);
+ *  When only the pull request was labeled, the issue goes on from the review state that it had. Read again right before: a label that
+ *  somebody has set meanwhile stays. False when nothing went to TO. */
+function setReviewState({ issue, pr, on, state }: Asked, to: string): boolean {
+  if (issue === null || state === null) return putOnPr(pr, to, LABEL.aiReview);
+  if (on === pr && !hasLabel(viewPr(pr, ['labels']) ?? { labels: [] }, LABEL.aiReview)) return false;
   const now = viewIssue(issue, ['labels']);
-  const moved = now !== null && hasLabel(now, from) && setLabel(issue, from, to);
-  const state = moved ? to : now && REVIEW_STATES.find((l) => l !== from && hasLabel(now, l));
-  if (state) showOnPr(pr, state);
+  if (!now) return false;
+  // Beside the label that this review had: somebody asks for changes now.
+  const asks = state !== LABEL.changes && hasLabel(now, LABEL.changes);
+  const moved = !asks && hasLabel(now, state) && (state === to || setLabel(issue, state, to));
+  if (asks && hasLabel(now, state)) unlabel(issue, state);
+  const shown = moved ? to : asks ? LABEL.changes : REVIEW_STATES.find((l) => l !== state && hasLabel(now, l));
+  if (shown) showOnPr(pr, shown);
   return moved;
 }
 

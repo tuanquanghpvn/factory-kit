@@ -21,7 +21,7 @@ export interface ReviewRecord {
   schema: 1; review_id: string; started_at: string; pr: number; kit: string;
   outcome: 'refused' | 'prepared' | 'discarded' | 'reviewed' | 'post_failed' | 'usage_limit' | 'failed' | null;
   claude: { calls: Call[]; cost_usd: number; turns: number };
-  reason?: 'in_review' | 'not_open' | 'new_commits' | 'reviewed_elsewhere';
+  reason?: 'in_review' | 'not_open' | 'new_commits' | 'reviewed_elsewhere' | 'not_asked';
   finished_at?: string;
   title?: string; author?: string; head_sha?: string; pr_url?: string;
   mode?: 'ran-gates' | 'read-only'; read_only_reason?: string | null;

@@ -21,7 +21,9 @@ import { shownIn } from '../lib/saved-marks.ts';
 import { recordOf } from '../lib/saved-ref.ts';
 import { sha256 } from '../lib/text.ts';
 import { changesRequested, openSince, readUpTo, sentAt, talkOn, cameToReview, withdrawnMark, type Talk } from '../steward/people.ts';
+import { reviewStateAfterRun } from './labels.ts';
 import { planSteward, sayCalledOff } from './steward.ts';
+import { showOnPr } from '../watch/mirror.ts';
 import { refuseResume, signature, startOver } from './handback.ts';
 import { bugDir, endWith, inRun, INVESTIGATED_KEYS, isResumedBuild, isResumedInvestigation, outcome, PARKED_KEYS, parkedDir, record, type HumanReview, type ReviewItem, type Run } from './run.ts';
 
@@ -239,7 +241,7 @@ function planReview(r: Run): void {
     if (config.STEWARD) by = changesRequested(talk, since) || by;
     const review = reviewMarks(talk).at(-1);
     if (!allowed(by) && review?.result === 'changes' && review.at >= since) {
-      if (review.head !== pr.headRefOid) return withdrawn(r, pr.url, since, 'the AI review that asked for changes was of another commit, so it is reviewed again', LABEL.aiReview);
+      if (review.head !== pr.headRefOid) return withdrawn(r, pr.url, since, `the AI review that asked for changes was of another commit, so ${reviewStateAfterRun() === LABEL.aiReview ? 'it is reviewed again' : 'the next look is yours'}`, reviewStateAfterRun());
       byReview = true;
     } else if (config.STEWARD && isFactoryAccount(by)) return withdrawn(r, pr.url, since, 'the request for changes on it does not stand any more', LABEL.review);
   }
@@ -269,8 +271,10 @@ function withdrawn(r: Run, pr: string, since: string, why: string, to: string): 
   if (to === LABEL.aiReview && !ensureLabel(to)) exit(1);
   const f = inRun(r, 'withdrawn.md');
   fs.writeFileSync(f, byAi('note', `${withdrawnMark(since)}\n**No review round:** ${why}. What was said here stays open for the next one.\n`));
-  if (gh(['pr', 'comment', pr, '--body-file', f]) === null) log('  (could not comment on the PR)');
-  if (!setLabel(r.issue, LABEL.changes, to)) exit(1);
+  // Without it the label that follows would count as the end of a round, and what people said as dealt with.
+  if (gh(['pr', 'comment', pr, '--body-file', f]) === null) { log('could not comment on the PR, so the label stays. Run it again.'); return exit(1); }
+  if (!setLabel(r.issue, LABEL.changes, to)) return exit(1);
+  showOnPr(pr, to);
   outcome(r, 'called_off', 'none', why);
   sayCalledOff(r, why);
   return exit(0);

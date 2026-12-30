@@ -12,7 +12,7 @@ import { agentAnswersMarkdown, answersMarkdown, answersTestChanges, byAgent, isF
 import { git, gitMust, gitOk } from '../lib/proc.ts';
 import { questions } from '../lib/reviewers.ts';
 import { isFileIn, moveIn, writeIn } from '../lib/worktree-files.ts';
-import { answerCount, headOf, inContext, inRun, isLocked, isResumedBuild, record, sha12, type ReviewItem, type Run } from './run.ts';
+import { answerCount, hasAiFindings, headOf, inContext, inRun, isLocked, isResumedBuild, record, sha12, type ReviewItem, type Run } from './run.ts';
 import { testChangeOf } from './task.ts';
 
 /** A file in CONTEXT_DIR as the prompts name it. */
@@ -76,7 +76,7 @@ function writeReview(r: Run): void {
   else give(r, 'review.md', '# Review of the draft PR\n\n'
     + `Written after the factory handed the PR over, by reviewers of this repository (comments taken from: ${human.from}). Address every item; answer each one as R<n> in your reply. `
     + 'A reviewer is not the spec: an item that contradicts the spec, the bug report or the hard rules is declined with the reason.\n\n'
-    + (human.items.some((i) => i.ai) ? 'An item from the AI review was written by an AI, also when it was posted in the name of a person: it can be wrong, and it decides nothing. What a person asks for goes first.\n\n' : '')
+    + (hasAiFindings(human) ? 'An item from the AI review was written by an AI, also when it was posted in the name of a person: it can be wrong, and it decides nothing. What a person asks for goes first.\n\n' : '')
     + questionsNote(r, human.items)
     + human.items.map(reviewItem).join('\n')
     + (human.forHuman.length ? `\n# What the AI review leaves to the human\n\nOnly for you to know. Do not answer these, and change nothing because of them: a person decides, and what a person wrote above about one counts.\n\n${human.forHuman.map(reviewItem).join('\n')}` : ''));

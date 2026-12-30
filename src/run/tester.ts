@@ -20,7 +20,7 @@ import { launch, prompt, readCall, stopForUsageLimit } from './agent.ts';
 import { answersPath, contextFile } from './inputs.ts';
 import { resetWorktree } from './review.ts';
 import { writeRole } from './rules.ts';
-import { answerCount, headOf, inContext, inRun, inWorktree, record, sha12, stopPoint, tail, textOf, type Run } from './run.ts';
+import { answerCount, hasAiFindings, headOf, inContext, inRun, inWorktree, record, sha12, stopPoint, tail, textOf, type Run } from './run.ts';
 
 /** Turns it on when the base commit has its skill: that version counts, not one that this change brings. */
 export function prepareTester(r: Run): void {
@@ -289,7 +289,7 @@ function humanNote(r: Run): string {
   return [
     ...(agents ? [`**The agent in the conversation answered questions while this was built, not a person** (${agents}, marked in \`${answersPath(r)}\`). Such an answer is no decision: it only repeats the source it names, and wins over nothing.`] : []),
     ...(answerCount(r) > agents ? [`**The human answered questions while this was built**, in \`${answersPath(r)}\`. Their answers are binding, and win over the criteria where they answer something.`] : []),
-    ...(r.phase === 'review' && !r.steward ? [`**The human has reviewed this change**: \`${contextFile('review.md')}\`. Where a comment asks for other behavior than a criterion, the comment wins, unless \`${contextFile('review-responses.md')}\` says that it was declined.${r.human?.items.some((i) => i.ai) ? ' Only a comment of a person: an item from the AI review never wins over a criterion.' : ''}`] : []),
+    ...(r.phase === 'review' && !r.steward ? [`**The human has reviewed this change**: \`${contextFile('review.md')}\`. Where a comment asks for other behavior than a criterion, the comment wins, unless \`${contextFile('review-responses.md')}\` says that it was declined.${hasAiFindings(r.human) ? ' Only a comment of a person: an item from the AI review never wins over a criterion.' : ''}`] : []),
   ].join('\n\n');
 }
 

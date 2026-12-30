@@ -4,6 +4,9 @@
 //   factory-code-review N --post     review PR N and post it on the PR; with the label
 //                                    factory:ai-review on it or on its factory issue, as a
 //                                    round of the loop's review
+//   factory-code-review N --post --when-asked
+//                                    the same, and nothing when no such label asks for it (any
+//                                    more): the watch starts it so
 //   factory-code-review --pending    open PRs with factory:ai-review on them or on their factory
 //                                    issue, put on by someone in ALLOWED_AUTHORS, or by the
 //                                    factory on its own; one number per line (for the watch)
@@ -39,7 +42,7 @@
 // failed tries on a commit it says so on the PR, and it is the human's turn. A verdict that GitHub
 // did not take is kept, and posted by the next try.
 //
-// Exit codes: 0 reviewed, 1 error, 6 cannot review (PR not open, already in review, new
+// Exit codes: 0 reviewed, 1 error, 6 cannot review (PR not open, already in review, not asked for any more, new
 //             commits since it was prepared), 7 Claude usage limit reached (the label stays;
 //             the watch retries later). --codex: 3 Codex failed, 4 Codex is off.
 
@@ -61,7 +64,7 @@ import { leaveClaudeSession, requireCommands } from '../lib/proc.ts';
 import { cleanUpWhenStopped } from '../lib/stop.ts';
 
 type Step = 'codex' | 'post-review' | 'discard';
-interface Options { pr: string; post: boolean; pending: boolean; preparing: boolean; changes: boolean; step: { name: Step; id: string } | null }
+interface Options { pr: string; post: boolean; whenAsked: boolean; pending: boolean; preparing: boolean; changes: boolean; step: { name: Step; id: string } | null }
 
 export default async function codeReview(args: string[]): Promise<number> {
   const o = parse(args);
@@ -82,7 +85,7 @@ export default async function codeReview(args: string[]): Promise<number> {
 
 /** Null: --help. */
 function parse(args: string[]): Options | null {
-  const o: Options = { pr: '', post: false, pending: false, preparing: false, changes: false, step: null };
+  const o: Options = { pr: '', post: false, whenAsked: false, pending: false, preparing: false, changes: false, step: null };
   // One step in a command. /factory:code-review may run some steps without asking the human
   // (prepare, Codex, discard) and never the post: a command must not be able to carry both.
   const oneStep = (): void => {
@@ -91,6 +94,7 @@ function parse(args: string[]): Options | null {
   for (let a = args.shift(); a !== undefined; a = args.shift()) {
     switch (a) {
       case '--post': o.post = true; break;
+      case '--when-asked': o.whenAsked = true; break;
       case '--pending': o.pending = true; break;
       case '--prepare': oneStep(); o.preparing = true; break;
       case '--codex': case '--post-review': case '--discard':
@@ -107,15 +111,20 @@ function parse(args: string[]): Options | null {
   const step = o.preparing ? 'prepare' : o.step?.name;
   if (o.changes && step !== 'post-review') die('--changes-requested goes with --post-review only');
   if (step && (o.post || o.pending)) die(`--post and --pending do not go with --${step}`);
+  if (o.whenAsked && !o.post) die('--when-asked goes with --post only');
   if (o.step && o.pr) die(`--${step} takes a review id, not a pull request number`);
   return o;
 }
 
 /** Open ones with the label, or whose factory issue has it. */
 function listPending(): number {
-  const prs = parseJson<Pick<PullRequest, 'number' | 'labels' | 'headRefName' | 'isCrossRepository'>[]>(
-    ghMust(['pr', 'list', '--state', 'open', '--limit', '200', '--json', 'number,labels,headRefName,isCrossRepository'])) ?? [];
+  type Listed = Pick<PullRequest, 'number' | 'labels' | 'headRefName' | 'isCrossRepository'>;
+  // gh gives the newest first, and as many as it is told to.
+  const list = (...which: string[]): Listed[] => parseJson<Listed[]>(
+    ghMust(['pr', 'list', '--state', 'open', ...which, '--limit', '1000', '--json', 'number,labels,headRefName,isCrossRepository'])) ?? [];
   const asked = new Map((issuesWithLabel(LABEL.aiReview, ['labels']) ?? exit(1)).map((i) => [i.number, i]));
+  const found = [...list('--label', LABEL.aiReview), ...(asked.size ? list().filter((p) => asked.has(issueOfPr(p) ?? 0)) : [])];
+  const prs = [...new Map(found.map((p) => [p.number, p])).values()].sort((a, b) => a.number - b.number);
   for (const pr of prs) {
     const n = issueOfPr(pr);
     const issue = n === null ? null : asked.get(n) ?? (hasLabel(pr, LABEL.aiReview) ? viewIssue(n, ['number', 'labels']) : null);
@@ -141,7 +150,7 @@ async function continueReview(step: Step, id: string, changes: boolean): Promise
   return step === 'codex' ? codexReview(prepared) : postChosen(prepared, changes);
 }
 
-async function review(pr: string, { preparing, post }: Options): Promise<number> {
+async function review(pr: string, { preparing, post, whenAsked }: Options): Promise<number> {
   const id = createRecord(pr);
   teeTo(inReview(id, 'review.log'));
   log(`code review ${id} of PR #${pr} | data: ${reviewDir(id)}`);
@@ -161,6 +170,11 @@ async function review(pr: string, { preparing, post }: Options): Promise<number>
 
   const asked = post ? readAsked(pr) : null;
   if (asked) return reviewForLoop(id, asked, place);
+  if (whenAsked) {
+    updateRecord(id, { outcome: 'refused', reason: 'not_asked' });
+    log(`nothing asks for a review of PR #${pr} any more: nothing was read or posted`);
+    return 6;
+  }
   const subject = readSubject(id, pr);
   place.worktree = subject.worktree;
   const workplace = await makeWorkplace(subject);

@@ -40,19 +40,25 @@ function markVerified(r: Run, accepted: boolean, open: number | null | undefined
 }
 const accepted = (r: Run): boolean => r.verdict?.result === 'accepted';
 /** GitHub shows whose turn it is: the AI review's or the human's. A stop that comes meanwhile hands the issue back, and the
- *  next run finishes. */
-async function toReview(r: Run): Promise<Ended> {
+ *  next run finishes. NEXT: the label. */
+async function toReview(r: Run): Promise<{ ended: Ended; next: string }> {
   await stopPoint(r);
   // After a round of the steward it waits for the same review as before: with the label put on again, what
   // people wrote meanwhile would count as dealt with.
-  const ended = r.steward ? endLabel(r, [LABEL.progress], null) : endLabel(r, [LABEL.progress, ...reviewStatesOn(r.issue)], reviewStateAfterRun());
+  const on = reviewStatesOn(r.issue);
+  // The claim took it off, so somebody asked for changes while this run worked: the next round comes before any review.
+  const asked = on.includes(LABEL.changes);
+  const next = asked ? LABEL.changes : r.steward ? LABEL.review : reviewStateAfterRun();
+  const ended = endLabel(r, [LABEL.progress, ...(asked || !r.steward ? on.filter((l) => l !== next) : [])], asked || r.steward ? null : next);
   await stopPoint(r);
   r.stage = 'done';
-  return ended;
+  return { ended, next };
 }
 /** An AI review comes before the human hears of it. */
 const aiIsNext = (r: Run): boolean => !r.steward && reviewStateAfterRun() === LABEL.aiReview;
-const AI_NEXT = 'An AI reviews it next; you are told when it is your turn.';
+/** What to say when it is not the turn of the human; '' when it is. */
+const notYou = (next: string): string => (next === LABEL.aiReview ? 'An AI reviews it next; you are told when it is your turn.'
+  : next === LABEL.changes ? 'Changes were requested while it worked: the next round is for them.' : '');
 
 // ---- the draft pull request ----------------------------------------------------------------------
 export async function openPr(r: Run, b: Build): Promise<void> {
@@ -161,7 +167,7 @@ ${r.checks.approved.map((a) => `| \`${a.path}\` | ${a.change} | ${a.reason.repla
 /** Everything after the pull request is open. A run that ends before the stage is "done" is continued by
  *  one that does only this (finishOpenPr). */
 async function finish(r: Run, head: string, rounds: number | null, diff: string): Promise<void> {
-  const ended = await toReview(r);
+  const { ended, next } = await toReview(r);
   dropParked(r.issue);
   finishSaved(r.issue, r.pr);
   record(r, { pr_url: r.pr, head_sha: head, rounds_to_accept: rounds, diff });
@@ -169,7 +175,7 @@ async function finish(r: Run, head: string, rounds: number | null, diff: string)
   if (config.REMOVE_WORKTREE_ON_SUCCESS) removeWorktree(r);
   if (r.task.kind !== 'feature') remove(bugDir(r));
   log(`draft PR: ${r.pr}`);
-  if (aiIsNext(r)) sayNext(r, ended, LABEL.aiReview, AI_NEXT);
+  if (notYou(next)) sayNext(r, ended, next, notYou(next));
   else {
     const move = 'review it, then merge, request changes, or close';
     sayNext(r, ended, LABEL.review, `Your move: ${move}.`);
@@ -222,7 +228,7 @@ export async function updatePr(r: Run, b: Build): Promise<void> {
   fs.writeFileSync(reply, r.steward ? byAi('note', stewardReply(r)) : byAi('fix', scrubSecrets(reviewReply(r, human))));   // keeps its marker: never read back as review
   if (gh(['pr', 'comment', r.pr, '--body-file', reply]) === null) log('  (could not comment on the PR)');
   updateDescription(r, b);
-  const ended = await toReview(r);
+  const { ended, next } = await toReview(r);
   recordApprovedChanges(r);
   const count = (what: string): number => [...human.answers.values()].filter((t) => t.startsWith(what)).length;
   record(r, { head_sha: headOf(r), rounds_to_accept: roundsToAccept(r), diff: r.checks.diff,
@@ -230,8 +236,8 @@ export async function updatePr(r: Run, b: Build): Promise<void> {
   outcome(r, 'pr_updated', 'none', r.pr);
   if (config.REMOVE_WORKTREE_ON_SUCCESS) removeWorktree(r);
   log(`PR updated: ${r.pr}`);
-  if (aiIsNext(r)) {
-    sayNext(r, ended, LABEL.aiReview, AI_NEXT);
+  if (notYou(next)) {
+    sayNext(r, ended, next, notYou(next));
     say(r.pr);
     return;
   }

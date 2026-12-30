@@ -66,6 +66,8 @@ export interface HumanReview {
   answers: Map<string, string>;
   settled: Map<string, string>;              // the questions that it answers, as the agent says: F7 -> R2
 }
+/** Something in its file is from an AI review, also when that only waits for the human: the agents are told what that counts for. */
+export const hasAiFindings = (human: HumanReview | null): boolean => human !== null && (human.forHuman.length > 0 || human.items.some((i) => i.ai));
 
 /** A review round that nobody asked for: the steward found a conflict with the base, or failed checks. */
 export interface StewardRound {
