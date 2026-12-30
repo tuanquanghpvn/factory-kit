@@ -2,7 +2,7 @@
 // written as an issue.
 import { parseJson, utc } from '../lib/files.ts';
 import { bugIssueBody, missingSection } from '../lib/bug-issue.ts';
-import { finishIssueBody } from '../lib/issues.ts';
+import { finishedBody } from '../lib/issues.ts';
 import { LABEL } from '../lib/kit.ts';
 import { chomp, fenceAfter, lastJsonBlock, linesOf, oneLine, sanitizeAgentText, scrubSecrets, sha256, shorten } from '../lib/text.ts';
 import type { Known } from './earlier.ts';
@@ -147,31 +147,43 @@ const STARTED: Record<ProposalKind, string> = {
 export const CHECKED_BY = 'triage';
 type From = Pick<Routine, 'name' | 'kind'>;
 const proposedBy = (r: From, how: string): string => `> **Proposed by the \`${r.name}\` routine of the factory on ${utc().slice(0, 10)}.** ${how}`;
-/** What people read first of one that starts by itself. WHY: what triage said. */
-export const startedOverview = (p: Proposal, r: From, why: string): string => [
+type Started = Extract<Verdict, { starts: true }>;
+/** Why triage cleared it, and where that can be seen: five places at most. */
+function reasonOf({ why, evidence }: Started): string {
+  const said = why.replace(/[\s.]+$/, '');
+  return `Why: ${said}${/[?!]$/.test(said) ? '' : '.'} Evidence: ${[...new Set(evidence)].slice(0, 5).map((e) => `\`${e}\``).join(', ')}.`;
+}
+/** What people read first of one that starts by itself. */
+export const startedOverview = (p: Proposal, r: From, verdict: Started): string => [
   p.overview || p.title,
-  `> **Checked by triage, not by a person.** Why: ${why.replace(/[\s.]+$/, '')}, with the evidence. It runs by itself while \`${LABEL.ready}\` is on; to stop it, take that label off before the run starts.\n>\n${proposedBy(r, STARTED[r.kind])}`,
+  `> **Checked by triage, not by a person.** ${reasonOf(verdict)} It runs by itself while \`${LABEL.ready}\` is on; to stop it, take that label off before the run starts.\n>\n${proposedBy(r, STARTED[r.kind])}`,
 ].join('\n\n');
 /** What a person has to decide about one that waits. */
 export const decisionOf = (v: Verdict): string => (v.starts ? '' : v.question || v.why);
 export const markOf = (p: Proposal, r: From): string => markerLine({ routine: r.name, kind: r.kind, key: p.key });
-/** The body of the issue of one that waits, and of a bug that starts: VERDICT is that of triage, null when it was not asked. */
-export function proposalBody(p: Proposal, r: From, base: string, verdict: Verdict | null): string {
-  const starts = r.kind === 'bug' && verdict?.starts === true;
+/** The body of the issue of one that waits, and of a bug that starts: VERDICT is that of triage, null when it was not asked.
+ *  A problem: no issue can be made of it. */
+export function proposalBody(p: Proposal, r: From, base: string, verdict: Verdict | null): { body: string } | { problem: string } {
+  const started = r.kind === 'bug' && verdict?.starts ? verdict : null;
   const decision = verdict ? decisionOf(verdict) : '';
-  const lead = starts ? `## Overview\n\n${startedOverview(p, r, verdict.why)}`
+  const lead = started ? `## Overview\n\n${startedOverview(p, r, started)}`
     : [...(decision ? [`**Your decision:** ${decision}`] : []), '## Overview', p.overview || p.title, proposedBy(r, HOW[r.kind])].join('\n\n');
   const mark = markOf(p, r);
-  if (r.kind !== 'bug') return [lead, ...p.parts.map((part) => `## ${part.heading}\n\n${part.text}`), mark].join('\n\n') + '\n';
-  const report = [`# ${p.title}`, ...p.parts.map((part) => `## ${part.heading}\n${part.text}`)].join('\n\n');
-  return finishIssueBody(`${bugIssueBody({
+  if (r.kind !== 'bug') return { body: [lead, ...p.parts.map((part) => `## ${part.heading}\n\n${part.text}`), mark].join('\n\n') + '\n' };
+  const format = missingSection(reportOf(p));
+  if ('problem' in format) return format;
+  const report = `# ${p.title}\n\n${reportOf(p)}`;
+  const made = bugIssueBody({
     title: p.title, report, doneWhen: p.doneWhen, gate: 'full', terms: { base, tests: [] }, origin: '', overview: lead,
-    confirmed: starts ? 'proposed by a routine, checked by triage' : 'proposed by a routine; the ready label confirms it, and then it is binding',
-    ...(starts ? { checkedBy: CHECKED_BY } : {}),
-  }).trimEnd()}\n\n${mark}\n`, 'bug');
+    confirmed: started ? 'proposed by a routine, checked by triage' : 'proposed by a routine; the ready label confirms it, and then it is binding',
+    ...(started ? { checkedBy: CHECKED_BY } : {}),
+  });
+  return 'problem' in made ? made : finishedBody(`${made.body.trimEnd()}\n\n${mark}\n`, 'bug');
 }
-/** Why a bug proposal does not follow the report format of this repository, or ''. */
+const reportOf = (p: Proposal): string => p.parts.map((part) => `## ${part.heading}\n${part.text}`).join('\n\n');
+/** Why a bug proposal does not follow the report format of this repository, or ''. When that format cannot be read, proposalBody says so. */
 export function reportProblem(p: Proposal): string {
-  const missing = missingSection(p.parts.map((part) => `## ${part.heading}\n${part.text}`).join('\n\n'));
+  const found = missingSection(reportOf(p));
+  const missing = 'missing' in found ? found.missing : undefined;
   return missing ? `the bug report of this repository also needs '${missing}'` : '';
 }

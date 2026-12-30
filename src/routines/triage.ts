@@ -83,7 +83,7 @@ export function triagedFeatureBody(p: Proposal, r: Pick<Routine, 'name' | 'kind'
   if ('problem' in made) return made;
   const evidence = answer.evidence.map((e) => `- \`${e.path}:${e.line}\`: ${e.what}`).join('\n');
   const body = featureBody({
-    title: p.title, overview: `${startedOverview(p, r, verdict.why)}\n\n**Evidence**\n${evidence}`,
+    title: p.title, overview: `${startedOverview(p, r, verdict)}\n\n**Evidence**\n${evidence}`,
     spec: { path: spec, text: answer.spec }, plan: { path: plan, text: answer.plan }, contract: { contract: made.contract, path: plan }, doneWhen: '',
     gate: 'full', execution: 'native', requiresTest: needsNewTest(answer.files), terms: { base, tests: [] }, handoff: { checked_by: CHECKED_BY },
   });

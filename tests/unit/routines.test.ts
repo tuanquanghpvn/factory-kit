@@ -12,9 +12,10 @@ import type { Earlier, Known } from '../../src/routines/earlier.ts';
 import { findRoutine, parseRoutine, templateNames, type Routine } from '../../src/routines/file.ts';
 import { dropAutoReady, isAutoReady, isTriaged, noteAutoReady, proposalOf } from '../../src/routines/marker.ts';
 import { unmet } from '../../src/routines/needs.ts';
-import { judge, plainText, proposalBody, readReply, type Proposal } from '../../src/routines/proposals.ts';
+import { judge, plainText, proposalBody, readReply, reportProblem, type Proposal } from '../../src/routines/proposals.ts';
 import { lastTime, nextTime, parseSchedule } from '../../src/routines/schedule.ts';
 import { stateOf, updateState } from '../../src/routines/state.ts';
+import type { Verdict } from '../../src/routines/triage-answer.ts';
 import { contentHash } from '../../src/lib/issues.ts';
 import { sha256 } from '../../src/lib/text.ts';
 
@@ -339,28 +340,57 @@ test('a private entry of the digest is not replaced, dropped or made public by a
   assert.deepEqual(digest().map((e) => e.text), ['secret']);
 });
 
+function bodyOf(...[p, r, verdict]: [Proposal, { name: string; kind: 'bug' | 'feature' }, Verdict | null]): string {
+  const made = proposalBody(p, r, 'main', verdict);
+  assert.ok('body' in made, JSON.stringify(made));
+  return made.body;
+}
+test('the note of one that starts names at most five places, and ends its reason once', () => {
+  const note = (why: string, evidence: string[]): string => /Why: .*? It runs/.exec(bodyOf(one(), { name: 'r', kind: 'bug' }, { starts: true, why, evidence }))![0];
+  assert.equal(note('Gone', ['a:1', 'b:2', 'a:1', 'c:3', 'd:4', 'e:5', 'f:6']), 'Why: Gone. Evidence: `a:1`, `b:2`, `c:3`, `d:4`, `e:5`. It runs');
+  assert.equal(note('Who uses it?', ['a:1']), 'Why: Who uses it? Evidence: `a:1`. It runs');
+});
+test('a bug that cannot become an issue has a problem, and does not end the command', () => {
+  const problem = (p: Proposal): string => {
+    let found = '';
+    const { text, ended } = heard(() => { const made = proposalBody(p, { name: 'r', kind: 'bug' }, 'main', null); found = 'problem' in made ? made.problem : ''; });
+    assert.deepEqual([text, ended], ['', false]);
+    return found;
+  };
+  const long = 'あ'.repeat(4000);
+  assert.match(problem(one({ expected: long, actual: long, steps: long, evidence: long, scope: long })), /GitHub allows 65536/);
+  const [issue, report] = ['issue-bug.md', 'bug-report.md'].map((f) => path.join(data, 'templates', f)) as [string, string];
+  try {
+    write(issue, '{{HANDOFF}}\n');
+    assert.match(problem(one()), /must contain the line \{\{BUG_REPORT\}\} exactly once/);
+    fs.rmSync(issue);
+    write(report, '<!-- factory-bug:begin -->\n');
+    assert.match(problem(one()), /bug-report\.md contains a factory marker/);
+    assert.deepEqual(heard(() => reportProblem(one())), { text: '', ended: false });
+  } finally { fs.rmSync(issue, { force: true }); fs.rmSync(report, { force: true }); }
+});
 test('a bug proposal is a bug issue that only lacks the label; a feature proposal has no handoff', () => {
   commit(repo);
-  const body = proposalBody(one(), { name: 'r', kind: 'bug' }, 'main', null);
+  const body = bodyOf(one(), { name: 'r', kind: 'bug' }, null);
   const hash = /^content_sha256: (.*)$/m.exec(body)?.[1];
   assert.equal(hash, contentHash('bug', body));
   assert.match(body, /## Expected behavior\n5\n/);
   assert.match(body, /To approve it.*factory:ready-to-implement/);
   assert.deepEqual(proposalOf(body), { routine: 'r', kind: 'bug', key: 'add-strings' });
   const feature = readReply(reply({ title: 'Remove x', problem: 'p', proposal: 'q', evidence: 'e' }), 'feature')!.proposals[0]!;
-  const other = proposalBody(feature, { name: 'r', kind: 'feature' }, 'main', null);
+  const other = bodyOf(feature, { name: 'r', kind: 'feature' }, null);
   assert.ok(!other.includes('factory-handoff') && other.includes('/factory:new N') && proposalOf(other)?.kind === 'feature');
   assert.equal(proposalOf('text <!-- factory-proposal:v1 routine=r kind=bug key=k -->'), null);
 });
 test('a proposal after triage: what starts says who checked it, what waits begins with what to decide', () => {
   const bug = { name: 'r', kind: 'bug' as const };
-  const started = proposalBody(one(), bug, 'main', { starts: true, why: 'It is there.' });
+  const started = bodyOf(one(), bug, { starts: true, why: 'It is there.', evidence: ['docs/a.md:3', 'src/b.js:10'] });
   assert.match(started, /^checked_by: triage$/m);
   assert.equal(/^content_sha256: (.*)$/m.exec(started)?.[1], contentHash('bug', started));
-  assert.ok(started.includes('Why: It is there, with the evidence.') && started.includes('You still approve the root cause') && !started.includes('To approve it'));
-  const top = (question: string): string => proposalBody(one(), bug, 'main', { starts: false, question, why: 'it is protected' }).split('\n')[0]!;
+  assert.ok(started.includes('Why: It is there. Evidence: `docs/a.md:3`, `src/b.js:10`. It runs by itself while') && started.includes('You still approve the root cause') && !started.includes('To approve it'));
+  const top = (question: string): string => bodyOf(one(), bug, { starts: false, question, why: 'it is protected' }).split('\n')[0]!;
   assert.deepEqual([top('Is it public?'), top('')], ['**Your decision:** Is it public?', '**Your decision:** it is protected']);
-  for (const verdict of [null, { starts: false, question: '', why: 'x' }] as const) assert.ok(!proposalBody(one(), bug, 'main', verdict).includes('checked_by'));
+  for (const verdict of [null, { starts: false, question: '', why: 'x' }] as const) assert.ok(!bodyOf(one(), bug, verdict).includes('checked_by'));
 });
 test('only a routine that is on with --auto, with this text, may start something', () => {
   const r = { ...parsed(file()), source: 'repository' as const };
@@ -372,7 +402,7 @@ test('only a routine that is on with --auto, with this text, may start something
 });
 test('the evidence of a bug proposal is where a person reads it, with its links as they were', () => {
   const link = 'https://acme.sentry.io/issues/WEB-1A';
-  const body = proposalBody(one({ evidence: `- ${link}\n- src/a.js:1` }), { name: 'r', kind: 'bug' }, 'main', null);
+  const body = bodyOf(one({ evidence: `- ${link}\n- src/a.js:1` }), { name: 'r', kind: 'bug' }, null);
   const people = body.slice(0, body.indexOf('## For the factory'));
   assert.ok(people.includes(`**Evidence**\n- ${link}\n- src/a.js:1\n`), people);
 });

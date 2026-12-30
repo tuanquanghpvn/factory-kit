@@ -177,11 +177,6 @@ export function readIssueTemplate(name: string, blocks: readonly string[]): { te
   }
   return { text };
 }
-/** Its text; ends the command when there is a problem. */
-export function issueTemplate(name: string, blocks: readonly string[]): string {
-  const read = readIssueTemplate(name, blocks);
-  return 'problem' in read ? die(read.problem) : read.text;
-}
 /** Replaces each {{KEY}} in one pass, so text inside a value is never expanded again. One-line
  *  values have | escaped (they may sit in a table cell); unknown placeholders stay as they are. */
 export const fillTemplate = (template: string, values: Record<string, string>): string =>

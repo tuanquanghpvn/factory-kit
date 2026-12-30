@@ -5,7 +5,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import type { Contract } from '../../src/lib/contracts.ts';
 import { featureBody, type FeatureParts } from '../../src/lib/feature-body.ts';
-import { block, contentHash, finishedBody, finishIssueBody, handoffField, issueTemplate, readIssueTemplate } from '../../src/lib/issues.ts';
+import { block, contentHash, finishedBody, finishIssueBody, handoffField, readIssueTemplate } from '../../src/lib/issues.ts';
 
 const contract: Contract = {
   id: 'mul-t01', goal: 'mul', spec_refs: [], depends_on: ['mul-t00'], non_goals: ['Division'],
@@ -93,10 +93,9 @@ test('a template of the repository: not valid is a problem, without places for c
     assert.equal(block('tests', body), '- `test/a.test.js`: moves');
   } finally { fs.rmSync(file, { force: true }); }
 });
-test('the old names end the command with the message of the problem', () => {
+test('a missing template is a problem; finishIssueBody ends the command with the message of the problem', () => {
   const template = readIssueTemplate('nope.md', []);
   assert.deepEqual(template, { problem: 'template not found: templates/nope.md' });
-  assert.deepEqual(heard(() => issueTemplate('nope.md', [])), { text: '[factory] error: template not found: templates/nope.md\n', ended: true });
   assert.deepEqual(heard(() => finishIssueBody('x'.repeat(65_001), 'feature')),
     { text: '[factory] error: issue body is 65001 bytes; GitHub allows 65536. Split the work into smaller issues.\n', ended: true });
 });

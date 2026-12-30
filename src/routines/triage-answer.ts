@@ -116,11 +116,12 @@ function problemOf(a: TriageAnswer, kind: ProposalKind, exists: (path: string) =
   return sizeProblem(a.estimate);
 }
 
-export type Verdict = { starts: true; why: string } | { starts: false; question: string; why: string };
+/** evidence: PATH:LINE of each place. */
+export type Verdict = { starts: true; why: string; evidence: string[] } | { starts: false; question: string; why: string };
 /** Whether it starts without a person. EXISTS: whether a path is there on the base branch. */
 export function decide(a: TriageAnswer, kind: ProposalKind, exists: (path: string) => boolean): Verdict {
   const problem = problemOf(a, kind, exists);
-  return problem || a.question ? { starts: false, question: a.question, why: problem || a.why } : { starts: true, why: a.why };
+  return problem || a.question ? { starts: false, question: a.question, why: problem || a.why } : { starts: true, why: a.why, evidence: a.evidence.map((e) => `${e.path}:${e.line}`) };
 }
 
 // ---- what is built -------------------------------------------------------------------

@@ -100,7 +100,7 @@ async function work(r: Routine, run: RoutineRun, how: How): Promise<End> {
   const fresh = known();
   const triaging = how.triage && autoRefusal(r) === null;
   let [asked, limit] = [0, ''];   // LIMIT: why triage could not go on; what it did not check is made up
-  for (const first of judge(sound, r, fresh ?? before, limits)) {
+  for (const first of judge(sound, r, fresh ?? before, limits).map((j) => withBody(r, w, j))) {
     let checked: Checked | null = null;
     if (first.fate === 'created' && limit) continue;
     if (first.fate === 'created' && triaging && !first.proposal.security && (fresh || how.preview)) {
@@ -117,26 +117,32 @@ async function work(r: Routine, run: RoutineRun, how: How): Promise<End> {
   }
   if (limit) return end('usage_limit', limit);
   const lost = told.filter((p) => p.fate === 'failed').length;
-  return lost ? end('failed', `${plural(lost, 'proposal')} could not become an issue on GitHub, see: ${fcmd('routines')} digest`) : end('done', reply.summary);
+  return lost ? end('failed', `${plural(lost, 'proposal')} could not become an issue${how.preview ? '' : `, see: ${fcmd('routines')} digest`}`) : end('done', reply.summary);
 }
 /** What GitHub does not list yet right after it was created. */
 const withMade = ({ earlier, open }: Known, made: readonly Earlier[]): Known => {
   const missing = made.filter((m) => !earlier.some((e) => e.number === m.number));
   return { earlier: [...earlier, ...missing], open: [...open, ...missing] };
 };
+/** One of which no issue can be made is not created, whatever triage would say. */
+function withBody(r: Routine, w: Workplace, j: Judged): Judged {
+  const made = j.fate === 'created' ? proposalBody(j.proposal, r, w.base, null) : null;
+  return made && 'problem' in made ? { ...j, fate: 'failed', why: made.problem } : j;
+}
 const unasked = (j: Judged): Judged => ({ ...j, fate: 'failed', why: 'GitHub could not be asked what is known by now' });
 
 type Checked = Exclude<Triaged, { usageLimit: string }>;
 interface Draft { body: string; verdict: Verdict | null }
-/** The issue of a proposal. Its verdict waits when the spec of triage cannot be built. */
-function draftOf(r: Routine, w: Workplace, p: Proposal, checked: Checked | null): Draft {
+/** The issue of a proposal. Its verdict waits when the spec of triage cannot be built. A problem: there can be no issue. */
+function draftOf(r: Routine, w: Workplace, p: Proposal, checked: Checked | null): Draft | { problem: string } {
   let verdict = checked?.verdict ?? null;
   if (verdict?.starts && r.kind === 'feature') {
     const made = checked?.answer ? triagedFeatureBody(p, r, w.base, checked.answer, verdict) : { problem: 'triage wrote no spec' };
     if ('body' in made) return { body: made.body, verdict };
     verdict = waits(made.problem);
   }
-  return { body: proposalBody(p, r, w.base, verdict), verdict };
+  const made = proposalBody(p, r, w.base, verdict);
+  return 'problem' in made ? made : { body: made.body, verdict };
 }
 
 type Settled = Pick<Told, 'fate' | 'why' | 'issue' | 'url' | 'known' | 'triage' | 'question'>;
@@ -149,7 +155,9 @@ function previewed(r: Routine, w: Workplace, { proposal, fate, why }: Judged, ch
   if (fate === 'private') keep(r, proposal, fate, why);   // so that a later look cannot make it public
   say(cleanControls(`\n--- ${proposal.title}\n\n${proposalText(proposal)}\n`));
   if (fate !== 'created') return { fate, why, issue: null };
-  const { verdict } = draftOf(r, w, proposal, checked);
+  const draft = draftOf(r, w, proposal, checked);
+  if ('problem' in draft) return { fate: 'failed', why: draft.problem, issue: null };
+  const { verdict } = draft;
   if (!verdict) return { fate: 'preview', why: `would be a new ${r.kind} issue`, issue: null };
   return verdict.starts ? { fate: 'preview', why: `would run: ${verdict.why}`, issue: null, triage: 'runs' }
     : { fate: 'preview', why: `would wait: ${decisionOf(verdict)}`, issue: null, ...waiting(verdict) };
@@ -159,7 +167,9 @@ function settle(r: Routine, run: RoutineRun, w: Workplace, { proposal, fate, why
   if (fate !== 'created') return { fate, why, issue: null };
   // Triage took a while: asked now, right before it would start.
   const stop = proposal.security ? 'it is a security finding' : mayStart(r) ? '' : `the routine ${r.name} is not on with --auto any more`;
-  const { body, verdict } = draftOf(r, w, proposal, checked?.verdict.starts && stop ? { ...checked, verdict: waits(stop) } : checked);
+  const draft = draftOf(r, w, proposal, checked?.verdict.starts && stop ? { ...checked, verdict: waits(stop) } : checked);
+  if ('problem' in draft) return keep(r, proposal, 'failed', draft.problem);
+  const { body, verdict } = draft;
   const starts = verdict?.starts === true;
   const created = createProposal(r, run, proposal, body, starts);
   if (created === null) return keep(r, proposal, 'failed', 'GitHub did not take the issue');

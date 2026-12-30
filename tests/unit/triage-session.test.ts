@@ -181,7 +181,7 @@ test('the issue of a feature that starts: what a run reads is what triage wrote 
   assert.match(field('spec_path'), /^docs\/superpowers\/specs\/\d{4}-\d\d-\d\d-sums-add-strings-t01-design\.md$/);
   assert.equal(field('contract_path'), field('plan_path'));
   assert.deepEqual(proposalOf(body), { routine: 'sums', kind: 'feature', key: 'add-strings' });
-  assert.ok(body.startsWith('## Overview\n\nSums are wrong.\n\n> **Checked by triage, not by a person.** Why: It is there, with the evidence. It runs by itself'), body.slice(0, 300));
+  assert.ok(body.startsWith('## Overview\n\nSums are wrong.\n\n> **Checked by triage, not by a person.** Why: It is there. Evidence: \x60src/math.js:1\x60. It runs by itself'), body.slice(0, 300));
   assert.ok(body.includes('**Evidence**\n- `src/math.js:1`: add() is here\n'));
 });
 test('work that only adds tests needs a new one', async () =>

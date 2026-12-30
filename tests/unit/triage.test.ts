@@ -27,8 +27,9 @@ function read(changes: object = {}, kind: ProposalKind = 'feature'): TriageAnswe
 const decided = (changes: object = {}, kind: ProposalKind = 'feature'): Verdict => decide(read(changes, kind), kind, (p) => p !== 'gone.md');
 
 test('a clear finding starts', () => {
-  assert.deepEqual(decided(), { starts: true, why: 'The file is gone.' });
-  assert.deepEqual(decided({ behavior_kept: undefined, spec: undefined, plan: undefined, contract: undefined }, 'bug'), { starts: true, why: 'The file is gone.' });
+  const evidence = read().evidence.map((e) => `${e.path}:${e.line}`);
+  assert.deepEqual(decided(), { starts: true, why: 'The file is gone.', evidence });
+  assert.deepEqual(decided({ behavior_kept: undefined, spec: undefined, plan: undefined, contract: undefined }, 'bug'), { starts: true, why: 'The file is gone.', evidence });
 });
 test('package.json may change', () => assert.equal(decided({ files: ['package.json'] }).starts, true));
 
