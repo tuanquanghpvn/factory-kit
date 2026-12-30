@@ -134,9 +134,11 @@ export function lastLabeled(issue: number | string, label: string): { by: string
   return e ? { by: e.actor?.login ?? '', at: e.created_at } : null;
 }
 
+/** As issueEvents, for one that must not end the command: GitHub can be away. */
+export const eventsOf = (issue: number | string): IssueEvent[] | null => pages<IssueEvent>([`repos/{owner}/{repo}/issues/${issue}/events`], quiet);
 /** When a label came on and went off, the first one first; null when GitHub cannot be asked. */
 export const labelEvents = (issue: number | string, label: string): IssueEvent[] | null =>
-  pages<IssueEvent>([`repos/{owner}/{repo}/issues/${issue}/events`], quiet)?.filter((e) => ['labeled', 'unlabeled'].includes(e.event) && nameIn(e) === label) ?? null;
+  eventsOf(issue)?.filter((e) => ['labeled', 'unlabeled'].includes(e.event) && nameIn(e) === label) ?? null;
 /** The id of the latest event that added a label, null when there was none, undefined when GitHub
  *  could not be asked. */
 export function lastLabelEvent(issue: number | string, label: string): number | null | undefined {

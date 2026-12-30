@@ -74,7 +74,7 @@ check "old and new both exist: the issue and the closed pull request get the new
 check "and the old labels are gone" '[ "$(names_now)" = "ai-review human-review" ] && [ "$(grep -c "^gh label delete" "$FAKE_GH_DIR/calls.log")" = 2 ]'
 
 older awaiting-review review-requested; N2="$(new_feature "Second")"; echo "^label edit factory:review-requested" > "$FAKE_GH_DIR/refuse"; echo 1 > "$FAKE_GH_DIR/refuse-times"; ticked
-check "GitHub refuses one name: nothing starts, and the check says why" '[ "$(names_now)" = "human-review review-requested" ] && grep -q "new names of the labels" <<<"$STATE" && [ "$(labels_of "$N2")" = factory:ready-to-implement ] && [ ! -e "$ST/labels-named" ]'
+check "GitHub refuses one name: nothing starts, and the check says why" '[ "$(names_now)" = "human-review review-requested" ] && grep -q "^could not start: .*new names of the labels" <<<"$STATE" && [ "$(labels_of "$N2")" = factory:ready-to-implement ] && [ ! -e "$ST/labels-named" ]'
 gh issue edit "$N2" --remove-label factory:ready-to-implement; ticked
 check "the next check finishes it" '[ "$(names_now)" = "ai-review human-review" ] && [ "$STATE" = idle ] && [ -e "$ST/labels-named" ]'
 older awaiting-review review-requested human-review ai-review; echo "^issue edit 1 --remove-label" > "$FAKE_GH_DIR/refuse"; echo 1 > "$FAKE_GH_DIR/refuse-times"; ticked

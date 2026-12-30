@@ -21,6 +21,7 @@ import { dueRoutine, suggestRoutines } from '../routines/due.ts';
 import { activeRoutine } from '../routines/record.ts';
 import { heldNow, inWatch, pausedNow, stopAsked, watchLog } from './control.ts';
 import { handBackKilled } from './interrupted.ts';
+import { syncLabels } from './mirror.ts';
 import { settleOwed } from './owed.ts';
 import { lastCheck, type Check } from './status.ts';
 import { stopRoutine } from './stop.ts';
@@ -130,10 +131,11 @@ export async function checkRepo(): Promise<void> {
   enterRepo();
   requireSetup();
   const c: Required<Omit<RepoCheck, 'at'>> = { key: kit.key, state: 'not watched', started: [], slots_left: Number(process.env['WATCH_SLOTS'] || 0), due: null };
-  if (config.WATCH && !renameLabels()) c.state = 'GitHub did not take the new names of the labels; the next check tries again';
+  if (config.WATCH && !renameLabels()) c.state = 'could not start: GitHub did not take the new names of the labels; the next check tries again';
   else if (config.WATCH) {
     settleOwed();
     handBackKilled();
+    syncLabels();
     await startReviews(c);
     c.state = await startWork(c);
     if (c.state === 'idle') {

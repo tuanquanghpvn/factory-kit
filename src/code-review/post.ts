@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { isFactoryAccount } from '../lib/accounts.ts';
 import { byAi } from '../lib/ai-comment.ts';
 import { parseJson, readJson, readText, utc, writeJson } from '../lib/files.ts';
-import { gh, ghJson, hasLabel, setLabel, viewIssue, viewPr, type Login } from '../lib/github.ts';
+import { ghJson, hasLabel, setLabel, viewIssue, viewPr, type Login } from '../lib/github.ts';
 import { die, log, say } from '../lib/io.ts';
 import { LABEL, REVIEW_STATES } from '../lib/kit.ts';
 import { notify } from '../lib/news.ts';
@@ -12,6 +12,7 @@ import type { About } from '../lib/news-text.ts';
 import { run } from '../lib/proc.ts';
 import { plural } from '../lib/text.ts';
 import { talkOn } from '../steward/people.ts';
+import { putOnPr, showOnPr } from '../watch/mirror.ts';
 import { CHOSEN_MARK, decide, findingMark, reviewMark, reviewMarks, type Asked, type For, type Judged, type Result, type Round } from './ai.ts';
 import type { Verdict } from './claude.ts';
 import { countBySeverity, diffLines, hasFindings, normalize, placeOf, reviewText, type Finding } from './findings.ts';
@@ -164,19 +165,12 @@ export function applyResult(asked: Asked, result: Result, words: string = result
 /** Moves the label on the issue first, then on the pull request, which shows the same; without an issue on the pull request alone.
  *  Read again right before: a label that somebody has set meanwhile stays. False when FROM did not go to TO. */
 export function setReviewState(issue: number | null, pr: number, from: string, to: string): boolean {
-  if (issue === null) return showOnPr(pr, to, from);
+  if (issue === null) return putOnPr(pr, to, from);
   const now = viewIssue(issue, ['labels']);
   const moved = now !== null && hasLabel(now, from) && setLabel(issue, from, to);
   const state = moved ? to : now && REVIEW_STATES.find((l) => l !== from && hasLabel(now, l));
-  if (state && !showOnPr(pr, state)) log(`  (could not put ${state} on PR #${pr})`);
+  if (state) showOnPr(pr, state);
   return moved;
-}
-/** The review state STATE, and no other, on a pull request. ONLY_FROM: only when it has that one. */
-function showOnPr(pr: number, state: string, onlyFrom = ''): boolean {
-  const now = viewPr(pr, ['labels']);
-  if (!now || (onlyFrom && !hasLabel(now, onlyFrom))) return false;
-  const others = REVIEW_STATES.filter((l) => l !== state && hasLabel(now, l));
-  return gh(['pr', 'edit', String(pr), ...others.flatMap((l) => ['--remove-label', l]), '--add-label', state], { stderr: 'drop' }) !== null;
 }
 
 // ---- what the human chose ------------------------------------------------------------------------

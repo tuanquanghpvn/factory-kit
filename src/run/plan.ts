@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { chosenFindings, postedFindings, reviewMarks, type Posted } from '../code-review/ai.ts';
-import { allowed, isFactoryAccount } from '../lib/accounts.ts';
+import { allowed, isFactoryAccount, writesForFactory } from '../lib/accounts.ts';
 import { parseAgentAnswer } from '../lib/agent-answers.ts';
 import { byAi } from '../lib/ai-comment.ts';
 import { approvedBy, askedBy, rootCauseApproved } from '../lib/approval.ts';
@@ -230,8 +230,9 @@ function planReview(r: Run): void {
   const talk = pr && talkOn(repoName(), pr.number);
   if (talk === null) { log('could not read what people said on the pull request, so nothing was started. Run it again.'); return exit(1); }
   const since = pr && talk && openSince(talk, events, pr.createdAt);
-  // They can put the label on the pull request too: the factory copies it to the issue.
-  if (pr && !allowed(by)) by = askedBy(issueEvents(pr.number) ?? exit(1), LABEL.changes, events[handedOver]?.created_at).by || by;
+  // They can put the label on the pull request too: the factory copies it to the issue. Only then: it copies the other way also, and
+  // what somebody else put on the issue is on the pull request in the factory's name.
+  if (pr && !allowed(by) && writesForFactory(last)) by = askedBy(issueEvents(pr.number) ?? exit(1), LABEL.changes, events[handedOver]?.created_at).by || by;
   let byReview = false;
   if (pr && talk && since && !allowed(by)) {
     // The steward puts the label on for who requested changes on GitHub.

@@ -20,6 +20,7 @@ import { git, gitMust, gitOk, run, sleep } from '../lib/proc.ts';
 import { restoreFiles } from '../lib/saved.ts';
 import { fence, linesOf, sanitizeAgentText, sha256 } from '../lib/text.ts';
 import { clearScratch, refuseResume, removeProbes, startOver } from './handback.ts';
+import { showOnPr } from '../watch/mirror.ts';
 import { patiently, retryUnit } from './labels.ts';
 import { conflictItem, planMerge } from './merge.ts';
 import { isCleanPrint } from './plan.ts';
@@ -387,6 +388,7 @@ export async function claim(r: Run): Promise<void> {
     return r.claim !== null;
   });
   if (r.claim) writeActive(r);
+  if (r.pr) showOnPr(r.pr, LABEL.progress);
   log(`claimed: ${r.branch}, #${r.issue} -> ${LABEL.progress}`);
   newsStarted(`Factory: #${r.issue} started`, r.title, r.url, startedAbout(r));
 }

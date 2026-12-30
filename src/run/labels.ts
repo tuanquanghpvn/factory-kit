@@ -10,6 +10,7 @@ import { fcmd, LABEL, REVIEW_STATES } from '../lib/kit.ts';
 import { ensureLabel } from '../lib/labels.ts';
 import { notify } from '../lib/news.ts';
 import { stoppedAbout } from '../lib/news-text.ts';
+import { showOnPr } from '../watch/mirror.ts';
 import { record, type Run } from './run.ts';
 
 /** What is to change, and what this machine's own failed tries did of it. */
@@ -108,6 +109,9 @@ export function endLabel(r: Run, remove: readonly string[], add: string | null):
   if (ended === 'moved') { log(`somebody has changed the labels of #${r.issue}: they stay as they are`); return ended; }
   if (ended === 'set') {
     if (add === LABEL.needsInfo) record(r, { back_to_human: true });
+    // A round of the steward adds none: the state from before it is back.
+    const state = r.pr ? add ?? reviewStatesOn(r.issue)[0] : null;
+    if (state) showOnPr(r.pr, state);
     return ended;
   }
   r.owed = { ...wanted, comment: '', since: utc() };

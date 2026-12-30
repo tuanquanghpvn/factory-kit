@@ -298,8 +298,14 @@ case "$1 ${2:-}" in
     al="$(opts add-label "$@")"; rl="$(opts remove-label "$@")"
     if [ -n "$al$rl" ] && [ -f "$P" ]; then
       n="$(printf '%s' "$3" | sed -E 's|.*/pull/([0-9]+)$|\1|')"
-      jq --argjson n "$n" --arg al "$al" --arg rl "$rl" '($al | split("\n")) as $on | ($rl | split("\n")) as $off
-        | map(if .number == $n then .labels = ((.labels // []) | map(select(.name | IN($on[], $off[]) | not))) + ($on | map(select(. != "") | {name: .})) else . end)' "$P" > "$P.tmp" && mv "$P.tmp" "$P"
+      # Like GitHub: an event only for what changes. What goes off comes first.
+      jq --argjson n "$n" --arg al "$al" --arg rl "$rl" --arg a "$ACTOR" --arg t "$NOW" '($al | split("\n") | map(select(. != ""))) as $on | ($rl | split("\n")) as $off
+        | ([.[] | (.events // []) | length] | add // 0) as $before
+        | map(if .number == $n then [(.labels // [])[].name] as $had
+            | ([$had[] | select(IN($off[]) and (IN($on[]) | not)) | ["unlabeled", .]] + [$on[] | select(IN($had[]) | not) | ["labeled", .]]) as $new
+            | .labels = ([$had[] | select(IN($on[], $off[]) | not)] + $on | map({name: .}))
+            | .events = (.events // []) + [$new | to_entries[] | {id: ($before + .key + 1), event: .value[0], label: {name: .value[1]}, actor: {login: $a}, created_at: $t}]
+            else . end)' "$P" > "$P.tmp" && mv "$P.tmp" "$P"
     fi ;;
   "pr comment")
     P="$S/prs.json"; mkdir -p "$S/prs"
