@@ -181,9 +181,10 @@ test('the old mode auto is told once, and the routine still runs', () => {
   updateState('sums', { mode: 'triage' });
   assert.equal(dueRoutine(), 'sums');
   assert.equal(news(), '');
-  updateState('sums', { mode: 'auto' });
+  updateState('sums', { mode: 'auto', told: 'a changed text' });
   assert.equal(dueRoutine(), 'sums');
   assert.equal(dueRoutine(), 'sums');
+  assert.deepEqual([stateOf('sums').toldAuto, stateOf('sums').told], [true, 'a changed text']);
   assert.equal(news().split('\n').filter(Boolean).length, 1);
   assert.match(news(), /factory routines on sums --auto/);
 });

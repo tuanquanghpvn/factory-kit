@@ -12,9 +12,10 @@ collect: |
     if factory-gates full > "$dir/again" 2>&1; then echo "== A second run on the same commit passed: something fails only sometimes."
     else echo "== The second run on the same commit:"; tail -n 60 "$dir/again"; fi
   fi
-  gh run list --branch "$BASE_BRANCH" --status failure --created ">=${SINCE%T*}" --limit 50 \
-    --json event,workflowName,displayTitle,createdAt,url \
-    --jq 'map(select(.event | IN("push", "schedule", "workflow_dispatch"))) | .[:10][] | "\(.createdAt)  \(.workflowName)  \(.displayTitle)  \(.url)"' > "$dir/ci" 2> /dev/null || true
+  for event in push schedule workflow_dispatch; do
+    gh run list --branch "$BASE_BRANCH" --event "$event" --status failure --created ">=${SINCE%T*}" --limit 10 \
+      --json workflowName,displayTitle,createdAt,url --jq '.[] | "\(.createdAt)  \(.workflowName)  \(.displayTitle)  \(.url)"' 2> /dev/null || true
+  done | sort -r | head -n 10 > "$dir/ci"
   if [ -s "$dir/ci" ]; then echo "== Failed runs on GitHub Actions since ${SINCE%T*}:"; cat "$dir/ci"; fi
   factory-steward --evidence "$SINCE" > "$dir/steward" 2> /dev/null || true
   if [ -s "$dir/steward" ]; then echo "== Checks that failed on pull requests, though not because of them:"; cat "$dir/steward"; fi

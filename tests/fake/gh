@@ -18,7 +18,7 @@
 #   FAKE_GH_FAIL_LABEL  the label that can neither be created nor put on
 #   $FAKE_GH_DIR/refuse  a pattern (grep -E): GitHub refuses each call that matches it, or as many as refuse-times says
 #   FAKE_GH_ALSO        another machine creates an issue with this title right after the next one
-# "run list" prints $FAKE_GH_DIR/failed-runs.
+# "run list" and "run view" read $FAKE_GH_DIR/runs.json, the newest run first: the fields of the real CLI, and `jobs`.
 # A comment someone edited has `editor` in issues.json: the login, or null for an account
 # that is gone. Like the real CLI, "issue view" only says that it was edited. An issue has `editor`
 # and `edited_at` for its body.
@@ -197,7 +197,11 @@ case "$1 ${2:-}" in
   "issue close")
     save --argjson n "$3" --arg r "$(opt reason "$@" || echo completed)" \
       'map(if .number == $n then .state = "CLOSED" | .stateReason = ($r | ascii_upcase | gsub(" "; "_")) else . end)' ;;
-  "run list") cat "$S/failed-runs" 2>/dev/null || true ;;
+  "run list")
+    [ -e "$S/runs.json" ] || exit 0
+    jq --arg b "$(opt branch "$@" || true)" --arg s "$(opt status "$@" || true)" --arg e "$(opt event "$@" || true)" --argjson l "$(opt limit "$@" || echo 20)" \
+      'map(select(($b == "" or .headBranch == $b) and ($s == "" or .conclusion == $s) and ($e == "" or .event == $e))) | .[:$l]' "$S/runs.json" |
+      jq -r "$(opt jq "$@" || echo .)" ;;
   "issue create")
     [ "${FAKE_GH_NO_ISSUES:-}" != create ] || { echo "gh: HTTP 502" >&2; exit 1; }
     if [ -n "${FAKE_GH_CREATE_ONLY:-}" ] && [ "$(jq length "$I")" -ge "$FAKE_GH_CREATE_ONLY" ]; then echo "gh: HTTP 502" >&2; exit 1; fi
@@ -241,7 +245,9 @@ case "$1 ${2:-}" in
     [ -e "$S/rerun-$3" ] || exit 0
     jq --arg run "/runs/$3/" --arg c "$(cat "$S/rerun-$3")" 'map_values(map(if (.details_url | contains($run)) and .conclusion == "failure"
       then .id += 1000 | .conclusion = $c else . end))' "$S/checks.json" > "$S/c.tmp" && mv "$S/c.tmp" "$S/checks.json" ;;
-  "run view") cat "$S/log-$(opt job "$@")" 2>/dev/null || { echo "log not found" >&2; exit 1; } ;;
+  "run view")
+    if ! opt job "$@" > /dev/null; then jq --argjson n "$3" 'map(select(.databaseId == $n))[0]' "$S/runs.json" | jq -r "$(opt jq "$@" || echo .)"; exit; fi
+    cat "$S/log-$(opt job "$@")" 2>/dev/null || { echo "log not found" >&2; exit 1; } ;;
   "pr edit")
     mkdir -p "$S/prs"; echo "pr edit $*" >> "$S/prs/edits.log"
     nb="$(opt base "$@" || true)"; P="$S/prs.json"
