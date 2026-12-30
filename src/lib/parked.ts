@@ -12,7 +12,7 @@ import { parseAgentAnswer, type Source } from './agent-answers.ts';
 import { allGone, groupOf, stillRuns, whoIn, writePid } from './alive.ts';
 import { config, envText, readEnv } from './config.ts';
 import { isDir, isFile, names, now, readJson, readText, remove, writeAtomic } from './files.ts';
-import { commentEditor, issueNumbers, issuesWithLabel, type Comment, type Issue } from './github.ts';
+import { commentEditor, issueNumbers, issuesShown, issuesWithLabel, type Comment, type Issue } from './github.ts';
 import { parseTestChanges, validTestChangePath, type TestChange } from './issues.ts';
 import { log } from './io.ts';
 import { branchOf, folderOf, kindOfPhase, type Kind } from './kinds.ts';
@@ -78,9 +78,9 @@ export const resumableReady = (): number[] => savedWithLabel(LABEL.ready).filter
 /** The issues with saved work that wait for the human first. */
 export const openQuestions = (): number[] => savedWithLabel(LABEL.needsInfo);
 /** How many decisions wait for the human, the number MAX_REVIEW limits: draft PRs, root causes
- *  and open questions. */
+ *  and open questions. A draft that an AI reviews is none yet. */
 export const decisionsWaiting = (): number =>
-  issueNumbers(LABEL.review).length + issueNumbers(LABEL.fixReview).length + openQuestions().length;
+  (issuesShown(LABEL.review, []) ?? []).length + issueNumbers(LABEL.fixReview).length + openQuestions().length;
 
 // ---- questions that wait for the human --------------------------------------------------
 /** The run whose question waits on an issue: the one that last refused to continue it, else the one

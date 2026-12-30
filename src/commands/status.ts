@@ -21,7 +21,7 @@ import { tooHardLines, tooHardOnes } from '../history/too-hard.ts';
 import { takeRepo } from '../lib/at-repo.ts';
 import { config, loadConfig, principles } from '../lib/config.ts';
 import { isFile } from '../lib/files.ts';
-import { ghJson, isFactoryBranch, issuesWithLabel, type Issue, type PullRequest } from '../lib/github.ts';
+import { ghJson, isFactoryBranch, issuesShown, issuesWithLabel, type PullRequest } from '../lib/github.ts';
 import { die, exit, log, out, say, usage } from '../lib/io.ts';
 import { defaultBaseBranch, enterRepo, isSetUp, kit, kitVersion, LABEL, repoProblem, requireSetup } from '../lib/kit.ts';
 import { decisionsWaiting, questionLines, questions, type Question } from '../lib/parked.ts';
@@ -31,6 +31,7 @@ import { reviewerList } from '../lib/reviewers.ts';
 import { SUPERPOWERS, superpowers, superpowersInstalled } from '../lib/superpowers.ts';
 import { tools } from '../lib/tools.ts';
 import { proposalOf } from '../routines/marker.ts';
+import { noAiReview } from '../watch/health.ts';
 import { UNFINISHED, unfinished, unfinishedLine } from '../watch/owed.ts';
 
 export default function status(args: string[]): number | void | Promise<number> {
@@ -100,8 +101,10 @@ function printStatus(): void {
   if (left.length) section(`${UNFINISHED} (${left.length})`, left.map((u) => `  ${unfinishedLine(u)}`));
   proposals();
   issues(LABEL.review, 'Draft PRs waiting for your review');
+  const noReview = noAiReview(kit);
+  issues(LABEL.aiReview, 'AI review', { each: noReview ? [`      ${noReview}`] : [] });
   issues(LABEL.fixReview, 'Bug root causes waiting for your approval (put ready-to-implement back to approve)');
-  issues(LABEL.needsInfo, 'Handed back to you', openQuestions());
+  issues(LABEL.needsInfo, 'Handed back to you', { asked: openQuestions() });
   issues(LABEL.changes, 'Review changes requested (the factory will address them, before new work)');
   if (config.STEWARD) issues(LABEL.steward, 'A conflict or a failed check to repair (the steward, before new work)');
   issues(LABEL.progress, 'In progress');
@@ -118,14 +121,15 @@ function printStatus(): void {
 const section = (heading: string, lines: readonly string[]): void => say(['', heading, ...lines].join('\n'));
 const ghShown = <T>(args: readonly string[]): T => ghJson<T>(args, { stderr: 'show' }) ?? exit(1);
 
-/** The open issues with a label, the one that waits longest first; each question under its issue. */
-function issues(label: string, heading: string, asked: readonly Question[] = []): void {
-  const list = ghShown<Pick<Issue, 'number' | 'title' | 'updatedAt'>[]>(
-    ['issue', 'list', '--state', 'open', '--label', label, '--limit', '100', '--json', 'number,title,updatedAt']);
+/** The open issues with a label, the one that waits longest first; each question under its issue, and
+ *  EACH under every one. */
+function issues(label: string, heading: string, { asked = [], each = [] }: { asked?: readonly Question[]; each?: readonly string[] } = {}): void {
+  const list = issuesShown(label, ['title', 'updatedAt']) ?? die(`could not read the issues with ${label} on GitHub`);
   list.sort((a, b) => (a.updatedAt < b.updatedAt ? -1 : a.updatedAt > b.updatedAt ? 1 : 0));
   section(`${heading} (${list.length})`, list.flatMap((i) => [
     `  #${i.number}  ${i.title}  (updated ${i.updatedAt.slice(0, 10)})`,
     ...asked.filter((q) => q.issue === i.number).flatMap(questionLines),
+    ...each,
   ]));
 }
 /** What routines proposed and nobody approved or rejected yet. Not shown without any. */

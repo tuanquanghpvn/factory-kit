@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { cameOn, isLabeled, type IssueEvent } from '../../src/lib/github.ts';
-import { inKit, kit, kitVersion, LABEL, repoKeyOfUrl } from '../../src/lib/kit.ts';
+import { inKit, kit, kitVersion, LABEL, labelNames, repoKeyOfUrl } from '../../src/lib/kit.ts';
 import { render } from '../../src/lib/text.ts';
 
 test('ssh, scp, https and local remotes give owner__repo', () => {
@@ -16,6 +16,13 @@ test('ssh, scp, https and local remotes give owner__repo', () => {
 test('the kit version comes from plugin.json', () => {
   const { version } = JSON.parse(fs.readFileSync(inKit('.claude-plugin', 'plugin.json'), 'utf8')) as { version: string };
   assert.ok(kitVersion().startsWith(version));
+});
+test('a label is looked for under its old name too, until the repository has been moved', () => {
+  assert.deepEqual(labelNames(LABEL.aiReview), ['factory:ai-review', 'factory:review-requested']);
+  assert.deepEqual(labelNames(LABEL.ready), [LABEL.ready]);
+  const moved = write(path.join(data, 'labels-named'), '');
+  assert.deepEqual(labelNames(LABEL.review), [LABEL.review]);
+  fs.rmSync(moved);
 });
 
 const part = path.join(data, 'prompts', 'partials', 'hard-rules.md');

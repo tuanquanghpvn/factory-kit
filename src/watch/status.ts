@@ -41,7 +41,7 @@ export function printWatchStatus(asJson: boolean): void {
     `Loop: ${on ? `on in ${on} repositor${on === 1 ? 'y' : 'ies'}` : 'off'}`
       + (s.paused_until ? `  PAUSED until ${s.paused_until}${s.pause_reason ? ` (${s.pause_reason})` : ''}` : ''),
     `Budget: $${Math.round(spent * 100) / 100} in the last 24 h${day === null ? ' (no daily limit)' : ` of $${day}`}${each === null ? '' : `, $${each} per run`}`,
-    `Repositories (at most ${s.max_active} running at once):`,
+    `Repositories (at most ${s.max_active} running at once${s.max_active > 0 ? ', and one AI review beside them' : ''}):`,
   ];
   for (const r of s.repositories) {
     lines.push(`  ${r.key}  ${r.watched ? 'on' : 'off'}${r.active ? `, ${r.active} running` : ''}`

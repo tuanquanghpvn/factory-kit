@@ -33,6 +33,10 @@ export function checksStopped({ data }: HubRepo): string | null {
 export const loopProblem = (repo: HubRepo): string | null =>
   checksStopped(repo) ?? (runnerOf(repo.data) ? null : 'nothing makes its checks now: its session or terminal is closed');
 
+/** For a draft that waits for the AI review: null when a loop of this machine does it, else what to say. */
+export const noAiReview = ({ key, data }: Pick<HubRepo, 'key' | 'data'>): string | null =>
+  (loopsIn(key) && runnerOf(data) ? null : 'waits for the AI review, no loop runs here: /factory:loop start');
+
 export interface Health { repo: HubRepo; stopped: string | null }
 /** Every repository of this machine where the loop is on. */
 export const loopHealth = (): Health[] => [

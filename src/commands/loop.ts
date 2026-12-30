@@ -45,8 +45,9 @@
 // a batch: review changes first, then saved work that is ready again, then new ready issues
 // whose dependencies allow it. When nothing of that waits, a routine that is on and due
 // (factory routines). It starts nothing new while the decisions waiting for you
-// reach MAX_REVIEW, and nothing while WATCH_MAX_ACTIVE jobs run on this machine, past
-// MAX_COST_PER_DAY, or while paused; a Claude usage limit pauses it until the limit resets.
+// reach MAX_REVIEW, and nothing while WATCH_MAX_ACTIVE jobs run on this machine (but one code
+// review, when none runs), past MAX_COST_PER_DAY, or while paused; a Claude usage limit pauses
+// it until the limit resets.
 // One check is factory-watch tick.
 
 import { stopBatch } from '../batch/control.ts';

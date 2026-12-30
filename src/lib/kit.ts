@@ -41,6 +41,13 @@ export const OLD_LABEL: Readonly<Record<string, string>> = {
 };
 /** What a label is called now. The events of an issue, and records of older versions, can still have the old name. */
 export const labelNow = (name: string): string => Object.keys(OLD_LABEL).find((now) => OLD_LABEL[now] === name) ?? name;
+/** In the data folder, once renameLabels has moved the repository to the names of now. */
+export const LABELS_NAMED = 'labels-named';
+/** The names that LABEL can have on GitHub: also the old one, until the repository has been moved. */
+export const labelNames = (label: string): string[] => {
+  const old = OLD_LABEL[label];
+  return old && (kit.remote || !isFile(inData(LABELS_NAMED))) ? [label, old] : [label];
+};
 
 /** The marker lines around the blocks of an issue body. */
 export const BLOCK = {

@@ -2,6 +2,8 @@ import { heard } from './world.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { blockedBy, inOrder, type Decision } from '../../src/desk/order.ts';
+import { hubText } from '../../src/desk/text.ts';
+import type { RepoState } from '../../src/desk/state.ts';
 import { config } from '../../src/lib/config.ts';
 import { setSignedIn } from '../../src/lib/accounts.ts';
 import { PARK_MARK } from '../../src/lib/kit.ts';
@@ -45,6 +47,17 @@ test('a decision is told once, and again when it came back', () => {
   assert.deepEqual(newDecisions(told, [{ ...a, labeled: 'T2' }]).length, 1, 'it went on and came back, and nobody looked in between');
   assert.deepEqual(newDecisions(toldAfter(told, { decisions: [b], ...none }), [a, b]), [a], 'gone in between');
   assert.deepEqual(newDecisions(toldAfter(told, { decisions: [b], errors: [{ repo: 'me/a', why: '' }] }), [a, b]), [], 'not read in between');
+});
+
+test('the desk names the drafts that an AI reviews, and why nobody does', () => {
+  const state: RepoState = {
+    repo: 'me/a', checkout: '/a', decisions: [], waiting: 0, max_review: 3, full: false, running: [], elsewhere: [], unfinished: [], queued: [],
+    ai_reviews: [4, 7], changes: [], repairs: [], ready: [], held: [{ issue: 4, why: 'waits' }], loop: { on: false, runner: null, last_check: null },
+  };
+  const text = (s: RepoState): string => hubText({ decisions: [], repos: [s], errors: [] });
+  assert.match(text(state), /^ {2}me\/a {2}#4 {2}waits$/m);
+  assert.match(text(state), /^ {2}me\/a {2}loop off, 0 ready, 2 in AI review, 0 with review changes, 0 of 3 decisions$/m);
+  assert.doesNotMatch(text({ ...state, ai_reviews: [] }), /AI review/);
 });
 
 test('the question on an issue counts only from the factory, with the run that asked', () => {

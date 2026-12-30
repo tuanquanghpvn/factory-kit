@@ -6,7 +6,7 @@ import { onEnd, parseJson, readText, remove, tempDir, utc, writeJson } from '../
 import { exit, say } from '../lib/io.ts';
 import { enterRepo, inData, inKit, kit, requireSetup } from '../lib/kit.ts';
 import { renameLabels } from '../lib/labels.ts';
-import { activeIn, claimFolder, hubRepos, overBudget, pauseWatch, reviewLockHeld, spentLastDay, usageLimitReset, type HubRepo } from '../lib/loop.ts';
+import { activeIn, claimFolder, hubRepos, overBudget, pauseWatch, reviewLockHeld, reviewsIn, spentLastDay, usageLimitReset, type HubRepo } from '../lib/loop.ts';
 import { notify, notifyFor } from '../lib/news.ts';
 import { decisionsWaiting } from '../lib/parked.ts';
 import { run, signal, sleep, start } from '../lib/proc.ts';
@@ -168,13 +168,18 @@ const free = (c: Slots): boolean => (c.slots_left ?? 0) > 0;
 // A check takes a while, and you can pause or stop the loop meanwhile. So it looks again right before it starts something.
 // What it starts is waited for until factory stop can find it, and then it looks whether that came just before.
 
-/** The code reviews you asked for with the label. */
+/** A batch holds its slot as long as it finds ready issues, so one review may run beside what fills them all: one on this
+ *  machine, in whichever repository. Not with WATCH_MAX_ACTIVE=0, which starts nothing. */
+const extraPlace = (): boolean => config.WATCH_MAX_ACTIVE > 0 && hubRepos().every((r) => reviewsIn(r.data) === 0);
+
+/** The code reviews that the label asks for. */
 async function startReviews(c: Slots): Promise<void> {
   fs.mkdirSync(inData('reviews', 'active'), { recursive: true });
-  if (!free(c)) return;
+  if (!free(c) && !extraPlace()) return;
   const command = inKit('bin', 'factory-code-review');
   for (const pr of linesOf(run(command, ['--pending'], { stderr: 'drop' }).stdout).filter(Boolean)) {
-    if (!free(c) || heldNow(kit.key)) return;
+    const extra = !free(c);
+    if ((extra && !extraPlace()) || heldNow(kit.key)) return;
     const held = (): boolean => reviewLockHeld(inData('reviews', 'active', pr));
     if (held()) continue;
     const { child, pid, done } = start(command, [pr, '--post', '--when-asked'], { stdout: inData('reviews', `watch-pr${pr}.log`), detached: true });
@@ -183,7 +188,9 @@ async function startReviews(c: Slots): Promise<void> {
     for (let i = 0; i < 100 && !ended && !held(); i++) await sleep(100);
     if (pid && !ended && stopAsked(kit) === 'now') signal(-pid, 'SIGTERM');
     child.unref();
-    took(c, `code review #${pr}`);
+    if (!extra) { took(c, `code review #${pr}`); continue; }
+    c.started.push(`code review #${pr}`);
+    return;
   }
 }
 /** Starts a batch when there is something to run and room for it. The state of this repository. */

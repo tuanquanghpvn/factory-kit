@@ -86,12 +86,14 @@ export function loopListening(data: string): boolean {
     return false;
   });
 }
-/** How many batches, code reviews and routines run in one repository's data folder. */
-export function activeIn(data: string): number {
+/** How many code reviews run in one repository's data folder. */
+export function reviewsIn(data: string): number {
   const reviews = path.join(data, 'reviews', 'active');
-  return [path.join(data, 'batch', 'worker.lock', 'pid'), path.join(data, 'routines', 'active', 'pid'), ...names(reviews).map((pr) => path.join(reviews, pr, 'pid'))]
-    .filter((f) => runningPid(f) !== null).length;
+  return names(reviews).filter((pr) => runningPid(path.join(reviews, pr, 'pid')) !== null).length;
 }
+/** How many batches, code reviews and routines run there. */
+export const activeIn = (data: string): number => reviewsIn(data)
+  + [path.join(data, 'batch', 'worker.lock', 'pid'), path.join(data, 'routines', 'active', 'pid')].filter((f) => runningPid(f) !== null).length;
 /** A code review holds its pull request (DIR is reviews/active/<PR>): one that runs, with its
  *  process (DIR/pid), or one that was prepared for the human's session and waits for their answer
  *  (DIR/prepared: "REVIEW_ID EPOCH"), for CODE_REVIEW_HOLD seconds. */

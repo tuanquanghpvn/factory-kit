@@ -30,7 +30,7 @@ function nowLines(n: Now, max: number): string[] {
     ...(running.length ? running : ['  Running                   nothing']),
     ...(n.queued.length ? [`  Queued                    ${issues(n.queued)}`] : []),
     `  Waiting for you           ${bar(waiting(n), max, 10)}  ${waiting(n)} / ${max}  (draft PRs: ${issues(n.prs)} · root causes: ${issues(n.root_causes)} · questions: ${issues(n.questions)})`,
-    `  Ready ${n.ready.length} · review changes ${n.changes.length} · handed back ${n.needs_info.length}`,
+    `  Ready ${n.ready.length} · AI review ${n.ai_reviews.length} · review changes ${n.changes.length} · handed back ${n.needs_info.length}`,
     '',
   ];
 }

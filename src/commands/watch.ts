@@ -8,9 +8,9 @@
 // factory would run anyway (review changes first, then saved work that is ready again, then
 // new ready issues), through a batch. When nothing waits: a routine that is due (factory routines).
 // It starts nothing new while the decisions waiting for you reach MAX_REVIEW, and nothing while
-// WATCH_MAX_ACTIVE batches and reviews already run on this machine, past MAX_COST_PER_DAY
-// (Claude cost in the last 24 hours, every repository), or while paused. A Claude usage
-// limit pauses it until the limit resets.
+// WATCH_MAX_ACTIVE batches and reviews already run on this machine (but one code review, when
+// none runs: it does not wait for a long batch), past MAX_COST_PER_DAY (Claude cost in the last
+// 24 hours, every repository), or while paused. A Claude usage limit pauses it until the limit resets.
 //
 // State: ~/.factory-hub/watch/ (watch.log, last-tick.json, paused-until).
 

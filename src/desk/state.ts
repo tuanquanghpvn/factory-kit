@@ -5,7 +5,7 @@ import { isActive } from '../batch/state.ts';
 import { waitsForApproval } from '../lib/approval.ts';
 import { config } from '../lib/config.ts';
 import { readJson } from '../lib/files.ts';
-import { ghJson, hasLabel, isFactoryBranch, issuesWithLabel, labeledAt, viewIssue, type Issue, type PullRequest } from '../lib/github.ts';
+import { ghJson, hasLabel, isFactoryBranch, issuesShown, labeledAt, viewIssue, type Issue, type PullRequest } from '../lib/github.ts';
 import { die } from '../lib/io.ts';
 import { block, handoffField, hasBlock } from '../lib/issues.ts';
 import { fcmd, inData, kit, LABEL, repoOfKey } from '../lib/kit.ts';
@@ -18,7 +18,7 @@ import { chomp, cleanControls } from '../lib/text.ts';
 import { memoryOf, stewardStop } from '../steward/memory.ts';
 import { proposalOf } from '../routines/marker.ts';
 import { pausedNow } from '../watch/control.ts';
-import { loopProblem } from '../watch/health.ts';
+import { loopProblem, noAiReview } from '../watch/health.ts';
 import { unfinished, type Unfinished } from '../watch/owed.ts';
 import { lastCheck } from '../watch/status.ts';
 import { blockedBy, inOrder, type Decision, type Waiting } from './order.ts';
@@ -31,6 +31,7 @@ export interface RepoState {
   elsewhere: { issue: number; title: string }[];   // in progress, not on this machine
   unfinished: Unfinished[];                        // their run here has ended, and GitHub did not take its last label or comment yet
   queued: number[];
+  ai_reviews: number[];                            // drafts that an AI reviews, or will: no decision yet
   changes: number[];                               // review changes that the factory will address
   repairs: number[];                               // pull requests that the steward repairs next: not to be reviewed until then
   ready: number[];                                 // can start
@@ -39,7 +40,7 @@ export interface RepoState {
 }
 
 type Listed = Pick<Issue, 'number' | 'title' | 'url' | 'body' | 'createdAt' | 'updatedAt' | 'author' | 'labels'>;
-const listed = (label: string): Listed[] => issuesWithLabel(label, ['title', 'url', 'body', 'createdAt', 'updatedAt', 'author', 'labels'])
+const listed = (label: string): Listed[] => issuesShown(label, ['title', 'url', 'body', 'createdAt', 'updatedAt', 'author', 'labels'])
   ?? die(`could not read the issues of ${repoOfKey(kit.key)} on GitHub`);
 /** The label of each kind that waits; an approval has none of its own. */
 const WAITS: Partial<Record<Decision['kind'], string>> = { question: LABEL.needsInfo, root_cause: LABEL.fixReview, review: LABEL.review };
@@ -47,8 +48,8 @@ const riskOf = (body: string): string => /^[\s-]*risk:\s*["']?(low|medium|high)\
 
 export function repoState(): RepoState {
   const repo = repoOfKey(kit.key);
-  const [review, fixReview, needsInfo, changes, progress, ready] = [LABEL.review, LABEL.fixReview, LABEL.needsInfo, LABEL.changes, LABEL.progress, LABEL.ready].map(listed) as
-    [Listed[], Listed[], Listed[], Listed[], Listed[], Listed[]];
+  const [review, aiReview, fixReview, needsInfo, changes, progress, ready] = [LABEL.review, LABEL.aiReview, LABEL.fixReview, LABEL.needsInfo, LABEL.changes, LABEL.progress, LABEL.ready].map(listed) as
+    [Listed[], Listed[], Listed[], Listed[], Listed[], Listed[], Listed[]];
   const prs = new Map<number, number>();
   const heads = new Map<number, string>();
   for (const p of ghJson<Pick<PullRequest, 'number' | 'headRefName' | 'headRefOid'>[]>(['pr', 'list', '--state', 'open', '--limit', '100', '--json', 'number,headRefName,headRefOid'])
@@ -57,7 +58,7 @@ export function repoState(): RepoState {
     if (n && isFactoryBranch(p.headRefName)) { prs.set(n, p.number); heads.set(n, p.headRefOid); }
   }
 
-  const known = new Map([...review, ...fixReview, ...needsInfo, ...changes, ...progress, ...ready].map((i) => [i.number, i]));
+  const known = new Map([...review, ...aiReview, ...fixReview, ...needsInfo, ...changes, ...progress, ...ready].map((i) => [i.number, i]));
   const reasons = new Map<number, string>();   // why a ready issue waits for others
   const waiting = waitingFor([...known.values()], ready, reasons);
   const here = kit.remote ? null : batchStatus();
@@ -81,7 +82,7 @@ export function repoState(): RepoState {
   // label but its kind.
   const written = [...known.values(), ...listed(LABEL.proposed), ...(config.FACTORY_ACCOUNT ? [...listed(LABEL.feature), ...listed(LABEL.bug)] : [])];
   const unapproved = [...new Map(written.map((i) => [i.number, i])).values()]
-    .filter((i) => ![LABEL.review, LABEL.fixReview, LABEL.progress].some((l) => hasLabel(i, l)) && waitsForApproval(i.number, i) !== null);
+    .filter((i) => ![LABEL.review, LABEL.aiReview, LABEL.fixReview, LABEL.progress].some((l) => hasLabel(i, l)) && waitsForApproval(i.number, i) !== null);
   const isUnapproved = (i: Listed): boolean => unapproved.some((u) => u.number === i.number);
 
   for (const i of needsInfo.filter(settled)) {
@@ -112,13 +113,15 @@ export function repoState(): RepoState {
     d.holds = d.blocks.length + (full && counts(d) ? runs.length : 0);
   }
   const running = (here?.running ?? []).map(({ issue, title, stage, elapsed_s, run_id }) => ({ issue, title: cleanControls(title), stage, elapsed_s, run_id }));
+  const noReview = kit.remote ? null : noAiReview(kit);   // whether the loop of another machine runs is not known here
   const left = kit.remote ? [] : unfinished().map((u) => ({ ...u, title: cleanControls(u.title) }));
   return {
     repo, checkout: kit.repo || null, decisions: inOrder(decisions), waiting: count, max_review: config.MAX_REVIEW, full,
     running, unfinished: left, elsewhere: progress.filter((i) => ![...running, ...left].some((r) => r.issue === i.number)).map((i) => ({ issue: i.number, title: cleanControls(i.title) })),
     queued: here?.batch && here.batch.state !== 'done' && here.batch.state !== 'died' ? here.batch.queued : [],
-    changes: changes.map((i) => i.number), repairs: repairs.map((i) => i.number), ready: runs,
-    held: [...heldRepo(full, count, runs.length + changes.length + repairs.length, here?.batch ?? null), ...ready.filter((i) => !canStart.includes(i.number)).map((i) => ({ issue: i.number, why: whyHeld(i.number, reasons.get(i.number)) }))],
+    ai_reviews: aiReview.map((i) => i.number), changes: changes.map((i) => i.number), repairs: repairs.map((i) => i.number), ready: runs,
+    held: [...heldRepo(full, count, runs.length + changes.length + repairs.length, here?.batch ?? null), ...(noReview ? aiReview.map((i) => ({ issue: i.number, why: noReview })) : []),
+      ...ready.filter((i) => !canStart.includes(i.number)).map((i) => ({ issue: i.number, why: whyHeld(i.number, reasons.get(i.number)) }))],
     loop: kit.remote ? null : loopHere(),
   };
 }

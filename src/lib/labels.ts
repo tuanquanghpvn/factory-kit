@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import { writeAtomic } from './files.ts';
 import { gh, ghJson, pages, type Named } from './github.ts';
 import { log, say } from './io.ts';
-import { inData, kit, LABEL, OLD_LABEL } from './kit.ts';
+import { inData, kit, LABEL, LABELS_NAMED, OLD_LABEL } from './kit.ts';
 
 export const LABELS: readonly [name: string, color: string, description: string][] = [
   [LABEL.ready, '0E8A16', 'Approved spec and plan; eligible for one factory run'],
@@ -37,7 +37,7 @@ export const ensureLabel = (name: string): boolean => {
  *  the log, when GitHub did not take all of it: what is left comes with the next call. */
 export function renameLabels(): boolean {
   // Without a data folder (--repo of another machine's repository) there is nowhere to note it.
-  const done = kit.remote ? '' : inData('labels-named');
+  const done = kit.remote ? '' : inData(LABELS_NAMED);
   if (done && fs.existsSync(done)) return true;
   const have = ghJson<Named[]>(['label', 'list', '--limit', '1000', '--json', 'name'])?.map((l) => l.name);
   if (!have || !Object.entries(OLD_LABEL).every(([now, old]) => !have.includes(old) || (have.includes(now) ? moveLabel(old, now) : rename(old, now)))) {

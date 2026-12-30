@@ -3,7 +3,7 @@ import { die, exit } from './io.ts';
 import { run, type RunOptions } from './proc.ts';
 import { parseJson } from './files.ts';
 import { branchOf, kindOfBranch } from './kinds.ts';
-import { kit, labelNow } from './kit.ts';
+import { kit, labelNames, labelNow } from './kit.ts';
 
 export interface Named { name: string }
 export interface Login { login: string }
@@ -39,6 +39,14 @@ export function issuesWithLabel<K extends keyof Issue>(label: string, fields: re
   return list?.sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : 0)) ?? null;
 }
 export const issueNumbers = (label: string): number[] => (issuesWithLabel(label, []) ?? []).map((i) => i.number);
+/** As issuesWithLabel, for what only shows how things are: before the loop, a run or a batch has moved the repository to
+ *  the label names of now, also the issues with the old name. Their labels come with the names of now. */
+export function issuesShown<K extends keyof Issue>(label: string, fields: readonly K[]): Listed<K | 'number' | 'createdAt' | 'labels'> | null {
+  const lists = labelNames(label).map((name) => issuesWithLabel(name, [...fields, 'labels']));
+  if (lists.includes(null)) return null;
+  const all = lists.flatMap((l) => l ?? []).map((i) => ({ ...i, labels: i.labels.map((l) => ({ ...l, name: labelNow(l.name) })) }));
+  return [...new Map(all.map((i) => [i.number, i])).values()];
+}
 
 export const viewIssue = <K extends keyof Issue>(n: number | string, fields: readonly K[], options?: RunOptions): Pick<Issue, K> | null =>
   ghJson(['issue', 'view', String(n), '--json', fields.join(',')], options);
