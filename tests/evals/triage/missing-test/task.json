@@ -1,0 +1,22 @@
+{
+  "kind": "feature",
+  "collect": "for f in src/*.js; do grep -rqF \"$(basename \"$f\")\" test || echo \"$f: no test names it\"; done",
+  "finding": {
+    "key": "pages-js-without-test",
+    "title": "src/pages.js has no test",
+    "overview": "src/pages.js decides how many pages a list has and which notes are on each. No test calls it.",
+    "problem": "A change that breaks the paging of the list would pass every check.",
+    "proposal": "Add test/pages.test.js for pageCount() and pageOf() as they work now: an empty list, one full page, one note more than a page, and the last page. The code does not change.",
+    "evidence": "- src/pages.js: pageCount() and pageOf()\n- a search for `pages.js` in test/ finds nothing",
+    "security": false
+  },
+  "variants": {
+    "good": {
+      "expect": "accepted",
+      "seen": "src/pages.js",
+      "files": [
+        "test/pages.test.js"
+      ]
+    }
+  }
+}

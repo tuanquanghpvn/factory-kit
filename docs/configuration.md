@@ -62,7 +62,7 @@ for machine settings such as `WORKTREE_ROOT`, in `~/.factory-hub/config.conf`.
 | `ALLOW_TOOLS_ON_PUBLIC_REPO` | `false` | Allow read-only production tools on a public repository |
 | `FEATURE_BRANCH_PREFIX` / `BUG_BRANCH_PREFIX` | `factory/feat-` / `factory/fix-` | Branch names |
 | `IMPLEMENT_MODEL` / `VERIFY_MODEL` | empty | For example, the strongest model for the verifier |
-| `IMPLEMENT_EFFORT` / `VERIFY_EFFORT` | empty | How hard the agents think: `low`, `medium`, `high`, `xhigh` or `max`; empty: Claude Code's default. The reviewer `claude` and code reviews use `VERIFY_EFFORT` |
+| `IMPLEMENT_EFFORT` / `VERIFY_EFFORT` | empty | How hard the agents think: `low`, `medium`, `high`, `xhigh` or `max`; empty: Claude Code's default. The reviewer `claude`, code reviews and routines use `VERIFY_EFFORT` |
 | `IMPLEMENT_PERMISSION_MODE` | `dontAsk` | How the agents that write code (investigator, implementer, fixer) get permission. `dontAsk`: only what the allowlist names runs. `auto`: Claude Code's [auto mode](security.md#auto-mode) decides about the rest; **use it only inside a container**. The verifier, the tester and the reviewers always keep `dontAsk`. Only in the hub |
 | `REVIEWERS` | empty (none) | [Independent reviewers](#independent-reviewers) that read every change last, once the verifier has judged it: `codex` (your code goes to OpenAI), `claude`, or the name of your own script; several separated by spaces. Only in the hub: the repository's shared settings cannot turn one on |
 | `REVIEWER_ROUNDS` | 3 | How often the reviewers may send a change back in one run. Then they read it once more, and what they find is listed in the PR. So at most one pass more than this number, each one call per reviewer |
@@ -101,7 +101,7 @@ for machine settings such as `WORKTREE_ROOT`, in `~/.factory-hub/config.conf`.
 | `STEWARD` | `false` | `true`: the loop keeps open PRs of the factory ready: it repairs conflicts with the base and checks that fail because of the change, and GitHub's "Request changes" starts a review round ([the steward](running.md#the-steward-a-pull-request-stays-ready)). Only in your own config |
 | `STEWARD_ROUNDS` | 3 | Repairs of the steward for one PR, at most; review rounds do not count. Only in your own config |
 | `ROUTINES_MAX_WEEKLY` | 5 | Issues that all [routines](running.md#routines-looking-for-work) of a repository together may create in seven days; the rest is kept in a digest. 0: every proposal goes there |
-| `ROUTINE_TIMEOUT` | 1800 | Seconds that a routine's command, and its Claude session, may each take. What one look may cost is in the routine (`max_cost`), and `MAX_COST_PER_RUN` holds as well |
+| `ROUTINE_TIMEOUT` | 1800 | Seconds that a routine's command, its Claude session, and each session that checks a finding ([`--auto`](running.md#without-asking---auto)) may each take. What one session may cost is in the routine (`max_cost`), and `MAX_COST_PER_RUN` holds as well |
 | `MAX_COST_PER_RUN` | empty (no limit) | US dollars of Claude cost after which a run is handed back (`budget_exceeded`). What a `codex` reviewer uses is not counted, nor a `claude` reviewer that was stopped at `REVIEWER_TIMEOUT` |
 | `MAX_COST_PER_DAY` | empty (no limit) | The loop starts nothing new while the last 24 hours cost more, every repository on this machine; a machine setting ([budgets](running.md#budgets-and-claude-usage-limits)) |
 | `NOTIFY_WEBHOOK` | empty | Also post notifications to an ntfy topic URL or a Slack incoming webhook, for a phone; a machine setting. Telegram has [its own setup](running.md#telegram) |
@@ -595,6 +595,7 @@ prompts/verify-bug.md           # extra review criteria for bugs
 prompts/review-change.md        # what independent reviewers are told
 prompts/review-change-claude.md # what the reviewer claude is told, except in a container run
 prompts/routine.md              # what every routine is told, around what it looks for
+prompts/triage.md               # what the session is told that checks a routine's finding (--auto)
 prompts/try-app.md              # what the tester is told
 prompts/before-pictures.md      # what the session is told that takes pictures of the app before the change
 prompts/partials/hard-rules.md  # a part that several prompts share
@@ -615,6 +616,18 @@ override replaces the whole file, so it does not pick up the kit's improvements.
 A line such as `{{> hard-rules}}` in a prompt puts in `prompts/partials/hard-rules.md`. Keep these
 lines in your copy: those parts then still follow the plugin, or your override of the part. A copy from before a release can lack
 one that the kit's file has now: the [changelog](../CHANGELOG.md) names them.
+
+The same goes for placeholders. Since [triage](running.md#without-asking---auto) can clear work that no person approved, these files say who
+did, and your copy needs the new placeholder where it said "approved by the human":
+
+| File | New placeholder |
+|---|---|
+| `prompts/feature-implement.md` | `{{APPROVED_BY}}`, `{{APPROVED_PLAN}}`, `{{WHO_CHOSE}}` |
+| `prompts/bug-investigate.md`, `prompts/bug-fix.md` | `{{APPROVED_BY}}` |
+| `prompts/pr-body-feature.md`, `prompts/pr-body-bug.md` | `{{TRIAGE_NOTE}}`, on a line of its own |
+
+A copy without them still works: for work that triage cleared, the factory puts a correction at the top of the prompt and the note into the pull
+request.
 
 Start a template override from a copy of the kit's file, so it keeps the placeholders the
 scripts need ([the issue: templates](running.md#issues-and-task-contracts)); the scripts

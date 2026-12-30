@@ -221,7 +221,7 @@ You start both with `/factory:new` and a sentence. It says which kind it underst
 |---|---|---|
 | **[The loop](docs/running.md#the-loop-working-by-itself)** | Checks GitHub every few minutes and builds what you marked ready | `/factory:loop start` |
 | **[The desk](docs/running.md#the-desk-every-repository-in-one-conversation)** | One conversation for all your repositories: what is new, what needs you first, and your answers put on the right issue | `/factory:desk` |
-| **[Routines](docs/running.md#routines-looking-for-work)** | Look for work on a schedule: failing checks, vulnerable or old dependencies, dead code, missing tests, slow CI, production errors and more, 17 in all. They only propose issues; you approve each one, unless you let a routine start its own bugs (`--auto`) | `/factory:routines`: see a preview, then turn one on. The loop runs it |
+| **[Routines](docs/running.md#routines-looking-for-work)** | Look for work on a schedule: failing checks, vulnerable or old dependencies, dead code, missing tests, slow CI, production errors and more, 17 in all. They only propose issues; you approve each one, unless you let a routine start what a second check finds clear (`--auto`) | `/factory:routines`: see a preview, then turn one on. The loop runs it |
 | **[The steward](docs/running.md#the-steward-a-pull-request-stays-ready)** | Keeps an open pull request of the factory ready: resolves conflicts with the base and repairs checks that fail because of the change. It never merges and never pushes by force | `STEWARD=true` in the hub |
 | **[What was too hard](docs/running.md#what-was-too-hard)** | Remembers what it gave up on, and suggests it again when you use another model. Always on | `factory status --too-hard` |
 
@@ -292,7 +292,8 @@ All settings: [Configuration](docs/configuration.md).
 
 ## What will it never do?
 
-It never merges, and it never builds something you did not approve. The list:
+It never merges, and it never builds something you did not approve, unless you
+[let a routine start clear work](docs/running.md#without-asking---auto). The list:
 
 - **Merge, approve a pull request, or push to your main branch.**
 - **Run an issue from a stranger:** only issues by people you list are built.

@@ -6,6 +6,27 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 
 ## Unreleased
 
+### Changed
+
+- **`--auto` of a routine starts only what triage clears.** A separate read-only session checks each finding in the code. What is clear gets the ready
+  label; the rest waits for you, with the question or the reason on top of the issue, in `/factory:status` and in the news. Any doubt or
+  error means that it waits. It costs one more session for each finding, at most `max_cost` each
+  ([how it works](docs/running.md#without-asking---auto)). A bug still stops at its root cause, unless `BUG_FIX_REVIEW=auto`.
+- **`--auto` works for maintenance routines too** (`kind: feature`): triage writes the short spec, the plan and the task contract, and the run ends in a
+  draft pull request. The issue and the pull request say that no person approved it, status marks it "started by triage", and
+  `factory stats` counts such pull requests.
+- **Turn it on again:** a routine that was on with `--auto` only proposes until you type `factory routines on NAME --auto`, which first shows what
+  would run and what would wait. The loop tells you once.
+- **`--auto` is refused for more routines:** `forgotten-work`, any with the new key `outside: true`, and any whose `collect` calls `gh issue`, `gh pr`,
+  `gh api`, `gh search` or `gh status`, since outsiders write there. Set `outside: true` in your own when it reaches such a place by `curl` or a script.
+- **`broken-tests` and `ci-speed` read only runs of `push`, `schedule` and `workflow_dispatch`.** Others can be started by an outsider and carry their text. A copy
+  in your repository needs the new `collect`, or `outside: true`.
+- **Your own copies of prompts:** `prompts/feature-implement.md`, `bug-investigate.md`, `bug-fix.md` and the pull request templates `pr-body-feature.md` and
+  `pr-body-bug.md` have [new placeholders](docs/configuration.md#per-repository-overrides) that say who approved the work. An older copy still works. New: `prompts/triage.md`.
+- **The news of a proposal says what you have to decide**, in one line and also on Telegram, but not for a security finding. The news of a
+  routine that failed no longer quotes its session or command: it says where to read that on this machine.
+- **`factory feature` refuses a factory marker that is split by a carriage return** in a spec or plan, as it does any other.
+
 ### Fixed
 
 - **The Rex tab of an issue opens in the session that runs the loop** (`REX_TABS=true`). It opened where the batch had been started, which

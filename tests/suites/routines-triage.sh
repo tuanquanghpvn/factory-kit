@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# weight: 95
+# weight: 125
 # covers: src/routines/triage*.ts src/routines/look.ts src/routines/auto.ts src/routines/earlier.ts src/routines/marker.ts src/routines/proposals.ts src/commands/routines.ts prompts/triage.md src/lib/feature-body.ts tests/suites/lib/routines.sh
 # shellcheck disable=SC2016,SC2034,SC2154
 # shellcheck source=../lib.sh

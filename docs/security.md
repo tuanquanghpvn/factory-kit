@@ -480,17 +480,31 @@ It runs without root and cannot gain rights, and the kit with its guard and chec
 A [routine](running.md#routines-looking-for-work) reads what others wrote (code, logs, titles of issues,
 alerts) and proposes work. Every one is off until you turn it on.
 
-- **It proposes, you approve.** Its issues have `factory:proposed` and never the ready label. Before one runs,
+- **It proposes, you approve.** Its issues have `factory:proposed` and, without `--auto`, never the ready label. Before one runs,
   it needs the same approval as an issue of the [factory's own account](#who-can-make-the-factory-work): someone in
   `ALLOWED_AUTHORS` put `factory:ready-to-implement` on after the last edit, and did not take it off again. That
   holds without `FACTORY_ACCOUNT` too, where the author of the issue is you and would say nothing. A feature proposal has no approved
-  spec, and is never built as it is.
-- **`--auto` is your choice, per routine and on your machine.** No file in the repository can ask for it. It
-  stands for the ready label only for the text that the routine wrote, as this machine noted it, and until someone in
-  `ALLOWED_AUTHORS` takes the label off. It is
-  refused for features, for `vulnerable-dependencies` and `production-errors`, and for every routine
-  with `security` or `tools`. A bug it makes ready still waits for you with its root cause, unless
+  spec and is not built as it is, with one exception: triage cleared it, below, and wrote its spec.
+- **`--auto` is your choice, per routine and on your machine.** No file in the repository can ask for it. With it, a finding
+  may start without a person when [triage](running.md#without-asking---auto) clears it: a read-only session of its own, with no granted tools, that gets the
+  finding as data and checks it in the code. A bug that it clears still waits for you with its root cause, unless
   you set `BUG_FIX_REVIEW=auto`, and the pull request always does.
+- **The session answers, the runner decides.** It takes only a complete answer in the form that it asked for. It looks itself
+  whether the files of the evidence exist on the base branch, whether a file that would change is protected, decides the checks or is an
+  existing test, whether the expected size is within 80% of the limits, and whether the routine is still on with `--auto`. An open
+  question, an error or a doubt means that the issue waits. That the problem is real and that no user would notice the change is the
+  judgment of a model, which can be wrong. The run has all its usual checks, and you read the pull request.
+- **What triage writes is held back too.** Secrets are scrubbed from the spec, the plan and the contract, and nobody is mentioned. An HTML comment, which
+  GitHub would hide from you, makes the answer invalid. The contract has no commands of its own (`verification` is empty), since nobody would read them
+  before they run.
+- **Refused where outsiders write or security is concerned:** `vulnerable-dependencies`, `production-errors`, every routine with
+  `security`, `tools` or `outside`, and every `collect` that calls `gh issue`, `gh pr`, `gh api`, `gh search` or `gh status`. That looks at the text of
+  the command only: one that reaches such a place by `curl` or through a script is not noticed, so set `outside: true` there. A security finding never starts by itself.
+- **It counts for one text, on one machine.** This machine notes the issue with the text that triage cleared. The note stands for your approval until the
+  title or text changes, or someone in `ALLOWED_AUTHORS` takes the ready label off. The issue says `checked_by: triage`, which grants nothing.
+- **Another machine does not have that note.** With `FACTORY_ACCOUNT` it refuses the issue until a person puts the label on. Without it the factory
+  works in your name, so there the ready label looks like yours: **another machine that builds from the same repository builds such an issue
+  too**. Its pull request then says that it is not known there whether a person approved it.
 - **The session is read-only:** `dontAsk` with almost nothing allowed, so it reads files and runs commands that
   only read, inside its own worktree. No edits, no `gh`, no network, and no MCP server unless the routine
   says `tools: true` and you granted some; on a public repository also only with

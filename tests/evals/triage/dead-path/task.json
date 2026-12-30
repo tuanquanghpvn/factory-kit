@@ -1,0 +1,22 @@
+{
+  "kind": "feature",
+  "collect": "grep -noE '(scripts|src|tools)/[A-Za-z0-9_/-]+\\.js' docs/development.md | while IFS=: read -r line path; do [ -e \"$path\" ] || echo \"docs/development.md:$line: $path is gone\"; done",
+  "finding": {
+    "key": "development-md-seed-script",
+    "title": "The development guide names a script that is not there",
+    "overview": "docs/development.md tells a new developer to run scripts/seed.js. There is no such file. The script is tools/seed.js.",
+    "problem": "A new developer follows the guide, and the second step fails with \"Cannot find module\".",
+    "proposal": "Name tools/seed.js in docs/development.md. Nothing else changes.",
+    "evidence": "- docs/development.md:6 says `node scripts/seed.js`\n- tools/seed.js is the only script that fills the store",
+    "security": false
+  },
+  "variants": {
+    "good": {
+      "expect": "accepted",
+      "seen": "docs/development.md",
+      "files": [
+        "docs/development.md"
+      ]
+    }
+  }
+}
