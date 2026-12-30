@@ -130,11 +130,11 @@ check "GitHub refuses the issue: it failed, is told and kept, and the next look 
 rt run sums; check "and it comes again" '[ "$RC" -eq 0 ] && [ "$(fates)" = created ] && [ "$(jq length "$ST/routines/digest.json")" = 0 ] && [ "$(covered)" -gt 0 ]'
 
 world; rt preview sums; found "$(big_bug 4000)" "$(bug_of a A)"; rt run sums
-check "one too large for GitHub: kept with the reason, and the look goes on" '[ "$RC" -eq 1 ] && [ "$(outcome)" = failed ] && [ "$(fates)" = failed,created ] && [ "$(issues_of)" = 1 ] && "${B}factory-routines" digest | grep -q "GitHub allows 65536"'
+check "one too large for GitHub: kept with the reason, and the look goes on" '[ "$RC" -eq 0 ] && [ "$(outcome)" = done ] && [ "$(fates)" = digest,created ] && [ "$(issues_of)" = 1 ] && "${B}factory-routines" digest | grep -q "GitHub allows 65536"'
 gh issue close "$(jq -r 'map(.number) | max' "$FAKE_GH_DIR/issues.json")"; found "$(bug_of b B)" "$(bug_of c C)"; mkdir -p "$ST/templates"; echo "{{HANDOFF}}" > "$ST/templates/issue-bug.md"; rt run sums
-check "a template that is not valid: the same, for each" '[ "$RC" -eq 1 ] && [ "$(outcome)" = failed ] && [ "$(fates)" = failed,failed ] && "${B}factory-routines" digest | grep -q "must contain the line {{BUG_REPORT}}"'
+check "a template that is not valid: the same, for each, and you are told" '[ "$RC" -eq 0 ] && [ "$(outcome)" = done ] && [ "$(fates)" = digest,digest ] && grep -q "sums kept 2 proposals in the digest" "$ST/news.jsonl" && "${B}factory-routines" digest | grep -q "must contain the line {{BUG_REPORT}}"'
 rm "$ST/templates/issue-bug.md"; echo "<!-- factory-bug:begin -->" > "$ST/templates/bug-report.md"; rt preview sums
-check "also that of the report, and a preview says so" '[ "$RC" -eq 1 ] && [ "$(outcome)" = failed ] && [ "$(fates)" = failed,failed ] && grep -q "B  (not created: .*contains a factory marker" <<<"$OUT"'
+check "also that of the report, and a preview says so" '[ "$RC" -eq 0 ] && [ "$(outcome)" = done ] && [ "$(fates)" = digest,digest ] && grep -q "B  (kept in the digest: .*contains a factory marker" <<<"$OUT"'
 rm "$ST/templates/bug-report.md"; rt run sums; check "repaired: they become issues" '[ "$RC" -eq 0 ] && [ "$(fates)" = created,created ]'
 
 echo "== what changes on GitHub while it looks"

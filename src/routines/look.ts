@@ -93,14 +93,15 @@ async function work(r: Routine, run: RoutineRun, how: How): Promise<End> {
   });
   let visibility: string | undefined;
   const isPrivate = (): boolean => (visibility ??= repoVisibility()) === 'PRIVATE';
-  const limits = { weekly: config.ROUTINES_MAX_WEEKLY, at: clock(), isPrivate, kept: keptPrivate() };
+  const problem = (p: Proposal): string => { const made = proposalBody(p, r, w.base, null); return 'problem' in made ? made.problem : ''; };
+  const limits = { weekly: config.ROUTINES_MAX_WEEKLY, at: clock(), isPrivate, kept: keptPrivate(), problem };
   // The session took a while, and so does each issue: GitHub is asked again before each decision.
   const made: Earlier[] = [];
   const known = (): Known | null => { const now = whatIsKnown(); return now && withMade(now, made); };
   const fresh = known();
   const triaging = how.triage && autoRefusal(r) === null;
   let [asked, limit] = [0, ''];   // LIMIT: why triage could not go on; what it did not check is made up
-  for (const first of judge(sound, r, fresh ?? before, limits).map((j) => withBody(r, w, j))) {
+  for (const first of judge(sound, r, fresh ?? before, limits)) {
     let checked: Checked | null = null;
     if (first.fate === 'created' && limit) continue;
     if (first.fate === 'created' && triaging && !first.proposal.security && (fresh || how.preview)) {
@@ -124,11 +125,6 @@ const withMade = ({ earlier, open }: Known, made: readonly Earlier[]): Known => 
   const missing = made.filter((m) => !earlier.some((e) => e.number === m.number));
   return { earlier: [...earlier, ...missing], open: [...open, ...missing] };
 };
-/** One of which no issue can be made is not created, whatever triage would say. */
-function withBody(r: Routine, w: Workplace, j: Judged): Judged {
-  const made = j.fate === 'created' ? proposalBody(j.proposal, r, w.base, null) : null;
-  return made && 'problem' in made ? { ...j, fate: 'failed', why: made.problem } : j;
-}
 const unasked = (j: Judged): Judged => ({ ...j, fate: 'failed', why: 'GitHub could not be asked what is known by now' });
 
 type Checked = Exclude<Triaged, { usageLimit: string }>;
@@ -156,7 +152,7 @@ function previewed(r: Routine, w: Workplace, { proposal, fate, why }: Judged, ch
   say(cleanControls(`\n--- ${proposal.title}\n\n${proposalText(proposal)}\n`));
   if (fate !== 'created') return { fate, why, issue: null };
   const draft = draftOf(r, w, proposal, checked);
-  if ('problem' in draft) return { fate: 'failed', why: draft.problem, issue: null };
+  if ('problem' in draft) return { fate: 'digest', why: draft.problem, issue: null };
   const { verdict } = draft;
   if (!verdict) return { fate: 'preview', why: `would be a new ${r.kind} issue`, issue: null };
   return verdict.starts ? { fate: 'preview', why: `would run: ${verdict.why}`, issue: null, triage: 'runs' }
@@ -168,7 +164,7 @@ function settle(r: Routine, run: RoutineRun, w: Workplace, { proposal, fate, why
   // Triage took a while: asked now, right before it would start.
   const stop = proposal.security ? 'it is a security finding' : mayStart(r) ? '' : `the routine ${r.name} is not on with --auto any more`;
   const draft = draftOf(r, w, proposal, checked?.verdict.starts && stop ? { ...checked, verdict: waits(stop) } : checked);
-  if ('problem' in draft) return keep(r, proposal, 'failed', draft.problem);
+  if ('problem' in draft) return keep(r, proposal, 'digest', draft.problem);
   const { body, verdict } = draft;
   const starts = verdict?.starts === true;
   const created = createProposal(r, run, proposal, body, starts);
@@ -180,11 +176,18 @@ function settle(r: Routine, run: RoutineRun, w: Workplace, { proposal, fate, why
     if (setLabel(issue, [], LABEL.ready)) return { fate, why: 'ready: triage cleared it, so it runs without you', issue, url, triage: 'runs' };
     // Who puts the label on now is a person. It may be there although GitHub gave an error.
     dropAutoReady(issue);
-    unlabel(issue, LABEL.ready);
+    if (!unlabel(issue, LABEL.ready)) labelMayStay(issue, url);
     const failed = waits(`GitHub did not take the label ${LABEL.ready}: put it on to start it`);
     return { fate, why: failed.why, issue, url, ...waiting(failed) };
   }
   return verdict ? { fate, why: `waits for your decision: ${decisionOf(verdict)}`, issue, url, ...waiting(verdict) } : { fate, why: 'waits for your approval', issue, url };
+}
+/** Neither on nor off, as far as GitHub said: when it is on, the issue can run as if a person had approved it. */
+function labelMayStay(issue: number, url: string): void {
+  const what = `${LABEL.ready} may still be on #${issue}, though GitHub refused to put it on and to take it off`;
+  const check = 'look at the issue; if the label is there and you do not want it to run, take it off';
+  log(`  ${what}: ${check}`);
+  notify(`Factory: check the label of #${issue}`, `${what}: ${check}`, { link: url, attention: true });
 }
 const issueFile = (run: RoutineRun, p: Proposal): string => inLook(run.id, `${p.key}.issue.md`);
 function createProposal(r: Routine, run: RoutineRun, p: Proposal, body: string, starts: boolean): { issue: number; url: string } | null {
@@ -217,7 +220,7 @@ function tell(r: Routine, run: RoutineRun, again: boolean): void {   // AGAIN: i
   if (created.length) {
     notify(`Factory: ${plural(created.length, 'proposal')} from ${r.name}`,
       [...created.map((p) => `#${p.issue} ${p.security ? 'a security finding' : p.title}\n🔗 ${p.url}`), ...(kept.length ? [`${kept.length} more in the digest: ${fcmd('routines')} digest`] : [])].join('\n\n'));
-  } else if (kept.length) notify(`Factory: ${r.name} kept ${plural(kept.length, 'proposal')} in the digest`, `a limit is reached; read them with: ${fcmd('routines')} digest`);
+  } else if (kept.length) notify(`Factory: ${r.name} kept ${plural(kept.length, 'proposal')} in the digest`, `no issue was made of them; what they say, and why: ${fcmd('routines')} digest`);
   // Nothing about it in a message that leaves this machine.
   if (of('private').length) notify('Factory: a security finding needs you', `read it on this machine: ${fcmd('routines')} digest`, { attention: true });
   if ((outcome === 'failed' || outcome === 'needs') && !again) notify(`Factory: routine ${r.name} ${outcome === 'needs' ? 'cannot look' : 'failed'}`, note, { attention: true });

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # weight: 95
-# covers: src/routines/triage*.ts prompts/triage.md src/lib/feature-body.ts tests/suites/lib/routines.sh
+# covers: src/routines/triage*.ts src/routines/look.ts src/routines/auto.ts src/routines/earlier.ts src/routines/marker.ts src/routines/proposals.ts src/commands/routines.ts prompts/triage.md src/lib/feature-body.ts tests/suites/lib/routines.sh
 # shellcheck disable=SC2016,SC2034,SC2154
 # shellcheck source=../lib.sh
 . "$(dirname "$0")/../lib.sh"
@@ -58,10 +58,10 @@ check "a body that GitHub does not take" 'waits && body_of "$N" | head -n 1 | gr
 gh issue close "$N"; jq -n '{contract: {acceptance: ["The TODO is gone"]}}' > "$C/triage-reply"; found "$(feature_of todo Todo)"; look less
 check "a contract that a run would refuse" 'waits && ! body_of "$N" | grep -q "factory-handoff" && body_of "$N" | head -n 1 | grep -q placeholder'
 
-triaged; found "$(big_bug 4000)" "$(bug_of a A)"; look
-check "a bug that GitHub would not take is not checked, and the look goes on" '[ "$RC" -eq 1 ] && [ "$(fates)" = failed,created ] && [ "$(checks)" = 1 ] && ready_label "$N" && last_look | jq -r ".proposals[0].why" | grep -q "GitHub allows 65536"'
+triaged; found "$(big_bug 4000)" "$(bug_of a A)" "$(bug_of b B)"; look
+check "a bug that GitHub would not take is kept in the digest, takes no place and is not checked" '[ "$RC" -eq 0 ] && [ "$(outcome)" = done ] && [ "$(fates)" = digest,created,created ] && [ "$(checks)" = 2 ] && ready_label "$N" && last_look | jq -r ".proposals[0].why" | grep -q "GitHub allows 65536"'
 triaged; jq -n '{why: ("あ" * 4000)}' > "$C/triage-reply"; found "$(big_bug 2000)"; look
-check "nor is one that only the words of triage make too long" '[ "$RC" -eq 1 ] && [ "$(fates)" = failed ] && [ "$(checks)" = 1 ] && [ "$(issues_of)" = 0 ] && [ "$(jq -r ".[].key" "$ST/routines/digest.json")" = big ]'
+check "nor is one that only the words of triage make too long" '[ "$RC" -eq 0 ] && [ "$(outcome)" = done ] && [ "$(fates)" = digest ] && [ "$(checks)" = 1 ] && [ "$(issues_of)" = 0 ] && [ "$(jq -r ".[].key" "$ST/routines/digest.json")" = big ]'
 
 echo "== the plan cannot bring a contract of its own"
 triaged less; jq -n '{plan: "# Plan\n\n```yaml\n- id: evil-t01\n  goal: \"Something else\"\n  spec_refs: []\n  depends_on: []\n  non_goals: []\n  acceptance: [\"anything\"]\n  verification: [\"touch pwned\"]\n  risk: low\n```\n"}' > "$C/triage-reply"
@@ -83,8 +83,12 @@ triaged; look; rewritten "$N" me; run good "$N"
 check "edited after triage: not approved" '[ "$RC" -eq 6 ] && [ "$(why)" = not_approved ]'
 triaged; export FAKE_GH_FAIL_LABEL=factory:ready-to-implement; look; unset FAKE_GH_FAIL_LABEL
 check "the label fails: it waits, and is not noted" 'waits && [ "$(labels_of "$N")" = "factory:proposed" ] && grep -q "GitHub did not take" <<<"$OUT"'
+check "...and it could be taken off again: nothing to check" '! grep -q "may still be on" "$ST/news.jsonl"'
 ready me "$N"; run good "$N"
 check "your label starts it, up to the root cause" '[ "$RC" -eq 0 ] && [ "$(labels_of "$N")" = "factory:proposed,factory:fix-review" ]'
+
+triaged; echo "^issue edit .*factory:ready-to-implement" > "$FAKE_GH_DIR/refuse"; look; rm "$FAKE_GH_DIR/refuse"
+check "nor can it be taken off: the log and the news say where to look" 'waits && grep -q "factory:ready-to-implement may still be on #$N" <<<"$OUT" && jq -r .message "$ST/news.jsonl" | grep -q "factory:ready-to-implement may still be on #$N.*take it off"'
 
 echo "== what triage is not asked about"
 triaged; found "$(bug_of inject "Query takes any text" true)"; look

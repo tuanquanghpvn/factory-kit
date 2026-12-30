@@ -99,8 +99,8 @@ export function readReply(reply: string, kind: ProposalKind): Reply | null {
 
 export const plainTitle = (title: string): string => title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const WEEK = 7 * 86_400;
-/** kept: the findings that were kept private before. */
-export interface Limits { weekly: number; at: number; isPrivate: () => boolean; kept?: readonly { key: string; title: string }[] }
+/** kept: the findings that were kept private before. problem: why no issue can be made of one, or ''. */
+export interface Limits { weekly: number; at: number; isPrivate: () => boolean; kept?: readonly { key: string; title: string }[]; problem?: (p: Proposal) => string }
 export interface Judged { proposal: Proposal; fate: Exclude<Fate, 'preview' | 'invalid'>; why: string }
 
 /** What becomes of each proposal, in their order: the first ones get what room is left. */
@@ -123,6 +123,8 @@ export function judge(proposals: readonly Proposal[], r: Pick<Routine, 'name' | 
     const waiting = before.find((e) => e.state === 'open') ?? known.open.find((i) => plainTitle(i.title) === title);
     if (waiting) return is('duplicate', `#${waiting.number} is open`);
     if (before[0]) return is('rejected', `#${before[0].number} was closed without being built`);
+    const problem = limits.problem?.(proposal);
+    if (problem) return is('digest', problem);   // before the limits: it takes no place
     if (open >= r.maxOpen) return is('digest', `${open} proposals of this routine are open (max_open_issues)`);
     if (week >= limits.weekly) return is('digest', `${week} proposals in the last 7 days (ROUTINES_MAX_WEEKLY)`);
     open++;

@@ -20,8 +20,9 @@
 // .factory/routines/. Its collect command gathers evidence; without any, it ends before Claude is
 // called. Then a read-only session proposes, and the runner creates issues with the label
 // factory:proposed, ready to run only with --auto and when triage cleared it: at most
-// max_open_issues of one routine at a time, and ROUTINES_MAX_WEEKLY a week. Approve a bug by putting factory:ready-to-implement on, a feature with
-// /factory:new N. Close one to reject it: it is not proposed again.
+// max_open_issues of one routine at a time, and ROUTINES_MAX_WEEKLY a week. Approve a bug by
+// putting factory:ready-to-implement on, a feature with /factory:new N. Close one to reject it:
+// it is not proposed again.
 //
 // Off until you turn one on, on this machine; the loop (factory loop) then runs it when it is due and
 // nothing else waits. One whose text changes in the repository stops until you turn it on again.

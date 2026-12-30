@@ -327,6 +327,15 @@ test('what was kept private stays private, whatever the session says the next ti
   assert.equal(open([], [one({ title: 'A' }), one({ title: 'B', security: true })]), 'private,duplicate');
   assert.equal(judge([one()], { name: 'r', maxOpen: 3, security: false }, known(), { ...limits(), kept })[0]!.proposal.security, true);
 });
+test('one of which no issue can be made is kept, says why and takes no place; known, rejected and private go first', () => {
+  const problem = (p: Proposal): string => (p.title === 'Big' ? 'too large' : '');
+  const big = one({ key: 'big', title: 'Big' });
+  const list = judge([big, one()], { name: 'r', maxOpen: 1, security: false }, known(), limits({ weekly: 1, problem }));
+  assert.deepEqual(list.map((j) => [j.fate, j.why]), [['digest', 'too large'], ['created', '']]);
+  assert.equal(fate(known(earlier({ title: 'Big' })), { problem }, [big]), 'duplicate');
+  assert.equal(fate(known(earlier({ title: 'Big', state: 'rejected' })), { problem }, [big]), 'rejected');
+  assert.equal(fate(known(), { problem, isPrivate: () => false }, [{ ...big, security: true }]), 'private');
+});
 test('a private entry of the digest is not replaced, dropped or made public by a later one', () => {
   const entry = { at: '2026-12-24T00:00:00Z', routine: 'r', key: 'k', kind: 'bug' as const, title: 'T', text: 'secret', why: 'w', private: true };
   keepInDigest(entry);
