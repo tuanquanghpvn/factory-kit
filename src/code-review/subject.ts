@@ -6,10 +6,10 @@ import { allowed, isFactoryAccount } from '../lib/accounts.ts';
 import { distrusted } from '../lib/approval.ts';
 import { config } from '../lib/config.ts';
 import { remove, writeJson } from '../lib/files.ts';
-import { isFactoryBranch, repoName, viewIssue, viewPr } from '../lib/github.ts';
+import { factoryIssueOf, hasLabel, isFactoryBranch, repoName, viewIssue, viewPr } from '../lib/github.ts';
 import { die, exit, log } from '../lib/io.ts';
 import { block, contentHash, handoffField, hasBlock } from '../lib/issues.ts';
-import { inKit, installDeps, kit, makeSelfIgnoring } from '../lib/kit.ts';
+import { inKit, installDeps, kit, LABEL, makeSelfIgnoring } from '../lib/kit.ts';
 import { isKind } from '../lib/kinds.ts';
 import { git, gitMust, gitOk, must } from '../lib/proc.ts';
 import { runLong } from '../lib/stop.ts';
@@ -20,6 +20,8 @@ import { inReview, updateRecord, type Review } from './record.ts';
 export interface Subject extends Omit<Review, 'work' | 'rel' | 'specNote' | 'gatesLine' | 'codexScope'> {
   author: string; base: string; mergeBase: string; fork: boolean;
   diffStats: string; sizeNote: string;
+  forLoop: boolean;       // it has the label that asks the loop for a review
+  factoryIssue: number | null;   // the issue that the factory opened it for
   linkedIssue: string;    // the issue the pull request says it closes, a factory issue or not
   specFiles: string[];    // of the approved spec, in the folder of the review
   stillOpen: string;      // what a pull request of the factory lists as still open; '' when there is nothing
@@ -63,16 +65,20 @@ export function readSubject(id: string, pr: string): Subject {
   updateRecord(id, { spec_issue: specFiles.length ? Number(linkedIssue) : null });
   return {
     id, pr, title: p.title, url: p.url, repo, headSha: p.headRefOid, readOnly, author, base: p.baseRefName, mergeBase, fork: p.isCrossRepository,
+    forLoop: hasLabel(p, LABEL.aiReview), factoryIssue: p.isCrossRepository ? null : factoryIssueOf(p.headRefName),
     ...diff, linkedIssue, specIssue: specFiles.length ? linkedIssue : '', specFiles,
     stillOpen: !p.isCrossRepository && isFactoryBranch(p.headRefName) ? stillOpenIn(body) : '',
     worktree: readOnly ? '' : path.join(kit.worktrees, `review-pr-${pr}`),
   };
 }
 
+const NO_LOCKFILES = ['--', '.', ...['package-lock.json', 'pnpm-lock.yaml', 'yarn.lock', 'bun.lock', 'bun.lockb'].map((f) => `:(glob,exclude)**/${f}`)];
+/** What changed since the commit FROM, without lockfiles; null when the repository does not have that commit any more. */
+export const changedSince = (from: string, s: Subject): string | null =>
+  (gitOk(['cat-file', '-e', `${from}^{commit}`]) ? gitMust(['diff', from, s.headSha, ...NO_LOCKFILES]) : null);
 /** pr.diff, without lockfiles; the numbers count them. */
 function saveDiff(id: string, from: string, to: string): { diffStats: string; sizeNote: string } {
-  gitMust(['diff', `--output=${inReview(id, 'pr.diff')}`, from, to, '--', '.',
-    ...['package-lock.json', 'pnpm-lock.yaml', 'yarn.lock', 'bun.lock', 'bun.lockb'].map((f) => `:(glob,exclude)**/${f}`)]);
+  gitMust(['diff', `--output=${inReview(id, 'pr.diff')}`, from, to, ...NO_LOCKFILES]);
   const files = linesOf(gitMust(['diff', '--numstat', from, to])).map((l) => l.split('\t'));
   const sum = (column: 0 | 1): number => files.reduce((n, f) => n + (Number(f[column]) || 0), 0);   // "-" for a binary file
   const [added, deleted] = [sum(0), sum(1)];

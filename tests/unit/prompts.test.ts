@@ -7,7 +7,7 @@ import { mustBeAnswered, parseFindings } from '../../src/lib/reviewers.ts';
 import { render, withPartials } from '../../src/lib/text.ts';
 import { FIX_CAUSE, FIX_NAMED } from '../../src/run/rules.ts';
 
-const reviews = ['review-change', 'review-change-claude', 'code-review', 'code-review-codex'];
+const reviews = ['review-change', 'review-change-claude', 'code-review', 'code-review-skill', 'code-review-codex'];
 const rendered = (name: string): string => withPartials(kitFile(`prompts/${name}.md`));
 
 test('every review is told the same way what to look for, and to check what it found', () => {

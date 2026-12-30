@@ -11,6 +11,7 @@ import { reviewLockHeld, runningPid } from '../lib/loop.ts';
 import { saveEnv } from '../lib/parked.ts';
 import { git } from '../lib/proc.ts';
 import type { Severity } from '../lib/reviewers.ts';
+import type { Result } from './ai.ts';
 
 export type VerdictName = 'looks_good' | 'needs_changes' | 'cannot_judge';
 export type Counts = Partial<Record<Severity, number>>;
@@ -26,6 +27,7 @@ export interface ReviewRecord {
   mode?: 'ran-gates' | 'read-only'; read_only_reason?: string | null;
   diff?: string; spec_issue?: number | null;
   verdict?: VerdictName; findings?: Counts;
+  round?: number; result?: Result;   // of a review of the loop
   reviewers?: { codex: CodexRecord };
   posted?: boolean; posted_url?: string; inline_comments?: number;
   label?: 'changes-requested' | 'unchanged' | null;

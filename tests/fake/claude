@@ -440,6 +440,7 @@ FACTORY_IMPLEMENT: status=blocked reason=empty strings undecided" ;;
   reviewer|reader)   # factory-code-review: trusted (may run code) or read-only
     pwd > "$D/$role-$n.cwd"; ls -a > "$D/$role-$n.ls"; ls -a "$CTX" > "$D/$role-$n.ctx" 2>/dev/null || true
     git rev-parse --git-dir > "$D/$role-$n.git" 2>&1 || true
+    for f in earlier since; do for d in "$CTX" .; do for x in md diff; do [ ! -f "$d/$f.$x" ] || cp "$d/$f.$x" "$D/$role-$n.$f"; done; done; done
     case "$SC" in
       review-nojson) reply="Looks fine to me, but I could not run anything." ;;
       *) reply='The change adds mul.
@@ -451,7 +452,9 @@ FACTORY_IMPLEMENT: status=blocked reason=empty strings undecided" ;;
    {"severity": "minor", "path": "src/nope.js", "line": 5, "body": "a line that is not in the diff"},
    {"severity": "MINOR", "path": "", "line": 0, "body": "no test for negative numbers"}]}
 ```' ;;
-    esac ;;
+    esac
+    # code-review-N: the JSON of its reply in call N.
+    [ ! -e "$D/code-review-$n" ] || reply="I read it."$'\n\n```json\n'"$(cat "$D/code-review-$n")"$'\n```' ;;
   verifier)
     [ ! -f "$CTX/findings.md" ] || cp "$CTX/findings.md" "$D/verifier-$n.findings"
     # The app of the tester (its processes are in APP_PIDS) must be gone by now.

@@ -1,0 +1,123 @@
+// The AI review of the loop: the markers that it and the answers to it carry on GitHub, its rounds, and what its findings lead to.
+import { allowed, writesForFactory } from '../lib/accounts.ts';
+import { config } from '../lib/config.ts';
+import { labeledAt } from '../lib/github.ts';
+import { LABEL } from '../lib/kit.ts';
+import { quote } from '../lib/text.ts';
+import { sentAt, talkOn, type Talk } from '../steward/people.ts';
+import type { Verdict } from './claude.ts';
+import { worstFirst, type Finding } from './findings.ts';
+import type { Subject } from './subject.ts';
+
+/** clean: nothing left to fix. changes: the agent has something to fix. human: only a person can go on. */
+export type Result = 'clean' | 'changes' | 'human';
+/** Who has to act on a finding. */
+export type For = 'agent' | 'human' | 'nobody';
+export interface ReviewMark { round: number; head: string; result: Result; at: string }
+
+// ---- the markers -------------------------------------------------------------------------------
+export const reviewMark = (m: Omit<ReviewMark, 'at'>): string => `<!-- factory-ai-review:v1 round=${m.round} head=${m.head} result=${m.result} -->`;
+export const findingMark = (id: string, who: For): string => `<!-- factory-ai-finding:v1 id=${id} for=${who} -->`;
+/** Of a review that a person asked for, and whose findings they may have chosen: it is no round and has no result. */
+export const CHOSEN_MARK = '<!-- factory-chosen-review:v1 -->';
+/** Comes after the first marker of the comment in which the agent answers. */
+export const answersMark = (answers: ReadonlyMap<string, string>): string =>
+  `<!-- factory-ai-answers:v1 ${[...answers].map(([id, status]) => `${id}=${status}`).join(' ')} -->`;
+
+const REVIEW = /^<!-- factory-ai-review:v1 round=(\d+) head=([0-9a-f]+) result=(clean|changes|human) -->/;
+const FINDING = /^<!-- factory-ai-finding:v1 id=(\d+\.\d+) for=(agent|human|nobody) -->\n/;
+const ANSWERS = /^(?:<!-- factory-.*-->\r?\n)*<!-- factory-ai-answers:v1 (.*) -->/;
+/** Anybody can write a marker: it counts from those who decide and from the factory. */
+const counts = (c: { user: { login: string } | null }): boolean => allowed(c.user?.login ?? '') || writesForFactory(c.user?.login ?? '');
+const byTime = <T extends { at: string }>(list: T[]): T[] => list.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
+
+/** Those whose author is in ALLOWED_AUTHORS or is the factory, the oldest first. */
+export const reviewMarks = (talk: Talk): ReviewMark[] => byTime(talk.reviews.filter(counts).flatMap((v): ReviewMark[] => {
+  const m = REVIEW.exec(v.body ?? '');
+  return m && v.submitted_at ? [{ round: Number(m[1]), head: m[2]!, result: m[3] as Result, at: v.submitted_at }] : [];
+}));
+/** When the latest round 1 was posted: the numbers of the findings begin again with it. */
+const begunAt = (marks: readonly ReviewMark[]): string => (marks.findLast((m) => m.round === 1) ?? marks[0])?.at ?? '';
+
+/** The comments that answer the findings of these rounds, the oldest first. */
+const answerComments = (talk: Talk): { at: string; body: string; answers: string }[] => {
+  const since = begunAt(reviewMarks(talk));
+  return byTime(talk.comments.filter(counts).flatMap((c) => {
+    const answers = ANSWERS.exec(c.body ?? '')?.[1];
+    return answers !== undefined && c.created_at >= since ? [{ at: c.created_at, body: c.body!, answers }] : [];
+  }));
+};
+/** What the agent answered last to each finding of these rounds: "fixed" or "declined". */
+const answersIn = (talk: Talk): Map<string, string> =>
+  new Map(answerComments(talk).flatMap((c) => c.answers.split(' ').map((a) => a.split('=') as [string, string])));
+/** The numbers of those that it declined. */
+export const declinedIn = (talk: Talk): Set<string> => new Set([...answersIn(talk)].filter(([, status]) => status === 'declined').map(([id]) => id));
+
+/** A finding as it is on GitHub. PATH and LINE are of an inline comment, else '' and 0. TEXT: without its marker. */
+export interface Posted { id: string; for: For; path: string; line: number; text: string; at: string }
+/** The findings of all rounds, inline or in the text of a review, in the order in which they were posted. */
+export function postedFindings(talk: Talk): Posted[] {
+  const read = (body: string, at: string, path = '', line = 0): Posted[] => {
+    const m = FINDING.exec(body);
+    return m ? [{ id: m[1]!, for: m[2] as For, path, line, text: body.slice(m[0].length).trimEnd(), at }] : [];
+  };
+  const lf = (body: string | null | undefined): string => (body ?? '').replaceAll('\r\n', '\n');
+  return byTime([
+    ...talk.inline.filter(counts).flatMap((c) => read(lf(c.body), sentAt(talk, c), c.path, c.line ?? c.original_line ?? 0)),
+    ...talk.reviews.filter((v) => counts(v) && REVIEW.test(v.body ?? '')).flatMap((v) => {
+      const body = lf(v.body);
+      const footer = body.lastIndexOf('\n---\n<sub>');
+      return (footer < 0 ? body : body.slice(0, footer)).split(/^(?=<!-- factory-ai-finding:v1 )/m).flatMap((block) => read(block, v.submitted_at ?? ''));
+    }),
+  ]);
+}
+
+// ---- the rounds --------------------------------------------------------------------------------
+/** HUMAN_SINCE: when it last became the turn of the human, or ''. What they ask for then begins at round 1 again. */
+export function nextRound(marks: readonly ReviewMark[], humanSince: string): number {
+  const last = marks.at(-1);
+  return last && last.at > humanSince ? last.round + 1 : 1;
+}
+/** The round that a review of the loop is. LAST: the review before it, null in round 1. EARLIER: the findings so far with their
+ *  answers, and what the people who decide said on the pull request; '' without any. */
+export interface Round { round: number; limit: number; last: ReviewMark | null; declined: ReadonlySet<string>; earlier: string }
+/** Null when GitHub cannot be asked. */
+export function readRound(s: Subject): Round | null {
+  const talk = talkOn(s.repo, Number(s.pr));
+  const humanSince = labeledAt(s.repo, s.factoryIssue ?? Number(s.pr), (l) => l === LABEL.review);
+  if (!talk || humanSince === null) return null;
+  const marks = reviewMarks(talk);
+  const round = nextRound(marks, humanSince);
+  const last = round > 1 ? marks.at(-1)! : null;
+  return { round, limit: config.AI_REVIEW_ROUNDS, last, declined: last ? declinedIn(talk) : new Set(), earlier: earlierText(talk, last ? begunAt(marks) : null) };
+}
+/** SINCE: when these rounds began, null in the first one. */
+function earlierText(talk: Talk, since: string | null): string {
+  const parts: string[] = [];
+  if (since !== null) {
+    const answers = answersIn(talk);
+    parts.push('# The findings so far', ...postedFindings(talk).filter((f) => f.at >= since).map((f) =>
+      `## ${f.id}${f.path ? ` \`${f.path}:${f.line}\`` : ''}\n\n${quote(f.text)}\n\nAnswer: ${answers.get(f.id) ?? 'none'}`));
+    const said = answerComments(talk).map((c) => quote(c.body.split(/\r?\n/).filter((l) => !l.startsWith('<!-- factory-')).join('\n')));
+    if (said.length) parts.push('# What the agent answered, in its own words', ...said);
+  }
+  const people = byTime([
+    ...talk.reviews.map((v) => ({ ...v, at: v.submitted_at ?? '', place: '' })),
+    ...talk.comments.map((c) => ({ ...c, at: c.created_at, place: '' })),
+    ...talk.inline.map((c) => ({ ...c, at: sentAt(talk, c), place: ` on \`${c.path}:${c.line ?? c.original_line ?? '?'}\`` })),
+  ].filter((c) => c.at && c.body?.trim() && allowed(c.user?.login ?? '') && !c.body.includes('<!-- factory-')));
+  if (people.length) parts.push('# What the people who decide said', ...people.map((c) => `@${c.user!.login}${c.place}, ${c.at}:\n\n${quote(c.body!)}`));
+  return parts.length ? `${parts.join('\n\n')}\n` : '';
+}
+
+// ---- the decision ------------------------------------------------------------------------------
+export interface Judged extends Finding { id: string; for: For }
+/** What a review leads to: the agent fixes what it can while there are rounds left, all else that is not minor is for the human. */
+export function decide(v: Verdict, round: number, limit: number, declined: ReadonlySet<string>): { result: Result; findings: Judged[] } {
+  const judged = v.verdict !== 'cannot_judge';
+  const whose = (f: Finding): For =>
+    f.severity === 'minor' ? 'nobody' : !judged || f.in_task || round >= limit || (f.repeats !== null && declined.has(f.repeats)) ? 'human' : 'agent';
+  const findings = worstFirst(v.findings).map((f, i) => ({ ...f, id: `${round}.${i + 1}`, for: whose(f) }));
+  const some = (who: For): boolean => findings.some((f) => f.for === who);
+  return { result: some('agent') ? 'changes' : !judged || some('human') ? 'human' : 'clean', findings };
+}

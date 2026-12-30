@@ -6,8 +6,11 @@ import type { Counts, Review } from './record.ts';
 const SEVERITIES = ['critical', 'important', 'minor'] as const satisfies readonly Severity[];
 const FINDERS = { claude: 'Claude', codex: 'Codex' } as const;
 type Finder = keyof typeof FINDERS;
-/** KNOWN: the pull request already lists it as still open. */
-export interface Finding { severity: Severity; path: string; line: number; body: string; found_by: Finder[]; known: boolean }
+/** KNOWN: the pull request already lists it as still open. REPEATS: the number of the finding of an earlier round that it is again.
+ *  IN_TASK: the approved task causes it, or does not decide it. */
+export interface Finding {
+  severity: Severity; path: string; line: number; body: string; found_by: Finder[]; known: boolean; repeats: string | null; in_task: boolean;
+}
 export interface Findings { summary: string; findings: Finding[] }
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -17,12 +20,14 @@ export const hasFindings = (v: unknown): v is RawFindings => isObject(v) && Arra
 
 const textOf = (v: unknown): string => (typeof v === 'string' ? v : v === undefined || v === null || v === false ? '' : JSON.stringify(v));
 const cut = (text: string, max: number): string => [...text].slice(0, max).join('');
+/** No text of a review can hold a marker of the factory: a zero-width space takes the comment apart. */
+const withoutMarkers = (text: string): string => text.replaceAll('<!--', '<\u200b!--');
 
 /** As they may be posted: severities and lines as the format says, found_by only "claude" and
- *  "codex", texts scrubbed and kept to a sane length. */
+ *  "codex", texts scrubbed, without markers and kept to a sane length. */
 export function normalize(raw: RawFindings): Findings {
   return {
-    summary: scrubSecrets(cut(textOf(raw.summary), 4000), { quiet: true }),
+    summary: withoutMarkers(scrubSecrets(cut(textOf(raw.summary), 4000), { quiet: true })),
     findings: raw.findings.filter(isObject).map((f) => {
       const severity = textOf(f['severity']).toLowerCase();
       const by = [f['found_by']].flat().map((b) => textOf(b).toLowerCase());
@@ -30,9 +35,11 @@ export function normalize(raw: RawFindings): Findings {
         severity: SEVERITIES.find((s) => s === severity) ?? 'minor',
         path: textOf(f['path']).replace(/^\.\//, '').replace(/^code\//, ''),
         line: Number(textOf(f['line'])) || 0,
-        body: scrubSecrets(cut(textOf(f['body']), 2000), { quiet: true }).replace(/\n+$/, ''),
+        body: withoutMarkers(scrubSecrets(cut(textOf(f['body']), 2000), { quiet: true })).replace(/\n+$/, ''),
         found_by: (['claude', 'codex'] as const).filter((name) => by.includes(name)),
         known: textOf(f['known']) === 'true',
+        repeats: /^\s*(\d+\.\d+)\s*$/.exec(textOf(f['repeats']))?.[1] ?? null,
+        in_task: textOf(f['in_task']) === 'true',
       };
     }),
   };
@@ -41,12 +48,14 @@ export function normalize(raw: RawFindings): Findings {
 export const countBySeverity = (findings: readonly Finding[]): Counts =>
   Object.fromEntries(SEVERITIES.map((s) => [s, findings.filter((f) => f.severity === s).length] as const).filter(([, n]) => n > 0));
 
+export const worstFirst = <F extends Finding>(findings: readonly F[]): F[] => SEVERITIES.flatMap((s) => findings.filter((f) => f.severity === s));
+/** Where it is, with a space after it; '' when it is about no one file. */
+export const placeOf = (f: Finding): string => (f.path ? `\`${f.path}${f.line > 0 ? `:${f.line}` : ''}\` ` : '');
 /** A list, the worst first. */
 export function findingsList(findings: readonly Finding[]): string {
-  return SEVERITIES.flatMap((s) => findings.filter((f) => f.severity === s)).map((f) => {
-    const place = f.path ? `\`${f.path}${f.line > 0 ? `:${f.line}` : ''}\` ` : '';
+  return worstFirst(findings).map((f) => {
     const by = f.found_by.length ? ` (found by ${f.found_by.map((b) => FINDERS[b]).join(' and ')})` : '';
-    return `- **[${f.severity}]** ${place}${f.body.replaceAll('\n', ' ')}${by}`;
+    return `- **[${f.severity}]** ${placeOf(f)}${f.body.replaceAll('\n', ' ')}${by}`;
   }).join('\n');
 }
 
@@ -66,8 +75,9 @@ export function diffLines(diff: string): Set<string> {
   return found;
 }
 
-/** The review as it is posted. LEAD: more than the verdict before the summary; COST in US dollars. */
-export function reviewText(review: Review, { summary, findings }: Findings, more: { verdict: string; lead?: string; cost?: number }): string {
+/** The review as it is posted. LEAD: more than the verdict before the summary; COST in US dollars; LIST: the findings, when they are
+ *  not to be one list. */
+export function reviewText(review: Review, { summary, findings }: Findings, more: { verdict: string; lead?: string; cost?: number; list?: string }): string {
   const ran = review.readOnly ? 'read only, nothing from this PR was run' : 'gates run on this commit';
   const footer = [
     review.specIssue ? `Checked against the approved spec of #${review.specIssue}.` : 'No approved spec: checked against the PR description.',
@@ -79,7 +89,7 @@ export function reviewText(review: Review, { summary, findings }: Findings, more
     [...(more.verdict ? [`**${more.verdict}**`] : []), ran, `commit \`${review.headSha.slice(0, 12)}\``].join(' · '),
     more.lead ?? '',
     summary,
-    findings.length ? `### Findings (${findings.length})\n\n${findingsList(findings)}` : '',
+    findings.length ? `### Findings (${findings.length})\n\n${more.list ?? findingsList(findings)}` : '',
     `---\n<sub>${footer.join(' ')}</sub>`,
   ].filter(Boolean).join('\n\n')) + '\n';
 }

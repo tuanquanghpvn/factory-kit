@@ -4,44 +4,65 @@ import fs from 'node:fs';
 import { isFactoryAccount } from '../lib/accounts.ts';
 import { byAi } from '../lib/ai-comment.ts';
 import { parseJson, readJson, readText, utc, writeJson } from '../lib/files.ts';
-import { gh, ghJson, hasLabel, setLabel, viewIssue, viewPr, type Login, type Named } from '../lib/github.ts';
+import { gh, ghJson, hasLabel, setLabel, viewIssue, viewPr, type Login } from '../lib/github.ts';
 import { die, log, say } from '../lib/io.ts';
 import { LABEL } from '../lib/kit.ts';
 import { notify } from '../lib/news.ts';
 import type { About } from '../lib/news-text.ts';
 import { run } from '../lib/proc.ts';
 import { plural } from '../lib/text.ts';
+import { CHOSEN_MARK, decide, findingMark, reviewMark, type For, type Judged, type Round } from './ai.ts';
 import type { Verdict } from './claude.ts';
-import { countBySeverity, diffLines, hasFindings, normalize, reviewText, type Finding } from './findings.ts';
+import { countBySeverity, diffLines, hasFindings, normalize, placeOf, reviewText, type Finding } from './findings.ts';
 import { discardReview, inReview, readRecord, updateRecord, type Review } from './record.ts';
 
-/** Posts review.md with the findings, and takes the label off the pull request that asked for the
- *  review. CHOSEN: by whom, when a person chose them. Null when GitHub refused it. */
-function postToGitHub(r: Review, findings: readonly Finding[], ...chosen: string[]): { url: string; inline: number } | null {
-  const onDiff = diffLines(readText(inReview(r.id, 'pr.diff')) ?? '');
-  const post = {
-    commit_id: r.headSha, event: 'COMMENT', body: byAi('review', readText(inReview(r.id, 'review.md')) ?? '', ...chosen),
-    comments: findings.filter((f) => f.line > 0 && onDiff.has(`${f.path}\t${f.line}`))
-      .map((f) => ({ path: f.path, line: f.line, side: 'RIGHT', body: byAi('review', `**[${f.severity}]** ${f.body}`, ...chosen) })),
+/** How a review is written on GitHub. BODY gets the findings that have no comment of their own on a line of the diff. SAYS: for the
+ *  prefix of all that has none yet. */
+interface Form<F extends Finding> { says: readonly string[]; body(rest: readonly F[]): string; comment(f: F): string }
+
+/** One that a person asked for. BY: who chose the findings, when a person did. */
+function chosenForm(r: Review, ...by: string[]): Form<Finding> {
+  const marked = (text: string): string => `${CHOSEN_MARK}\n${text}`;
+  return { says: by, body: () => marked(readText(inReview(r.id, 'review.md')) ?? ''), comment: (f) => marked(`**[${f.severity}]** ${f.body}`) };
+}
+/** One of the loop, with MARK first: each of ALL its findings is there once, with its number and its marker. Those for the agent
+ *  come first. TEXT: the review with this list of findings. */
+function loopForm(round: Round, mark: string, all: number, text: (list: string) => string): Form<Judged> {
+  const at = `round ${round.round}/${round.limit}`;
+  const one = (f: Judged, place: string): string => byAi('review', `${findingMark(f.id, f.for)}\n**${f.id}** ${place}${f.body}`, at, f.severity);
+  const order: readonly For[] = ['agent', 'human', 'nobody'];
+  return {
+    says: [at],
+    comment: (f) => one(f, ''),
+    body: (rest) => `${mark}\n${text([
+      ...(rest.length < all ? ['Those on a line of the diff are comments there.'] : []),
+      ...order.flatMap((who) => rest.filter((f) => f.for === who)).map((f) => one(f, placeOf(f))),
+    ].join('\n\n'))}`,
   };
+}
+
+/** Posts the review with its findings. Null when GitHub refused it. */
+function postToGitHub<F extends Finding>(r: Review, findings: readonly F[], form: Form<F>): { url: string; inline: number } | null {
+  const onDiff = diffLines(readText(inReview(r.id, 'pr.diff')) ?? '');
+  const hasLine = (f: F): boolean => f.line > 0 && onDiff.has(`${f.path}\t${f.line}`);
   const file = inReview(r.id, 'post.json');
-  const send = (stderr: 'keep' | 'show'): ReturnType<typeof run> => {
-    writeJson(file, post);
+  const send = (inline: readonly F[], stderr: 'keep' | 'show'): ReturnType<typeof run> => {
+    writeJson(file, {
+      commit_id: r.headSha, event: 'COMMENT', body: byAi('review', form.body(findings.filter((f) => !inline.includes(f))), ...form.says),
+      comments: inline.map((f) => ({ path: f.path, line: f.line, side: 'RIGHT', body: byAi('review', form.comment(f), ...form.says) })),
+    });
     return run('gh', ['api', `repos/${r.repo}/pulls/${r.pr}/reviews`, '--method', 'POST', '--input', file], { stderr });
   };
-  let sent = send('keep');
+  let inline = findings.filter(hasLine);
+  let sent = send(inline, 'keep');
   if (sent.code !== 0) {
     log(`  posting with inline comments failed (${sent.stderr.slice(0, 200).trimEnd()}); posting the review without them`);
-    post.comments = [];
-    sent = send('show');
+    inline = [];
+    sent = send(inline, 'show');
     if (sent.code !== 0) return null;
   }
   fs.writeFileSync(inReview(r.id, 'posted.json'), sent.stdout);
-  const pr = readJson<{ labels: Named[] }>(inReview(r.id, 'pr.json'));
-  if (pr && hasLabel(pr, LABEL.aiReview) && gh(['pr', 'edit', r.pr, '--remove-label', LABEL.aiReview], { stderr: 'drop' }) === null) {
-    log(`  (could not remove ${LABEL.aiReview})`);
-  }
-  return { url: parseJson<{ html_url?: string }>(sent.stdout)?.html_url || r.url, inline: post.comments.length };
+  return { url: parseJson<{ html_url?: string }>(sent.stdout)?.html_url || r.url, inline: inline.length };
 }
 
 /** For the news. Its number is the pull request's: a review may have no issue. */
@@ -49,10 +70,16 @@ const postedAbout = (r: Review, words: string): About =>
   ({ issue: Number(r.pr), title: r.title, state: 'turn', what: `code review posted (${words})`, you: 'read it on the PR' });
 
 const verdictText = { looks_good: 'looks good', needs_changes: 'needs changes', cannot_judge: 'could not judge' } as const;
-/** The review of a session that this command started: printed, and posted with POST. */
-export function finishReview(r: Review, verdict: Verdict, post: boolean): void {
-  const words = verdictText[verdict.verdict];
-  const text = reviewText(r, verdict, { verdict: words[0]!.toUpperCase() + words.slice(1), cost: readRecord(r.id)?.claude.cost_usd ?? 0 });
+const resultText = { clean: 'looks good', changes: 'needs changes', human: 'for you to decide' } as const;
+/** The review of a session that this command started: printed, and posted with POST. ROUND: of the loop, whose label it takes off
+ *  the pull request; null for a review that only comments. */
+export function finishReview(r: Review, verdict: Verdict, post: boolean, round: Round | null): void {
+  const judged = round && decide(verdict, round.round, round.limit, round.declined);
+  if (judged) updateRecord(r.id, { round: round.round, result: judged.result });
+  const words = judged && verdict.verdict !== 'cannot_judge' ? resultText[judged.result] : verdictText[verdict.verdict];
+  const textWith = (list?: string): string =>
+    reviewText(r, verdict, { verdict: words[0]!.toUpperCase() + words.slice(1), cost: readRecord(r.id)?.claude.cost_usd ?? 0, ...(list === undefined ? {} : { list }) });
+  const text = textWith();
   fs.writeFileSync(inReview(r.id, 'review.md'), text);
   say(`\n${text}`);
   if (!post) {
@@ -60,12 +87,15 @@ export function finishReview(r: Review, verdict: Verdict, post: boolean): void {
     log('not posted (add --post to post it on the PR)');
     return;
   }
-  const posted = postToGitHub(r, verdict.findings);
+  const posted = judged
+    ? postToGitHub(r, judged.findings, loopForm(round, reviewMark({ round: round.round, head: r.headSha, result: judged.result }), judged.findings.length, textWith))
+    : postToGitHub(r, verdict.findings, chosenForm(r));
   if (!posted) {
     updateRecord(r.id, { outcome: 'post_failed' });
     die(`could not post the review on PR #${r.pr}`);
   }
   updateRecord(r.id, { outcome: 'reviewed', posted: true, posted_url: posted.url, inline_comments: posted.inline });
+  if (round && gh(['pr', 'edit', r.pr, '--remove-label', LABEL.aiReview], { stderr: 'drop' }) === null) log(`  (could not remove ${LABEL.aiReview})`);
   notify('Factory: code review posted', `#${r.pr} ${r.title} (${words})`, { link: posted.url, about: postedAbout(r, words) });
   log(`posted: ${posted.url}`);
 }
@@ -95,7 +125,7 @@ export function postChosen(r: Review, requestChanges: boolean): number {
     verdict: findings.some((f) => f.severity !== 'minor') ? 'Needs changes' : '',
     lead: `${plural(findings.length, 'finding')}, ${chosenBy} from a review by ${by}.`,
   }));
-  const posted = postToGitHub(r, findings, chosenBy) ?? die(`could not post the review on PR #${r.pr}: it still waits, so try again`);
+  const posted = postToGitHub(r, findings, chosenForm(r, chosenBy)) ?? die(`could not post the review on PR #${r.pr}: it still waits, so try again`);
   updateRecord(r.id, {
     outcome: 'reviewed', posted: true, posted_url: posted.url, inline_comments: posted.inline, finished_at: utc(),
     label: requestChanges ? askForChanges(r.specIssue, login ?? '') : null, chosen: countBySeverity(findings),

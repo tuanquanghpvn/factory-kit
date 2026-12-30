@@ -1,7 +1,8 @@
 // factory-code-review - an independent review of any pull request, as comments.
 //
 //   factory-code-review N            review PR N and print the review (nothing is posted)
-//   factory-code-review N --post     review PR N and post it on the PR
+//   factory-code-review N --post     review PR N and post it on the PR; with the label
+//                                    factory:ai-review on it, as a round of the loop's review
 //   factory-code-review --pending    PRs labeled factory:ai-review by someone in
 //                                    ALLOWED_AUTHORS, one number per line (for the watch)
 //
@@ -17,8 +18,8 @@
 //                                              from factory:human-review to changes-requested
 //   factory-code-review --discard ID           end it without posting
 //
-// A fresh Claude session reviews the PR the way the factory's verifier reviews its own
-// work: against the approved spec when the PR closes a factory issue, else against the PR
+// A fresh Claude session reviews the PR, with Claude Code's code-review skill at the level
+// AI_REVIEW_LEVEL where the PR's code may run: against the approved spec when the PR closes a factory issue, else against the PR
 // description, with superpowers' code-reviewer checklist when superpowers is installed.
 
 // Whose code runs: only a PR written by someone in ALLOWED_AUTHORS, or opened by the factory's
@@ -29,12 +30,14 @@
 //
 // Posting: one review of type COMMENT, with an inline comment per finding where the line
 // is part of the diff. The factory never approves, requests changes or merges. Text is
-// scrubbed for secrets. The factory:ai-review label is removed afterwards.
+// scrubbed for secrets. A review of the loop says its round and its result, gives each finding a
+// number, and takes factory:ai-review off the PR; no other review changes that label.
 //
 // Exit codes: 0 reviewed, 1 error, 6 cannot review (PR not open, already in review, new
 //             commits since it was prepared), 7 Claude usage limit reached (the label stays;
 //             the watch retries later). --codex: 3 Codex failed, 4 Codex is off.
 
+import { readRound } from '../code-review/ai.ts';
 import { askClaude } from '../code-review/claude.ts';
 import { codexReview } from '../code-review/codex.ts';
 import { finishReview, postChosen } from '../code-review/post.ts';
@@ -150,6 +153,11 @@ async function review(pr: string, { preparing, post }: Options): Promise<number>
     keep = true;
     return 0;
   }
-  finishReview(workplace, await askClaude(subject, workplace), post);
+  const round = post && subject.forLoop ? readRound(subject) : null;
+  if (post && subject.forLoop && !round) {
+    updateRecord(id, { outcome: 'failed' });
+    die(`could not read what was said on PR #${pr}`);
+  }
+  finishReview(workplace, await askClaude(subject, workplace, round), post, round);
   return 0;
 }

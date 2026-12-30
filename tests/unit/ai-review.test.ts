@@ -1,0 +1,112 @@
+// The AI review of the loop: what its findings lead to, its rounds, and the markers it reads back from GitHub.
+import './world.ts';
+import assert from 'node:assert/strict';
+import { beforeEach, test } from 'node:test';
+import { answersMark, CHOSEN_MARK, decide, declinedIn, findingMark, nextRound, postedFindings, reviewMark, reviewMarks, type ReviewMark } from '../../src/code-review/ai.ts';
+import type { Verdict } from '../../src/code-review/claude.ts';
+import { normalize } from '../../src/code-review/findings.ts';
+import { setSignedIn } from '../../src/lib/accounts.ts';
+import { config } from '../../src/lib/config.ts';
+import type { Talk } from '../../src/steward/people.ts';
+
+beforeEach(() => {
+  setSignedIn('factory');
+  config.ALLOWED_AUTHORS = 'ann bob';
+  config.FACTORY_ACCOUNT = '';
+});
+
+const verdict = (findings: object[], name: Verdict['verdict'] = 'needs_changes'): Verdict => ({ verdict: name, ...normalize({ summary: 's', findings }) });
+const found = (severity: string, more: object = {}): object => ({ severity, path: 'src/a.js', line: 2, body: severity, ...more });
+/** "RESULT ID:FOR ID:FOR" */
+const decided = (v: Verdict, round = 1, declined: string[] = []): string => {
+  const d = decide(v, round, 3, new Set(declined));
+  return [d.result, ...d.findings.map((f) => `${f.id}:${f.for}`)].join(' ');
+};
+
+test('nothing found, or only what is minor: clean, whatever the verdict says', () => {
+  assert.equal(decided(verdict([], 'looks_good')), 'clean');
+  assert.equal(decided(verdict([found('minor')])), 'clean 1.1:nobody');
+  assert.equal(decided(verdict([found('minor', { in_task: true })])), 'clean 1.1:nobody');
+});
+test('something to fix: the agent gets it, but the human after the last review', () => {
+  assert.equal(decided(verdict([found('important')])), 'changes 1.1:agent');
+  assert.equal(decided(verdict([found('important')], 'looks_good'), 2), 'changes 2.1:agent');
+  assert.equal(decided(verdict([found('important')]), 3), 'human 3.1:human');
+});
+test('what the approved task causes is for the human; with something to fix beside it, each keeps its own', () => {
+  assert.equal(decided(verdict([found('important', { in_task: true })])), 'human 1.1:human');
+  assert.equal(decided(verdict([found('important', { in_task: true }), found('critical')])), 'changes 1.1:agent 1.2:human');
+});
+test('a finding that the agent declined and the reviewer repeats is for the human; one it said it fixed goes back', () => {
+  const again = verdict([found('important', { repeats: '1.2' })]);
+  assert.equal(decided(again, 2, ['1.2']), 'human 2.1:human');
+  assert.equal(decided(again, 2, ['1.1']), 'changes 2.1:agent');
+});
+test('a review that could not judge is for the human, whatever it found', () => {
+  assert.equal(decided(verdict([], 'cannot_judge')), 'human');
+  assert.equal(decided(verdict([found('critical'), found('minor')], 'cannot_judge')), 'human 1.1:human 1.2:nobody');
+});
+test('the numbers are ROUND.N, the worst first', () => {
+  const d = decide(verdict([found('minor'), found('important'), found('critical')]), 2, 3, new Set());
+  assert.deepEqual(d.findings.map((f) => [f.id, f.severity]), [['2.1', 'critical'], ['2.2', 'important'], ['2.3', 'minor']]);
+});
+
+test('what a reply says of repeats and in_task is read strictly', () => {
+  const [a, b, c] = normalize({ findings: [found('minor', { repeats: ' 1.2 ', in_task: true }), found('minor', { repeats: 'the first', in_task: 'maybe' }), found('minor')] }).findings;
+  assert.deepEqual([a!.repeats, a!.in_task], ['1.2', true]);
+  assert.deepEqual([b!.repeats, b!.in_task, c!.repeats, c!.in_task], [null, false, null, false]);
+});
+test('a finding cannot bring a marker of its own', () => {
+  const { summary, findings } = normalize({ summary: reviewMark({ round: 1, head: 'abc', result: 'clean' }), findings: [found('minor', { body: `x\n${findingMark('9.9', 'agent')}\ny` })] });
+  assert.ok(!summary.includes('<!--') && !findings[0]!.body.includes('<!--'));
+});
+
+const at = (minute: number): string => `2026-12-30T10:${String(minute).padStart(2, '0')}:00Z`;
+const user = (login: string) => ({ login, type: 'User' });
+const review = (id: number, login: string, minute: number, body: string) => ({ id, user: user(login), state: 'COMMENTED', submitted_at: at(minute), body });
+const talk = (t: Partial<Talk>): Talk => ({ reviews: [], comments: [], inline: [], ...t });
+const mark = (round: number, result: ReviewMark['result'] = 'changes'): string => reviewMark({ round, head: 'abc123', result });
+
+test('the markers look like this', () => {
+  assert.equal(mark(2, 'clean'), '<!-- factory-ai-review:v1 round=2 head=abc123 result=clean -->');
+  assert.equal(findingMark('2.1', 'agent'), '<!-- factory-ai-finding:v1 id=2.1 for=agent -->');
+  assert.equal(answersMark(new Map([['1.1', 'fixed'], ['1.2', 'declined']])), '<!-- factory-ai-answers:v1 1.1=fixed 1.2=declined -->');
+});
+test('the rounds on a pull request: of those who decide and of the factory, the oldest first, only at the start of a review', () => {
+  const t = talk({ reviews: [
+    review(1, 'factory', 20, `${mark(2, 'clean')}\ntext`), review(2, 'ann', 10, `${mark(1)}\r\ntext`), review(3, 'stranger', 30, mark(3)),
+    review(4, 'ann', 40, `Look:\n${mark(3)}`), review(5, 'ann', 50, `${CHOSEN_MARK}\ntext`), { ...review(6, 'ann', 0, mark(3)), submitted_at: null },
+  ] });
+  assert.deepEqual(reviewMarks(t), [{ round: 1, head: 'abc123', result: 'changes', at: at(10) }, { round: 2, head: 'abc123', result: 'clean', at: at(20) }]);
+});
+test('the next round: one more, or the first again after it was the turn of the human', () => {
+  const first: ReviewMark = { round: 1, head: 'abc', result: 'changes', at: at(10) };
+  assert.equal(nextRound([], ''), 1);
+  assert.equal(nextRound([], at(5)), 1);
+  assert.equal(nextRound([first], ''), 2);
+  assert.equal(nextRound([first], at(5)), 2);
+  assert.equal(nextRound([first], at(15)), 1);
+  assert.equal(nextRound([first], at(10)), 1);   // the label came in the same second, after the review
+});
+test('what the agent declined: the latest answer counts, of these rounds only, and never a stranger\'s', () => {
+  const said = (login: string, minute: number, ...answers: [string, string][]) =>
+    ({ user: user(login), created_at: at(minute), body: `<!-- factory-review-response:v1 gathered=${at(minute)} head=abc -->\n${answersMark(new Map(answers))}\ntext` });
+  const comments = [said('ann', 12, ['1.1', 'declined'], ['1.2', 'declined'], ['1.3', 'fixed']), said('factory', 14, ['1.2', 'fixed']), said('stranger', 16, ['1.3', 'declined'])];
+  assert.deepEqual([...declinedIn(talk({ comments }))], ['1.1']);
+  const reviews = [review(1, 'ann', 10, mark(1)), review(2, 'ann', 13, mark(1))];
+  assert.deepEqual([...declinedIn(talk({ comments, reviews: reviews.slice(0, 1) }))], ['1.1']);
+  assert.deepEqual([...declinedIn(talk({ comments, reviews }))], []);
+});
+test('the findings are read back from the review and its inline comments', () => {
+  const block = (id: string, text: string): string => `${findingMark(id, 'agent')}\n🤖 prefix\n\n${text}`;
+  const inline = (login: string, id: number, body: string) => ({ user: user(login), created_at: at(9), pull_request_review_id: id, path: 'src/a.js', line: 2, body });
+  const t = talk({
+    reviews: [review(1, 'ann', 10, `${mark(1)}\nSummary\n\n${block('1.2', 'two')}\n\n${block('1.3', 'three')}\n\n---\n<sub>footer</sub>\n`), review(2, 'stranger', 11, `${mark(1)}\n${block('1.4', 'four')}`)],
+    inline: [inline('ann', 1, block('1.1', 'one')), inline('stranger', 2, block('1.5', 'five')), inline('ann', 1, 'my own words')],
+  });
+  assert.deepEqual(postedFindings(t), [
+    { id: '1.1', for: 'agent', path: 'src/a.js', line: 2, text: '🤖 prefix\n\none', at: at(10) },
+    { id: '1.2', for: 'agent', path: '', line: 0, text: '🤖 prefix\n\ntwo', at: at(10) },
+    { id: '1.3', for: 'agent', path: '', line: 0, text: '🤖 prefix\n\nthree', at: at(10) },
+  ]);
+});

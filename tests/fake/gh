@@ -162,6 +162,11 @@ case "$1 ${2:-}" in
           echo 'gh: Unprocessable Entity (HTTP 422): pull_request_review_thread.line must be part of the diff' >&2; exit 1
         fi
         mkdir -p "$S/prs"; k=1; while [ -e "$S/prs/review-$n-$k.json" ]; do k=$((k + 1)); done; cp "$f" "$S/prs/review-$n-$k.json"
+        # On the pull request too, so that a later call reads it.
+        jq --argjson n "$n" --slurpfile r "$f" --arg a "$ACTOR" --arg t "$NOW" 'map(if .number == $n then ((.reviews // []) | length + 1) as $id
+          | .reviews = (.reviews // []) + [{state: "COMMENTED", body: $r[0].body, author: {login: $a}, submittedAt: $t}]
+          | .review_comments = (.review_comments // []) + ($r[0].comments | map({path, line, body, user: {login: $a, type: "User"}, author_association: "OWNER", created_at: $t, pull_request_review_id: $id}))
+          else . end)' "$S/prs.json" > "$S/prs.json.tmp" && mv "$S/prs.json.tmp" "$S/prs.json"
         jq -n --arg n "$n" --arg k "$k" '{id: ($k | tonumber), html_url: "https://github.com/\(env.REPO)/pull/\($n)#pullrequestreview-\($k)"}' ;;
       *)
         n="$(printf '%s' "$2" | sed -E 's|.*/issues/([0-9]+)/events$|\1|')"

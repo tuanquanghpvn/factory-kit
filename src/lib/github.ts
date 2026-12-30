@@ -145,13 +145,18 @@ export function lastLabelEvent(issue: number | string, label: string): number | 
 }
 
 export const isFactoryBranch = (branch: string): boolean => kindOfBranch(branch) !== undefined;
+/** The issue that a branch of the factory is for; null for any other branch. */
+export function factoryIssueOf(branch: string): number | null {
+  const kind = kindOfBranch(branch);
+  const issue = kind ? branch.slice(branchOf(kind, '').length) : '';
+  return /^[0-9]+$/.test(issue) ? Number(issue) : null;
+}
 
 /** N may be an issue or the factory's pull request for it (they share GitHub's numbering): the
  *  issue's number; null for a pull request that the factory did not open. */
 export function resolveIssueNumber(n: string): string | null {
   const head = viewPr(n, ['headRefName'])?.headRefName;
   if (!head) return n;
-  const kind = kindOfBranch(head);
-  const issue = kind ? head.slice(branchOf(kind, '').length) : '';
-  return /^[0-9]+$/.test(issue) ? issue : null;
+  const issue = factoryIssueOf(head);
+  return issue === null ? null : String(issue);
 }
