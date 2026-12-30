@@ -96,8 +96,11 @@ unless `--max-usd` says otherwise, so run it by hand: before and after a change 
 `tests/evals/verifier/`; when the verifier misses something in real work, add it there in a small,
 made-up form, never with code or data of a private repository. When the folder's name would tell the verifier the answer,
 give another one with `file` in `task.json`. The suite `evals` checks the cases with a stand-in and
-never calls Claude; by hand: `--stand-in expected`, `accept` or `ask` (always a question; not for the tester). `--role tester` does the same for the tester, after a change to
-`prompts/try-app.md`: 5 cases in `tests/evals/tester/`, 3 with a defect that only shows in use.
+never calls Claude; by hand: `--stand-in expected`, `accept` or `ask` (always a question; for the verifier only). `--role tester` does the same for the tester, after a change to
+`prompts/try-app.md`: 5 cases in `tests/evals/tester/`, 3 with a defect that only shows in use. `--role triage` measures
+`prompts/triage.md`: 6 findings of a routine in `tests/evals/triage/`, 3 that should start and 3 that should wait, each for a reason that its reply has
+to name. `finding` in a `task.json` is what the routine would say, `collect` the command that it begins with. The aim is that none of the 3 starts: one
+that waits without need costs a person a minute.
 
 **After a change to `docker/`, or to how a restart is noticed:** `bash tests/docker/run.sh`, with Docker
 running. It removes what it made.

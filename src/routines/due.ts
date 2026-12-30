@@ -3,17 +3,28 @@
 import { isFile } from '../lib/files.ts';
 import { fcmd } from '../lib/kit.ts';
 import { notify } from '../lib/news.ts';
+import { autoRefusal } from './auto.ts';
 import { findRoutine, repoFileOf, routineNames, templateNames, type Routine } from './file.ts';
 import { unmet } from './needs.ts';
 import { clock, lastTime } from './schedule.ts';
 import { isChanged, namesOn, readState, saveFitting, stateOf, updateState } from './state.ts';
 
+/** Turned on with --auto before triage: that choice did not cover what --auto does now, so it only proposes. */
+function tellOldAuto(r: Routine): void {
+  updateState(r.name, { toldAuto: true });
+  const refusal = autoRefusal(r);
+  notify(`Factory: routine ${r.name} only proposes now`, refusal ? `--auto is refused for it: ${refusal}`
+    : `--auto works in another way: a session checks each finding first, and what is clear starts without you. To let it: ${fcmd('routines')} on ${r.name} --auto`, { attention: true });
+}
 /** The routines that are on and may run, with the human told of those that may not: once for each text. */
 function runnable(): Routine[] {
   return namesOn().flatMap((name) => {
     const found = findRoutine(name);
     const s = stateOf(name);
-    if (found?.routine && !isChanged(found.routine, s)) return [found.routine];
+    if (found?.routine && !isChanged(found.routine, s)) {
+      if (s.mode === 'auto' && !s.toldAuto) tellOldAuto(found.routine);
+      return [found.routine];
+    }
     const now = found?.routine?.sha ?? found?.problem ?? 'gone';
     if (s.told !== now) {
       updateState(name, { told: now });

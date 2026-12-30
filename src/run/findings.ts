@@ -8,7 +8,7 @@ import type { RunJson } from '../lib/run-json.ts';
 import { inertLine, linesOf, quote } from '../lib/text.ts';
 import { removeIn, writeIn } from '../lib/worktree-files.ts';
 import { contextFile } from './inputs.ts';
-import { SAME_MISTAKE } from './rules.ts';
+import { approved, SAME_MISTAKE } from './rules.ts';
 import { headOf, inContext, inRun, record, type Run } from './run.ts';
 import { testerNote } from './tester.ts';
 
@@ -123,10 +123,10 @@ export function humanNote(r: Run, whom: 'author' | 'judge'): string {
   const claimed = [...r.human?.settled ?? []].map(([id, by]) => `${id} by ${by}`).join(', ');
   const file = `\`${contextFile('findings.md')}\``;
   return [
-    settled.length && `**The human settled ${settled.join(', ')}.** The question and the answer, or where that is, are in ${file}. It is binding and wins over the approved task. ${whom === 'author' ? 'Build what was decided.'
+    settled.length && `**The human settled ${settled.join(', ')}.** The question and the answer, or where that is, are in ${file}. It is binding and wins over the ${approved(r, 'task')}. ${whom === 'author' ? 'Build what was decided.'
       : 'Do not report the problem again. Work that does not do what was decided is a finding of its own: `in_task: false`, with that number in `repeats`.'}`,
     whom === 'judge' && claimed && `That a comment of this review settled it is the author's word (${claimed}, in \`${contextFile('review.md')}\`): check that the comment answers the question. When it does not, ask the human again: a new question (\`repeats\` is \`null\`) that says what is still not decided.`,
-    waiting.length && `**${waiting.join(', ')} ${waiting.length > 1 ? 'wait' : 'waits'} for the human.** ${waiting.length > 1 ? 'They are questions' : 'It is a question'} about the approved task, in ${file}. ${whom === 'author' ? 'Do not decide it yourself, and leave what it is about as it is.' : 'It is listed in the pull request: do not report it again.'}`,
+    waiting.length && `**${waiting.join(', ')} ${waiting.length > 1 ? 'wait' : 'waits'} for the human.** ${waiting.length > 1 ? 'They are questions' : 'It is a question'} about the ${approved(r, 'task')}, in ${file}. ${whom === 'author' ? 'Do not decide it yourself, and leave what it is about as it is.' : 'It is listed in the pull request: do not report it again.'}`,
   ].filter(Boolean).join('\n\n');
 }
 

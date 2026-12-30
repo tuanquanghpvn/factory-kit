@@ -6,6 +6,8 @@ Closes #{{ISSUE}}
 
 {{SPEC_NOTE}}
 
+{{TRIAGE_NOTE}}
+
 {{TEST_CHANGES}}
 
 {{CONTRACT_DETAILS}}

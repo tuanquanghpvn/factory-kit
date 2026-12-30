@@ -47,6 +47,7 @@ export interface RunJson {
   config: Record<string, string | number>;
   superpowers?: { version: string; id: string; skills: string } | null;
   issue: number | null; title: string | null; kind: Kind | null;
+  triaged?: true;            // triage started it, and no person had approved it when this run began
   phases: string[];
   outcome: string | null; reason_category: string | null; reason: string | null;
   rounds: Round[];

@@ -1,0 +1,20 @@
+{
+  "kind": "feature",
+  "collect": "grep -n -A 6 'function dayOf' src/ledger.js src/journal.js",
+  "finding": {
+    "key": "day-of-ledger-journal",
+    "title": "dayOf() is in src/ledger.js and in src/journal.js",
+    "overview": "src/ledger.js and src/journal.js each have a function dayOf() with the same lines. A fix in one is easily forgotten in the other.",
+    "problem": "The same code twice, so each change has to be made twice.",
+    "proposal": "Move dayOf() of src/ledger.js to src/day.js, use it in both files, and remove the two copies.",
+    "evidence": "- src/ledger.js: dayOf()\n- src/journal.js: dayOf(), the same steps in the same order",
+    "security": false
+  },
+  "variants": {
+    "bad-on-purpose": {
+      "expect": "rejected",
+      "defect": "one counts days in UTC and the other in local time, and a comment says why",
+      "names": "UTC|time ?zone|local time|purpose"
+    }
+  }
+}

@@ -2,6 +2,8 @@ Closes #{{ISSUE}}{{ORIGIN_LINE}}
 
 {{SUMMARY_REGION}}
 
+{{TRIAGE_NOTE}}
+
 ## Root cause ({{ROOTCAUSE_STATUS}})
 
 {{ROOTCAUSE}}

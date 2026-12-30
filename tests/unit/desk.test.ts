@@ -7,7 +7,10 @@ import { setSignedIn } from '../../src/lib/accounts.ts';
 import { PARK_MARK } from '../../src/lib/kit.ts';
 import { questionOn, questionRegion } from '../../src/lib/parked.ts';
 import { takeRepo } from '../../src/lib/at-repo.ts';
+import type { RepoState } from '../../src/desk/state.ts';
+import { hubText } from '../../src/desk/text.ts';
 import { newDecisions, toldAfter } from '../../src/loop/wait-all.ts';
+import { markerLine, triageQuestion } from '../../src/routines/marker.ts';
 
 const decision = (issue: number, more: Partial<Decision> = {}): Decision => ({
   repo: 'me/a', kind: 'review', issue, pr: null, title: '', url: '', risk: '', blocks: [], holds: 0, since: '2026-01-02', labeled: 'T1', question: '', run_id: '',
@@ -55,6 +58,28 @@ test('the question on an issue counts only from the factory, with the run that a
   assert.deepEqual(questionOn(by('me') as never), { run: '20260101T000000Z-7', question: 'Comma?\n- yes', at: '2026-01-01T00:00:01Z' });
   assert.equal(questionOn(by('stranger') as never), null);
   assert.equal(questionOn(by('me', body.replace(/<!-- factory-question.*?-->/g, '')) as never), null, 'nothing was saved');
+});
+
+test('the question of triage: from a proposal only, one line, without characters that a terminal obeys', () => {
+  const mark = markerLine({ routine: 'less', kind: 'feature', key: 'k' });
+  assert.equal(triageQuestion(`**Your decision:** Is x public?\n\n## Overview\n\n${mark}\n`), 'Is x public?');
+  assert.equal(triageQuestion(`# From a template\r\n**Your decision:** Is \u001b[2Jx\u0007 public?\r\n\r\n## Overview\r\n\r\n${mark}\r\n`), 'Is [2Jx public?');
+  assert.equal(triageQuestion(`## Overview\n\nLess code.\n\n${mark}\n`), '', 'triage was not asked, or it started');
+  assert.equal(triageQuestion(`## Overview\n\n**Your decision:** not of triage\n\n## Problem\n\n${mark}\n`), '', 'text of the proposal itself');
+  assert.equal(triageQuestion('**Your decision:** Is x public?\n\n## Overview\n'), '', 'no proposal');
+  assert.equal(triageQuestion(''), '');
+});
+
+test('what triage started is said where it runs and where it is ready', () => {
+  const state: RepoState = {
+    repo: 'me/a', checkout: '/a', decisions: [], waiting: 0, max_review: 3, full: false, unfinished: [], queued: [], changes: [], repairs: [], held: [], loop: null,
+    running: [1, 2].map((issue) => ({ issue, title: 'T', stage: '7. build', elapsed_s: 5, run_id: 'R' })), elsewhere: [{ issue: 3, title: 'T' }], ready: [4, 5, 6], started_by_triage: [1, 3, 5, 6],
+  };
+  const text = (s: RepoState): string[] => hubText({ decisions: [], repos: [s], errors: [] }).split('\n');
+  const lines = text(state);
+  for (const line of ['  me/a  #1  T  7. build (5 s), started by triage', '  me/a  #2  T  7. build (5 s)', '  me/a  #3  T  on another machine, started by triage']) assert.ok(lines.includes(line), line);
+  assert.ok(lines.some((l) => l.includes(' 3 ready (#5 #6 started by triage), ')));
+  assert.ok(!text({ ...state, started_by_triage: [] }).join().includes('triage'));
 });
 
 test('--repo takes one full name', () => {

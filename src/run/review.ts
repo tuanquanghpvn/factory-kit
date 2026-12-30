@@ -16,6 +16,7 @@ import { callClaude, checkBudget, launch, prompt, readCall, stopForUsageLimit, t
 import { committedSinceReview, giveFindings, humanNote, passesFile, recordFindings, sentBackFor, toAnswer } from './findings.ts';
 import { handBack } from './handback.ts';
 import { contextFile } from './inputs.ts';
+import { taskName } from './rules.ts';
 import { headOf, inContext, inRun, lastLine, sha12, stopPoint, textOf, uncommitted, type Run } from './run.ts';
 import { putSide, sideAllowed } from './side.ts';
 
@@ -107,7 +108,7 @@ export async function reviewPass(r: Run, inputs: string): Promise<string[]> {
   const pass = ++r.reviewers.pass;
   const dir = inRun(r, 'reviewers', String(pass));
   fs.mkdirSync(dir, { recursive: true });
-  const values = { INPUTS: inputs, PRINCIPLES_NOTE: principlesNote('reviewer', r.baseSha, r.worktree), REVIEW_NOTE: r.notes.review, PASS_NOTE: note };
+  const values = { INPUTS: inputs, PRINCIPLES_NOTE: principlesNote('reviewer', r.baseSha, r.worktree, r.task.checkedByTriage), REVIEW_NOTE: r.notes.review, PASS_NOTE: note };
   const promptFile = prompt(r, 'review-change.md', `reviewers/${pass}/prompt.md`, values);
 
   const claudeOut = inRun(r, `reviewer-${pass}.json`);   // with the other calls of the run
@@ -232,7 +233,7 @@ export interface Verdict { result: 'accepted' | 'rejected' | 'spec_question'; re
 /** What a reply with this verdict line says. The findings decide where the two contradict each other. SETTLED: the questions
  *  that the human has answered. One of them is not asked again: without a new one the verdict is a rejection, and the
  *  agent gets the question with the report. */
-function readVerdict(line: string, reply: string, settled: readonly Finding[]): Verdict {
+function readVerdict(line: string, reply: string, settled: readonly Finding[], task: string): Verdict {
   const all = withoutBlock('SUMMARY', reply);
   const said = withoutBlock('QUESTION', all);
   const question = cleanText(replyBlock('QUESTION', all).trim(), 4000);
@@ -246,7 +247,7 @@ function readVerdict(line: string, reply: string, settled: readonly Finding[]): 
   if (asks) {
     if (!findings) log(only);
     const inFindings = findings?.filter(isQuestion) ?? [];
-    const words = question || (inFindings.length ? '' : cleanText(report, 4000) || 'The verifier has a question about the approved task, but did not write it down. Its report is in the logs of the run.');
+    const words = question || (inFindings.length ? '' : cleanText(report, 4000) || `The verifier has a question about the ${task}, but did not write it down. Its report is in the logs of the run.`);
     const fresh = inFindings.filter((f) => !isSettled(settled, f));
     // Its own words stand for its findings: when those only name what is settled, so do the words.
     const known = isSettled(settled, { body: words }) || (inFindings.length > 0 && !fresh.length);
@@ -288,9 +289,9 @@ export async function verify(r: Run, template: string, values: Record<string, st
     handBack(r, 'The verifier produced no verdict twice. See the logs.', 'verifier_no_verdict');
   }
   log(`  ${line}`);
-  const verdict = r.verdict = readVerdict(line, reply, questions(r.reviewers.store, 'settled'));
+  const verdict = r.verdict = readVerdict(line, reply, questions(r.reviewers.store, 'settled'), taskName(r));
   r.judgedSha = before;
-  mergeVerdict(r.reviewers.store, r.round, verdict.findings ?? [], verdict.question);
+  mergeVerdict(r.reviewers.store, r.round, verdict.findings ?? [], verdict.question, taskName(r));
   giveFindings(r);
   if (isFile(r.reviewers.store)) recordFindings(r);
   // The summary for the PR description is kept apart from the report.

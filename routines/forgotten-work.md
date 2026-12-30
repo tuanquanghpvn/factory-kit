@@ -16,6 +16,8 @@ collect: |
 max_open_issues: 2
 max_cost: 1
 kind: feature
+# Anybody can write an issue or a pull request, so what this finds always waits for a person.
+outside: true
 ---
 Work that was started or asked for, and then forgotten.
 

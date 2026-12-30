@@ -36,7 +36,7 @@ Exactly one JSON object. Without findings it is `{"findings": []}`. Every key is
 
 - `severity`: `critical`, `important` or `minor`, as above.
 - `introduced`: `true` when this change brings the problem, `false` when it is older.
-- `in_task`: `true` when the change does what the approved spec says and the spec itself is the
+- `in_task`: `true` when the change does what the spec that you are given says and the spec itself is the
   cause, or does not decide what is right; else `false`.
 - `path`: the file, relative to the repository root; `""` when it is about no one file.
 - `line`: the line in the new version of that file; `0` when there is none.

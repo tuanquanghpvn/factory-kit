@@ -1,5 +1,5 @@
-// What routines found and did not make an issue of: over a limit, or a security finding that a repository
-// others can read must not show. <data>/routines/digest.json, on this machine only.
+// What routines found and did not make an issue of: over a limit, one of which no issue can be made, or a
+// security finding that a repository others can read must not show. <data>/routines/digest.json, on this machine only.
 import { readJson, withLock, writeJson } from '../lib/files.ts';
 import { inData } from '../lib/kit.ts';
 import { cleanControls } from '../lib/text.ts';
@@ -40,6 +40,6 @@ export function digestText(): string {
     ? [`${heading} (${list.length})`, '', ...list.flatMap((e) => [`## ${e.title}`, `${e.kind}, from ${e.routine}, ${e.at.slice(0, 10)}: ${e.why}`, '', e.text, ''])] : []);
   return cleanControls([
     ...part('Security findings: only here, never in an issue others can read', shown.filter((e) => e.private)),
-    ...part('Over a limit: proposed again when there is room, if it still holds', shown.filter((e) => !e.private)),
+    ...part('No issue yet, for the reason given: proposed again when that has changed, if it still holds', shown.filter((e) => !e.private)),
   ].join('\n')) + '\n';
 }

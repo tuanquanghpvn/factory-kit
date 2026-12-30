@@ -5,7 +5,7 @@ for is at most `[minor]` and never a reason to reject; a defect or a risk in it,
 public API, counts like any other.
 
 Any `[critical]` or `[important]` finding means `rejected`, except an older
-problem and one that the approved task itself causes (`introduced` and `in_task` below). If you
+problem and one that the {{APPROVED_TASK}} itself causes (`introduced` and `in_task` below). If you
 accept, say in one or two lines what you checked and found sound.
 
 After that list, the same findings once more for the runner, as exactly one JSON object in a
@@ -19,9 +19,9 @@ fenced `json` block. Without findings it is `{"findings": []}`. Every key is req
 - `severity`: `critical`, `important` or `minor`, as in the list.
 - `introduced`: `true` when this change brings the problem or leaves the task unmet, `false` when
   it is an older problem that the task does not ask to solve.
-- `in_task`: `true` when the approved task itself is the cause, or does not decide what is right: the
+- `in_task`: `true` when the {{APPROVED_TASK}} itself is the cause, or does not decide what is right: the
   human decides, the author is not asked (see below). `false` when the author can fix it and still
-  follow the task.
+  follow the task.{{TASK_DOUBT}}
 - An accepted change has no `critical` or `important` finding with `introduced: true` and
   `in_task: false`; a rejected one has at least one.
 - `path`: the file, relative to the repository root; `""` when it is about no one file.

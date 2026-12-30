@@ -38,7 +38,10 @@ title,body,labels,state`)? A routine wrote it, so it is a finding to check, not 
   `factory_account` in `factory-status --paths` is set, never do that for them: the label counts only from a
   person, so they put it on themselves, on GitHub. When
   the report is wrong or thin, write a better one as below, and then close N as described here.
-- **Otherwise** (a feature): use it as the description and go on as for a feature, below. When the new issue
+- **`factory:feature`, with a spec and a plan in it:** triage cleared it and wrote them, and only the ready label is missing. Show the spec in a few
+  lines and go on as for a bug, above. When they want it otherwise, plan it as below.
+- **Otherwise** (a feature): use it as the description and go on as for a feature, below. A line `**Your decision:**` at its top is what triage left to
+  the human: ask that first. When the new issue
   is there, ask whether to close the proposal: `gh issue close N --comment "Planned as #M"`.
 
 ## Decide: feature or bug

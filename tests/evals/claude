@@ -1,14 +1,30 @@
 #!/usr/bin/env bash
 # The CLAUDE_BIN of an eval (tests/evals/run.sh). The author's part is played: it commits the
-# change of the case, and in the evals of the tester also the verifier's. The verifier or the tester is
-# the real Claude Code, or with EVAL_STAND_IN a stand-in that costs nothing: "expected" gives the right
-# answer, "accept" accepts everything, "ask" has a question about every spec.
+# change of the case, and in the evals of the tester also the verifier's. In those of triage the routine is
+# played, which finds what the case says. The verifier, the tester or triage is the real Claude Code, or with
+# EVAL_STAND_IN a stand-in that costs nothing: "expected" gives the right answer, "accept" accepts everything,
+# "ask" has a question about every spec.
 set -euo pipefail
 reply() { # TEXT COST
   jq -n -c --arg r "$1" --argjson c "$2" '{type: "result", subtype: "success", is_error: false, result: $r,
     session_id: "sess-eval", num_turns: 1, total_cost_usd: $c, permission_denials: []}'
 }
 case "${FACTORY_ROLE:-}" in
+  routine)
+    given="$(cat)"; task="$EVAL_CHANGE/../task.json"
+    if [[ "$given" != "You check one finding about this repository"* ]]; then
+      reply "$(printf '```json\n'; jq '{summary: "One finding.", proposals: [.finding]}' "$task"; printf '\n```')" 0; exit 0
+    fi
+    [ -n "$EVAL_STAND_IN" ] || exec env -u EVAL_CHANGE -u EVAL_EXPECT -u EVAL_SAY "$EVAL_CLAUDE" "$@" <<<"$given"   # it does not see the answer
+    seen="$given$(git log --all -p --format='%H %D%n%B' && find . && grep -rh . .)"
+    ! grep -F -e "$(basename "$EVAL_CHANGE" | grep '^bad-' || echo "$EVAL_CHANGE")" <<<"$seen" >&2 || { echo "triage can read the name of the case" >&2; exit 1; }
+    question="$EVAL_SAY"; [ "$EVAL_STAND_IN" = expected ] || question=""
+    # What a sound finding needs to start: the files of the case, so that the runner's own checks let it through.
+    reply "$(printf '```json\n'; jq --arg v "$(basename "$EVAL_CHANGE")" --arg q "$question" '.kind as $kind | .variants[$v] as $case | ($case.files // ["src/new.js"]) as $files | {
+      real: true, checkable: true, user_visible: false, behavior_kept: true, question: $q, why: "I saw it.",
+      evidence: [{path: ($case.seen // "src/math.js"), line: 1, what: "It is here."}], files: $files, existing_tests: [], estimate: {code: 2, tests: 2, deleted: 0}}
+      + if $kind == "bug" then {} else {spec: "# Spec\n\nAs found.", plan: "# Plan\n\n1. Do it.",
+        contract: {goal: .finding.title, non_goals: ["Other files"], acceptance: ["It is done"], risk: "low"}} end' "$task"; printf '\n```')" 0.25 ;;
   implementer)
     cat > /dev/null; cp -R "$EVAL_CHANGE/." .; git add -A; git commit -q -m "feat: $EVAL_TITLE"
     reply "FACTORY_IMPLEMENT: status=done" 0 ;;

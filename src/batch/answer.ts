@@ -163,7 +163,7 @@ function stillEnding(n: number): boolean {
 /** The agent may only answer what an agent of the factory asked, and its label must approve nothing: what
  *  needs a person's approval has it already. */
 function requireAgentMay(n: number, issue: Waiting, saved: { PARKED_PHASE: string; PARKED_REASON: string; SAVED_ROOTCAUSE_STATUS: string }): void {
-  if (saved.PARKED_REASON === 'spec_question') die(`--by-agent: #${n} asks what is right where its approved task is wrong or silent, so only a person can decide. Nothing was posted`);
+  if (saved.PARKED_REASON === 'spec_question') die(`--by-agent: #${n} asks what is right where its task is wrong or silent, so only a person can decide. Nothing was posted`);
   if (!/^(agent_blocked|investigation_(blocked|not_reproduced|environmental))$/.test(saved.PARKED_REASON)) {
     die(`--by-agent: #${n} was handed back for '${saved.PARKED_REASON}', which is no question that a document answers: a person has to look. Nothing was posted`);
   }

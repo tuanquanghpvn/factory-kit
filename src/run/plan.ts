@@ -20,6 +20,7 @@ import { sha256 } from '../lib/text.ts';
 import { changesRequested, openSince, readUpTo, sentAt, talkOn, withdrawnMark, type Talk } from '../steward/people.ts';
 import { planSteward, sayCalledOff } from './steward.ts';
 import { refuseResume, signature, startOver } from './handback.ts';
+import { taskName } from './rules.ts';
 import { bugDir, endWith, inRun, INVESTIGATED_KEYS, isResumedBuild, isResumedInvestigation, outcome, PARKED_KEYS, parkedDir, record, type HumanReview, type ReviewItem, type Run } from './run.ts';
 
 /** Sets the phase, the branch, the base and what is known from before; refuses what cannot go on. */
@@ -97,7 +98,7 @@ function checkSavedWork(r: Run): void {
     // GitHub's times, in whole seconds, put together with that question.
     const said = issueAnswers(r.source, p.PARKED_RUN, p.PARKED_AT);
     if (!said.slice(Math.max(0, said.findLastIndex((s) => s.kind === 'question'))).some((s) => s.kind === 'answer' && !(aboutTask && s.agent))) {
-      const agentOff = aboutTask ? ' It is about the approved task itself, so an answer of the agent in the conversation does not count.'
+      const agentOff = aboutTask ? ` It is about the ${taskName(r)} itself, so an answer of the agent in the conversation does not count.`
         : config.AGENT_ANSWERS === 'off' && (r.source.comments ?? []).some((c) => parseAgentAnswer(c.body ?? ''))
         ? ' An answer of the agent in the conversation does not count on this machine (`AGENT_ANSWERS` is off).' : '';
       refuseResume(r, `The ${aboutTask ? 'factory' : 'agent'} stopped with a question, and nobody in \`ALLOWED_AUTHORS\` has answered it since.${r.leftOut}${agentOff} Answer in a comment on this issue, then put \`${LABEL.ready}\` back. To start over: ${startOver(r)}.`, 'no_answer');

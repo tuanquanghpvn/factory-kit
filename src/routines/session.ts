@@ -16,12 +16,12 @@ import type { Known } from './earlier.ts';
 import type { ProposalKind, Routine } from './file.ts';
 import { inLook, save, type RoutineRun } from './record.ts';
 
-const NONE: Tools = { mcp: [], bash: [], env: {}, preflight: [] };
+export const NO_TOOLS: Tools = { mcp: [], bash: [], env: {}, preflight: [] };
 /** The tools it gets: none, unless it says tools: true. The reason when it cannot have them. */
 export function toolsFor(r: Routine): Tools | string {
-  if (!r.tools) return NONE;
+  if (!r.tools) return NO_TOOLS;
   const granted = tools();
-  if (!toolsConfigured(granted)) return NONE;
+  if (!toolsConfigured(granted)) return NO_TOOLS;
   if (repoVisibility() === 'PUBLIC' && !config.ALLOW_TOOLS_ON_PUBLIC_REPO) {
     return 'this repository is public and the routine reads production data: what it proposes would be public (ALLOW_TOOLS_ON_PUBLIC_REPO=true accepts that)';
   }
@@ -72,15 +72,19 @@ function prompt(r: Routine, w: Workplace, known: Known, room: number, granted: T
   });
 }
 
-export type Answer = { reply: string } | { outcome: 'failed' | 'usage_limit'; why: string };
+/** said: what the session or the program said about it, which stays on this machine. */
+export type Answer = { reply: string } | { outcome: 'failed' | 'usage_limit'; why: string; said?: string };
 /** Asks it. ROOM: how many proposals can still become issues. */
-export async function ask(r: Routine, run: RoutineRun, w: Workplace, known: Known, room: number, granted: Tools): Promise<Answer> {
-  const file = (name: string): string => inLook(run.id, name);
-  fs.writeFileSync(file('prompt.md'), prompt(r, w, known, room, granted));
+export const ask = (r: Routine, run: RoutineRun, w: Workplace, known: Known, room: number, granted: Tools): Promise<Answer> =>
+  askReadOnly(r, run, w, '', prompt(r, w, known, room, granted), granted);
+/** One read-only session of a look, in its worktree. NAME begins the names of its files; '' for the routine's own. */
+export async function askReadOnly(r: Routine, run: RoutineRun, w: Workplace, name: string, promptText: string, granted: Tools): Promise<Answer> {
+  const file = (what: string): string => inLook(run.id, name ? `${name}-${what}` : what);
+  fs.writeFileSync(file('prompt.md'), promptText);
   if (!writeSettings(file('settings.json'), granted)) return { outcome: 'failed', why: 'settings/routine.json is not JSON' };
   onEnd(() => remove(file('mcp.json')));   // may hold tokens
   const most = config.MAX_COST_PER_RUN === '' ? r.maxCost : Math.min(r.maxCost, Number.parseFloat(config.MAX_COST_PER_RUN) || 0);
-  log(`claude (routine, at most $${most}) ... this can take a while`);
+  log(`claude (${name || 'routine'}, at most $${most}) ... this can take a while`);
   const out = file('reply.json');
   const { code, result } = await session({
     args: [
@@ -97,7 +101,8 @@ export async function ask(r: Routine, run: RoutineRun, w: Workplace, known: Know
     },
   });
   if (result) {
-    run.claude = { cost_usd: result.total_cost_usd ?? 0, turns: result.num_turns ?? 0 };
+    const { cost_usd, turns } = run.claude;   // of the sessions before it
+    run.claude = { cost_usd: Number((cost_usd + (result.total_cost_usd ?? 0)).toFixed(6)), turns: turns + (result.num_turns ?? 0) };
     save(run);
     if (!result.is_error && result.result) return { reply: result.result };
   }
@@ -112,5 +117,5 @@ function noReply(r: Routine, out: string, code: number, result: ClaudeResult | u
     return { outcome: 'usage_limit', why: 'Claude usage limit reached' };
   }
   const said = result?.result ?? linesOf(readText(`${out}.err`) ?? '').at(-1) ?? '';
-  return { outcome: 'failed', why: `the Claude Code call failed (exit ${code})${said && `: ${said.slice(0, 300)}`}` };
+  return { outcome: 'failed', why: `the Claude Code call failed (exit ${code})`, said: said.slice(0, 300) };
 }

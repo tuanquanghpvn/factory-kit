@@ -155,13 +155,14 @@ export function mergeFindings(store: string, pass: number, reviewer: string, rep
 export const isSettled = (settled: readonly Finding[], { body, repeats = null }: { body: string; repeats?: string | null }): boolean =>
   settled.some((f) => f.id === repeats || f.body === body);
 /** The title of the question that the verifier asks in its own words. */
-const OWN_WORDS = 'A question about the approved task';
+const ownWords = (task: string): string => `A question about the ${task}`;
+const isOwnWords = (title: string): boolean => ['approved task', 'task checked by triage'].some((t) => ownWords(t) === title);
 /** Adds what the verifier found in this round. Only its latest verdict counts: what it found before and does
  *  not repeat is closed, with its answer. What it repeats is open again, whoever found it and however often it
  *  was declined, unless the report itself needs no answer. What an earlier run left without an answer stays as it is.
  *  Questions for the human are kept as in mergeFindings. QUESTION: the one that it asks in its own words, or ''; it
- *  stands for all of its findings that the task causes. */
-export function mergeVerdict(store: string, round: number, reports: readonly Report[], question = ''): void {
+ *  stands for all of its findings that the task causes. TASK: what a person reads the task called, here and below. */
+export function mergeVerdict(store: string, round: number, reports: readonly Report[], question = '', task = 'approved task'): void {
   if (!reports.length && !question && !fs.existsSync(store)) return;
   const all = storedFindings(store);
   const known = new Map(all.map((f) => [f.id, f]));
@@ -182,7 +183,7 @@ export function mergeVerdict(store: string, round: number, reports: readonly Rep
   for (const f of known.values()) if (f.reviewer === VERIFIER && f.pass > 0 && !again.has(f)) f.open = false;
   if (question && !all.some((f) => f.human && f.body === question)) {
     all.push({ id: `F${all.length + 1}`, reviewer: VERIFIER, pass: round, severity: 'important', introduced: true, in_task: true, path: '', line: 0,
-      title: OWN_WORDS, body: question, evidence: '', asked: false, open: false, declines: 0, answer: null });
+      title: ownWords(task), body: question, evidence: '', asked: false, open: false, declines: 0, answer: null });
   }
   writeJson(store, all);
 }
@@ -342,8 +343,8 @@ export function questionText(list: readonly Finding[], room: number): string {
   let left = room;
   return list.map((f, i) => {
     const body = quote(f.body.split('\n').map((l) => inertLine(l, 1000)).join('\n'));
-    if (list.length === 1 && f.title === OWN_WORDS) return body;
-    const head = `### Question ${f.id}${f.title === OWN_WORDS ? '' : `: ${sentence(f.title, 200)}`}`;
+    if (list.length === 1 && isOwnWords(f.title)) return body;
+    const head = `### Question ${f.id}${isOwnWords(f.title) ? '' : `: ${sentence(f.title, 200)}`}`;
     const from = `<sub>${f.severity} · found by ${f.reviewer}${f.path ? ` ·${placeOf(f)}` : ''}</sub>`;
     left -= head.length + body.length + from.length;
     return i && left < 0 ? `${head}\n\nThe rest is too long to repeat here: it is in the run's logs.\n\n${from}` : `${head}\n\n${body}\n\n${from}`;
@@ -377,7 +378,7 @@ export function notReviewedLines(names: readonly string[], passes: readonly Pass
  *  is one line each, without HTML, images or links, and mentions nobody and no issue ("fixes #12" would
  *  close it), also not as an HTML entity. At most 30 findings in a list, and about 20000 characters in all,
  *  less what is TAKEN by the list of what is still open. */
-export function findingsForPr(store: string, passes: readonly Pass[], head: string, taken = 0): string {
+export function findingsForPr(store: string, passes: readonly Pass[], head: string, taken = 0, task = 'approved task'): string {
   const all = storedFindings(store).filter((f) => f.pass > 0 && f.reviewer !== VERIFIER);
   if (!all.length && !passes.length) return '';
   // One that was raised again after its answer has none.
@@ -414,7 +415,7 @@ export function findingsForPr(store: string, passes: readonly Pass[], head: stri
       : `. Answer: fixed${f.answer.text ? ` — ${inertLine(f.answer.text, 500)}` : ''}`;
     return `- ${f.id} [${f.severity}]${placeOf(f)} (${f.reviewer}) ${sentence(f.title, 200)}: ${sentence(f.body, 300)}${given}`;
   };
-  if (human.length) text.push('**For you to decide:** the approved task itself causes these, so the factory did not change them.', limited(human.map(entry)).text);
+  if (human.length) text.push(`**For you to decide:** the ${task} itself causes these, so the factory did not change them.`, limited(human.map(entry)).text);
   const declined = answered(all, 'declined');
   if (declined.length) {
     const list = limited(declined.map((f) => `- ${f.id} [${f.severity}]${placeOf(f)} ${sentence(f.title, 200)}. Reason: ${inertLine(f.answer!.text, 500)}`));

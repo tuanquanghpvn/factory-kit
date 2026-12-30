@@ -40,7 +40,7 @@ R1: fixed — <what changed, and where>
 R2: declined — <the technical reason, with the evidence>
 R3: answered — <the answer, for a question that needs no change>
 
-When an item answers a question about the approved task that waits for the human (the review file
+When an item answers a question about the {{APPROVED_TASK}} that waits for the human (the review file
 says which those are, and which items can answer), also a line of its own that names both:
 
 F7: settled by R2

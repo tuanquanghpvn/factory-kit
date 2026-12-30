@@ -19,7 +19,7 @@ import { askedOf, committedSinceReview, findingLines, foundNew, giveFindings, re
 import { handBack } from './handback.ts';
 import { answersPath, contextFile, giveAnswers, giveGuidance } from './inputs.ts';
 import { passTitle, reviewersDue, reviewPass, verify } from './review.ts';
-import { FINAL_IMPLEMENT, FIX_CAUSE, SAME_MISTAKE } from './rules.ts';
+import { FINAL_IMPLEMENT, FIX_CAUSE, SAME_MISTAKE, taskName, whoChose } from './rules.ts';
 import { sendBack, sentBackText, type Sender } from './send-back.ts';
 import { stewardNote } from './steward.ts';
 import { testerDue, tryApp } from './tester.ts';
@@ -81,7 +81,7 @@ function planFeature(r: Run): Build {
   return {
     role: 'implementer', firstPrompt: 'feature-implement.md', verifyPrompt: 'verify-feature.md', inputs, reviewerInputs: inputs, notes: '', verdict: '',
     values: featureValues(r),
-    method: `Continue the plan from its first unfinished task, with the \`superpowers:${r.task.skill}\` skill. The human already chose this execution method; do not ask again. If superpowers skills are not available, execute the plan task by task yourself.`,
+    method: `Continue the plan from its first unfinished task, with the \`superpowers:${r.task.skill}\` skill. ${whoChose(r)} already chose this execution method; do not ask again. If superpowers skills are not available, execute the plan task by task yourself.`,
   };
 }
 
@@ -209,7 +209,7 @@ async function oneRound(r: Run, b: Build): Promise<'again' | 'done'> {
 
   await step(r, `9.${n} fresh verifier`);
   const verdict = await verify(r, b.verifyPrompt, { ...b.values, GATES_LINE: r.checks.gates, PROOF_LINE: r.checks.proof, DIFF_STATS: r.checks.diff,
-    REPRO_LINE: r.bug.repro, PRINCIPLES_NOTE: principlesNote('verifier', r.baseSha, r.worktree), REVIEW_NOTE: verifierNote(r), ACCOUNT_EXCEPT: askedOf(r) && `, except the answers to ${askedOf(r)}` });
+    REPRO_LINE: r.bug.repro, PRINCIPLES_NOTE: principlesNote('verifier', r.baseSha, r.worktree, r.task.checkedByTriage), REVIEW_NOTE: verifierNote(r), ACCOUNT_EXCEPT: askedOf(r) && `, except the answers to ${askedOf(r)}` });
   b.verdict = verdict.report;
   r.json.rounds.at(-1)!.verdict = verdict.result;
   record(r);
@@ -244,7 +244,7 @@ function askAboutTask(r: Run): void {
   recordFindings(r);
   if (r.human && !r.steward) return log(`  for the human to decide, on the pull request: ${ids.join(' ')}`);
   r.agent.question = questionText(questions(r.reviewers.store, 'asked').filter((f) => ids.includes(f.id)), 30_000);
-  handBack(r, 'The approved task does not say what is right here, or causes a problem itself.'
+  handBack(r, `The ${taskName(r)} does not say what is right here, or causes a problem itself.`
     + (r.steward ? `\n\n${r.agent.question}` : ''), 'spec_question');
 }
 /** Sends it back to the agent. When BY may not do that any more, the loop goes on without; but with red checks nothing
