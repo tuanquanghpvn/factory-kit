@@ -16,7 +16,7 @@ import type { RunJson } from '../lib/run-json.ts';
 import { goneElsewhere, sharedElsewhere } from '../lib/saved.ts';
 import { chomp, cleanControls } from '../lib/text.ts';
 import { memoryOf, stewardStop } from '../steward/memory.ts';
-import { proposalOf } from '../routines/marker.ts';
+import { proposalOf, triageQuestion } from '../routines/marker.ts';
 import { pausedNow } from '../watch/control.ts';
 import { loopProblem } from '../watch/health.ts';
 import { unfinished, type Unfinished } from '../watch/owed.ts';
@@ -90,8 +90,9 @@ export function repoState(): RepoState {
   for (const i of fixReview.filter(settled)) add('root_cause', i, batch('approve', i));
   for (const i of unapproved.filter(settled)) {
     const kind = proposalOf(i.body ?? '') ? 'proposal' : 'approval';
-    if (hasBlock('handoff', i.body ?? '')) add(kind, i, batch('approve', i));
-    else if (kind === 'proposal') add(kind, i, '', { next: `/factory:new ${i.number}, in a session of ${repo}; to reject it, close it` });
+    const question = triageQuestion(i.body ?? '');
+    if (hasBlock('handoff', i.body ?? '')) add(kind, i, batch('approve', i), { question });
+    else if (kind === 'proposal') add(kind, i, '', { question, next: `/factory:new ${i.number}, in a session of ${repo}; to reject it, close it` });
   }
   // A round of the steward leaves its issue waiting for the review: until it ends there is nothing to review.
   const repairs = review.filter((i) => hasLabel(i, LABEL.steward) && (kit.remote || config.STEWARD) && !hasLabel(i, LABEL.progress));

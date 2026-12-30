@@ -65,6 +65,7 @@ check "exit 0" '[ "$RC" -eq 0 ]'
 # Claude Code compares a command with a rule as text: bare and quoted are two rules.
 check "the implementer may run the gates by the kit's real path, bare or quoted" 'allows "$RD/implementer-settings.json" "Bash(bash $KIT_GATES:*)" "Bash(bash \"$KIT_GATES\":*)"'
 check "so may the verifier" 'allows "$RD/verifier-settings.json" "Bash(bash $KIT_GATES:*)" "Bash(bash \"$KIT_GATES\":*)"'
+check "a person approved it: the prompt says so, and nothing speaks of triage" 'P="$FAKE_CLAUDE_DIR/implementer-1.prompt"; grep -q "by executing its approved plan" "$P" && grep -q "Spec, approved by the human, binding" "$P" && grep -q "Plan, approved by the human: " "$P" && grep -q "The human already chose" "$P" && ! grep -q "{{\|by triage" "$P" && ! pr_body | grep -q "{{\|by triage"'
 check "the implementer's prompt quotes that path" 'grep -Fq "bash \"$KIT_GATES\" full" "$FAKE_CLAUDE_DIR/implementer-1.prompt"'
 check "so does the verifier's" 'grep -Fq "bash \"$KIT_GATES\" full" "$FAKE_CLAUDE_DIR/verifier-1.prompt"'
 check "no prompt of the kit shows the gates command without quotes" '[ -z "$(grep -rnF "bash {{GATES}}" "$KIT_SRC/prompts")" ]'

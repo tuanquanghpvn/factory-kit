@@ -12,6 +12,7 @@ import { bullets, inertLine, linesOf, PR_REGION, quote, STILL_OPEN, summarySecti
 import { readIn } from '../lib/worktree-files.ts';
 import type { Build } from './build.ts';
 import { askedOf, onlyReport, passesFile, passesOnHead } from './findings.ts';
+import { approved } from './rules.ts';
 import { inRun, inWorktree, sha12, textOf, type Run } from './run.ts';
 import { sideAllowed } from './side.ts';
 
@@ -98,7 +99,7 @@ function fromDiff(r: Run, b: Build, note: string): Summary {
   return {
     title: '',
     why: task.kind === 'bug' ? `Fixes #${issue}, *${title}*. The root cause is below.`
-      : `Implements #${issue}, *${title}*, as the approved spec \`${task.spec}\` and plan \`${task.plan}\` describe.`,
+      : `Implements #${issue}, *${title}*, as the ${approved(r, 'spec')} \`${task.spec}\` and plan \`${task.plan}\` describe.`,
     changes: bullets(files.map((f) => f.line).join('\n'), 5, 'the diff'),
     check: bullets(minor, 6, REPORT),
     note: `${note && note + ' '}The verifier gave no summary; this one is built from the diff and its minor findings.`,

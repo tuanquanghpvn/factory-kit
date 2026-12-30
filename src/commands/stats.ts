@@ -42,6 +42,8 @@ function summary({ runs: all, outcomes }: History, { since, until }: Period) {
   const merged = prs.filter((p) => p.merged);
   const closed = prs.filter((p) => p.state !== 'OPEN').length;
   const cost = sum(runs.map(costOf));
+  const byTriage = new Set(opened.filter((r) => r.triaged).map((r) => r.run_id));
+  const prsByTriage = prs.filter((p) => byTriage.has(p.run_id));
   const top = (values: string[]): { k: string | null; n: number }[] => counts(values).slice(0, 3).map(({ key, count }) => ({ k: key, n: count }));
   return {
     runs: runs.length, issues: new Set(runs.map((r) => r.issue ?? null)).size,
@@ -54,6 +56,11 @@ function summary({ runs: all, outcomes }: History, { since, until }: Period) {
     hours_to_merge: mean(merged.map((p) => p.hours_to_merge ?? 0)),
     reworked: merged.filter((p) => (p.commits_after_factory ?? 0) > 0).length,
     revised: prs.filter((p) => (p.factory_revisions ?? 0) > 0).length, reverted: prs.filter((p) => p.reverted).length,
+    /** Pull requests of work that triage started and no person approved; closed: without being merged. */
+    triaged: {
+      opened: byTriage.size, merged: prsByTriage.filter((p) => p.merged).length, closed: prsByTriage.filter((p) => p.state === 'CLOSED').length,
+      revised: prsByTriage.filter((p) => (p.factory_revisions ?? 0) > 0).length,
+    },
     rc_approved: rootCauses.filter((c) => c.state === 'approved').length, rc_rejected: rootCauses.filter((c) => c.state === 'rejected').length,
     rc_pending: rootCauses.filter((c) => c.state === 'pending' || c.state === 'approved_not_run').length,
     cost: rounded(cost, 2), cost_per_merged: merged.length ? rounded(cost / merged.length, 2) : null,

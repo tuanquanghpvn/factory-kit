@@ -1,6 +1,6 @@
 // Which issue this run works on, and whether its text and comments may be acted on.
 import fs from 'node:fs';
-import { distrusted } from '../lib/approval.ts';
+import { approvalKnown, distrusted, triageHolds } from '../lib/approval.ts';
 import { config } from '../lib/config.ts';
 import { writeJson } from '../lib/files.ts';
 import { hasLabel, issueNumbers, resolveIssueNumber, viewIssue } from '../lib/github.ts';
@@ -10,6 +10,7 @@ import { notify } from '../lib/news.ts';
 import { decisionsWaiting, dropEditedComments } from '../lib/parked.ts';
 import { reviewRounds, runnableReadyIssues, wantsRound } from '../lib/queue.ts';
 import { continuable, hasSavedWork, settleSaved } from '../lib/saved.ts';
+import { proposalOf } from '../routines/marker.ts';
 import { askApproval, refuseIssue } from './handback.ts';
 import { newSteward } from './steward.ts';
 import { endWith, inRun, outcome, record, step, type Run } from './run.ts';
@@ -90,6 +91,11 @@ function readIssue(r: Run): void {
   if (doubt) {
     log(`${doubt.why.replace(/\.$/, '')}. Refusing.`);
     endWith(r, 6, 'refused', doubt.category, doubt.by);
+  }
+  if (proposalOf(r.body)) {
+    r.triaged = triageHolds(n, issue);
+    r.approvalKnown = r.triaged || approvalKnown(n, issue);
+    if (r.triaged) record(r, { triaged: true });
   }
   // Comments become instructions too: from here on only those that count are there.
   const leftOut = dropEditedComments(issue);

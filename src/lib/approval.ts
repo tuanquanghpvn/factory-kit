@@ -5,7 +5,7 @@ import { config } from './config.ts';
 import { isLabeled, issueEdit, issueEvents, viewIssue, type Edit, type Issue, type IssueEvent } from './github.ts';
 import { Exit, exit, log } from './io.ts';
 import { LABEL } from './kit.ts';
-import { isAutoReady, isTriaged, proposalOf } from '../routines/marker.ts';
+import { isAutoReady, isTriaged, madeHere, proposalOf } from '../routines/marker.ts';
 
 /** SINCE: when what is not approved came to be, '' for from the start. */
 export interface Distrust { category: 'untrusted_author' | 'untrusted_editor' | 'not_approved'; by: string; why: string; since: string }
@@ -118,6 +118,9 @@ export function triageHolds(n: number | string, issue: Text): boolean {
     throw e;
   }
 }
+/** Of an issue that triage cleared and that may run: whether this machine can tell if a person approved it. Elsewhere the ready
+ *  label of the factory looks like a person's, unless the factory has an account of its own. */
+export const approvalKnown = (n: number | string, issue: Text): boolean => madeHere(n) || isFactoryAccount(issue.author?.login ?? '');
 
 /** Who approved a root cause, as the state of its fix keeps it. */
 export const approvedBy = (login: string): string => `approved by @${login}`;

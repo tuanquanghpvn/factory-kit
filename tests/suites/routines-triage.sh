@@ -18,6 +18,10 @@ checks() { cat "$C/triage.count" 2>/dev/null || echo 0; }   # how many findings 
 newest() { jq -r 'map(select([.labels[].name] | index("factory:proposed")) | .number) | max' "$FAKE_GH_DIR/issues.json"; }
 look() { rt run "${1:-sums}"; N="$(newest)"; }
 entry() { jq -c --arg n "$1" '.[$n]' "$ST/routines/auto.json" 2>/dev/null || echo null; }
+said_in_news() { jq -r '.title, .message' "$ST/news.jsonl" | grep -qF -- "$1"; }
+status_of() { "${B}factory-status" 2>/dev/null | grep -A1 "^  #$1  "; }
+desk_of() { "${B}factory-status" --json 2>/dev/null | jq -c --argjson n "$1" '.decisions[] | select(.issue == $n)'; }
+is_triaged() { jq -e '.triaged == true' "$(last_run_dir)/run.json" >/dev/null; }
 ready_label() { grep -q "factory:ready-to-implement" <<<"$(labels_of "$1")"; }
 waits() { ! ready_label "$N" && [ "$(entry "$N")" = null ] && [ "$(last_look | jq -r '.proposals[-1].triage')" = waits ]; }
 pr_of() { jq -r --arg h "$1" 'map(select(.headRefName == $h and .isDraft)) | length' "$FAKE_GH_DIR/prs.json"; }
@@ -27,23 +31,39 @@ triaged sums less; look; BUG="$N"
 check "a bug: ready, with its kind, and noted with its text" '[ "$RC" -eq 0 ] && [ "$(labels_of "$BUG")" = "factory:proposed,factory:ready-to-implement" ] && [ "$(kind_of "$BUG")" = "factory:bug" ] && jq -e ".triaged and (.hash | length == 64)" <<<"$(entry "$BUG")" >/dev/null'
 check "it says who checked it, and that nobody else did" 'body_of "$BUG" | grep -qF "> **Checked by triage, not by a person.** Why: It is there. Evidence: \`src/math.js:1\`. It runs by itself while \`factory:ready-to-implement\` is on; to stop it, take that label off before the run starts." && body_of "$BUG" | grep -qx "checked_by: triage"'
 check "the record says so, and the cost counts triage" 'last_look | jq -e ".triage and .proposals[0].triage == \"runs\" and .claude.cost_usd == 0.5" >/dev/null'
+check "the news says that it starts by itself" 'said_in_news "1 proposal from sums: 1 starts by itself" && said_in_news "add() joins strings starts by itself: triage cleared it"'
+check "status says that triage cleared it" 'status_of "$BUG" | grep -q "cleared by triage"'
 run good "$BUG"; check "it runs, up to the root cause that a person approves" '[ "$RC" -eq 0 ] && [ "$(labels_of "$BUG")" = "factory:proposed,factory:fix-review" ]'
+check "the investigator is told who checked the report" 'grep -q "Bug report, written by a routine and checked by triage (no person approved it), binding" "$C/investigator-1.prompt" && ! grep -q "approved by the human" "$C/investigator-1.prompt" && is_triaged'
+ready me "$BUG"; run good "$BUG"
+check "so are the fixer and who reads the pull request; the root cause has its person" '[ "$RC" -eq 0 ] && grep -q "Bug report, written by a routine and checked by triage" "$C/fixer-1.prompt" && ! grep -q "approved by the human" "$C/fixer-1.prompt" && pr_body | grep -qx "Bug report written by a routine and checked by triage. No person approved it." && pr_body | grep -q "^## Root cause (approved by @me)"'
 found "$(feature_of drop-x "Drop x")"; look less; F="$N"
 check "maintenance: a feature issue, ready" '[ "$(labels_of "$F")" = "factory:proposed,factory:ready-to-implement" ] && [ "$(kind_of "$F")" = "factory:feature" ]'
 check "...with the spec, plan and contract of triage, and where it comes from" 'body_of "$F" > "$W/b"; grep -q "^spec_path: docs/superpowers/specs/20..-..-..-less-drop-x-t01-design.md$" "$W/b" && grep -q "^contract_path: docs/superpowers/plans/20..-..-..-less-drop-x-t01.md$" "$W/b" && grep -qx "requires_test: false" "$W/b" && grep -qx "execution: native" "$W/b" && grep -qx "checked_by: triage" "$W/b" && grep -q "add() stays as it is" "$W/b" && grep -q "factory-proposal:v1 routine=less kind=feature key=drop-x" "$W/b"'
 run tidy "$F"; check "it becomes a draft pull request, without a new test" '[ "$RC" -eq 0 ] && [ "$(labels_of "$F")" = "factory:proposed,factory:awaiting-review" ] && [ "$(pr_of "factory/feat-$F")" = 1 ]'
 
+check "the implementer is told who wrote and checked the spec" 'grep -q "Spec, written and checked by triage (no person approved it), binding" "$C/implementer-1.prompt" && grep -q "Plan, written and checked by triage (no person approved it): " "$C/implementer-1.prompt" && grep -q "The task contract (written and checked by triage, as the spec was; binding)" "$C/implementer-1.prompt"'
+check "...and nowhere that a person approved or chose something" '! grep -qi "approved by the human\|approved plan\|approved with the spec\|human already chose\|{{" "$C/implementer-1.prompt"'
+check "so is who reads the pull request" 'pr_body | grep -qx "Spec written and checked by triage. No person approved it." && ! pr_body | grep -qi "approved spec\|approved issue\|{{" && ! git log --format=%s "origin/factory/feat-$F" | grep -q "approved"'
+check "run.json says so" is_triaged
+"${B}factory-history" sync --quiet >/dev/null 2>&1; T="$("${B}factory-stats" --json 2>/dev/null | jq -c .current.triaged)"
+check "the numbers: opened, not merged yet" '[ "$T" = "{\"opened\":2,\"merged\":0,\"closed\":0,\"revised\":0}" ]'
+
 echo "== built, and found again"
 gh issue close "$F"; look less
 check "closed while its pull request was not merged: rejected" '[ "$(fates)" = rejected ]'
-jq --arg h "factory/feat-$F" 'map(if .headRefName == $h then .state = "MERGED" else . end)' "$FAKE_GH_DIR/prs.json" > "$W/prs" && mv "$W/prs" "$FAKE_GH_DIR/prs.json"; look less
+jq --arg h "factory/feat-$F" 'map(if .headRefName == $h then .state = "MERGED" | .mergedAt = .createdAt else . end)' "$FAKE_GH_DIR/prs.json" > "$W/prs" && mv "$W/prs" "$FAKE_GH_DIR/prs.json"; look less
 check "merged: the same finding can come again" '[ "$(fates)" = created ] && [ "$N" != "$F" ]'
+"${B}factory-history" sync --quiet >/dev/null 2>&1
+check "the numbers count it as merged, also on the screen" '"${B}factory-stats" 2>/dev/null | grep -q "Started by triage  *2 PR(s) · 1 merged · 0 closed unmerged · 0 revised"'
 
 echo "== what waits"
 triaged sums less; echo '{"question": "Is exportCsv public?"}' > "$C/triage-reply"
 found "$(feature_of drop-csv "Drop exportCsv")"; look less
 check "a question: created, not ready, and not built from the proposal" '[ "$RC" -eq 0 ] && waits && [ "$(labels_of "$N")" = "factory:proposed" ] && [ -z "$(kind_of "$N")" ] && ! body_of "$N" | grep -q "factory-handoff"'
 check "the question is on top, then how to approve it" '[ "$(body_of "$N" | head -n 1)" = "**Your decision:** Is exportCsv public?" ] && body_of "$N" | grep -q "To approve it.*/factory:new N" && [ "$(last_look | jq -r ".proposals[0].question")" = "Is exportCsv public?" ]'
+check "status shows it under the proposal, and the desk with the decision" 'status_of "$N" | grep -qx "      > Is exportCsv public?" && status_of "$N" | grep -q "plan it: /factory:new $N" && [ "$(desk_of "$N" | jq -r ".kind, .question" | xargs)" = "proposal Is exportCsv public?" ]'
+check "the news too" 'said_in_news "1 proposal from less: 1 waits for you" && said_in_news "Drop exportCsv waits for your decision: Is exportCsv public?"'
 found "$(bug_of a A)"; look
 check "a bug too: it keeps its handoff, for your label" 'waits && [ "$(body_of "$N" | head -n 1)" = "**Your decision:** Is exportCsv public?" ] && body_of "$N" | grep -q "factory-handoff:v1" && ! body_of "$N" | grep -q checked_by'
 run good "$N"; check "...and is not run without it" '[ "$(labels_of "$N")" = "factory:proposed" ]'
@@ -89,6 +109,17 @@ check "your label starts it, up to the root cause" '[ "$RC" -eq 0 ] && [ "$(labe
 
 triaged; echo "^issue edit .*factory:ready-to-implement" > "$FAKE_GH_DIR/refuse"; look; rm "$FAKE_GH_DIR/refuse"
 check "nor can it be taken off: the log and the news say where to look" 'waits && grep -q "factory:ready-to-implement may still be on #$N" <<<"$OUT" && jq -r .message "$ST/news.jsonl" | grep -q "factory:ready-to-implement may still be on #$N.*take it off"'
+
+triaged less; found "$(feature_of drop-x "Drop x")"; export FAKE_GH_FAIL_LABEL=factory:ready-to-implement; look less; unset FAKE_GH_FAIL_LABEL
+check "maintenance whose label failed: status and the desk say to put it on, not to plan it" 'waits && [ "$(kind_of "$N")" = factory:feature ] && status_of "$N" | grep -q "approve: put factory:ready-to-implement on" && desk_of "$N" | jq -e ".kind == \"proposal\" and (.next | test(\"batch approve\"))" >/dev/null'
+ready me "$N"; run tidy "$N"
+check "a person started it: only who wrote it is said, and it is not counted" '[ "$RC" -eq 0 ] && pr_body | grep -qx "Spec written and checked by triage." && ! is_triaged && grep -q "Spec, written and checked by triage, binding" "$C/implementer-1.prompt"'
+check "the numbers show no row for it" '[ "$("${B}factory-stats" --json 2>/dev/null | jq .current.triaged.opened)" = 0 ] && ! "${B}factory-stats" 2>/dev/null | grep -q "Started by triage"'
+triaged less; found "$(feature_of drop-x "Drop x")"; look less; rm "$ST/routines/auto.json"
+mkdir -p "$ST/prompts"; sed 's/{{APPROVED_BY}}/approved by the human/; s/{{APPROVED_PLAN}}/approved plan/; s/{{WHO_CHOSE}}/The human/' "$KIT_SRC/prompts/feature-implement.md" > "$ST/prompts/feature-implement.md"; grep -v TRIAGE_NOTE "$KIT_SRC/prompts/pr-body-feature.md" > "$ST/prompts/pr-body-feature.md"
+run tidy "$N"
+check "on another machine: whether a person approved it is not known, also with templates of your own" '[ "$RC" -eq 0 ] && pr_body | grep -qx "Spec written and checked by triage. Whether a person approved it is not known here." && ! is_triaged'
+check "...and the prompt corrects what an older copy says" 'head -n 3 "$C/implementer-1.prompt" | grep -q "written and checked by triage (whether a person approved it is not known here).*does not hold"'
 
 echo "== what triage is not asked about"
 triaged; found "$(bug_of inject "Query takes any text" true)"; look

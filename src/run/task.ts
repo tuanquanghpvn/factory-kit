@@ -9,6 +9,7 @@ import { isKind } from '../lib/kinds.ts';
 import { fcmd } from '../lib/kit.ts';
 import { linesOf } from '../lib/text.ts';
 import { proposalOf } from '../routines/marker.ts';
+import { CHECKED_BY } from '../routines/proposals.ts';
 import { refuseIssue } from './handback.ts';
 import { inRun, record, type Run } from './run.ts';
 
@@ -28,7 +29,8 @@ export function readTask(r: Run): void {
   const field: Field = (key) => handoffField(key, handoff);
   const kind = field('kind') || 'feature';
   if (!isKind(kind)) return refuseIssue(r, 'kind must be feature or bug.');
-  r.task = { ...r.task, kind, doneWhen: field('done_when'), gateLevel: field('gate_level'), base: field('base_branch'), hash: field('content_sha256') };
+  r.task = { ...r.task, kind, doneWhen: field('done_when'), gateLevel: field('gate_level'), base: field('base_branch'), hash: field('content_sha256'),
+    checkedByTriage: field('checked_by') === CHECKED_BY };
   if (kind === 'feature') readFeature(r, field);
   else readBug(r, field);
   if (!r.task.hash || contentHash(kind, r.body) !== r.task.hash) {

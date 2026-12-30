@@ -8,6 +8,7 @@ import { PARK_MARK } from '../../src/lib/kit.ts';
 import { questionOn, questionRegion } from '../../src/lib/parked.ts';
 import { takeRepo } from '../../src/lib/at-repo.ts';
 import { newDecisions, toldAfter } from '../../src/loop/wait-all.ts';
+import { markerLine, triageQuestion } from '../../src/routines/marker.ts';
 
 const decision = (issue: number, more: Partial<Decision> = {}): Decision => ({
   repo: 'me/a', kind: 'review', issue, pr: null, title: '', url: '', risk: '', blocks: [], holds: 0, since: '2026-01-02', labeled: 'T1', question: '', run_id: '',
@@ -55,6 +56,16 @@ test('the question on an issue counts only from the factory, with the run that a
   assert.deepEqual(questionOn(by('me') as never), { run: '20260101T000000Z-7', question: 'Comma?\n- yes', at: '2026-01-01T00:00:01Z' });
   assert.equal(questionOn(by('stranger') as never), null);
   assert.equal(questionOn(by('me', body.replace(/<!-- factory-question.*?-->/g, '')) as never), null, 'nothing was saved');
+});
+
+test('the question of triage: from a proposal only, one line, without characters that a terminal obeys', () => {
+  const mark = markerLine({ routine: 'less', kind: 'feature', key: 'k' });
+  assert.equal(triageQuestion(`**Your decision:** Is x public?\n\n## Overview\n\n${mark}\n`), 'Is x public?');
+  assert.equal(triageQuestion(`# From a template\r\n**Your decision:** Is \u001b[2Jx\u0007 public?\r\n\r\n## Overview\r\n\r\n${mark}\r\n`), 'Is [2Jx public?');
+  assert.equal(triageQuestion(`## Overview\n\nLess code.\n\n${mark}\n`), '', 'triage was not asked, or it started');
+  assert.equal(triageQuestion(`## Overview\n\n**Your decision:** not of triage\n\n## Problem\n\n${mark}\n`), '', 'text of the proposal itself');
+  assert.equal(triageQuestion('**Your decision:** Is x public?\n\n## Overview\n'), '', 'no proposal');
+  assert.equal(triageQuestion(''), '');
 });
 
 test('--repo takes one full name', () => {

@@ -7,7 +7,7 @@ Find the root cause of the bug in GitHub issue #{{ISSUE}} "{{TITLE}}", prove it 
 failing regression test, and write a root cause report. **Do not fix it.** The fix is a
 later stage, after a human has read your report.
 
-- Bug report, approved by the human, binding: `{{BUG_PATH}}`. Its expected behavior is
+- Bug report, {{APPROVED_BY}}, binding: `{{BUG_PATH}}`. Its expected behavior is
   the definition of correct.
 - Human guidance on the issue: `{{GUIDANCE_PATH}}`. Read it right after the bug report.
   Where it answers an open question or decides expected behavior, it is binding and wins

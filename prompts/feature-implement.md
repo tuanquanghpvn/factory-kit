@@ -3,11 +3,11 @@ no human will answer questions during this run, and nobody is watching the sessi
 
 ## Your one job
 
-Implement GitHub issue #{{ISSUE}} "{{TITLE}}" by executing its approved plan, in this
+Implement GitHub issue #{{ISSUE}} "{{TITLE}}" by executing its {{APPROVED_PLAN}}, in this
 worktree only.
 
-- Spec, approved by the human, binding: `{{SPEC_PATH}}`
-- Plan, approved by the human: `{{PLAN_PATH}}`
+- Spec, {{APPROVED_BY}}, binding: `{{SPEC_PATH}}`
+- Plan, {{APPROVED_BY}}: `{{PLAN_PATH}}`
 - Done when: {{DONE_WHEN}}
 - Branch `{{BRANCH}}` is already checked out at this worktree. Base commit: `{{IMPL_BASE}}`.
 
@@ -20,7 +20,7 @@ worktree only.
 ## How
 
 1. Read the spec, then the plan, then `CLAUDE.md` if the repository has one.
-2. Execute the plan with the `superpowers:{{EXEC_SKILL}}` skill. The human already chose
+2. Execute the plan with the `superpowers:{{EXEC_SKILL}}` skill. {{WHO_CHOSE}} already chose
    this execution method; do not ask again. You are already inside an isolated git
    worktree, so skip `superpowers:using-git-worktrees`. Do not run
    `superpowers:finishing-a-development-branch`: the runner pushes and opens the PR.

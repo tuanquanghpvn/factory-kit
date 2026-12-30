@@ -4,11 +4,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { beforeEach, test } from 'node:test';
-import { triageHolds } from '../../src/lib/approval.ts';
+import { approvalKnown, triageHolds } from '../../src/lib/approval.ts';
 import { config } from '../../src/lib/config.ts';
 import { inData, inKit, LABEL } from '../../src/lib/kit.ts';
 import { sha256 } from '../../src/lib/text.ts';
-import { markerLine, noteAutoReady } from '../../src/routines/marker.ts';
+import { dropAutoReady, markerLine, noteAutoReady } from '../../src/routines/marker.ts';
 
 const dir = inWorld('gh');
 Object.assign(process.env, { FAKE_GH_DIR: dir, PATH: `${inKit('tests', 'fake')}:${process.env['PATH']}` });
@@ -71,6 +71,17 @@ test('not after someone in ALLOWED_AUTHORS took the label off; a claim and other
   assert.equal(holds(), true);
   github({ events: [started, off('boss'), event('labeled', 'boss', LABEL.progress, 21)] });
   assert.equal(holds(), true, 'the claim of a factory that works as a person');
+});
+test('who approved what triage cleared is known where it was made, or when the factory has its own account', () => {
+  const mine = { ...issue, author: { login: 'boss' } };
+  assert.equal(approvalKnown(7, mine), true);
+  dropAutoReady(7);
+  assert.equal(approvalKnown(7, mine), true, 'GitHub did not take the label: a person put it on');
+  assert.equal(holds(), false);
+  assert.equal(approvalKnown(8, mine), false, 'another machine');
+  assert.equal(approvalKnown(8, issue), true, 'written by the account of the factory, whose label approves nothing');
+  config.FACTORY_ACCOUNT = '';
+  assert.equal(approvalKnown(8, issue), false);
 });
 test('not when GitHub cannot be read, whatever it is asked, or when nobody is known to decide', () => {
   for (const call of ['repo view', 'api graphql', '/events']) {

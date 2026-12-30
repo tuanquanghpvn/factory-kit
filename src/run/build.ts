@@ -19,7 +19,7 @@ import { askedOf, committedSinceReview, findingLines, foundNew, giveFindings, re
 import { handBack } from './handback.ts';
 import { answersPath, contextFile, giveAnswers, giveGuidance } from './inputs.ts';
 import { passTitle, reviewersDue, reviewPass, verify } from './review.ts';
-import { FINAL_IMPLEMENT, FIX_CAUSE, SAME_MISTAKE } from './rules.ts';
+import { FINAL_IMPLEMENT, FIX_CAUSE, SAME_MISTAKE, whoChose } from './rules.ts';
 import { sendBack, sentBackText, type Sender } from './send-back.ts';
 import { stewardNote } from './steward.ts';
 import { testerDue, tryApp } from './tester.ts';
@@ -81,7 +81,7 @@ function planFeature(r: Run): Build {
   return {
     role: 'implementer', firstPrompt: 'feature-implement.md', verifyPrompt: 'verify-feature.md', inputs, reviewerInputs: inputs, notes: '', verdict: '',
     values: featureValues(r),
-    method: `Continue the plan from its first unfinished task, with the \`superpowers:${r.task.skill}\` skill. The human already chose this execution method; do not ask again. If superpowers skills are not available, execute the plan task by task yourself.`,
+    method: `Continue the plan from its first unfinished task, with the \`superpowers:${r.task.skill}\` skill. ${whoChose(r)} already chose this execution method; do not ask again. If superpowers skills are not available, execute the plan task by task yourself.`,
   };
 }
 

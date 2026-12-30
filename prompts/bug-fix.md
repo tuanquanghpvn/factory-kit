@@ -6,7 +6,7 @@ run.
 
 Fix the bug in GitHub issue #{{ISSUE}} "{{TITLE}}" at its root cause, in this worktree only.
 
-- Bug report, approved by the human, binding: `{{BUG_PATH}}`
+- Bug report, {{APPROVED_BY}}, binding: `{{BUG_PATH}}`
 - Root cause report ({{ROOTCAUSE_STATUS}}): `{{ROOTCAUSE_PATH}}`
 - Human guidance written after the report: `{{GUIDANCE_PATH}}`. Read it first. Where it
   differs from the report, the guidance wins.

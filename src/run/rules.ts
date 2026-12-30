@@ -67,6 +67,25 @@ FACTORY_MISSING: end`;
 /** A review round saves nothing to continue, so it has no place for a question. */
 export const questionNote = (r: Run): string => (r.phase === 'review' ? '' : QUESTION_NOTE);
 
+/** What nobody but triage checked: whether a person approved it as well, '' when one may have. */
+const personSaid = (r: Run): string => (r.triaged ? 'no person approved it' : r.approvalKnown ? '' : 'whether a person approved it is not known here');
+/** Who wrote and checked what the issue says when it was no person. */
+const writtenBy = (r: Run): string => (r.task.kind === 'bug' ? 'written by a routine and checked by triage' : 'written and checked by triage');
+/** Who stands for what the issue says, for the agents. */
+export function whoApproved(r: Run): string {
+  const person = personSaid(r);
+  return r.task.checkedByTriage ? `${writtenBy(r)}${person && ` (${person})`}` : 'approved by the human';
+}
+/** The same in the pull request, which says nothing when a person wrote or approved the issue as usual. */
+export function triageNote(r: Run): string {
+  const person = personSaid(r);
+  return r.task.checkedByTriage ? `${r.task.kind === 'bug' ? 'Bug report' : 'Spec'} ${writtenBy(r)}.${person && ` ${person[0]!.toUpperCase()}${person.slice(1)}.`}` : '';
+}
+/** WHAT with "approved" before it, unless only triage is known to have checked it. */
+export const approved = (r: Run, what: string): string => (r.task.checkedByTriage ? what : `approved ${what}`);
+/** Who chose how the plan is executed. */
+export const whoChose = (r: Run): string => (r.task.checkedByTriage ? 'The factory' : 'The human');
+
 // ---- settings --------------------------------------------------------------------------
 /** The same base for the implementer, investigator and fixer; the guard narrows each role. The verifier
  *  only reads, and so does Claude as a reviewer in a container run, with the same settings. Elsewhere that
@@ -155,7 +174,7 @@ export function contractNote(r: Run): string {
   const { path: file, content: c } = r.task.contract;
   const items = (list: readonly string[]): string => (list.length ? list.map((i) => `- ${i}`).join('\n') : '- (none)');
   return [
-    '## The task contract (approved with the spec; binding)',
+    `## The task contract (${r.task.checkedByTriage ? 'written and checked by triage, as the spec was' : 'approved with the spec'}; binding)`,
     `\`${c.id}\` in \`${file}\`: ${c.goal} Risk: ${c.risk}.`,
     `Acceptance criteria, each one must be true:\n${c.acceptance.map((a, i) => `${i + 1}. ${a}`).join('\n')}`,
     `Non-goals, work that does any of these is out of scope:\n${items(c.non_goals)}`,

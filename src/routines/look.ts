@@ -8,7 +8,7 @@ import { die, log, say } from '../lib/io.ts';
 import { fcmd, LABEL } from '../lib/kit.ts';
 import { notify } from '../lib/news.ts';
 import { requireCommands, succeeds } from '../lib/proc.ts';
-import { cleanControls, plural } from '../lib/text.ts';
+import { cleanControls, plural, shorten } from '../lib/text.ts';
 import { cleanUpWhenStopped } from '../lib/stop.ts';
 import { autoRefusal, mayStart } from './auto.ts';
 import { collect, makeWorkplace, type Workplace } from './collect.ts';
@@ -206,6 +206,9 @@ const FATES: Record<Told['fate'], string> = {
   created: 'new issue', preview: 'new', duplicate: 'known already', rejected: 'rejected before', digest: 'kept in the digest',
   private: 'security, kept on this machine', invalid: 'not usable', failed: 'not created',
 };
+/** After its title in the news. Nothing more of a security finding, not even what is to be decided. */
+const triageSaid = (p: Told): string => (p.triage === 'runs' ? ' starts by itself: triage cleared it'
+  : p.triage === 'waits' ? ` waits for your decision${p.security || !p.question ? '' : `: ${shorten(p.question, 300)}`}` : '');
 /** What it did, for the one who runs it, and as news what the human has to know. */
 function tell(r: Routine, run: RoutineRun, again: boolean): void {   // AGAIN: it ended like the time before
   const { outcome, note, proposals } = run;
@@ -218,8 +221,10 @@ function tell(r: Routine, run: RoutineRun, again: boolean): void {   // AGAIN: i
   const of = (fate: Told['fate']): Told[] => proposals.filter((p) => p.fate === fate && !p.known);
   const [created, kept] = [of('created'), of('digest')];
   if (created.length) {
-    notify(`Factory: ${plural(created.length, 'proposal')} from ${r.name}`,
-      [...created.map((p) => `#${p.issue} ${p.security ? 'a security finding' : p.title}\n🔗 ${p.url}`), ...(kept.length ? [`${kept.length} more in the digest: ${fcmd('routines')} digest`] : [])].join('\n\n'));
+    const [runs, waiting] = (['runs', 'waits'] as const).map((t) => created.filter((p) => p.triage === t).length) as [number, number];
+    const what = [...(runs ? [runs === 1 ? '1 starts by itself' : `${runs} start by themselves`] : []), ...(waiting ? [`${waiting} ${waiting === 1 ? 'waits' : 'wait'} for you`] : [])];
+    notify(`Factory: ${plural(created.length, 'proposal')} from ${r.name}${what.length ? `: ${what.join(', ')}` : ''}`,
+      [...created.map((p) => `#${p.issue} ${p.security ? 'a security finding' : p.title}${triageSaid(p)}\n🔗 ${p.url}`), ...(kept.length ? [`${kept.length} more in the digest: ${fcmd('routines')} digest`] : [])].join('\n\n'));
   } else if (kept.length) notify(`Factory: ${r.name} kept ${plural(kept.length, 'proposal')} in the digest`, `no issue was made of them; what they say, and why: ${fcmd('routines')} digest`);
   // Nothing about it in a message that leaves this machine.
   if (of('private').length) notify('Factory: a security finding needs you', `read it on this machine: ${fcmd('routines')} digest`, { attention: true });

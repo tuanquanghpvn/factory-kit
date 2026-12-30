@@ -13,6 +13,7 @@ import { git, gitMust, gitOk } from '../lib/proc.ts';
 import { questions } from '../lib/reviewers.ts';
 import { isFileIn, moveIn, writeIn } from '../lib/worktree-files.ts';
 import { answerCount, headOf, inContext, inRun, isLocked, isResumedBuild, record, sha12, type ReviewItem, type Run } from './run.ts';
+import { approved } from './rules.ts';
 import { testChangeOf } from './task.ts';
 
 /** A file in CONTEXT_DIR as the prompts name it. */
@@ -22,7 +23,7 @@ function give(r: Run, name: string, text: string): void {
   writeIn(inContext(r, name), text);
   fs.writeFileSync(inRun(r, name), text);
 }
-const approved = (r: Run, name: 'spec' | 'plan' | 'bug'): string => { const text = block(name, r.body); return text && text + '\n'; };
+const blockOf = (r: Run, name: 'spec' | 'plan' | 'bug'): string => { const text = block(name, r.body); return text && text + '\n'; };
 
 export function writeInputs(r: Run): void {
   makeSelfIgnoring(inContext(r));   // hidden from git by its own .gitignore; nothing written to .git
@@ -35,28 +36,28 @@ export function writeInputs(r: Run): void {
 function writeFeature(r: Run): void {
   const { spec, plan, hash } = r.task;
   if (!config.SPEC_IN_PR) {
-    writeIn(inContext(r, 'spec.md'), approved(r, 'spec'));
-    writeIn(inContext(r, 'plan.md'), approved(r, 'plan'));
+    writeIn(inContext(r, 'spec.md'), blockOf(r, 'spec'));
+    writeIn(inContext(r, 'plan.md'), blockOf(r, 'plan'));
     r.task.spec = contextFile('spec.md');
     r.task.plan = contextFile('plan.md');
     r.notes.spec = `Spec and plan are not committed (SPEC_IN_PR=false); they live in issue #${r.issue}, hash \`${sha12(hash)}\`.`;
   } else {
     if (r.phase !== 'review' && !isResumedBuild(r)) commitSpec(r);   // else an earlier run committed them
-    r.notes.spec = `Spec \`${spec}\` and plan \`${plan}\` are committed in this PR; their hash \`${sha12(hash)}\` matches the approved issue.`;
+    r.notes.spec = `Spec \`${spec}\` and plan \`${plan}\` are committed in this PR; their hash \`${sha12(hash)}\` matches the ${approved(r, 'issue')}.`;
   }
   if (r.phase !== 'review' && !isResumedBuild(r)) r.implBase = headOf(r);
 }
 function commitSpec(r: Run): void {
   const { spec, plan } = r.task;
-  for (const [file, text] of [[spec, approved(r, 'spec')], [plan, approved(r, 'plan')]] as const) {
+  for (const [file, text] of [[spec, blockOf(r, 'spec')], [plan, blockOf(r, 'plan')]] as const) {
     writeIn(path.join(r.worktree, file), text);
   }
   gitMust(['add', '--', spec, plan], r.worktree);
-  if (!gitOk(['diff', '--cached', '--quiet'], r.worktree)) gitMust(['commit', '-q', '-m', `docs(factory): approved spec and plan for #${r.issue}`], r.worktree);
+  if (!gitOk(['diff', '--cached', '--quiet'], r.worktree)) gitMust(['commit', '-q', '-m', `docs(factory): ${approved(r, 'spec and plan')} for #${r.issue}`], r.worktree);
 }
 
 function writeBug(r: Run): void {
-  writeIn(inContext(r, 'bug.md'), approved(r, 'bug'));
+  writeIn(inContext(r, 'bug.md'), blockOf(r, 'bug'));
   if (r.phase === 'fix' && !isResumedBuild(r)) r.implBase = r.bug.sha;
   if (r.phase !== 'investigate') return;
   if (r.parked) {

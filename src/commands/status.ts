@@ -24,13 +24,14 @@ import { isFile } from '../lib/files.ts';
 import { ghJson, isFactoryBranch, issuesWithLabel, type Issue, type PullRequest } from '../lib/github.ts';
 import { die, exit, log, out, say, usage } from '../lib/io.ts';
 import { defaultBaseBranch, enterRepo, isSetUp, kit, kitVersion, LABEL, repoProblem, requireSetup } from '../lib/kit.ts';
+import { hasBlock } from '../lib/issues.ts';
 import { decisionsWaiting, questionLines, questions, type Question } from '../lib/parked.ts';
 import { principlesAt } from '../lib/principles.ts';
 import { git, requireCommands } from '../lib/proc.ts';
 import { reviewerList } from '../lib/reviewers.ts';
 import { SUPERPOWERS, superpowers, superpowersInstalled } from '../lib/superpowers.ts';
 import { tools } from '../lib/tools.ts';
-import { proposalOf } from '../routines/marker.ts';
+import { isTriaged, triageQuestion } from '../routines/marker.ts';
 import { UNFINISHED, unfinished, unfinishedLine } from '../watch/owed.ts';
 
 export default function status(args: string[]): number | void | Promise<number> {
@@ -120,20 +121,26 @@ const ghShown = <T>(args: readonly string[]): T => ghJson<T>(args, { stderr: 'sh
 
 /** The open issues with a label, the one that waits longest first; each question under its issue. */
 function issues(label: string, heading: string, asked: readonly Question[] = []): void {
-  const list = ghShown<Pick<Issue, 'number' | 'title' | 'updatedAt'>[]>(
-    ['issue', 'list', '--state', 'open', '--label', label, '--limit', '100', '--json', 'number,title,updatedAt']);
+  const list = ghShown<Pick<Issue, 'number' | 'title' | 'body' | 'updatedAt'>[]>(
+    ['issue', 'list', '--state', 'open', '--label', label, '--limit', '100', '--json', 'number,title,body,updatedAt']);
   list.sort((a, b) => (a.updatedAt < b.updatedAt ? -1 : a.updatedAt > b.updatedAt ? 1 : 0));
   section(`${heading} (${list.length})`, list.flatMap((i) => [
-    `  #${i.number}  ${i.title}  (updated ${i.updatedAt.slice(0, 10)})`,
+    `  #${i.number}  ${i.title}  (updated ${i.updatedAt.slice(0, 10)}${isTriaged(i.number, i) ? ', cleared by triage' : ''})`,
     ...asked.filter((q) => q.issue === i.number).flatMap(questionLines),
   ]));
 }
 /** What routines proposed and nobody approved or rejected yet. Not shown without any. */
 function proposals(): void {
-  const list = (issuesWithLabel(LABEL.proposed, ['title', 'body', 'labels']) ?? []).filter((i) => i.labels.every((l) => l.name === LABEL.proposed || l.name === LABEL.bug || !l.name.startsWith('factory:')));
+  const list = (issuesWithLabel(LABEL.proposed, ['title', 'body', 'labels']) ?? []).filter((i) => i.labels.every((l) => [LABEL.proposed, LABEL.bug, LABEL.feature].some((own) => own === l.name) || !l.name.startsWith('factory:')));
   if (!list.length) return;
-  section(`Proposals of routines waiting for your approval (${list.length})`, list.map((i) =>
-    `  #${i.number}  ${i.title}  (${proposalOf(i.body ?? '')?.kind === 'bug' ? `approve: put ${LABEL.ready} on` : `plan it: /factory:new ${i.number}`}; reject: close it)`));
+  section(`Proposals of routines waiting for your approval (${list.length})`, list.flatMap((i) => {
+    const question = triageQuestion(i.body ?? '');
+    return [
+      // One with a handoff block can be built as it is: a bug, or a feature that triage wrote a spec for.
+      `  #${i.number}  ${i.title}  (${hasBlock('handoff', i.body ?? '') ? `approve: put ${LABEL.ready} on` : `plan it: /factory:new ${i.number}`}; reject: close it)`,
+      ...(question ? [`      > ${question}`] : []),
+    ];
+  }));
 }
 function openQuestions(): Question[] {
   const found = questions([]);

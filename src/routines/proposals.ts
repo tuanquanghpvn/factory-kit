@@ -8,7 +8,7 @@ import { chomp, fenceAfter, lastJsonBlock, linesOf, oneLine, sanitizeAgentText, 
 import type { Known } from './earlier.ts';
 import { openOf } from './earlier.ts';
 import type { ProposalKind, Routine } from './file.ts';
-import { markerLine } from './marker.ts';
+import { decisionLine, markerLine } from './marker.ts';
 import type { Fate } from './record.ts';
 import type { Verdict } from './triage-answer.ts';
 
@@ -169,7 +169,7 @@ export function proposalBody(p: Proposal, r: From, base: string, verdict: Verdic
   const started = r.kind === 'bug' && verdict?.starts ? verdict : null;
   const decision = verdict ? decisionOf(verdict) : '';
   const lead = started ? `## Overview\n\n${startedOverview(p, r, started)}`
-    : [...(decision ? [`**Your decision:** ${decision}`] : []), '## Overview', p.overview || p.title, proposedBy(r, HOW[r.kind])].join('\n\n');
+    : [...(decision ? [decisionLine(decision)] : []), '## Overview', p.overview || p.title, proposedBy(r, HOW[r.kind])].join('\n\n');
   const mark = markOf(p, r);
   if (r.kind !== 'bug') return { body: [lead, ...p.parts.map((part) => `## ${part.heading}\n\n${part.text}`), mark].join('\n\n') + '\n' };
   const format = missingSection(reportOf(p));

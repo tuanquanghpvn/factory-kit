@@ -71,6 +71,7 @@ export function overviewText(o: Overview): string {
     row('Hours to merge', or(c.hours_to_merge)),
     row('You added commits', `${c.reworked} PR(s) · reverted ${c.reverted}`),
     row('Revised after your review', `${c.revised} PR(s)`),
+    ...(c.triaged.opened ? [row('Started by triage', `${c.triaged.opened} PR(s) · ${c.triaged.merged} merged · ${c.triaged.closed} closed unmerged · ${c.triaged.revised} revised`)] : []),
     row('Root causes', `${c.rc_approved} approved · ${c.rc_rejected} rejected · ${c.rc_pending} pending`),
     '',
     'Usage (Claude Code estimate)',
