@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Runs the end-to-end tests: the suites in tests/suites, several at a time.
-#   bash tests/run.sh                   all of them
+#   bash tests/run.sh                   all of them: before a release. One such run at a time on a machine,
+#                                       the next one waits for it (its lock: $FACTORY_TESTS_LOCK)
 #   bash tests/run.sh bugs watch        only these
 #   bash tests/run.sh --changed [REF]   what a change needs, in less than five minutes: the files that differ
 #                                       from REF (default: origin/main), also those not committed yet, and
@@ -53,9 +54,9 @@ if [ -n "$CHANGED" ]; then
   NAMES="$(sed -n 's/^run //p' <<<"$PICKED")"
   LEFT="$(sed -n 's/^left //p' <<<"$PICKED" | tr '\n' ' ')"
   NOTES="$(sed -n 's/^uncovered /no suite covers /p' <<<"$PICKED"
-    [ -z "$LEFT" ] || printf 'not run, for lack of time: %s\n  bash tests/run.sh %s\n' "${LEFT% }" "${LEFT% }"
-    ! grep -qx all <<<"$PICKED" || echo 'shared test code changed: run everything once (bash tests/run.sh)')"
+    [ -z "$LEFT" ] || printf 'not run, for lack of time: %s\n  bash tests/run.sh %s\n' "${LEFT% }" "${LEFT% }")"
 fi
+WHOLE=0; [ -n "$NAMES" ] || [ "$SHARD" != 1/1 ] || WHOLE=1
 [ -n "$NAMES" ] || for f in "$HERE"/suites/*.sh; do n="${f##*/}"; NAMES="$NAMES ${n%.sh}"; done
 
 # The longest first, each to the part that is the shortest so far.
@@ -67,10 +68,18 @@ NAMES="$(for n in $NAMES; do
 [ -n "$NAMES" ] || die "nothing to run in part $SHARD"
 if [ "$LIST" -eq 1 ]; then printf '%s\n' "$NAMES"; [ -z "$NOTES" ] || printf '%s\n' "$NOTES" >&2; exit 0; fi
 
+# Two whole runs at once, such as from two worktrees, only slow each other until tests that measure time fail.
+# The system drops the lock when this process is gone, however it ends. Without perl or the file: no waiting.
+LOCK="${FACTORY_TESTS_LOCK:-/tmp/factory-kit-tests-$(id -u).lock}"
+if [ "$WHOLE" -eq 1 ] && (: >> "$LOCK") 2>/dev/null && exec 9>> "$LOCK"; then
+  perl -MFcntl=:flock -e 'open my $f, ">>&=9" or exit; exit if flock $f, LOCK_EX | LOCK_NB; $| = 1;
+    print "another whole run is going on on this machine: waiting for it to end\n"; flock $f, LOCK_EX' 2>/dev/null
+fi
+
 OUT="$(mktemp -d)"; trap 'rm -rf "$OUT"' EXIT
 [ "$JOBS" -gt 1 ] || : > "$OUT/live"
 start="$(date +%s)"
-printf '%s\n' "$NAMES" | xargs -P "$JOBS" -n 1 bash "$HERE/run.sh" --one "$OUT"
+printf '%s\n' "$NAMES" | xargs -P "$JOBS" -n 1 bash "$HERE/run.sh" --one "$OUT" 9>&-   # what a suite leaves running does not keep the lock
 
 PASS=0; FAIL=0; BROKEN=0; printf '\n'
 for n in $NAMES; do
