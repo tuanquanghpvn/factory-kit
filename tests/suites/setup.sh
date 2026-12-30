@@ -194,12 +194,13 @@ check "calls of the fake gh at the same time: none fails, none is lost" '[ "$LOS
 long_text() { echo match; head -c 3000000 /dev/zero | tr "\0" x; }
 check "a match early in a long text is a match" 'long_text 2>/dev/null | grep -q match'
 check "...and also where it must not be there" '! { ! long_text 2>/dev/null | grep -q match; }'
-# changed_kit : a repository with the kit's sources and tests, whose origin/main is its only commit.
+# suite_of LINE : runs a suite of that one line in a copy of the tests -> RC, OUT, WHERE (its SUITE_TMP).
 suite_of() { K="$(mktemp -d "$W/kit.XXXXXX")"; cp -R "$KIT_SRC/tests" "$K"; printf '%s\n' '. "$(dirname "$0")/../lib.sh"' "mkdir -p \"\$SUITE_TMP/world\"; echo \"\$SUITE_TMP\" > \"$K/where\"" "$1" finish > "$K/tests/suites/one.sh"; OUT="$(bash "$K/tests/run.sh" one 2>&1)"; RC=$?; WHERE="$(cat "$K/where")"; }
 suite_of 'ok fine'; check "a suite that passed leaves nothing behind" '[ "$RC" -eq 0 ] && [ -n "$WHERE" ] && [ ! -e "$WHERE" ]'
 suite_of 'bad broken'; check "one that failed keeps its worlds, and says where" '[ "$RC" -eq 1 ] && [ -d "$WHERE/world" ] && grep -qF "$WHERE" <<<"$OUT"'; [ -z "$WHERE" ] || rm -rf "$WHERE"
 mkdir "$W/gone-gh"; echo 1 > "$W/gone-gh/.lock"; (sleep 1; rm -rf "$W/gone-gh") & FAKE_GH_DIR="$W/gone-gh" perl -e 'alarm 20; exec @ARGV' bash "$HERE/fake/gh" auth status >/dev/null 2>&1; RC=$?
 check "the fake gh does not wait for a lock in a world that is gone" '[ "$RC" -eq 1 ]'
+# changed_kit : a repository with the kit's sources and tests, whose origin/main is its only commit.
 changed_kit() { K="$(mktemp -d "$W/kit.XXXXXX")"; cp -R "$KIT_SRC/src" "$KIT_SRC/tests" "$KIT_SRC/defaults.conf" "$K"
   git -C "$K" init -q -b main; git -C "$K" config user.email t@t; git -C "$K" config user.name t; keep_kit; git -C "$K" update-ref refs/remotes/origin/main HEAD; }
 keep_kit() { git -C "$K" add -A; git -C "$K" commit -q -m kit; }

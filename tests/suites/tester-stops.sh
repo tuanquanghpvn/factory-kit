@@ -18,7 +18,8 @@ const fence = '`'.repeat(3);
 console.log(fence + '\n@someone\n' + 'y'.repeat(3000000));
 JS
 tw "APP_START_CMD='[ ! -e test/mul.test.js ] || { node $TMP_PRINT; exit 3; }; exec node app.js'" MAX_ROUNDS=1; go good
-check "what it printed is cut, and cannot leave its code block" '[ "$RC" -eq 6 ] && [ "$(handed | wc -c)" -lt 60000 ] && grep -qx "\`\`\`\`" <<<"$(handed)" && grep -q "characters left out" <<<"$(handed)"'tw; echo "APP_START_CMD='exit 1'" > .factory/config.conf; git commit -qam x; git push -q origin main; echo "APP_START_CMD='node app.js'" >> "$ST/config.conf"; go good
+check "what it printed is cut, and cannot leave its code block" '[ "$RC" -eq 6 ] && [ "$(handed | wc -c)" -lt 60000 ] && grep -qx "\`\`\`\`" <<<"$(handed)" && grep -q "characters left out" <<<"$(handed)"'
+tw; echo "APP_START_CMD='exit 1'" > .factory/config.conf; git commit -qam x; git push -q origin main; echo "APP_START_CMD='node app.js'" >> "$ST/config.conf"; go good
 check "your own start command in the hub wins over the repository's" 'accepted && [ "$(starts) $(tried)" = "1 pass" ]'
 tw "APP_START_CMD=''"; rm -f .factory/config.conf; git commit -qam "no start command"; git push -q origin main; go good
 check "no start command: it follows the skill" 'accepted && [ "$(tried) $(starts)" = "pass 0" ] && grep -q "names no start command" "$C/tester-1.prompt" && ! grep -q "^PORT=" "$C/tester-1.env" && ! grep -q "{{" "$C/tester-1.prompt"'
