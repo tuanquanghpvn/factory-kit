@@ -8,8 +8,8 @@
 # What the desk must not get wrong: approving what was not shown, the wrong repository, words that get lost,
 # and silence. me/alpha is set up here, me/gamma on another machine.
 export FACTORY_BATCH_POLL=0.3
-FAKE_GH_ROOT="$(mktemp -d)"
-HERE_HUB="$(mktemp -d)"; THERE_HUB="$(mktemp -d)"; export HUB_OVERRIDE
+FAKE_GH_ROOT="$(mktemp -d "$SUITE_TMP/w.XXXXXX")"
+HERE_HUB="$(mktemp -d "$SUITE_TMP/w.XXXXXX")"; THERE_HUB="$(mktemp -d "$SUITE_TMP/w.XXXXXX")"; export HUB_OVERRIDE
 HUB_OVERRIDE="$THERE_HUB"; world gamma; run good 1; rm -f "$FAKE_CLAUDE_DIR"/*.count
 ASKED="$(new_feature two)"; run ask "$ASKED"; make_bug; run bug-good "$BUG_N"
 HUB_OVERRIDE="$HERE_HUB"; world alpha

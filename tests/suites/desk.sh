@@ -8,8 +8,8 @@
 # me/alpha and me/beta are set up in one hub. me/gamma is on another machine: a hub of its own, and here
 # only gh reaches it (world, at: tests/lib.sh).
 export FACTORY_BATCH_POLL=0.3
-FAKE_GH_ROOT="$(mktemp -d)"
-HERE_HUB="$(mktemp -d)"; THERE_HUB="$(mktemp -d)"; export HUB_OVERRIDE
+FAKE_GH_ROOT="$(mktemp -d "$SUITE_TMP/w.XXXXXX")"
+HERE_HUB="$(mktemp -d "$SUITE_TMP/w.XXXXXX")"; THERE_HUB="$(mktemp -d "$SUITE_TMP/w.XXXXXX")"; export HUB_OVERRIDE
 HUB_OVERRIDE="$THERE_HUB"; world gamma; run ask 1; THERE_RUN="$(basename "$(last_run_dir)")"; make_bug
 HUB_OVERRIDE="$HERE_HUB"; world alpha; world beta
 unset HUB_OVERRIDE; export FAKE_GH_ROOT

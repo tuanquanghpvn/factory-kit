@@ -13,14 +13,12 @@ check "never ready, nor on the base commit: not this change's fault" 'accepted &
 check "the worktree for the base commit is gone" '! git worktree list | grep -q -- "-base" && [ -z "$(ls -d "$WTD"/*-base 2>/dev/null)" ]'
 tw 'APP_START_CMD="[ ! -e test/mul.test.js ] || { echo no such table; exit 3; }; exec node app.js"' MAX_ROUNDS=1; go good
 check "it starts on the base commit: that is a failure" '[ "$RC" -eq 6 ] && [ "$(tried) $(calls tester)" = "fail 0" ] && grep -q "does start on the base commit" <<<"$(handed)" && grep -q "no such table" <<<"$(handed)" && grep -q "exit code 3" <<<"$(handed)" && app_gone && ! git worktree list | grep -q -- "-base"'
-TMP_PRINT="$(mktemp)"; cat > "$TMP_PRINT" <<'JS'
+TMP_PRINT="$SUITE_TMP/print.js"; cat > "$TMP_PRINT" <<'JS'
 const fence = '`'.repeat(3);
 console.log(fence + '\n@someone\n' + 'y'.repeat(3000000));
 JS
 tw "APP_START_CMD='[ ! -e test/mul.test.js ] || { node $TMP_PRINT; exit 3; }; exec node app.js'" MAX_ROUNDS=1; go good
-check "what it printed is cut, and cannot leave its code block" '[ "$RC" -eq 6 ] && [ "$(handed | wc -c)" -lt 60000 ] && grep -qx "\`\`\`\`" <<<"$(handed)" && grep -q "characters left out" <<<"$(handed)"'
-rm -f "$TMP_PRINT"
-tw; echo "APP_START_CMD='exit 1'" > .factory/config.conf; git commit -qam x; git push -q origin main; echo "APP_START_CMD='node app.js'" >> "$ST/config.conf"; go good
+check "what it printed is cut, and cannot leave its code block" '[ "$RC" -eq 6 ] && [ "$(handed | wc -c)" -lt 60000 ] && grep -qx "\`\`\`\`" <<<"$(handed)" && grep -q "characters left out" <<<"$(handed)"'tw; echo "APP_START_CMD='exit 1'" > .factory/config.conf; git commit -qam x; git push -q origin main; echo "APP_START_CMD='node app.js'" >> "$ST/config.conf"; go good
 check "your own start command in the hub wins over the repository's" 'accepted && [ "$(starts) $(tried)" = "1 pass" ]'
 tw "APP_START_CMD=''"; rm -f .factory/config.conf; git commit -qam "no start command"; git push -q origin main; go good
 check "no start command: it follows the skill" 'accepted && [ "$(tried) $(starts)" = "pass 0" ] && grep -q "names no start command" "$C/tester-1.prompt" && ! grep -q "^PORT=" "$C/tester-1.env" && ! grep -q "{{" "$C/tester-1.prompt"'

@@ -5,7 +5,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/../unit" || exit 1
 
-LOG="$(mktemp)"; trap 'rm -f "$LOG"' EXIT
+LOG="$SUITE_TMP/log"
 node --disable-warning=ExperimentalWarning --test --test-reporter=tap ./*.test.ts > "$LOG" 2>&1; RC=$?
 sed -n -e 's/^ *ok [0-9]* - /  ok    /p' -e 's/^ *not ok [0-9]* - /  FAIL  /p' "$LOG"
 PASS="$(sed -n 's/^# pass //p' "$LOG")"; FAIL="$(sed -n 's/^# fail //p' "$LOG")"

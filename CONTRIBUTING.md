@@ -63,6 +63,8 @@ bash tests/run.sh unit             # only the unit tests, in seconds
 The suites need `jq`. They use real git, node and worktrees in a throwaway repository, and fake `gh`, `claude` and
 `codex`. When you write a suite:
 
+- What it makes goes into `$SUITE_TMP` (`setup` does that): it is deleted when the suite passed. A suite that failed
+  keeps it, and says where.
 - Its second line, `# weight: N`, is about how many seconds it takes. `--changed` and `--shard` count with it. Over
   240, split the suite: what its parts share goes into `tests/suites/lib/`.
 - Its third line, `# covers: GLOB...`, names the files that it tests, by its subject and not by all that it happens to
