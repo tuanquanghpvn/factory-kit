@@ -159,7 +159,7 @@ add_pr 203 me false "" factory:ai-review
 add_pr 204 stranger false "" factory:ai-review
 check "--pending: PRs labeled factory:ai-review by an allowed author only" '[ "$("${B}factory-code-review" --pending | tr "\n" " ")" = "203 " ]'
 review 203 --post
-check "the label is removed once the review is posted" 'jq -e "map(select(.number == 203))[0].labels == []" "$FAKE_GH_DIR/prs.json" >/dev/null'
+check "once the review is posted, it is the turn of a person" 'jq -e "map(select(.number == 203))[0].labels | map(.name) == [\"factory:human-review\"]" "$FAKE_GH_DIR/prs.json" >/dev/null'
 FACTORY_KIT_DIR="$KIT_SRC" "$FACTORY_HUB_DIR/bin/factory" > "$W/cmds.txt" 2>&1
 check "factory code-review, loop, watch and stop are in the terminal command" 'grep -q "^  code-review " "$W/cmds.txt" && grep -q "^  loop " "$W/cmds.txt" && grep -q "^  watch " "$W/cmds.txt" && grep -q "^  stop " "$W/cmds.txt"'
 
