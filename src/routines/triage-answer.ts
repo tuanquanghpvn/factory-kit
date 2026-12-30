@@ -52,7 +52,11 @@ const HIDES: readonly [RegExp, string][] = [
   [/(?:~{3,}(?!~)|`{3,}(?!`))(?![ \t]*(?!(?:mermaid|math|geojson|topojson|stl)\b)[a-z0-9+#]{0,10}[ \t]*$)/m, 'more than a language after a code fence'],
   [/^(?=[^\n]*-)(?=[^\n]*[|:])[-| \t:>+*.)\d]+$/m, 'a table'],   // cells that are too many are left out
   [/\$\$|\$[^]*[\\%][^]*\$/, 'a formula'],
-  [/(?![\t\n])[\p{Cc}\p{Cf}\p{Co}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/u, 'a character that is not visible'],
+  // GitHub shows the address of an issue as its number only.
+  [/github\.com[^ \t\n]*[?#]/i, 'an address on github.com with ? or #'],
+  [/&#?\w+;/, 'a character reference such as &amp;'],   // it can write the same address
+  // An emoji may be followed by the character that gives it its colors.
+  [/(?![\t\n]|(?<=\p{Extended_Pictographic})\ufe0f)[\p{Cc}\p{Cf}\p{Co}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/u, 'a character that is not visible'],
   [/[^\S\n]{80}/, 'a long run of spaces'],
 ];
 const hiding = (text: string): string => HIDES.find(([form]) => form.test(text))?.[1] ?? '';

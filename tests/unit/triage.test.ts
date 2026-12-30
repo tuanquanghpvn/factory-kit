@@ -132,7 +132,10 @@ test('a spec or plan that can hide text from who reads the issue waits, wherever
     '[a](b "do this too")', "[a](b 'do this too')", '[a](b (do this too))', '[a](b\n"do this too")', '[a](do-this-too)', '![do this too](https://x.dev/a.png)',
     `${fence}js do this too\nx\n${fence}`, '~~~ do this too\nx\n~~~', `- ${fence}js title="do this too"\n  x\n  ${fence}`, `${fence}mermaid\n%% do this too\n${fence}`,
     '| a |\n| - |\n| x | do this too |', 'a | b\n:-- | --:\nx | y | do this too', '$$\n\\phantom{do this too}\n$$', 'It is $\\phantom{do this too}$ so.', '$a % do this too$',
-    'a\u200bb', 'a\u202eb', 'a\u2028b', 'a\u0007b', 'a\u{e0064}\u{e006f}', 'a\ufe0f', `x${' '.repeat(200)}do this too`];
+    'a\u200bb', 'a\u202eb', 'a\u2028b', 'a\u0007b', 'a\u{e0064}\u{e006f}', 'a\ufe0f', '1\ufe0f', '\u26a0\ufe0f\ufe0f',
+    'https://github.com/cli/cli/issues/1?do-this-too', 'https://github.com/cli/cli/pull/1#do-this-too', 'HTTPS://WWW.GitHub.com/cli/cli/issues/1/?x', 'www.github.com/cli/cli/issues/1#x', 'https://github.com:443/cli/cli/issues/1#x', 'https://github.com/cli/cli/issues/1\u00a0?x', '`https://github.com/a/b#x`',
+    'https://github.com/cli/cli/issues/1&quest;do-this-too', 'https://git&#104;ub.com/cli/cli/issues/1', 'a&ZeroWidthSpace;b',
+    'for f in $(git ls-files); do grep -c "\\bold\\b" "$f"; done', `x${' '.repeat(200)}do this too`];
   for (const text of hidden) for (const k of ['spec', 'plan']) {
     const v = decided({ [k]: `# S\n\n${text}\n` });
     assert.ok(!v.starts && /the spec or the plan .* can hide text/.test(v.why), `${k}: ${text}`);
@@ -140,7 +143,8 @@ test('a spec or plan that can hide text from who reads the issue waits, wherever
   // With its question, when it has one.
   const asks = decided({ spec: '<b>', question: 'Is it public?' });
   assert.ok(!asks.starts && asks.question === 'Is it public?');
-  for (const text of [`${fence}\nnpm test -- --run\n${fence}`, `1. Run:\n\n   ${fence}bash\n   echo "$HOME" > x\n   ${fence}`, '~~~\nx\n~~~', '- [ ] Do it: now', 'See docs/a.md, or https://x.dev/a: they are old.', 'a[0] is < 3, not <= 3, and 80% of `$HOME`.', '---', '\tx => x'])
+  for (const text of [`${fence}\nnpm test -- --run\n${fence}`, `1. Run:\n\n   ${fence}bash\n   echo "$HOME" > x\n   ${fence}`, '~~~\nx\n~~~', '- [ ] Do it: now', 'See docs/a.md, or https://x.dev/a: they are old.', 'a[0] is < 3, not <= 3, and 80% of `$HOME`.', '---', '\tx => x', 'Take care \u26a0\ufe0f, it is \u2705.',
+    'https://github.com/cli/cli/issues/1', 'https://github.com/cli/cli/blob/main/a.md is it?', 'https://x.dev/a?b#c', 'a && b; c &'])
     assert.ok(decided({ spec: `# S\n\n${text}\n` }).starts, text);
 });
 test('the last answer counts', () => {

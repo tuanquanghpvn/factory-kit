@@ -643,7 +643,8 @@ decides: a clear finding gets `factory:ready-to-implement` at once, any other wa
 - there is no question that only a person can decide, such as whether a public function may go;
 - no protected file, no file that decides the checks (`CHECK_GLOBS`) and no existing test has to change;
 - for maintenance, the risk in the task contract that triage writes is not `high`;
-- its spec and plan have nothing that GitHub may hide from you, wherever it stands: HTML, a link, a table, a formula, characters that are not visible;
+- its spec and plan have nothing that GitHub may hide from you, wherever it stands: HTML, a link, a table, a formula (also
+  shell with a `\` or `%` between two `$`), an address on github.com with `?` or `#`, characters that are not visible;
 - it is expected to take at most 80% of `MAX_CHANGED_LINES`, `MAX_TEST_LINES` and `MAX_DELETED_LINES`.
 
 **What is built.** A bug runs as any other: it still stops at its root cause for you, unless `BUG_FIX_REVIEW=auto`. For
@@ -662,8 +663,8 @@ involved: `vulnerable-dependencies`, `production-errors`, `forgotten-work`, ever
 
 Each is a command of its own, may end in `2> /dev/null`, `2>&1` or `< /dev/null`, and is followed by a new line, `;`, `|`, `&&` or `)`. Beside such a call,
 `collect` holds nothing that could change what it means: no `cd`, `source`, `eval`, `env`, `xargs`, `bash`, function or alias, no command named by a
-variable, no `GH_` or `GIT_` variable, nothing that sets `BASE_BRANCH` or `SINCE`, and no comment (write it above `collect:`). Some harmless commands
-are refused with that; put such work in a routine of its own. A security finding of any routine waits for you.
+variable, no `GH_` or `GIT_` variable, nothing that sets `BASE_BRANCH` or `SINCE`, no `export` of anything but plain names and values, no `set -a`, no
+character that is not visible, and no comment (write it above `collect:`). Some harmless commands are refused with that; put such work in a routine of its own. A security finding of any routine waits for you.
 
 **Set `outside: true` yourself** in a routine of your own that reads what outsiders write in another way. The factory sees the `gh`
 commands in `collect`, and no more: not a `curl` to GitHub or to a forum, and not what a script does that `collect` calls.

@@ -134,11 +134,17 @@ test('--auto is refused for a command that calls gh, unless it reads only runs t
       "$'c\\144' x", 'GH_REPO=a/b', 'export GH_HOST=x', 'G"H"_REPO=a/b', 'GIT_DIR=x', 'export PATH=x', 'HOME=x', 'git remote add upstream x', 'git config x y', 'exec x', 'x | bash', '/bin/sh x', "trap 'x=1' DEBUG", 'shopt -s expand_aliases', 'declare -n event=x', 'readonly event'].flatMap((x) => [`${x}\n${view}`, `${x}; ${loop(list)}`]),
     loop(`. ./x; ${list}`), loop(`source ./x\n  ${list}`), loop(`x; ${list}`), `. ./x; ${loop(list)}`, `for event in pull_request; do #;for event in push; do\n${list}\ndone`, `echo 'a;gh run view 3 --jq '; gh api x; echo ''`, `echo 'a;gh run view 3 --jq '; cd x; gh run view 3`,
     `for event in pull_request x \\;for event in push; do\n${list}\ndone`, `true; ${loop(list)}`, 'gh run list --jq "--event push"', "gh run list --jq '--event push'", 'gh run list --workflow "x --event push"',
+    // What JavaScript takes for the end of a line and bash does not, and what nobody sees.
+    ...['\u2028', '\u2029', '\u0085', '\u00a0', '\u3000', '\u200b', '\u202e', '\ufeff', '\u0007', '\r'].flatMap((x) => [`gh run list --event push --limit 2 --json event,url --jq '.[]|.url#'${x} --event pull_request -R cli/cli`, `echo "${x}"\n${view}`, `${view}${x}`]),
+    // Ways to set GH_REPO beside a call.
+    ...['.</dev/null ./f', '.>x ./f', '.$x ./f', '.& ./f', 'echo a\\\\\n. ./f', 'echo a\\\\\n.</dev/null ./f', 'echo a\\\\\\\\\n$c ./f', 'export $(cat .env)', 'export A=1 $(cat .env)', 'export "$x"', 'export A="$x" $y', 'export -n A', 'export -- $x',
+      'declare -x $(cat .env)', 'typeset -x A=1', 'readonly $x', 'set -a', 'set -o allexport', 'set -ea', 's"et" -a'].flatMap((x) => [`${x}\n${view}`, `${x}\n${loop(list)}`]),
     'gh run view 3 --web', 'gh run view 3 -v', 'gh run list --event=push', 'gh run list -e push', '# Ask GitHub with gh.\ngh run list --event push', 'echo gh', 'gh() { x; }', 'alias gh=x'])
     assert.match(refusal(c) ?? '', /outsiders.*only proposes.*accepted.*gh run view.*gh run list/, c);
   for (const c of [view, 'gh run view "3" --json jobs,url --jq ".jobs[]" < /dev/null', 'gh run view "${id//[!0-9]/}" --log-failed 2>&1 | tail -n 5', 'gh run list --event push', 'gh run list --limit 5 --event schedule; ls', 'gh run list --event "workflow_dispatch" --workflow "Nightly build"',
     'gh \\\n  run list --branch "$BASE_BRANCH" \\\n --event push 2> /dev/null || true', 'x="$(gh run list --branch main --event push --json url --jq \'.[] | "\(.url)"\')"', 'gh run list --event push --created ">=${SINCE%T*}" && gh run view 3',
     loop(list), loop(list, 'push schedule'), `x="$(${loop(`${list} || exit 1`)})"`, `echo "== $BASE_BRANCH:"; cat "$dir/x"\n${view}`,
+    ...['export LC_ALL=C', 'export A=1 B="x y" C', 'set -euo pipefail', 'set -e', 'echo a\\\\', 'echo a\\\n  b', 'printf "é\t…"', './f x', 'ls ../x'].map((x) => `${x}\n${view}`),
     'git log --grep issue', 'echo high pr', 'curl https://github.com/x', 'cat ghost', 'cd x; . ./y; eval z']) assert.equal(refusal(c), null, c);
 });
 test('the kit\'s broken-tests and ci-speed may use --auto; a copy from before they named the events may not', () => {
