@@ -74,7 +74,7 @@ const resultText = { clean: 'looks good', changes: 'needs changes', human: 'for 
 /** The review of a session that this command started: printed, and posted with POST. ROUND: of the loop, whose label it takes off
  *  the pull request; null for a review that only comments. */
 export function finishReview(r: Review, verdict: Verdict, post: boolean, round: Round | null): void {
-  const judged = round && decide(verdict, round.round, round.limit, round.declined);
+  const judged = round && decide(verdict, round.round, round.limit, round.humans);
   if (judged) updateRecord(r.id, { round: round.round, result: judged.result });
   const words = judged && verdict.verdict !== 'cannot_judge' ? resultText[judged.result] : verdictText[verdict.verdict];
   const textWith = (list?: string): string =>

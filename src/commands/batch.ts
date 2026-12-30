@@ -103,6 +103,7 @@ export default async function batch(all: string[]): Promise<void> {
   }
 
   if (['start', 'add', ...REMOTE].includes(command)) {
+    requireCommands('gh');
     if (!renameLabels()) exit(1);
     // What GitHub did not take from a run that ended here: it can be the issue in question.
     if (!kit.remote) settleOwed();
@@ -116,14 +117,12 @@ export default async function batch(all: string[]): Promise<void> {
       const n = args.shift() ?? '';
       if (!isNumber(n)) die('usage: factory-batch approve N [--seen CODE] [GUIDANCE | --file PATH | --file -]');
       const given = parseApproval(args, calledFrom);
-      requireCommands('gh');
       return approve(issueOf(n), given);
     }
     case 'answer': {
       const n = args.shift() ?? '';
       if (!isNumber(n)) die('usage: factory-batch answer N [TEXT | --file PATH | --file -] [--test-change "PATH: REASON"]... [--by-agent --source "WHERE: QUOTE"]');
       const given = parseAnswer(args, calledFrom);
-      requireCommands('gh');
       return answer(issueOf(n), given);
     }
     case 'stop': return stopBatch(lastBatch(), args[0] === '--now');
@@ -174,7 +173,6 @@ function addToBatch(issues: readonly number[]): void {
 }
 async function review(args: string[], folder: string): Promise<void> {
   if (!args.length) die('usage: factory-batch review N ... (issue or PR numbers), or review N TEXT');
-  requireCommands('gh');
   const words = reviewWords(args, folder);
   if (config.FACTORY_ACCOUNT && isFactoryAccount(me())) {
     die(`gh is signed in as the factory's own account (FACTORY_ACCOUNT), and only a person can ask for changes: put ${LABEL.changes} on the issue yourself. Nothing was changed`);

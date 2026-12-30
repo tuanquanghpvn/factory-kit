@@ -53,6 +53,12 @@ const answersIn = (talk: Talk): Map<string, string> =>
   new Map(answerComments(talk).flatMap((c) => c.answers.split(' ').map((a) => a.split('=') as [string, string])));
 /** The numbers of those that it declined. */
 export const declinedIn = (talk: Talk): Set<string> => new Set([...answersIn(talk)].filter(([, status]) => status === 'declined').map(([id]) => id));
+/** The numbers of the findings of these rounds that go to the human when a review repeats them: the agent declined them, or they were
+ *  for the human before. */
+export function humansWhenRepeated(talk: Talk): Set<string> {
+  const since = begunAt(reviewMarks(talk));
+  return new Set([...declinedIn(talk), ...postedFindings(talk).filter((f) => f.for === 'human' && f.at >= since).map((f) => f.id)]);
+}
 
 /** A finding as it is on GitHub. PATH and LINE are of an inline comment, else '' and 0. TEXT: without its marker. */
 export interface Posted { id: string; for: For; path: string; line: number; text: string; at: string }
@@ -95,9 +101,9 @@ export function nextRound(marks: readonly ReviewMark[], humanSince: string): num
   const last = marks.at(-1);
   return last && last.at > humanSince ? last.round + 1 : 1;
 }
-/** The round that a review of the loop is. LAST: the review before it, null in round 1. EARLIER: the findings so far with their
+/** The round that a review of the loop is. LAST: the review before it, null in round 1. HUMANS: humansWhenRepeated. EARLIER: the findings so far with their
  *  answers, and what the people who decide said on the pull request; '' without any. */
-export interface Round { round: number; limit: number; last: ReviewMark | null; declined: ReadonlySet<string>; earlier: string }
+export interface Round { round: number; limit: number; last: ReviewMark | null; humans: ReadonlySet<string>; earlier: string }
 /** Null when GitHub cannot be asked. */
 export function readRound(s: Subject): Round | null {
   const talk = talkOn(s.repo, Number(s.pr));
@@ -106,8 +112,10 @@ export function readRound(s: Subject): Round | null {
   const marks = reviewMarks(talk);
   const round = nextRound(marks, humanSince);
   const last = round > 1 ? marks.at(-1)! : null;
-  return { round, limit: config.AI_REVIEW_ROUNDS, last, declined: last ? declinedIn(talk) : new Set(), earlier: earlierText(talk, last ? begunAt(marks) : null) };
+  return { round, limit: config.AI_REVIEW_ROUNDS, last, humans: last ? humansWhenRepeated(talk) : new Set(), earlier: earlierText(talk, last ? begunAt(marks) : null) };
 }
+/** Written by the factory, whoever's account it used. Its reviews had no marker in older versions. */
+const isFactoryText = (body: string): boolean => body.includes('<!-- factory-') || body.startsWith('## Factory code review');
 /** SINCE: when these rounds began, null in the first one. */
 function earlierText(talk: Talk, since: string | null): string {
   const parts: string[] = [];
@@ -122,7 +130,7 @@ function earlierText(talk: Talk, since: string | null): string {
     ...talk.reviews.map((v) => ({ ...v, at: v.submitted_at ?? '', place: '' })),
     ...talk.comments.map((c) => ({ ...c, at: c.created_at, place: '' })),
     ...talk.inline.map((c) => ({ ...c, at: sentAt(talk, c), place: ` on \`${c.path}:${c.line ?? c.original_line ?? '?'}\`` })),
-  ].filter((c) => c.at && c.body?.trim() && allowed(c.user?.login ?? '') && !c.body.includes('<!-- factory-')));
+  ].filter((c) => c.at && c.body?.trim() && allowed(c.user?.login ?? '') && !isFactoryText(c.body)));
   if (people.length) parts.push('# What the people who decide said', ...people.map((c) => `@${c.user!.login}${c.place}, ${c.at}:\n\n${quote(c.body!)}`));
   return parts.length ? `${parts.join('\n\n')}\n` : '';
 }
@@ -130,10 +138,10 @@ function earlierText(talk: Talk, since: string | null): string {
 // ---- the decision ------------------------------------------------------------------------------
 export interface Judged extends Finding { id: string; for: For }
 /** What a review leads to: the agent fixes what it can while there are rounds left, all else that is not minor is for the human. */
-export function decide(v: Verdict, round: number, limit: number, declined: ReadonlySet<string>): { result: Result; findings: Judged[] } {
+export function decide(v: Verdict, round: number, limit: number, humans: ReadonlySet<string>): { result: Result; findings: Judged[] } {
   const judged = v.verdict !== 'cannot_judge';
   const whose = (f: Finding): For =>
-    f.severity === 'minor' ? 'nobody' : !judged || f.in_task || round >= limit || (f.repeats !== null && declined.has(f.repeats)) ? 'human' : 'agent';
+    f.severity === 'minor' ? 'nobody' : !judged || f.in_task || round >= limit || (f.repeats !== null && humans.has(f.repeats)) ? 'human' : 'agent';
   const findings = worstFirst(v.findings).map((f, i) => ({ ...f, id: `${round}.${i + 1}`, for: whose(f) }));
   const some = (who: For): boolean => findings.some((f) => f.for === who);
   return { result: some('agent') ? 'changes' : !judged || some('human') ? 'human' : 'clean', findings };

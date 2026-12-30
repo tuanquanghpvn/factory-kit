@@ -33,7 +33,7 @@ export function normalize(raw: RawFindings): Findings {
       const by = [f['found_by']].flat().map((b) => textOf(b).toLowerCase());
       return {
         severity: SEVERITIES.find((s) => s === severity) ?? 'minor',
-        path: textOf(f['path']).replace(/^\.\//, '').replace(/^code\//, ''),
+        path: withoutMarkers(textOf(f['path'])).replace(/[\r\n]+/g, ' ').replace(/^\.\//, '').replace(/^code\//, ''),
         line: Number(textOf(f['line'])) || 0,
         body: withoutMarkers(scrubSecrets(cut(textOf(f['body']), 2000), { quiet: true })).replace(/\n+$/, ''),
         found_by: (['claude', 'codex'] as const).filter((name) => by.includes(name)),

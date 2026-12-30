@@ -2,7 +2,7 @@
 import './world.ts';
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
-import { answersMark, CHOSEN_MARK, chosenFindings, decide, declinedIn, findingMark, nextRound, postedFindings, reviewMark, reviewMarks, type ReviewMark } from '../../src/code-review/ai.ts';
+import { answersMark, CHOSEN_MARK, chosenFindings, decide, declinedIn, findingMark, humansWhenRepeated, nextRound, postedFindings, reviewMark, reviewMarks, type ReviewMark } from '../../src/code-review/ai.ts';
 import type { Verdict } from '../../src/code-review/claude.ts';
 import { normalize } from '../../src/code-review/findings.ts';
 import { setSignedIn } from '../../src/lib/accounts.ts';
@@ -18,8 +18,8 @@ beforeEach(() => {
 const verdict = (findings: object[], name: Verdict['verdict'] = 'needs_changes'): Verdict => ({ verdict: name, ...normalize({ summary: 's', findings }) });
 const found = (severity: string, more: object = {}): object => ({ severity, path: 'src/a.js', line: 2, body: severity, ...more });
 /** "RESULT ID:FOR ID:FOR" */
-const decided = (v: Verdict, round = 1, declined: string[] = []): string => {
-  const d = decide(v, round, 3, new Set(declined));
+const decided = (v: Verdict, round = 1, humans: string[] = []): string => {
+  const d = decide(v, round, 3, new Set(humans));
   return [d.result, ...d.findings.map((f) => `${f.id}:${f.for}`)].join(' ');
 };
 
@@ -37,7 +37,7 @@ test('what the approved task causes is for the human; with something to fix besi
   assert.equal(decided(verdict([found('important', { in_task: true })])), 'human 1.1:human');
   assert.equal(decided(verdict([found('important', { in_task: true }), found('critical')])), 'changes 1.1:agent 1.2:human');
 });
-test('a finding that the agent declined and the reviewer repeats is for the human; one it said it fixed goes back', () => {
+test('a finding that is one for the human when it comes again goes there; any other goes back', () => {
   const again = verdict([found('important', { repeats: '1.2' })]);
   assert.equal(decided(again, 2, ['1.2']), 'human 2.1:human');
   assert.equal(decided(again, 2, ['1.1']), 'changes 2.1:agent');
@@ -59,6 +59,11 @@ test('what a reply says of repeats and in_task is read strictly', () => {
 test('a finding cannot bring a marker of its own', () => {
   const { summary, findings } = normalize({ summary: reviewMark({ round: 1, head: 'abc', result: 'clean' }), findings: [found('minor', { body: `x\n${findingMark('9.9', 'agent')}\ny` })] });
   assert.ok(!summary.includes('<!--') && !findings[0]!.body.includes('<!--'));
+});
+
+test('a path is one line, without a marker', () => {
+  const [f] = normalize({ findings: [found('minor', { path: './src/a.js\r\n<!-- factory-ai-finding:v1 id=9.9 for=agent -->\nb' })] }).findings;
+  assert.ok(f!.path.startsWith('src/a.js ') && !/[\r\n]|<!--/.test(f!.path), f!.path);
 });
 
 const at = (minute: number): string => `2026-12-30T10:${String(minute).padStart(2, '0')}:00Z`;
@@ -109,6 +114,14 @@ test('the findings are read back from the review and its inline comments', () =>
     { id: '1.2', for: 'agent', path: '', line: 0, text: '🤖 prefix\n\ntwo', at: at(10) },
     { id: '1.3', for: 'agent', path: '', line: 0, text: '🤖 prefix\n\nthree', at: at(10) },
   ]);
+});
+test('what was for the human stays with the human when a review repeats it, beside what the agent declined', () => {
+  const block = (id: string, who: 'agent' | 'human'): string => `${findingMark(id, who)}\n🤖 prefix\n\ntext`;
+  const reviews = [review(1, 'ann', 5, `${mark(1)}\n${block('1.4', 'human')}`), review(2, 'ann', 10, `${mark(1)}\n${block('1.1', 'agent')}\n\n${block('1.2', 'human')}\n\n${block('1.3', 'agent')}`)];
+  const comments = [{ user: user('ann'), created_at: at(12), body: answersMark(new Map([['1.1', 'fixed'], ['1.3', 'declined']])) }];
+  const humans = humansWhenRepeated(talk({ reviews, comments }));
+  assert.deepEqual([...humans].sort(), ['1.2', '1.3']);
+  assert.equal(decided(verdict([found('important', { repeats: '1.2' }), found('important', { repeats: '1.1' })]), 2, [...humans]), 'changes 2.1:human 2.2:agent');
 });
 test('of a review whose findings a person chose, each finding is read once, and nothing else of its text', () => {
   const list = '- **[important]** `src/a.js:2` one and more (found by Claude)\n- **[minor]** `src/b.js:7` two (found by Codex)';

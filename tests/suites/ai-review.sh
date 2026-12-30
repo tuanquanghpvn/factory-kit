@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # weight: 20
-# covers: src/code-review/** src/commands/code-review.ts prompts/code-review.md prompts/code-review-skill.md settings/reviewer.json
+# covers: src/code-review/** src/commands/code-review.ts prompts/code-review.md prompts/code-review-skill.md prompts/partials/code-review-*.md settings/reviewer.json
 # shellcheck disable=SC2034,SC2154
 # shellcheck source=../lib.sh
 . "$(dirname "$0")/../lib.sh"
