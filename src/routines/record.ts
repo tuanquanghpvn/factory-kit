@@ -14,15 +14,16 @@ export const OUTCOMES: Record<Outcome, string> = {
 };
 /** What became of a proposal. preview: it would be an issue. */
 export type Fate = 'created' | 'preview' | 'duplicate' | 'rejected' | 'digest' | 'private' | 'invalid' | 'failed';
-export interface Told { key: string; title: string; kind: ProposalKind; fate: Fate; why: string; issue: number | null; url?: string /* of the issue */; known?: boolean /* in the digest already */; security?: true }
+export interface Told { key: string; title: string; kind: ProposalKind; fate: Fate; why: string; issue: number | null; url?: string /* of the issue */; known?: boolean /* in the digest already */; security?: true;
+  triage?: 'runs' | 'waits'; question?: string /* of one that waits: what a person decides */ }
 export interface RoutineRun {
   schema: 1; id: string; routine: string; sha: string; started_at: string; finished_at: string | null; kit: string;
-  scheduled: boolean; preview: boolean; outcome: Outcome | null; note: string; claude: { cost_usd: number; turns: number }; proposals: Told[];
+  scheduled: boolean; preview: boolean; triage?: boolean /* asked for; missing in an old record */; outcome: Outcome | null; note: string; claude: { cost_usd: number; turns: number }; proposals: Told[];
   collected_at?: number;   // when it began to collect: the next look starts there
 }
 
 export const inLook = (id: string, name: string): string => inData('routines', 'runs', id, name);
-export function createRecord(r: Routine, how: { scheduled: boolean; preview: boolean }): RoutineRun {
+export function createRecord(r: Routine, how: { scheduled: boolean; preview: boolean; triage?: boolean }): RoutineRun {
   const at = utc();
   const run: RoutineRun = {
     schema: 1, id: `${at.replace(/[-:]/g, '')}-${r.name}-${process.pid}`, routine: r.name, sha: r.sha, started_at: at, finished_at: null, kit: kitVersion(),

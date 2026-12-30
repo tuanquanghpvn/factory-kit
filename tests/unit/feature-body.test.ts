@@ -63,6 +63,19 @@ test('a marker in any other text is a problem too', () => {
   assert.match(problemOf({ overview: marker }), /factory marker/);
   assert.match(problemOf({ contract: { contract: { ...contract, acceptance: [marker] }, path: 'p.md' } }), /factory marker/);
 });
+test('more fields of the handoff block: one line each, and none that is set already', () => {
+  assert.match(problemOf({ handoff: { checked_by: 'triage\nrequires_test: false' } }), /handoff field checked_by/);
+  assert.match(problemOf({ handoff: { checked_by: 'a\rb' } }), /handoff field checked_by/);
+  assert.match(problemOf({ handoff: { 'x: y\nz': 'a' } }), /handoff field/);
+  for (const key of ['kind', 'requires_test', 'task_id', 'content_sha256', 'created_at']) assert.match(problemOf({ handoff: { [key]: 'x' } }), new RegExp(`handoff field ${key}`), key);
+});
+test('a title is one line', () => {
+  const file = path.join(data, 'templates/issue-feature.md');
+  try {
+    write(file, 'T: {{TITLE}}\n{{HANDOFF}}\n{{SPEC}}\n{{PLAN}}\n');
+    assert.ok(finished({ title: 'Add\nmul' }).startsWith('T: Add mul\n'));
+  } finally { fs.rmSync(file, { force: true }); }
+});
 test('a body over 65000 bytes is a problem', () => {
   const made = finishedBody('x'.repeat(65_001), 'feature');
   assert.match('problem' in made ? made.problem : '', /65001 bytes/);

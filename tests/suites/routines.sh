@@ -1,26 +1,11 @@
 #!/usr/bin/env bash
 # weight: 90
-# covers: src/routines/** src/commands/routines.ts prompts/routine.md prompts/triage.md settings/routine.json bin/factory-routines
+# covers: src/routines/** src/commands/routines.ts prompts/routine.md settings/routine.json bin/factory-routines tests/suites/lib/routines.sh
 # shellcheck disable=SC2016,SC2034,SC2154
 # shellcheck source=../lib.sh
 . "$(dirname "$0")/../lib.sh"
-
-# routine NAME [KIND] [MORE] : a routine of the repository whose evidence is $W/evidence.
-routine() {
-  mkdir -p .factory/routines
-  printf -- '---\nschedule: daily 6:00\ncollect: cat "$EVIDENCE"\nkind: %s\nmax_open_issues: 2\nmax_cost: 0.75\n%b---\nLook at the sums.\n' "${2:-bug}" "${3:-}" > ".factory/routines/$1.md"
-}
-# world : a repository with the routine "sums" and something to find.
-world() { setup; C="$FAKE_CLAUDE_DIR"; export EVIDENCE="$W/evidence" FAKE_SCENARIO=good; echo "add('2', '3') gives 23" > "$EVIDENCE"; routine sums; found "$(bug_of add-strings "add() joins strings")"; }
-bug_of() { jq -n --arg k "$1" --arg t "$2" --argjson s "${3:-false}" '{key: $k, title: $t, overview: "Sums are wrong.", expected: "Returns 5.", actual: "Returns 23.", steps: "Call it.", evidence: "src/math.js:1", done_when: "a test shows it", security: $s}'; }
-feature_of() { jq -n --arg k "$1" --arg t "$2" '{key: $k, title: $t, overview: "Less code.", problem: "p", proposal: "q", evidence: "e", security: false}'; }
-found() { jq -s . <<<"$*" > "$C/routine-reply"; }
-rt() { OUT="$("${B}factory-routines" "$@" 2>&1 </dev/null)"; RC=$?; }
-issues_of() { jq -r 'map(select([.labels[].name] | index("factory:proposed"))) | length' "$FAKE_GH_DIR/issues.json"; }
-last_look() { cat "$(ls -td "$ST"/routines/runs/*/ | head -n 1)run.json"; }
-outcome() { last_look | jq -r .outcome; }
-fates() { last_look | jq -r '.proposals | map(.fate) | join(",")'; }
-asked() { cat "$C/routine.count" 2>/dev/null || echo 0; }
+# shellcheck source=lib/routines.sh
+. "$(dirname "$0")/lib/routines.sh"
 
 echo "== off by default"
 world
@@ -167,7 +152,7 @@ export FAKE_SCENARIO=api-error; rt run sums; check "a call that failed" '[ "$RC"
 
 echo "== mode auto"
 world; routine less feature; rt on less --auto
-check "refused without a spec" '[ "$RC" -eq 1 ] && grep -q "refused: a feature needs a spec" <<<"$OUT"'
+check "a routine for maintenance may use it" '[ "$RC" -eq 0 ] && grep -q "Turn it on with: .*on less --auto --yes" <<<"$OUT"'
 for r in vulnerable-dependencies production-errors; do rt on "$r" --auto; check "refused for $r" '[ "$RC" -eq 1 ] && grep -q "auto is refused" <<<"$OUT"'; done
 mv .factory/routines/less.md .factory/routines/vulnerable-dependencies.md; sed -i.bak 's/kind: feature/kind: bug/' .factory/routines/vulnerable-dependencies.md; rt on vulnerable-dependencies --auto
 check "also for the repository's own text of that name" '[ "$RC" -eq 1 ] && grep -q "auto is refused" <<<"$OUT"'

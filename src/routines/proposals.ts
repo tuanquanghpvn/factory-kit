@@ -10,6 +10,7 @@ import { openOf } from './earlier.ts';
 import type { ProposalKind, Routine } from './file.ts';
 import { markerLine } from './marker.ts';
 import type { Fate } from './record.ts';
+import type { Verdict } from './triage-answer.ts';
 
 interface Part { field: string; heading: string; optional?: true }
 /** What each kind has to say, and the heading above it. */
@@ -139,16 +140,34 @@ const HOW: Record<ProposalKind, string> = {
   bug: `**To approve it**, check that the expected behavior is right, then put the \`${LABEL.ready}\` label on. ${REJECT}`,
   feature: `It has no approved spec, so the \`${LABEL.ready}\` label does not start it. **To approve it**, plan it with \`/factory:new N\` in Claude Code (N is the number of this issue): that makes the issue that is built. ${REJECT}`,
 };
-/** The body of the issue. AUTO: it is made ready at once. */
-export function proposalBody(p: Proposal, r: Pick<Routine, 'name' | 'kind'>, base: string, auto: boolean): string {
-  const how = auto ? 'It is built without asking, as chosen on the machine that runs the routine. You still approve the root cause (unless BUG_FIX_REVIEW is auto), and you merge.' : HOW[r.kind];
-  const lead = ['## Overview', p.overview || p.title, `> **Proposed by the \`${r.name}\` routine of the factory on ${utc().slice(0, 10)}.** ${how}`].join('\n\n');
-  const mark = markerLine({ routine: r.name, kind: r.kind, key: p.key });
+const STARTED: Record<ProposalKind, string> = {
+  bug: 'You still approve the root cause (unless BUG_FIX_REVIEW is auto), and you merge.', feature: 'You merge its pull request.',
+};
+/** Who stands for a proposal that starts by itself, in the handoff block of its issue. */
+export const CHECKED_BY = 'triage';
+type From = Pick<Routine, 'name' | 'kind'>;
+const proposedBy = (r: From, how: string): string => `> **Proposed by the \`${r.name}\` routine of the factory on ${utc().slice(0, 10)}.** ${how}`;
+/** What people read first of one that starts by itself. WHY: what triage said. */
+export const startedOverview = (p: Proposal, r: From, why: string): string => [
+  p.overview || p.title,
+  `> **Checked by triage, not by a person.** Why: ${why.replace(/[\s.]+$/, '')}, with the evidence. It runs by itself while \`${LABEL.ready}\` is on; to stop it, take that label off before the run starts.\n>\n${proposedBy(r, STARTED[r.kind])}`,
+].join('\n\n');
+/** What a person has to decide about one that waits. */
+export const decisionOf = (v: Verdict): string => (v.starts ? '' : v.question || v.why);
+export const markOf = (p: Proposal, r: From): string => markerLine({ routine: r.name, kind: r.kind, key: p.key });
+/** The body of the issue of one that waits, and of a bug that starts: VERDICT is that of triage, null when it was not asked. */
+export function proposalBody(p: Proposal, r: From, base: string, verdict: Verdict | null): string {
+  const starts = r.kind === 'bug' && verdict?.starts === true;
+  const decision = verdict ? decisionOf(verdict) : '';
+  const lead = starts ? `## Overview\n\n${startedOverview(p, r, verdict.why)}`
+    : [...(decision ? [`**Your decision:** ${decision}`] : []), '## Overview', p.overview || p.title, proposedBy(r, HOW[r.kind])].join('\n\n');
+  const mark = markOf(p, r);
   if (r.kind !== 'bug') return [lead, ...p.parts.map((part) => `## ${part.heading}\n\n${part.text}`), mark].join('\n\n') + '\n';
   const report = [`# ${p.title}`, ...p.parts.map((part) => `## ${part.heading}\n${part.text}`)].join('\n\n');
   return finishIssueBody(`${bugIssueBody({
     title: p.title, report, doneWhen: p.doneWhen, gate: 'full', terms: { base, tests: [] }, origin: '', overview: lead,
-    confirmed: auto ? 'proposed by a routine' : 'proposed by a routine; the ready label confirms it, and then it is binding',
+    confirmed: starts ? 'proposed by a routine, checked by triage' : 'proposed by a routine; the ready label confirms it, and then it is binding',
+    ...(starts ? { checkedBy: CHECKED_BY } : {}),
   }).trimEnd()}\n\n${mark}\n`, 'bug');
 }
 /** Why a bug proposal does not follow the report format of this repository, or ''. */

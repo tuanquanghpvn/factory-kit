@@ -128,8 +128,9 @@ if [ "$role" = routine ]; then
 fi
 
 # Triage: triage-reply-N, else triage-reply, is JSON put over a valid answer that starts; triage-raw is the whole reply.
-# triage-limit-N: the Nth reaches the usage limit.
+# triage-limit-N: the Nth reaches the usage limit. FAKE_DURING_TRIAGE: what happens meanwhile, as FAKE_DURING for a routine.
 if [ "$role" = triage ]; then
+  [ -z "${FAKE_DURING_TRIAGE:-}" ] || bash -c "$FAKE_DURING_TRIAGE" >/dev/null
   [ ! -e "$D/triage-limit-$n" ] || usage_limit sess-triage
   if [ -e "$D/triage-raw" ]; then reply_json "$(cat "$D/triage-raw")"; exit 0; fi
   change='{}'; for f in "$D/triage-reply" "$D/triage-reply-$n"; do [ ! -e "$f" ] || change="$(cat "$f")"; done
@@ -365,6 +366,8 @@ case "$role" in
         jq '.scripts.test = "node --test test/mul.test.js"' package.json > p.tmp; mv p.tmp package.json; commit "narrow the tests" ;;
       weaken-check:*) git checkout -q "$(base)" -- package.json; good_impl ;;
       touch:*) good_impl; mkdir -p "$(dirname "$FAKE_TOUCH")"; echo "By an agent." >> "$FAKE_TOUCH"; commit "touch $FAKE_TOUCH" ;;
+      # Behavior is kept, so there is no new test.
+      tidy:*) printf 'function add(a, b) {\n  return a + b;\n}\nmodule.exports = { add };\n' > src/math.js; commit "tidy add()" ;;
       suppress:*) good_impl; echo "// eslint-disable-next-line no-eval" >> src/math.js; commit "suppress" ;;
       weak-test:1)
         printf 'function add(a, b) { return a + b; }\nfunction mul(a, b) { return a * b; }\nmodule.exports = { add, mul };\n' > src/math.js

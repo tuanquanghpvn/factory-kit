@@ -32,9 +32,10 @@ export interface BugIssue {
   origin: string;      // the number of the issue it was reported in, or ''
   overview: string;    // the section for people, or ''
   confirmed: string;   // who stands for the expected behavior, for the label above it
+  checkedBy?: string;  // who let it start when no person did, for the handoff block
 }
 /** Without its hash, which finishIssueBody fills in. */
-export function bugIssueBody({ title, report: written, doneWhen, gate, terms, origin, overview, confirmed }: BugIssue): string {
+export function bugIssueBody({ title, report: written, doneWhen, gate, terms, origin, overview, confirmed, checkedBy }: BugIssue): string {
   // The template's guidance comments are dropped from the report on the way in.
   const report = chomp(linesOf(written).filter((l) => !isComment(l)).join('\n'));
   // Expected, Actual, Evidence and Scope are cut from the same text as the marked block, never summarised.
@@ -46,7 +47,7 @@ export function bugIssueBody({ title, report: written, doneWhen, gate, terms, or
   ] as const).flatMap(([section, label]) => { const text = mdSection(section, report); return text ? [`${label}\n${text}`] : []; });
 
   return fillTemplate(issueTemplate('issue-bug.md', ['HANDOFF', 'BUG_REPORT']), {
-    HANDOFF: handoffBlock({ kind: 'bug', origin_issue: origin, done_when: doneWhen, gate_level: gate, base_branch: terms.base }),
+    HANDOFF: handoffBlock({ kind: 'bug', origin_issue: origin, done_when: doneWhen, gate_level: gate, base_branch: terms.base, ...(checkedBy ? { checked_by: checkedBy } : {}) }),
     BUG_REPORT: [BLOCK.bug[0], report, BLOCK.bug[1]].join('\n'),
     TITLE: title, DONE_WHEN: doneWhen, GATE: gate, BASE_BRANCH: terms.base, ORIGIN: origin ? `#${origin}` : '—',
     TESTS: testChangesBlock(terms.tests),

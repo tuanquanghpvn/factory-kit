@@ -1,11 +1,13 @@
-// factory-routines - look for work on a schedule, and propose it. Nothing is built before you approve it.
+// factory-routines - look for work on a schedule, and propose it. Nothing is built before you approve it,
+// or before triage clears it where you turned that on (--auto).
 //
 //   factory routines [list] [--json]    what there is, what is on, what each one needs, when it runs next
 //   factory routines preview NAME       look now and show what it would propose; creates nothing
 //   factory routines on NAME [--auto] [--yes]
 //                                       turn it on, after a preview of exactly this text. --yes: do not
-//                                       ask; only for a text that was previewed. --auto: what it finds is
-//                                       built without asking (bugs only; you still merge)
+//                                       ask; only for a text that was previewed. --auto: a session of its
+//                                       own (triage) checks each finding, what is clear is built without
+//                                       asking, and the rest waits with its question; you still merge
 //   factory routines off NAME
 //   factory routines run NAME           look now, and create the issues
 //   factory routines digest [--clear]   what was kept back: over a limit, and security findings that a
@@ -17,8 +19,8 @@
 // A routine is a Markdown file: the kit has templates (routines/), and a repository its own in
 // .factory/routines/. Its collect command gathers evidence; without any, it ends before Claude is
 // called. Then a read-only session proposes, and the runner creates issues with the label
-// factory:proposed, never ready to run: at most max_open_issues of one routine at a time, and
-// ROUTINES_MAX_WEEKLY a week. Approve a bug by putting factory:ready-to-implement on, a feature with
+// factory:proposed, ready to run only with --auto and when triage cleared it: at most
+// max_open_issues of one routine at a time, and ROUTINES_MAX_WEEKLY a week. Approve a bug by putting factory:ready-to-implement on, a feature with
 // /factory:new N. Close one to reject it: it is not proposed again.
 //
 // Off until you turn one on, on this machine; the loop (factory loop) then runs it when it is due and
@@ -31,7 +33,7 @@ import { die, log, out, readLine, say, usage } from '../lib/io.ts';
 import { enterRepo, fcmd, inKit, kit, LABEL, requireSetup } from '../lib/kit.ts';
 import { leaveClaudeSession, requireCommands } from '../lib/proc.ts';
 import { cleanControls, plural } from '../lib/text.ts';
-import { autoRefusal } from '../routines/auto.ts';
+import { autoRefusal, mayStart } from '../routines/auto.ts';
 import { digest, digestText, dropFromDigest } from '../routines/digest.ts';
 import { dueRoutine } from '../routines/due.ts';
 import { findRoutine, repoFileOf, REPO_DIR, templateNames, validName, type Routine } from '../routines/file.ts';
@@ -87,12 +89,14 @@ function show(r: Routine): void {
     '  collects its evidence with:', indented(r.collect), '  looks for:', indented(r.goal), '',
   ].join('\n')));
 }
-async function preview(name: string): Promise<number> {
+/** AUTO: with triage, as --auto would look. Not given: when the routine is on that way. */
+async function preview(name: string, auto = stateOf(name).on && stateOf(name).mode === 'triage'): Promise<number> {
   const r = routineNamed(name);
+  const triage = auto && autoRefusal(r) === null;
   show(r);
-  const run = await look(r, { scheduled: false, preview: true });
+  const run = await look(r, { scheduled: false, preview: true, triage });
   const code = codeOf(run);
-  if (code === 0) updateState(name, { seen: r.sha });
+  if (code === 0) updateState(name, { seen: r.sha, ...(triage ? { seenTriaged: r.sha } : {}) });
   return code;
 }
 
@@ -103,25 +107,25 @@ async function turnOn(name: string, auto: boolean, yes: boolean): Promise<number
   const missing = unmet(r);
   if (missing.length) die(`${name} cannot look here yet. It needs ${needsText(missing)}${missing.some((n) => n.word === 'collect') ? `. Make its own copy with: ${fcmd('routines')} new ${name}` : ''}`, 4);
   const again = `${fcmd('routines')} on ${name}${auto ? ' --auto' : ''}`;
-  const seen = stateOf(name).seen === r.sha;
-  if (yes && !seen) die(`this text of ${name} was not previewed yet: ${again} shows what it would propose`);
+  const seen = (auto ? stateOf(name).seenTriaged : stateOf(name).seen) === r.sha;
+  if (yes && !seen) die(`this text of ${name} was not previewed yet${auto ? ' with triage' : ''}: ${again} shows what it would ${auto ? 'start and what would wait' : 'propose'}`);
   if (!yes) {
     if (!seen || !process.stdin.isTTY) {
-      const code = await preview(name);
+      const code = await preview(name, auto);
       if (code !== 0) { log(`${name} stays as it was: its preview did not work`); return code; }
     } else show(r);
     if (!process.stdin.isTTY) { say(`Not turned on: this was the preview. Turn it on with: ${again} --yes`); return 0; }
-    out(`Turn ${name} on${auto ? ', and build what it finds without asking' : ''}? [y/N] `);
+    out(`Turn ${name} on${auto ? ', and build what triage clears without asking' : ''}? [y/N] `);
     if (!/^y(es)?$/i.test(readLine().trim())) { say('not turned on'); return 0; }
   }
   requireCommands('gh');
   if (!ensureLabel(LABEL.proposed)) die(`could not create the label ${LABEL.proposed} on GitHub`);
   const before = stateOf(name);
   updateState(name, {
-    on: true, mode: auto ? 'auto' : 'propose', source: r.source, sha: r.sha, told: '',
+    on: true, mode: auto ? 'triage' : 'propose', source: r.source, sha: r.sha, told: '',
     ...(before.on ? {} : { enabledAt: clock(), slot: 0, last: null }),
   });
-  say(`${name}: on (${auto ? 'builds without asking' : 'proposes'}), next ${when(nextTime(r.schedule, clock()))}${
+  say(`${name}: on (${auto ? 'runs what triage clears' : 'proposes'}), next ${when(nextTime(r.schedule, clock()))}${
     config.WATCH ? '' : `. The loop is off here, and only it runs routines: ${fcmd('loop')} start`}`);
   return 0;
 }
@@ -140,12 +144,13 @@ async function runNow(name: string): Promise<number> {
   // A text of the repository can come from anyone who may merge there: the human looks at it first.
   if (r.source === 'repository' && s.seen !== r.sha && isChanged(r, s)) die(`you have not seen this text of ${name} yet: ${fcmd('routines')} preview ${name}`);
   if (!ensureLabel(LABEL.proposed)) die(`could not create the label ${LABEL.proposed} on GitHub`);
-  return codeOf(await look(r, { scheduled: false, preview: false }));
+  return codeOf(await look(r, { scheduled: false, preview: false, triage: mayStart(r) }));
 }
 /** From the loop, which saw that it is due. */
 async function runScheduled(name: string): Promise<number> {
   if (dueRoutine() !== name) { log(`${name} is not due (any more)`); return 0; }
-  const run = await look(routineNamed(name), { scheduled: true, preview: false });
+  const r = routineNamed(name);
+  const run = await look(r, { scheduled: true, preview: false, triage: mayStart(r) });
   log(`${utc()} ${name}: ${OUTCOMES[run.outcome!]}`);
   return codeOf(run);
 }

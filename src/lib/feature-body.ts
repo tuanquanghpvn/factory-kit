@@ -43,6 +43,15 @@ function atAGlance({ doneWhen, given, contract, settings, needsTest, tests }: Gl
   ].join('\n\n');
 }
 
+/** What is wrong with more fields for a handoff block that has FIELDS: the first line of a name is the one that is read. */
+function handoffProblem(more: Record<string, string>, fields: Record<string, string>): string {
+  for (const [key, value] of Object.entries(more)) {
+    if (!/^[a-z_]+$/.test(key) || /[\r\n]/.test(value)) return `handoff field ${oneLine(key)} is not a name with a value on one line`;
+    if (Object.hasOwn(fields, key) || ['content_sha256', 'created_at'].includes(key)) return `handoff field ${key} is set already`;
+  }
+  return '';
+}
+
 /** Without its hash, which finishedBody fills in, so that a caller can add to it. */
 export function featureBody(p: FeatureParts): { body: string } | { problem: string } {
   const [spec, plan] = [asDocText(p.spec.text), asDocText(p.plan.text)];
@@ -55,21 +64,23 @@ export function featureBody(p: FeatureParts): { body: string } | { problem: stri
   const template = readIssueTemplate('issue-feature.md', ['HANDOFF', 'SPEC', 'PLAN']);
   if ('problem' in template) return template;
 
-  const { title, gate, execution, terms } = p;
+  const { gate, execution, terms } = p;
   const doneWhen = oneLine(p.doneWhen || (contract?.acceptance.join('; ') ?? ''));
   const needsTest = p.requiresTest ? 'yes' : 'no (no behavior change)';
   const section = p.contract ? contractSection(p.contract.contract, p.contract.path) : '';
   const tests = testChangesBlock(terms.tests);
+  const fields = {
+    kind: 'feature', spec_path: p.spec.path, plan_path: p.plan.path, done_when: doneWhen, gate_level: gate, execution,
+    requires_test: String(p.requiresTest), base_branch: terms.base,
+    ...(p.contract ? { task_id: p.contract.contract.id, depends_on: p.contract.contract.depends_on.join(','), contract_path: p.contract.path } : {}),
+  };
+  const wrong = handoffProblem(p.handoff ?? {}, fields);
+  if (wrong) return { problem: wrong };
   const filled = fillTemplate(template.text, {
-    HANDOFF: handoffBlock({
-      kind: 'feature', spec_path: p.spec.path, plan_path: p.plan.path, done_when: doneWhen, gate_level: gate, execution,
-      requires_test: String(p.requiresTest), base_branch: terms.base,
-      ...(p.contract ? { task_id: p.contract.contract.id, depends_on: p.contract.contract.depends_on.join(','), contract_path: p.contract.path } : {}),
-      ...p.handoff,
-    }),
+    HANDOFF: handoffBlock({ ...fields, ...p.handoff }),
     SPEC: `${BLOCK.spec[0]}\n${spec}${BLOCK.spec[1]}`,
     PLAN: `${BLOCK.plan[0]}\n${plan}${BLOCK.plan[1]}`,
-    TITLE: title, DONE_WHEN: doneWhen, GATE: gate, EXECUTION: execution, REQUIRES_TEST: needsTest,
+    TITLE: oneLine(p.title), DONE_WHEN: doneWhen, GATE: gate, EXECUTION: execution, REQUIRES_TEST: needsTest,
     BASE_BRANCH: terms.base, SPEC_PATH: p.spec.path, PLAN_PATH: p.plan.path, TESTS: tests, CONTRACT: section,
     OVERVIEW: overviewSection(p.overview),
     AT_A_GLANCE: chomp(atAGlance({

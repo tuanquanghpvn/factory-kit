@@ -124,11 +124,12 @@ export function decide(a: TriageAnswer, kind: ProposalKind, exists: (path: strin
 }
 
 // ---- what is built -------------------------------------------------------------------
+export const contractId = (routine: string, key: string): string => `${routine}-${key}-t01`;
 /** The contract as the runner writes it. It has no verification commands: nobody would read them before they run. */
 export function contractOf(a: TriageAnswer, routine: string, key: string, specPath: string): { contract: Contract; yaml: string } | { problem: string } {
   if (!a.contract) return { problem: 'there is no task contract' };
   const { goal, non_goals, acceptance, risk } = a.contract;
-  const contract: Contract = { id: `${routine}-${key}-t01`, goal, spec_refs: [specPath], depends_on: [], non_goals, acceptance, verification: [], risk };
+  const contract: Contract = { id: contractId(routine, key), goal, spec_refs: [specPath], depends_on: [], non_goals, acceptance, verification: [], risk };
   const yaml = contractYaml(contract);
   const read = parseContract(yaml, 'the task contract');
   if (read.errors.length) return { problem: read.errors.join('; ') };

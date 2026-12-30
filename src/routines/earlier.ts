@@ -1,6 +1,7 @@
 // What routines proposed before, as GitHub knows it: every issue with the label factory:proposed.
-import { config } from '../lib/config.ts';
 import { ghJson } from '../lib/github.ts';
+import { hasBlock } from '../lib/issues.ts';
+import { branchOf, type Kind } from '../lib/kinds.ts';
 import { LABEL } from '../lib/kit.ts';
 import { proposalOf } from './marker.ts';
 
@@ -15,18 +16,26 @@ export interface Known {
 }
 interface Listed { number: number; title: string; body: string | null; state: string; stateReason?: string | null; createdAt: string }
 
+/** The kind of work when the issue itself can be built: a bug, or a feature that triage wrote a spec for. Any other feature
+ *  gets an issue of its own. */
+function buildable(body: string): Kind | null {
+  const kind = proposalOf(body)?.kind;
+  return kind === 'bug' || (kind === 'feature' && hasBlock('handoff', body)) ? kind : null;
+}
 /** Null when GitHub could not be asked: then nothing may be proposed. */
 export function whatIsKnown(): Known | null {
   const list = ghJson<Listed[]>(['issue', 'list', '--state', 'all', '--label', LABEL.proposed, '--limit', '1000',
     '--json', 'number,title,body,state,stateReason,createdAt'], { stderr: 'show' });
   const open = ghJson<{ number: number; title: string }[]>(['issue', 'list', '--state', 'open', '--limit', '500', '--json', 'number,title'], { stderr: 'show' });
   if (!list || !open) return null;
-  // Only a bug is built from the proposal itself; a feature gets an issue of its own.
-  const couldBeBuilt = list.filter((i) => i.state !== 'OPEN' && i.stateReason !== 'NOT_PLANNED' && proposalOf(i.body ?? '')?.kind === 'bug');
+  const couldBeBuilt = list.filter((i) => i.state !== 'OPEN' && i.stateReason !== 'NOT_PLANNED').flatMap(({ number, body }) => {
+    const kind = buildable(body ?? '');
+    return kind ? [{ number, branch: branchOf(kind, number) }] : [];
+  });
   const merged = couldBeBuilt.length ? ghJson<{ headRefName: string }[]>(['pr', 'list', '--state', 'merged', '--limit', '1000', '--json', 'headRefName'], { stderr: 'show' }) : [];
   if (!merged) return null;
   const branches = new Set(merged.map((p) => p.headRefName));
-  const built = new Set(couldBeBuilt.map((i) => i.number).filter((n) => branches.has(`${config.BUG_BRANCH_PREFIX}${n}`)));
+  const built = new Set(couldBeBuilt.filter((i) => branches.has(i.branch)).map((i) => i.number));
   return {
     open,
     earlier: list.map((i) => {

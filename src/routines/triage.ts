@@ -1,15 +1,18 @@
 // Checks one finding of a routine before its issue exists: a new read-only session looks at it in the code, and the
 // runner decides by its answer. What goes wrong here waits for a person.
 import { config, protectedGlobs } from '../lib/config.ts';
+import { featureBody } from '../lib/feature-body.ts';
+import { utc } from '../lib/files.ts';
+import { finishedBody } from '../lib/issues.ts';
 import { kitFile } from '../lib/kit.ts';
 import { git } from '../lib/proc.ts';
 import { fence, oneLine, render } from '../lib/text.ts';
 import { EVIDENCE, type Workplace } from './collect.ts';
 import type { ProposalKind, Routine } from './file.ts';
-import { plainText, proposalText, quietLine, type Proposal } from './proposals.ts';
+import { CHECKED_BY, markOf, plainText, proposalText, quietLine, startedOverview, type Proposal } from './proposals.ts';
 import type { RoutineRun } from './record.ts';
 import { askReadOnly, NO_TOOLS } from './session.ts';
-import { decide, mostOf, readTriage, type TriageAnswer, type Verdict } from './triage-answer.ts';
+import { contractId, contractOf, decide, mostOf, needsNewTest, pathProblem, readTriage, type TriageAnswer, type Verdict } from './triage-answer.ts';
 
 // The values only show the shape: they are those that wait.
 const FORMAT = {
@@ -48,7 +51,7 @@ function onBase(w: Workplace, path: string): string | null {
   return listed ? /^\d+ (\w+) /.exec(listed)?.[1] ?? null : listed;
 }
 
-const waits = (why: string): Verdict => ({ starts: false, question: '', why });
+export const waits = (why: string): Verdict => ({ starts: false, question: '', why });
 const unfinished = (why: string): Triaged => ({ verdict: waits(`triage did not finish: ${why}`), answer: null });
 
 /** usageLimit: there is no verdict, and the look has to end. */
@@ -67,4 +70,22 @@ export async function triage(r: Routine, run: RoutineRun, w: Workplace, p: Propo
   const verdict = decide(answer, r.kind, (path) => found.get(path) === 'blob');
   const folder = answer.files.find((path) => !['blob', ''].includes(found.get(path) ?? ''));
   return { verdict: verdict.starts && folder ? waits(`\`${folder}\` is a folder, so it is not known which files would change`) : verdict, answer };
+}
+
+/** The issue of a finding of kind feature that starts, built from what triage wrote. A problem: it waits. */
+export function triagedFeatureBody(p: Proposal, r: Pick<Routine, 'name' | 'kind'>, base: string, answer: TriageAnswer, verdict: Verdict): { body: string } | { problem: string } {
+  if (!verdict.starts) return { problem: verdict.question || verdict.why };
+  const name = `${utc().slice(0, 10)}-${contractId(r.name, p.key)}`;
+  const [spec, plan] = [`docs/superpowers/specs/${name}-design.md`, `docs/superpowers/plans/${name}.md`];
+  const blocked = pathProblem([spec, plan]);
+  if (blocked) return { problem: blocked };
+  const made = contractOf(answer, r.name, p.key, spec);
+  if ('problem' in made) return made;
+  const evidence = answer.evidence.map((e) => `- \`${e.path}:${e.line}\`: ${e.what}`).join('\n');
+  const body = featureBody({
+    title: p.title, overview: `${startedOverview(p, r, verdict.why)}\n\n**Evidence**\n${evidence}`,
+    spec: { path: spec, text: answer.spec }, plan: { path: plan, text: answer.plan }, contract: { contract: made.contract, path: plan }, doneWhen: '',
+    gate: 'full', execution: 'native', requiresTest: needsNewTest(answer.files), terms: { base, tests: [] }, handoff: { checked_by: CHECKED_BY },
+  });
+  return 'problem' in body ? body : finishedBody(`${body.body.trimEnd()}\n\n${markOf(p, r)}\n`, 'feature');
 }

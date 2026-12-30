@@ -1,5 +1,6 @@
 // --auto: whether what a routine finds may start without a person.
 import type { Routine } from './file.ts';
+import { isChanged, stateOf } from './state.ts';
 
 /** What they find comes from outside or is about security: a person looks at it first. */
 const NEVER = ['vulnerable-dependencies', 'production-errors'];
@@ -16,4 +17,10 @@ export function autoRefusal(r: Pick<Routine, 'name' | 'security' | 'tools' | 'ou
   // Also without that key: a copy may be older than it, or have lost it.
   if (readsOutsiders(r.collect)) return 'its collect command reads issues, pull requests or the API of GitHub, where outsiders write, so it only proposes';
   return null;
+}
+
+/** The human here has it on with --auto, with this text: what triage clears may start. */
+export function mayStart(r: Routine): boolean {
+  const s = stateOf(r.name);
+  return s.on && s.mode === 'triage' && !isChanged(r, s) && autoRefusal(r) === null;
 }

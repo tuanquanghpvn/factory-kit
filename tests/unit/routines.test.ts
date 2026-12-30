@@ -5,7 +5,7 @@ import path from 'node:path';
 import { beforeEach, test } from 'node:test';
 import { inKit, kit } from '../../src/lib/kit.ts';
 import { config } from '../../src/lib/config.ts';
-import { autoRefusal } from '../../src/routines/auto.ts';
+import { autoRefusal, mayStart } from '../../src/routines/auto.ts';
 import { digest, dropFromDigest, keepInDigest, keptPrivate } from '../../src/routines/digest.ts';
 import { dueRoutine, suggestRoutines } from '../../src/routines/due.ts';
 import type { Earlier, Known } from '../../src/routines/earlier.ts';
@@ -341,20 +341,38 @@ test('a private entry of the digest is not replaced, dropped or made public by a
 
 test('a bug proposal is a bug issue that only lacks the label; a feature proposal has no handoff', () => {
   commit(repo);
-  const body = proposalBody(one(), { name: 'r', kind: 'bug' }, 'main', false);
+  const body = proposalBody(one(), { name: 'r', kind: 'bug' }, 'main', null);
   const hash = /^content_sha256: (.*)$/m.exec(body)?.[1];
   assert.equal(hash, contentHash('bug', body));
   assert.match(body, /## Expected behavior\n5\n/);
   assert.match(body, /To approve it.*factory:ready-to-implement/);
   assert.deepEqual(proposalOf(body), { routine: 'r', kind: 'bug', key: 'add-strings' });
   const feature = readReply(reply({ title: 'Remove x', problem: 'p', proposal: 'q', evidence: 'e' }), 'feature')!.proposals[0]!;
-  const other = proposalBody(feature, { name: 'r', kind: 'feature' }, 'main', false);
+  const other = proposalBody(feature, { name: 'r', kind: 'feature' }, 'main', null);
   assert.ok(!other.includes('factory-handoff') && other.includes('/factory:new N') && proposalOf(other)?.kind === 'feature');
   assert.equal(proposalOf('text <!-- factory-proposal:v1 routine=r kind=bug key=k -->'), null);
 });
+test('a proposal after triage: what starts says who checked it, what waits begins with what to decide', () => {
+  const bug = { name: 'r', kind: 'bug' as const };
+  const started = proposalBody(one(), bug, 'main', { starts: true, why: 'It is there.' });
+  assert.match(started, /^checked_by: triage$/m);
+  assert.equal(/^content_sha256: (.*)$/m.exec(started)?.[1], contentHash('bug', started));
+  assert.ok(started.includes('Why: It is there, with the evidence.') && started.includes('You still approve the root cause') && !started.includes('To approve it'));
+  const top = (question: string): string => proposalBody(one(), bug, 'main', { starts: false, question, why: 'it is protected' }).split('\n')[0]!;
+  assert.deepEqual([top('Is it public?'), top('')], ['**Your decision:** Is it public?', '**Your decision:** it is protected']);
+  for (const verdict of [null, { starts: false, question: '', why: 'x' }] as const) assert.ok(!proposalBody(one(), bug, 'main', verdict).includes('checked_by'));
+});
+test('only a routine that is on with --auto, with this text, may start something', () => {
+  const r = { ...parsed(file()), source: 'repository' as const };
+  const on = { on: true, mode: 'triage' as const, source: r.source, sha: r.sha };
+  const may = (state: object, more: object = {}): boolean => { updateState('r', { ...on, ...state }); return mayStart({ ...r, ...more }); };
+  assert.equal(may({}), true);
+  for (const state of [{ on: false }, { mode: 'auto' }, { mode: 'propose' }, { sha: 'another' }, { source: 'kit' }]) assert.equal(may(state), false, JSON.stringify(state));
+  for (const more of [{ security: true }, { tools: true }, { outside: true }, { collect: 'gh issue list' }]) assert.equal(may({}, more), false, JSON.stringify(more));
+});
 test('the evidence of a bug proposal is where a person reads it, with its links as they were', () => {
   const link = 'https://acme.sentry.io/issues/WEB-1A';
-  const body = proposalBody(one({ evidence: `- ${link}\n- src/a.js:1` }), { name: 'r', kind: 'bug' }, 'main', false);
+  const body = proposalBody(one({ evidence: `- ${link}\n- src/a.js:1` }), { name: 'r', kind: 'bug' }, 'main', null);
   const people = body.slice(0, body.indexOf('## For the factory'));
   assert.ok(people.includes(`**Evidence**\n- ${link}\n- src/a.js:1\n`), people);
 });
