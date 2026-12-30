@@ -21,6 +21,7 @@ session: keep working, or close it. `/factory:status` shows what runs and what n
 - [Routines: looking for work](#routines-looking-for-work)
 - [Dependent tasks and stacked pull requests](#dependent-tasks-and-stacked-pull-requests)
 - [Code review: `/factory:code-review`](#code-review-factorycode-review)
+- [The AI review](#the-ai-review)
 - [Budgets and Claude usage limits](#budgets-and-claude-usage-limits)
 - [Notifications](#notifications)
 - [Stopping](#stopping)
@@ -32,7 +33,7 @@ session: keep working, or close it. `/factory:status` shows what runs and what n
 
 ## Labels
 
-An issue has one state label at a time (a round of the steward goes beside `factory:awaiting-review`), plus `factory:feature` or
+An issue has one state label at a time (a round of the steward goes beside `factory:human-review`), plus `factory:feature` or
 `factory:bug`. You can
 steer the factory with them from GitHub, even on a phone: with the [loop](#the-loop-working-by-itself)
 on, the machine that builds picks them up by itself.
@@ -42,19 +43,26 @@ on, the machine that builds picks them up by itself.
 | `factory:ready-to-implement` | Allowed to run: its next phase, or on from where it stopped. On an issue of [the factory's account](#a-github-account-for-the-factory), your approval | `/factory:new`, you, `factory batch answer`, or the runner at a usage limit |
 | `factory:in-progress` | A run holds this issue | the runner |
 | `factory:fix-review` | Bug: root cause posted, waiting for your approval | the runner, after that phase |
-| `factory:awaiting-review` | Draft PR open, your turn | the runner, on success |
-| `factory:changes-requested` | You reviewed the PR; the factory addresses your comments | you (or `/factory:run`, when you ask) |
-| `factory:steward` | Beside `factory:awaiting-review`: the PR conflicts with its base, or a check fails because of it, and the factory [repairs it next](#the-steward-a-pull-request-stays-ready). Only with `STEWARD=true` | `factory steward` |
+| `factory:ai-review` | Waits for [the AI review](#the-ai-review), or has it now. Nothing for you to do | the runner, when the loop is on; you, on any open PR |
+| `factory:human-review` | Draft PR open, your turn | the AI review, when it has nothing left for the factory to fix; the runner, when there is no AI review |
+| `factory:changes-requested` | The factory addresses the comments, yours or those of the AI review | you (or `/factory:run`, when you ask), or the AI review |
+| `factory:steward` | Beside `factory:human-review`: the PR conflicts with its base, or a check fails because of it, and the factory [repairs it next](#the-steward-a-pull-request-stays-ready). Only with `STEWARD=true` | `factory steward` |
 | `factory:needs-info` | Handed back to you, with a comment saying why and what it needs from you. [Answer](#when-an-issue-needs-you-answering), and the same work continues | the runner, when it stops or cannot continue |
 | `factory:proposed` | A [routine](#routines-looking-for-work) proposes this and waits for you. A bug: put `factory:ready-to-implement` on. A feature: `/factory:new N`. Or close it, and it is not proposed again. It stays on beside the state label | the runner |
 | `factory:too-hard` | The factory gave this up once ([what was too hard](#what-was-too-hard)). It stays on beside the state label and changes nothing | the runner |
 | `factory:verified` (on the PR) | The checks are green, the verifier accepted the final commit, and [nothing is open](#what-is-still-open-in-a-pull-request). Removed as soon as that is no longer so | the runner |
-| `factory:review-requested` (on any PR) | Review this PR ([code review](#code-review-factorycode-review)); removed once the review is posted | you, or anyone in `ALLOWED_AUTHORS` |
 
-- **What waits for you holds back new work.** Draft PRs, root causes and open questions count; at
-  `MAX_REVIEW` (8) nothing new starts. Changes you asked for and issues you answered still run.
+**The pull request shows the same label** as its issue: `factory:ai-review`, `factory:human-review`, `factory:changes-requested`,
+`factory:in-progress` or `factory:needs-info`. You can change one of the first three on either of them, and the next check of the loop
+brings the other in step: the label that was put on last counts. On the pull request only that of someone in `ALLOWED_AUTHORS`
+does, and none while a run works on the issue.
+
+- **What waits for you holds back new work.** Draft PRs in `factory:human-review`, root causes and open questions count; at
+  `MAX_REVIEW` (8) nothing new starts. A PR in `factory:ai-review` does not count. Changes you asked for and issues you answered still run.
 - **An answer continues the work, a release starts over** ([answering](#when-an-issue-needs-you-answering)).
 - **The issue closes when you merge**, because the PR says `Closes #N`.
+- **Two labels had other names before** ([changelog](../CHANGELOG.md)). The first check of the loop, run or batch after the update moves
+  them on GitHub; no review starts because of that.
 
 ## Issues and task contracts
 
@@ -405,7 +413,8 @@ to you with what was tried and what is missing.
 1. **Review on GitHub:** a review, inline comments or plain comments on the PR.
 2. **Start it:** "address the comments on 57" to `/factory:run`, `factory batch review 57` (with a text it
    posts that on the PR first, unless a run works on it now), or the
-   label `factory:changes-requested` on the issue. Only someone in `ALLOWED_AUTHORS` can.
+   label `factory:changes-requested` on the issue or the PR. Only someone in `ALLOWED_AUTHORS` can. It also works while the PR is in
+   `factory:ai-review`. **Your request always wins:** when it comes while a run or an AI review works, it stays, and its round comes next.
 3. **The factory works on every comment** that the round before had not read yet, also when it came while that
    round worked: it fixes it, or declines it with a reason. It also answers what the PR still lists as open. The checks, a fresh
    verifier and, last, your [reviewers](configuration.md#independent-reviewers) if you turned some on then look at the whole PR.
@@ -413,7 +422,7 @@ to you with what was tried and what is missing.
    description up to date. Commits you pushed yourself stay.
 
 By default every reviewer's comments count; on a public repository only collaborators'.
-`REVIEW_COMMENTS_FROM` and `REVIEW_BOTS` change that. Only comments of people in `ALLOWED_AUTHORS`
+`REVIEW_COMMENTS_FROM` and `REVIEW_BOTS` change that. What [the AI review](#the-ai-review) found is part of the same round. Only comments of people in `ALLOWED_AUTHORS`
 [settle a question about the spec](#when-the-spec-is-the-cause). Not happy yet? Comment again and put the label
 back.
 
@@ -435,7 +444,11 @@ pass. Then its description starts with **Still open**:
   wrong. When the verifier's findings could not be read one by one, its whole report;
 - **a reviewer that did not read the final commit**, with the reason.
 
-With a question or a finding in it, the PR does not have the label `factory:verified`. Look at them before you merge. A round on your PR comments has to answer the findings, with a commit or with a reason; until
+What [the AI review](#the-ai-review) leaves open, for the factory or for you, stands in a **Still open** of its own at the very top: each finding with
+its number. The next review writes that list again, and a clean one empties it.
+
+With a question or a finding in one of the two, the PR does not have the label `factory:verified`. It comes back when a clean review
+empties the list and the verifier had accepted that very commit. Look at them before you merge. A round on your PR comments has to answer the findings, with a commit or with a reason; until
 then they stay listed. A round of the steward leaves them alone. Without this section, nothing `critical` or `important` is open.
 
 ### A page that explains a pull request
@@ -474,7 +487,7 @@ the factory until it is merged or closed:
   needs you. `factory steward 57` tries the same commit again, within that limit.
 - **When it cannot finish**, or finds something new that stays open or [is for you to decide](#when-the-spec-is-the-cause), the issue goes to `factory:needs-info` with the reason, and the PR is as it was.
   Say on the PR what you want and put `factory:changes-requested` on the issue, or repair the branch yourself and put
-  `factory:awaiting-review` back.
+  `factory:human-review` back.
 - **[The desk](#the-desk-every-repository-in-one-conversation)** shows a PR that needs you with the reason, and counts
   those that are repaired next (`repairs` in `factory status --json`): they are nothing to review yet.
 - **What it learns stays:** flaky checks and those that fail on the base branch are kept in `steward/evidence.jsonl` in the
@@ -510,8 +523,8 @@ handed back. On its first start on a machine, `/factory:loop` offers
 - **On macOS** the session reads what its app may read. For a checkout in Documents, Desktop or
   Downloads, allow the terminal app when macOS asks
   ([troubleshooting](troubleshooting.md#the-loop-does-not-start-anything)).
-- **What it does, in order:** code reviews requested with the
-  `factory:review-requested` label (applied by someone in `ALLOWED_AUTHORS`); with `STEWARD=true`,
+- **What it does, in order:** it brings the labels of issues and their PRs in step; [AI reviews](#the-ai-review) of what has the
+  label `factory:ai-review`; with `STEWARD=true`,
   [`factory steward`](#the-steward-a-pull-request-stays-ready) for the open PRs; when no batch
   runs, [`factory restack`](#dependent-tasks-and-stacked-pull-requests) for stacked PRs
   whose base moved or merged; then a batch with `--all`: review changes and rounds of the steward first, then saved
@@ -520,7 +533,7 @@ handed back. On its first start on a machine, `/factory:loop` offers
   claimed (its branch is on origin, and nothing is saved here) is left alone. Last, when nothing
   else waits in any repository, a [routine](#routines-looking-for-work) that is due.
 - **News:** the session tells by itself, a line each, when an issue starts, a PR or a root cause is
-  ready, an issue comes back to you, a code review is posted, or the loop is held back. Each time
+  ready for you, an issue comes back to you, a code review of a PR without an issue is posted, or the loop is held back. Each time
   costs one short turn of Claude; waiting costs nothing.
 - **In another session:** `/factory:loop monitor` shows the same news without making checks. It
   starts with what no session has told you yet, so nothing is lost while every session was closed.
@@ -531,7 +544,7 @@ handed back. On its first start on a machine, `/factory:loop` offers
 - **What holds it back:** `MAX_REVIEW` (it waits for you to review and answer; review
   changes and answered issues still run), `WATCH_MAX_ACTIVE`
   batches, reviews and routines already running on this machine (1 by default, all repositories
-  together), `MAX_COST_PER_DAY`, a Claude usage limit, and `factory loop pause`.
+  together; one AI review may always run beside them), `MAX_COST_PER_DAY`, a Claude usage limit, and `factory loop pause`.
 - **Every repository at once:** `factory loop run --all` makes the checks wherever the loop is on, for
   a [machine or container that builds](linux-docker.md).
 - **Killed runs:** when the machine or its container is killed, the runs in it cannot hand back their
@@ -558,6 +571,8 @@ builds and makes no checks: each loop still has its own session, terminal or mac
 - **What comes first:** what holds up the most work (issues that depend on it; in a repository that reached
   `MAX_REVIEW`, every ready issue), then the risk in the task contract, then questions before
   causes before pull requests, then the oldest. Proposals of [routines](#routines-looking-for-work) come last.
+- **What is no decision yet:** a PR in [the AI review](#the-ai-review) is only counted ("2 in AI review", `ai_reviews` in `--json`). When no loop
+  runs here to review it, the desk says so.
 - **What it does for you:** answer, approve a cause, ask for changes, start, release, turn a loop on or off. It names what
   it wrote and where. By itself it answers only what [is written already](#answers-by-the-agent), when
   that repository's settings allow it. It never merges and never approves a pull request.
@@ -767,9 +782,10 @@ prepare ──> Claude: /code-review high ──┐
    changes, never a push to the PR. Text is scrubbed of secrets first. If the PR got new
    commits while you were reading, nothing is posted and you are told to review again.
 6. **The label.** When the PR closes a factory issue that waits in
-   `factory:awaiting-review`, you are also asked whether to move it to
+   `factory:human-review`, you are also asked whether to move it to
    `factory:changes-requested`, which makes the factory address the comments
-   (`/factory:run`, or the loop). It is never moved without that answer.
+   (`/factory:run`, or the loop). It is never moved without that answer. In `factory:ai-review` the label stays, and the loop
+   reviews the PR all the same: a review whose findings you chose is no round of the AI review.
 
 **Whose code runs.** Running a PR's tests means running its code on your machine, and a
 public repository takes PRs from anyone. So:
@@ -793,15 +809,72 @@ closed) keeps its worktree until the next review of that PR, or
 `factory code-review --discard <review id>`.
 
 **In a terminal, and from GitHub.** `factory code-review 57` is a review by one fresh
-Claude session, with superpowers' `code-reviewer.md` checklist; it prints the review, and
-`--post` posts it without asking. Adding the `factory:review-requested` label to a PR
-(you, or anyone in `ALLOWED_AUTHORS`) makes the loop do the same, post the result and
-remove the label. To have it reviewed again after new commits, add the label again.
+Claude session, with superpowers' `code-reviewer.md` checklist and, where the PR's code may run, Claude Code's `code-review`
+skill at `AI_REVIEW_LEVEL`; it prints the review, and
+`--post` posts it without asking. On GitHub, put the label `factory:ai-review` on the PR: the loop makes
+[the AI review](#the-ai-review).
 
 Each review is recorded in the data folder (`reviews/<id>/`: `review.json` with the mode,
 how each reviewer ended, what was chosen and posted, and how much of that was new; the diff, Codex's log and findings,
 the posted body). A review by the loop or the terminal also records its cost and counts
 toward the daily budget; one in your session is part of that session's usage.
+
+## The AI review
+
+A draft PR gets a review by a fresh Claude session before it comes to you. You see it when the review found nothing `critical` or
+`important`, or when the AI cannot settle it.
+
+```text
+draft opened ──▶ ai-review ──clean, or for you to settle──▶ human-review ──▶ you merge
+                  ▲    └─ findings ─▶ changes-requested ─▶ in-progress ─┐
+                  └─────────────────────────────────────────────────────┘
+human-review ── you ask for changes ─▶ changes-requested (the same way, from round 1 again)
+```
+
+**When.** With `AI_REVIEW=true` (the default) and the [loop](#the-loop-working-by-itself) on in the repository, each run that opens or
+updates a PR ends in `factory:ai-review`. Without the loop nobody would do the review, so it ends in `factory:human-review`. A
+round of the steward leaves the label as it is. You can put `factory:ai-review` on any open PR yourself, also with `AI_REVIEW=false`;
+only the label of someone in `ALLOWED_AUTHORS` counts, or the factory's own on its own PR.
+
+**What it reads.** Round 1 reads the whole PR against the approved spec and what people said. Later rounds check each earlier finding
+with the agent's answer, and read what changed since. A new finding in older code counts then only when it is `critical`. Where the
+PR's code [may run](#code-review-factorycode-review), it uses Claude Code's `code-review` skill at `AI_REVIEW_LEVEL` (`high`); else it only reads.
+
+| What comes out | Next label |
+|---|---|
+| Nothing `critical` or `important` | `factory:human-review`. `minor` findings are posted, and send nothing back |
+| Something to fix | `factory:changes-requested`: the factory fixes each finding or declines it with a reason, and the AI reviews again |
+| Something to fix in the last review (`AI_REVIEW_ROUNDS`, 3) | `factory:human-review`, with what is [still open](#what-is-still-open-in-a-pull-request) |
+| Only findings that the agent declined and the review repeats, or that the approved task causes or leaves open | `factory:human-review`: you settle them |
+| It could not judge, or three tries failed on one commit | `factory:human-review`. The PR says **Not reviewed by AI** |
+| A Claude usage limit | It stays, and the review comes after the reset |
+| The PR has no factory issue | `factory:human-review` after every review: the factory fixes only its own PRs |
+
+- **Your word wins.** Ask for changes at any time, also while a run or the review works: your request stays, and the
+  round has your comments and the findings. After you had the PR, the count starts at round 1 again. Put `factory:human-review` on to
+  skip the review, or `factory:ai-review` to have another one. A label that you set while the AI reads stays as you set it.
+- **It decides nothing.** It is a review of type Comment, never Approve or Request changes. Its findings are
+  [never taken for a person's words](security.md#who-can-make-the-factory-work).
+- **When something changes while it reads:** with new commits nothing is posted and the new ones are reviewed; on a PR that was closed or merged,
+  or that another machine reviewed meanwhile, nothing is posted either.
+- **One may always run,** also when no slot is free, since a batch keeps its slot for as long as it finds work. Budgets and pauses hold it
+  back, and so does `WATCH_MAX_ACTIVE=0`.
+- **No loop runs any more?** Then the PR waits. `factory status` and the desk say "waits for the AI review, no loop runs here":
+  `/factory:loop start`, or put `factory:human-review` on.
+- **You are told once,** at the end, when it is your turn.
+- **What it costs:** a review at `high` took 3 to 8 minutes and 2 to 4 USD when we measured it, and each round of fixes is a full run on
+  top. It counts for `MAX_COST_PER_DAY`. Turn it off with `AI_REVIEW=false` in the hub's `config.conf`.
+
+**Who wrote a comment.** What the factory posts begins with a prefix that says an AI wrote it:
+
+| Prefix | On |
+|---|---|
+| `🤖 **AI review**` | Reviews and their comments on the code, with the round. From `/factory:code-review`: "chosen by" and your login |
+| `🤖 **AI fix**` | The answers after a round |
+| `🤖 **AI question**` | An issue that is handed back to you, or a root cause that waits for you |
+| `🤖 **AI note**` | All else |
+
+Words of yours that a command posts for you, such as `factory batch review 57 "..."` or an answer, have none.
 
 ## Budgets and Claude usage limits
 
@@ -821,6 +894,7 @@ toward the daily budget; one in your session is part of that session's usage.
   the verifier after it.
   For the reviewer `claude`, a pass is a whole session of the `code-review` skill, at `REVIEWER_CLAUDE_LEVEL`.
   Claude's share counts in both budgets. What Codex uses does not: look at your OpenAI account.
+- **[The AI review](#the-ai-review)** is a whole session for each round, and a round of fixes a full run. It counts for `MAX_COST_PER_DAY`.
 - **[The tester](configuration.md#the-tester)** is one more call each time it tries the app, and
   counts in both budgets.
 
@@ -843,7 +917,7 @@ gives none).
 
 ## Notifications
 
-On macOS a notification appears when a draft PR opens, an issue is handed back, a root
+On macOS a notification appears when a draft PR is ready for you, an issue is handed back, a root
 cause is ready or a code review is posted (`NOTIFY=true`). For a phone, set
 `NOTIFY_WEBHOOK` in the hub's `config.conf`: an [ntfy](https://ntfy.sh) topic URL (pick a
 hard-to-guess topic: anyone who knows it can read it) or a Slack incoming webhook. It
@@ -866,7 +940,7 @@ issue says first what goes on with it:
 | It begins with | When | Sound |
 |---|---|---|
 | 🟢 **Running** | A run has started on the issue | No |
-| 🔁 **Running again** | It addresses your review, repairs the pull request, fixes the bug whose cause you approved, or goes on where it stopped | No |
+| 🔁 **Running again** | It addresses a review, repairs the pull request, fixes the bug whose cause you approved, or goes on where it stopped | No |
 | 🟡 **Your turn** | A draft PR, the answers to your review, a root cause or a code review is there to read, or the issue waits for your approval | Yes |
 | 🔴 **Stopped** | The issue was handed back, or could not start or continue | Yes |
 | ⏸ **Paused** | A Claude usage limit: the loop starts it again. Or a round on a pull request was called off, because what it was for has changed meanwhile | No |

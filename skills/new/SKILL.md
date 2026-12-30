@@ -39,7 +39,7 @@ title,body,labels,state`)? A routine wrote it, so it is a finding to check, not 
   person, so they put it on themselves, on GitHub. When
   the report is wrong or thin, write a better one as below, and then close N as described here.
 - **Otherwise** (a feature): use it as the description and go on as for a feature, below. When the new issue
-  is there, ask whether to close the proposal: `gh issue close N --comment "Planned as #M"`.
+  is there, ask whether to close the proposal: `gh issue close N --comment "🤖 **AI note** Planned as #M"`.
 
 ## Decide: feature or bug
 

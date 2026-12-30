@@ -6,6 +6,37 @@ version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 
 ## Unreleased
 
+### Breaking
+
+- **Two labels have new names:** `factory:awaiting-review` is now `factory:human-review`, and `factory:review-requested` is
+  `factory:ai-review`. The first check of the loop, run or batch of this version moves them on GitHub; no review starts because of
+  that. Change your own scripts and filters that use the old names.
+- **Update every machine first.** An older version does not know the new names, and does not see what waits under them.
+- **An AI reviews each draft before you do** (`AI_REVIEW=true`), where the loop is on. Up to 3 reviews for a pull request, with a full run
+  of fixes between two of them. A review took 3 to 8 minutes and 2 to 4 USD when we measured it; it counts for `MAX_COST_PER_DAY`. To turn it
+  off, put `AI_REVIEW=false` in the hub's `config.conf`.
+- **A review from `/factory:code-review` settles no question about the spec any more,** also when you chose its findings: an AI wrote it. Write
+  a comment of your own for that.
+
+### Added
+
+- **[The AI review](docs/running.md#the-ai-review):** a draft goes to `factory:ai-review` first. What the review finds goes back to the
+  factory, and the pull request comes to you when nothing `critical` or `important` is left, or when only you can settle it. You can put the label
+  on any open pull request. One without a factory issue comes to you after each review.
+- Settings, only in the hub: `AI_REVIEW` (`true`), `AI_REVIEW_ROUNDS` (3) and `AI_REVIEW_LEVEL` (`high`).
+- **The pull request shows the state label of its issue,** and you can change it on either of them.
+- **Every comment of the factory says that an AI wrote it:** `🤖 **AI review**`, `AI fix`, `AI question` or `AI note`.
+- `factory status`, `factory stats` and the desk show what is in the AI review (`ai_reviews` in `--json`), and say when no loop runs to do it.
+
+### Changed
+
+- **Your request for changes always wins,** also when it comes while a run or an AI review works: it stays, and its round comes next.
+- **`factory:verified` also means that the AI review left nothing open.** What it leaves open is at the top of the description.
+- `MAX_REVIEW` counts only the drafts in `factory:human-review`, not those in the AI review.
+- One AI review may run also when `WATCH_MAX_ACTIVE` jobs run already.
+- The label `factory:ai-review` on a pull request ends in `factory:human-review`; before, the label was only taken off. The review uses Claude Code's
+  `code-review` skill where the code may run, and so does `factory code-review N` in a terminal: it costs more than before.
+
 ### Fixed
 
 - **The Rex tab of an issue opens in the session that runs the loop** (`REX_TABS=true`). It opened where the batch had been started, which

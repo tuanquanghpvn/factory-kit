@@ -34,7 +34,9 @@ merge the result.
 4. **Fresh eyes read it:** [a tester](docs/configuration.md#the-tester) that uses the running app if your
    project says how, then always a verifier, a Claude session that did not write the change, and last
    [reviewers](docs/configuration.md#independent-reviewers) such as Codex if you turned them on.
-5. **You review the draft pull request** and merge it, or ask for changes.
+5. **An AI reviews the draft pull request** when [the loop](docs/running.md#the-loop-working-by-itself) is on, and the factory fixes what it finds
+   ([the AI review](docs/running.md#the-ai-review)).
+6. **You review the draft pull request** and merge it, or ask for changes.
 
 Whatever fails goes back to Claude, and then through steps 3 and 4 again. The checks, the verifier and the
 reviewers can each send it back [a few times](docs/configuration.md#how-often-a-change-is-sent-back). Red checks
@@ -61,7 +63,7 @@ question about it.
   fixed before you approve its cause, nothing reaches a pull request before the checks are green, and
   nothing is merged without you.
 - **Where you meet it.** An issue has one state label at a time on GitHub, such as
-  `factory:ready-to-implement`, `factory:in-progress`, `factory:needs-info` or `factory:awaiting-review`
+  `factory:ready-to-implement`, `factory:in-progress`, `factory:needs-info` or `factory:human-review`
   ([all labels](docs/running.md#labels)). `/factory:status 12` says where issue 12 is, and why.
 
 ### Loop: what repeats, and when it stops
@@ -278,6 +280,7 @@ team; what describes trust, cost and your machine is in the hub, which only you 
 | The checks (types, lint, tests, build), size limits, protected files | `.factory/config.conf` in your repository, shared with your team |
 | What the product is, your design rules, your threat model | [Principles documents](docs/configuration.md#principles-documents) in your repository; `/factory:init principles` drafts them with you |
 | Reviewers, models, budgets, who may queue work | `config.conf` in `~/.factory-hub/repos/<owner__repo>/`, only on your machine |
+| Whether an AI reviews each draft before you do | `AI_REVIEW` in the hub's config ([the AI review](docs/running.md#the-ai-review)) |
 | Whether open pull requests are kept ready (conflicts, failed checks) | `STEWARD=true` in the hub's config ([the steward](docs/running.md#the-steward-a-pull-request-stays-ready)) |
 | What it looks for by itself, and when | `.factory/routines/` in your repository ([routines](docs/running.md#routines-looking-for-work)) |
 | What the agents are told, what issues look like | `prompts/` and `templates/` in that same folder of the hub |
@@ -376,7 +379,8 @@ machine. Code goes to OpenAI only if you turn Codex on as a reviewer yourself
 ### What does it cost?
 
 It uses your own Claude Code sign-in, so it takes from your Claude plan; a bug needs at least three
-Claude sessions. Two limits are off until you set them: `MAX_COST_PER_RUN` and `MAX_COST_PER_DAY`
+Claude sessions. With the loop on, [the AI review](docs/running.md#the-ai-review) adds a session for each round and a full run
+for each round of fixes; `AI_REVIEW=false` turns it off. Two limits are off until you set them: `MAX_COST_PER_RUN` and `MAX_COST_PER_DAY`
 ([budgets](docs/running.md#budgets-and-claude-usage-limits)).
 
 ### Can someone else make it build something?

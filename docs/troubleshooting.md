@@ -16,6 +16,7 @@
 - [Two plugins named factory](#two-plugins-named-factory)
 - [Superpowers is missing or loads twice](#superpowers-is-missing-or-loads-twice)
 - [The loop does not start anything](#the-loop-does-not-start-anything)
+- [A pull request stays in the AI review](#a-pull-request-stays-in-the-ai-review)
 - [The steward did nothing on a pull request](#the-steward-did-nothing-on-a-pull-request)
 - [A stacked PR was not moved](#a-stacked-pr-was-not-moved)
 - [Gates MISCONFIGURED on Go, Rust or Python](#gates-misconfigured-on-go-rust-or-python)
@@ -119,7 +120,7 @@ anything was built, and features and fixes handed back by version 4.0.1 or older
 
 If the issue has an open PR (a review run was handed back), release keeps the branch and
 the PR, removes only the local worktree, and puts the issue back to
-`factory:awaiting-review`.
+`factory:human-review`.
 
 Then `/factory:run 42`.
 
@@ -163,7 +164,7 @@ To skip this check, set `CLAUDE_PREFLIGHT=false`.
 | Not set up for the factory | Run `/factory:init` in the repository ([below](#not-set-up-or-registered-at-another-checkout)) |
 | `factory:changes-requested` not applied by someone in `ALLOWED_AUTHORS` | Only allowed people can ask the factory to revise; apply the label yourself |
 | No open pull request | The PR was merged or closed; nothing to revise |
-| No review comments to address | Comment on the PR first; only comments after the last handover count, from the reviewers `REVIEW_COMMENTS_FROM` allows. The label goes back to `awaiting-review` |
+| No review comments to address | Comment on the PR first; only comments after the last handover count, from the reviewers `REVIEW_COMMENTS_FROM` allows. The label goes back to `factory:human-review` |
 | A pull request the factory did not open | The number given is a PR whose branch is not `factory/feat-N` or `factory/fix-N` |
 
 ## A run in a container does not start, or misses something
@@ -295,7 +296,9 @@ version it uses on its first line.
 - **`waiting for you: N decisions`**: PRs, root causes and questions waiting reached
   `MAX_REVIEW`. Review and answer them; that is the point.
 - **`waiting for a free slot`**: `WATCH_MAX_ACTIVE` batches or reviews already run on this
-  machine, possibly in another repository.
+  machine, possibly in another repository. One AI review may still start.
+- **`could not start: GitHub did not take the new names of the labels`**: after an update the labels get new names on GitHub first. The
+  next check tries again. Look whether your `gh` account may change labels there.
 - **`PAUSED`**: by you (`factory loop pause`, `factory loop stop --all` or `factory stop`),
   or at a Claude usage limit until it resets. `factory loop resume` (or `factory loop
   start` in a repository) starts it again.
@@ -319,6 +322,19 @@ version it uses on its first line.
 - **No check for a long time** though it runs: the machine slept (the missed check comes when it
   wakes), or a check fails: `~/.factory-hub/watch/watch.log` says why.
 
+## A pull request stays in the AI review
+
+`factory:ai-review` means that the loop reviews it, or will ([the AI review](running.md#the-ai-review)).
+
+- **"waits for the AI review, no loop runs here"** in `factory status`: `/factory:loop start` in that repository. Or put
+  `factory:human-review` on and review it yourself.
+- **Another review runs**, the daily budget is reached, or the loop is paused: `factory loop status` says so.
+- **You put the label on, and nothing happens:** only the label of someone in `ALLOWED_AUTHORS` counts.
+- **You hold it:** a review from `/factory:code-review` that you neither posted nor discarded holds the PR for two hours.
+- **The review fails:** after three tries on one commit the PR comes to you and says **Not reviewed by AI**. Why is in the log of the review,
+  `reviews/<id>/review.log` in the data folder. Put `factory:ai-review` back to try again.
+- **A machine with an older version** does not know the new label names: update every machine.
+
 ## The steward did nothing on a pull request
 
 `factory steward --dry-run` says what it finds on each PR, and `steward.log` in the repository's data folder what
@@ -331,7 +347,7 @@ the loop did.
 - **"its checks still run"**: it waits for all of them; one that has been pending for 6 hours is ignored.
 - **"this commit had its round"**: it was tried once and nothing was pushed. `factory steward N` tries again.
 - **"STEWARD_ROUNDS (3) is reached"**: the PR needs you, or a higher limit.
-- **The PR is not listed**: its issue must be in `factory:awaiting-review`, without a run or a request on it.
+- **The PR is not listed**: its issue must be in `factory:human-review` (the steward waits while the AI reviews), without a run or a request on it.
 - **The PR says "could not start here"** (`conflict_for_human`): the conflict is in protected files, locked
   tests or files that decide the checks, or the base changed the spec that the work was built on.
 - **A run ended as `called_off`**: when it started or was about to push, the PR was merged, closed, pushed to, ready,

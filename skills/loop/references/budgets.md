@@ -9,7 +9,7 @@ read it: it holds the token).
 ## Budgets
 
 - `MAX_COST_PER_DAY`: nothing new starts once the last 24 hours cost more, every repository on
-  this machine together.
+  this machine together. AI reviews count too.
 - `MAX_COST_PER_RUN`: a run that costs more is handed back.
 
 Suggest values from `factory-history stats --json --hub`, fields `cost_usd.per_day_max` and

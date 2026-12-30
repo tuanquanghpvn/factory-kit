@@ -31,7 +31,7 @@ nothing stops.
    at that one: `factory-status --json --repo owner/name`. It also works for a repository that is
    not on this machine, from GitHub alone.
 3. Show, short, leaving out what is empty: what needs the human (number them), what runs, what is held and why,
-   what has ended without its last label on GitHub (`unfinished` of a repository: the next check finishes it), which repository could not be read. **Every line names its repository.** Then ask about the first few.
+   the PRs in AI review (`ai_reviews`; nothing to decide yet), what has ended without its last label on GitHub (`unfinished` of a repository: the next check finishes it), which repository could not be read. **Every line names its repository.** Then ask about the first few.
 4. Listen, below.
 
 ## Listen
@@ -87,7 +87,7 @@ above. A feature has no spec yet: `/factory:new N` in a session of that reposito
 one, the human closes it on GitHub, and it is not proposed again.
 
 **A draft pull request** (`review`). Give the link, the risk and what the description says to check; explain
-the diff when they ask. The human merges on GitHub. For changes: they comment there, or give you the words:
+the diff when they ask. The human merges on GitHub. A PR in `factory:ai-review` comes here after that review. For changes: they comment there, or give you the words:
 
 ```bash
 factory-batch review 57 --repo owner/name --file - <<'REVIEW'
