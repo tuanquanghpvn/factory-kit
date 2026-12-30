@@ -37,7 +37,8 @@
 // is part of the diff. The factory never approves, requests changes or merges. Text is
 // scrubbed for secrets. A review of the loop says its round and its result, gives each finding a
 // number, and ends with a label: factory:changes-requested when the factory has something to fix on its own
-// PR, else factory:human-review. A label that somebody set meanwhile stays. No other review changes one.
+// PR, else factory:human-review. A label that somebody set meanwhile stays, and
+// so does factory:changes-requested on the issue. No other review changes one.
 // It posts nothing when the PR was closed or got new commits or another review meanwhile. After three
 // failed tries on a commit it says so on the PR, and it is the human's turn. A verdict that GitHub
 // did not take is kept, and posted by the next try.

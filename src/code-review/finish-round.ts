@@ -30,7 +30,6 @@ function loopForm(round: Round, mark: string, all: number, text: (list: string) 
   };
 }
 
-
 const resultText = { clean: 'looks good', changes: 'needs changes', human: 'for you to decide' } as const;
 const NOT_REVIEWED = 'not reviewed by AI';
 const WHY_NOT = {
@@ -79,7 +78,7 @@ export function applyResult(asked: Asked, result: Result, words: string = result
   // Only a pull request of the factory gets a round.
   const to = result === 'changes' && asked.issue !== null ? LABEL.changes : LABEL.review;
   if (!setReviewState(asked, to)) {
-    log(`${LABEL.aiReview} was not changed: somebody has changed the label meanwhile, or GitHub did not take it`);
+    log(`${LABEL.aiReview} was not changed: changes are requested, somebody has changed the label meanwhile, or GitHub did not take it`);
     return;
   }
   log(`#${asked.on}: ${LABEL.aiReview} -> ${to}`);
@@ -90,17 +89,17 @@ export function applyResult(asked: Asked, result: Result, words: string = result
 }
 /** Moves the label on the issue first, then on the pull request, which shows the same; without an issue on the pull request alone.
  *  When only the pull request was labeled, the issue goes on from the review state that it had. Read again right before: a label that
- *  somebody has set meanwhile stays. False when nothing went to TO. */
+ *  somebody has set meanwhile stays, and so does a request for changes. False when nothing went to TO. */
 function setReviewState({ issue, pr, on, state }: Asked, to: string): boolean {
   if (issue === null || state === null) return putOnPr(pr, to, LABEL.aiReview);
   if (on === pr && !hasLabel(viewPr(pr, ['labels']) ?? { labels: [] }, LABEL.aiReview)) return false;
   const now = viewIssue(issue, ['labels']);
   if (!now) return false;
-  // Beside the label that this review had: somebody asks for changes now.
-  const asks = state !== LABEL.changes && hasLabel(now, LABEL.changes);
+  // A person's request for changes stays, whatever the review says: the round for it comes next.
+  const asks = hasLabel(now, LABEL.changes);
   const moved = !asks && hasLabel(now, state) && (state === to || setLabel(issue, state, to));
-  if (asks && hasLabel(now, state)) unlabel(issue, state);
+  if (asks && state !== LABEL.changes && hasLabel(now, state)) unlabel(issue, state);
   const shown = moved ? to : asks ? LABEL.changes : REVIEW_STATES.find((l) => l !== state && hasLabel(now, l));
   if (shown) showOnPr(pr, shown);
-  return moved;
+  return moved || (asks && to === LABEL.changes);
 }

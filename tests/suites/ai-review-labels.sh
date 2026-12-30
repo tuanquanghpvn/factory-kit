@@ -39,6 +39,8 @@ check "a round of the steward keeps human-review" '[ "$RC" -eq 0 ] && [ "$(label
 next_second; on_main y; steward 100; next_second; during gh issue edit 1 --add-label factory:changes-requested
 check "changes requested during a round of the steward: that is the one state at its end" '[ "$RC" -eq 0 ] && is_on changes-requested && grep -q "Changes were requested while it worked" <<<"$OUT"'
 echo STEWARD=false >> "$ST/config.conf"
+next_second; pr_label me; rm -f "$C/reviewer.count"; replies 1 looks_good; cr 100 --post
+check "a clean review that only the pull request asked for: changes stay requested, on both" '[ "$RC" -eq 0 ] && [ "$(calls reviewer)" = 1 ] && is_on changes-requested'
 
 gh pr edit 100 --remove-label factory:changes-requested --add-label factory:human-review; to changes-requested human-review; rm -f "$C/reviewer.count"
 
