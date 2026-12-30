@@ -27,6 +27,8 @@ during eval 'is_on in-progress && SHOWN=yes'; allow
 check "the claim" '[ "${SHOWN:-}" = yes ]'
 check "GitHub refuses the label of the end there: the run is good, and its issue has it" '[ "$RC" -eq 0 ] && [ "$(labels_of 1)" = factory:ai-review ] && [ "$(pr_labels)" = factory:in-progress ] && grep -q "could not put factory:ai-review on" <<<"$OUT"'
 tick; check "the next check repairs the pull request" 'is_on ai-review'
+both needs-info; add_review me comment "Name it plus."; gh issue edit 1 --add-label factory:changes-requested; run good
+check "a round that a person asks for beside a hand-back ends in one state" '[ "$RC" -eq 0 ] && is_on ai-review'
 next_second; add_review me comment "Rename add."; to ai-review changes-requested; run ask-review
 check "the hand-back" 'is_on needs-info'
 

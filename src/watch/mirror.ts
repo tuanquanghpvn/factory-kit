@@ -45,8 +45,8 @@ function sync(issue: number, on: readonly string[], pr: number, shownNow: readon
     if (shownNow.join() !== LABEL.progress) showOnPr(pr, LABEL.progress);
     return;
   }
-  // Of the review states only one stays. A hand-back is none: a request for changes beside it stays on the issue for the next round.
-  const own = on.includes(LABEL.needsInfo) ? [LABEL.needsInfo] : on;
+  // Only one state stays, but a request for changes beside a hand-back is there on purpose: it waits on the issue for the next round.
+  const own = on.every((l) => l === LABEL.needsInfo || l === LABEL.changes) && on.includes(LABEL.needsInfo) ? [LABEL.needsInfo] : on;
   if (own.length === 1 && shownNow.join() === own[0]) return;
   const state = wins(issue, own, pr, shownNow);
   if (state === null) return;
