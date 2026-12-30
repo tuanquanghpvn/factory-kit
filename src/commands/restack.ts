@@ -20,6 +20,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { byAi } from '../lib/ai-comment.ts';
 import { config, loadConfig } from '../lib/config.ts';
 import { onEnd, remove, tempDir } from '../lib/files.ts';
 import { gh, ghJson, isFactoryBranch, prOfBranch, type PullRequest } from '../lib/github.ts';
@@ -205,7 +206,7 @@ const hasComment = (url: string, mark: string): boolean => {
 };
 function comment(url: string, text: string, { temp }: Job): void {
   const file = path.join(temp, 'comment.md');
-  fs.writeFileSync(file, scrubSecrets(text) + '\n');
+  fs.writeFileSync(file, byAi('note', scrubSecrets(text)) + '\n');
   if (gh(['pr', 'comment', url, '--body-file', file], { stderr: 'drop' }) === null) log(`  (could not comment on ${url})`);
 }
 function setBody(url: string, body: string, { temp }: Job): void {

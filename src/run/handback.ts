@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isTooHard, tooHardMark, writerIn } from '../history/too-hard.ts';
 import { allowed, writesForFactory } from '../lib/accounts.ts';
+import { byAi } from '../lib/ai-comment.ts';
 import type { Distrust } from '../lib/approval.ts';
 import { inContainers } from '../container/settings.ts';
 import { config, readEnv } from '../lib/config.ts';
@@ -52,14 +53,14 @@ function writeRefused(r: Run, reason: string): void {
   try { writeAtomic(f, `${r.id}\n${reason}\n`); } catch { log(`could not write ${f}`); }
 }
 function comment(r: Run, name: string, text: string): void {
-  fs.writeFileSync(inRun(r, name), text);
+  fs.writeFileSync(inRun(r, name), byAi('note', text));
   commentOn(r.issue, inRun(r, name));
 }
-/** The same at the end of a claimed run: what GitHub does not take is kept for later. So is the comment of a label that is
+/** The hand-back at the end of a claimed run: what GitHub does not take is kept for later. So is the comment of a label that is
  *  still to come: it belongs after that. */
 function lastComment(r: Run, name: string, text: string): void {
   const file = inRun(r, name);
-  fs.writeFileSync(file, text);
+  fs.writeFileSync(file, byAi('question', text));
   if (!r.owed) {
     if (commentOn(r.issue, file)) return;
     log(`GitHub did not take the comment on #${r.issue}: the loop posts it at its next check`);

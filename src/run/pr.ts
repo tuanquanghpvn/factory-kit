@@ -1,5 +1,6 @@
 // The end of a change that was judged and read: the draft pull request, or the answers on the one that was reviewed.
 import fs from 'node:fs';
+import { byAi, withoutAiPrefix } from '../lib/ai-comment.ts';
 import { config } from '../lib/config.ts';
 import { readJson, remove } from '../lib/files.ts';
 import { gh, ghMust, viewPr } from '../lib/github.ts';
@@ -211,7 +212,7 @@ export async function updatePr(r: Run, b: Build): Promise<void> {
   markVerified(r, accepted(r), openCount(r));
   await stopPoint(r);
   const reply = inRun(r, 'review-reply.md');
-  fs.writeFileSync(reply, r.steward ? stewardReply(r) : scrubSecrets(reviewReply(r, human)));   // keeps its marker: never read back as review
+  fs.writeFileSync(reply, byAi('fix', r.steward ? stewardReply(r) : scrubSecrets(reviewReply(r, human))));   // keeps its marker: never read back as review
   if (gh(['pr', 'comment', r.pr, '--body-file', reply]) === null) log('  (could not comment on the PR)');
   updateDescription(r, b);
   const ended = await toReview(r);
@@ -237,7 +238,7 @@ function reviewReply(r: Run, human: HumanReview): string {
     const line = [...(body.split('\n')[0] ?? '')];
     return line.length > 120 ? `${line.slice(0, 117).join('')}...` : line.join('');
   };
-  const items = human.items.map((i) => `- **${i.id}** ${i.kind}${i.by && ` by @${i.by}`}${i.where ? ` at \`${i.where}\`` : ''}: _${firstLine(i.body)}_\n  → ${human.answers.get(i.id) ?? 'no answer'}`);
+  const items = human.items.map((i) => `- **${i.id}** ${i.kind}${i.by && ` by @${i.by}`}${i.where ? ` at \`${i.where}\`` : ''}: _${firstLine(withoutAiPrefix(i.body))}_\n  → ${human.answers.get(i.id) ?? 'no answer'}`);
   items.push(...[...human.settled].map(([id, by]) => `- **${id}** settled by **${by}**, as the author reads it: your answer is binding from now on`));
   const evidence = `${r.checks.gates}\n${r.checks.proof}\n${verdictLine(r)}`;
   const open = stillOpenSection(r);

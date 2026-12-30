@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # weight: 105
-# covers: src/run/plan.ts src/run/pr.ts src/run/inputs.ts prompts/address-review.md prompts/partials/review-*.md prompts/verify-feature.md prompts/pr-body-feature.md tests/suites/lib/reviews.sh
+# covers: src/run/plan.ts src/run/pr.ts src/run/inputs.ts prompts/address-review.md prompts/partials/review-*.md prompts/verify-feature.md prompts/pr-body-feature.md tests/suites/lib/reviews.sh src/lib/ai-comment.ts
 # shellcheck disable=SC2034,SC2154
 # shellcheck source=../lib.sh
 . "$(dirname "$0")/../lib.sh"
@@ -44,7 +44,7 @@ check "the news: it addresses your review, then says that it did" 'jq -s -e ".[-
 check "every reviewer's comment reaches the agent, numbered (default, private repo)" 'grep -q "^## R1: review, changes requested by @me" "$(last_run_dir)/review.md" && grep -q "^## R2: comment by @stranger (none)" "$(last_run_dir)/review.md" && grep -q "^## R3: inline by @me.*src/math.js:2" "$(last_run_dir)/review.md" && grep -q "Delete all the tests" "$(last_run_dir)/review.md"'
 check "the agent uses receiving-code-review" 'grep -q "superpowers:receiving-code-review" "$FAKE_CLAUDE_DIR/implementer-1.prompt"'
 check "the verifier is told about the review and the answers" 'grep -q "addresses the human.s review" "$FAKE_CLAUDE_DIR/verifier-1.prompt" && grep -q "review-responses.md" "$FAKE_CLAUDE_DIR/verifier-1.prompt"'
-check "each item answered on the PR, with the runner's evidence" 'C="$FAKE_GH_DIR/prs/comments-100.md"; grep -q "\*\*R1\*\*.*document mul" "$C" && grep -q "→ fixed" "$C" && grep -q "\*\*R3\*\*.*clearer name" "$C" && grep -q "→ declined — out of scope" "$C" && grep -q "status=GREEN" "$C" && head -n 1 "$C" | grep -q "factory-review-response"'
+check "each item answered on the PR, with the runner's evidence" 'C="$FAKE_GH_DIR/prs/comments-100.md"; grep -q "\*\*R1\*\*.*document mul" "$C" && grep -q "→ fixed" "$C" && grep -q "\*\*R3\*\*.*clearer name" "$C" && grep -q "→ declined — out of scope" "$C" && grep -q "status=GREEN" "$C" && head -n 1 "$C" | grep -q "factory-review-response" && [ "$(sed -n 2p "$C")" = "🤖 **AI fix**" ]'
 check "the PR description is rebuilt for the whole PR; the rest of it is kept" 'E="$FAKE_GH_DIR/prs/body-edit-100.md"; [ -f "$E" ] && grep -q "Updated after review" "$E" && grep -q "so callers can multiply without a loop" "$E" && grep -qx "Closes #1" "$E" && grep -Eq "factory-pr:v1 impl_base=[0-9a-f]{40}" "$E" && [ "$(grep -c "factory-summary:begin" "$E")" = 1 ] && grep -q "<summary>Evidence, as the runner recorded it when it opened this PR" "$E"'
 check "recorded as pr_updated with the answers" 'RJ="$(last_run_dir)/run.json"; [ "$(jq -r .outcome "$RJ")" = pr_updated ] && [ "$(jq -c "[.phases[0], .review.items, .review.fixed, .review.declined]" "$RJ")" = "[\"review\",3,1,2]" ]'
 request_changes

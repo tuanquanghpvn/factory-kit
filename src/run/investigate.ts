@@ -1,6 +1,7 @@
 // Phase 1 of a bug: a failing regression test and a root cause report, checked and posted on the issue.
 import fs from 'node:fs';
 import path from 'node:path';
+import { byAi } from '../lib/ai-comment.ts';
 import { NOT_REVIEWED } from '../lib/approval.ts';
 import { config, isTestFile, words } from '../lib/config.ts';
 import { remove, utc } from '../lib/files.ts';
@@ -190,7 +191,8 @@ function saveInvestigated(r: Run): void {
 async function postRootcause(r: Run): Promise<void> {
   await stopPoint(r);
   const file = inRun(r, 'rootcause-comment.md');
-  fs.writeFileSync(file, scrubSecrets(rootcauseComment(r, sanitizeAgentText(textOf(inContext(r, 'rootcause.md'))))));
+  const text = rootcauseComment(r, sanitizeAgentText(textOf(inContext(r, 'rootcause.md'))));
+  fs.writeFileSync(file, byAi(config.BUG_FIX_REVIEW === 'auto' ? 'note' : 'question', scrubSecrets(text)));
   if (!commentOn(r.issue, file)) exit(1);
   log(`root cause posted on #${r.issue}`);
   await stopPoint(r);

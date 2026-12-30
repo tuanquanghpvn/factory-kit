@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Owed } from '../batch/state.ts';
 import { knowAccounts } from '../lib/accounts.ts';
+import { byAi } from '../lib/ai-comment.ts';
 import { stillRuns } from '../lib/alive.ts';
 import { notApproved } from '../lib/approval.ts';
 import { readJson, readText, tempDir, writeJson } from '../lib/files.ts';
@@ -60,7 +61,7 @@ function settle(o: Owing): boolean {
   if (unseen) {
     add = LABEL.needsInfo;
     comment = path.join(tempDir('factory-owed'), 'comment.md');
-    fs.writeFileSync(comment, `${PARK_MARK}\n**Factory handed this issue back to you.** Its run stopped at a usage limit, and the issue is not back in the queue. ${unseen}\n\n<sub>run ${a.run_id}</sub>\n`);
+    fs.writeFileSync(comment, byAi('question', `${PARK_MARK}\n**Factory handed this issue back to you.** Its run stopped at a usage limit, and the issue is not back in the queue. ${unseen}\n\n<sub>run ${a.run_id}</sub>\n`));
   }
   // As the run does it: a hand-back sets its label first (parkClaimed). Any other label comes last, since who finds it
   // goes on with what the comment says.
@@ -128,6 +129,6 @@ function keepWords(o: Owing): boolean {
   const mark = withdrawnMark(o.owed.since);
   if (!reviewingNow(talk, o.owed.since) || talk.comments.some((c) => (c.body ?? '').startsWith(mark))) return true;
   const file = path.join(tempDir('factory-owed'), 'words.md');
-  fs.writeFileSync(file, `${mark}\nThe label \`${LABEL.review}\` came late, as GitHub had not taken it when the run ended. What you wrote here meanwhile still counts for the next round.\n`);
+  fs.writeFileSync(file, byAi('note', `${mark}\nThe label \`${LABEL.review}\` came late, as GitHub had not taken it when the run ended. What you wrote here meanwhile still counts for the next round.\n`));
   return gh(['pr', 'comment', String(number), '--body-file', file]) !== null;
 }

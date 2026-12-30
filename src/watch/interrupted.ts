@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Active } from '../batch/state.ts';
 import { mendGitFile } from '../container/own-git.ts';
+import { byAi } from '../lib/ai-comment.ts';
 import { allGone } from '../lib/alive.ts';
 import { isFile, readJson, readText, tempDir, utc, writeAtomic, writeJson } from '../lib/files.ts';
 import { commentOn, hasLabel, lastLabelEvent, prOfBranch, setLabel, viewIssue } from '../lib/github.ts';
@@ -88,7 +89,7 @@ function handBack(k: Left, issue: Told, from: string | string[]): boolean {
   // Who has seen the question before this run must hear of it.
   if (saved) writeAtomic(path.join(path.dirname(saved), 'refused'), `${a.run_id}\n${reason}\n`);
   const comment = path.join(tempDir('factory-killed'), 'comment.md');
-  fs.writeFileSync(comment, `${PARK_MARK}\n${run?.steward ? `${HANDBACK_MARK}\n` : ''}**Factory handed this issue back to you.** ${reason}\n\n${how}\n\n<sub>run ${a.run_id}</sub>\n`);
+  fs.writeFileSync(comment, byAi('question', `${PARK_MARK}\n${run?.steward ? `${HANDBACK_MARK}\n` : ''}**Factory handed this issue back to you.** ${reason}\n\n${how}\n\n<sub>run ${a.run_id}</sub>\n`));
   commentOn(n, comment);
   recordEnd(a, 'parked', reason);
   log(`#${n}: its run ${a.run_id} was killed: handed back`);

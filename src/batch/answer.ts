@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { agentAnswerComment, type Source } from '../lib/agent-answers.ts';
+import { byAi } from '../lib/ai-comment.ts';
 import { distrusted, notApproved, rootCauseApproved } from '../lib/approval.ts';
 import { config, readEnv } from '../lib/config.ts';
 import { commentOn, hasLabel, lastLabeled, setLabel, viewIssue, type Issue } from '../lib/github.ts';
@@ -83,7 +84,7 @@ export async function answer(n: number, { text, testChanges, agent }: Answer): P
   // issueAnswers).
   const asked = issueAnswers(issue, saved.PARKED_RUN, saved.PARKED_AT).filter((s) => s.kind === 'question').at(-1)?.body.split('\n')
     ?? linesOf(scrubSecrets(readQuestion(file), { quiet: true }));
-  const body = agent ? agentAnswerComment(quotedQuestion(asked), agent, words) : commentText(asked, words, testLines);
+  const body = agent ? byAi('note', agentAnswerComment(quotedQuestion(asked), agent, words)) : commentText(asked, words, testLines);
   // The lines read back as the runner will.
   if (!agent && countedChanges(body) - countedChanges(words) !== testChanges.length) {
     die('the text leaves a code fence open, so the --test-change lines after it would not count: close the fence. Nothing was posted');

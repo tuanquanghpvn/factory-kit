@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { allowed, isFactoryAccount } from '../lib/accounts.ts';
 import { parseAgentAnswer } from '../lib/agent-answers.ts';
+import { byAi } from '../lib/ai-comment.ts';
 import { approvedBy, askedBy, rootCauseApproved } from '../lib/approval.ts';
 import { config, readEnv } from '../lib/config.ts';
 import { isFile, remove, writeJson } from '../lib/files.ts';
@@ -253,7 +254,7 @@ function withdrawn(r: Run, pr: string, since: string): never {
   log(`${why}. Nothing to do.`);
   if (r.dry) endWith(r, 0, 'dry_run', 'none', why);
   const f = inRun(r, 'withdrawn.md');
-  fs.writeFileSync(f, `${withdrawnMark(since)}\n**No review round:** ${why}. What was said here stays open for the next one.\n`);
+  fs.writeFileSync(f, byAi('note', `${withdrawnMark(since)}\n**No review round:** ${why}. What was said here stays open for the next one.\n`));
   if (gh(['pr', 'comment', pr, '--body-file', f]) === null) log('  (could not comment on the PR)');
   if (!setLabel(r.issue, LABEL.changes, LABEL.review)) exit(1);
   outcome(r, 'called_off', 'none', why);
@@ -342,8 +343,8 @@ function nothingToAddress(r: Run, from: string, since: string): never {
   outcome(r, 'refused', 'no_review_comments', `since ${since}`);
   if (!r.dry) {
     const f = inRun(r, 'no-review.md');
-    fs.writeFileSync(f, `<!-- factory-no-review:v1 -->\n**Factory found no review comments to address** on ${r.pr} since it handed the PR over (${since}).\n\n`
-      + `Leave your comments on the PR (a review, inline comments or a comment), then put \`${LABEL.changes}\` back.\n\n${signature(r)}`);
+    fs.writeFileSync(f, byAi('note', `<!-- factory-no-review:v1 -->\n**Factory found no review comments to address** on ${r.pr} since it handed the PR over (${since}).\n\n`
+      + `Leave your comments on the PR (a review, inline comments or a comment), then put \`${LABEL.changes}\` back.\n\n${signature(r)}`));
     commentOn(r.issue, f);
     setLabel(r.issue, LABEL.changes, LABEL.review);
   }

@@ -2,6 +2,7 @@
 // the diff.
 import fs from 'node:fs';
 import { isFactoryAccount } from '../lib/accounts.ts';
+import { byAi } from '../lib/ai-comment.ts';
 import { parseJson, readJson, readText, utc, writeJson } from '../lib/files.ts';
 import { gh, ghJson, hasLabel, setLabel, viewIssue, viewPr, type Login, type Named } from '../lib/github.ts';
 import { die, log, say } from '../lib/io.ts';
@@ -15,13 +16,13 @@ import { countBySeverity, diffLines, hasFindings, normalize, reviewText, type Fi
 import { discardReview, inReview, readRecord, updateRecord, type Review } from './record.ts';
 
 /** Posts review.md with the findings, and takes the label off the pull request that asked for the
- *  review. Null when GitHub refused it. */
-function postToGitHub(r: Review, findings: readonly Finding[]): { url: string; inline: number } | null {
+ *  review. CHOSEN: by whom, when a person chose them. Null when GitHub refused it. */
+function postToGitHub(r: Review, findings: readonly Finding[], ...chosen: string[]): { url: string; inline: number } | null {
   const onDiff = diffLines(readText(inReview(r.id, 'pr.diff')) ?? '');
   const post = {
-    commit_id: r.headSha, event: 'COMMENT', body: readText(inReview(r.id, 'review.md')) ?? '',
+    commit_id: r.headSha, event: 'COMMENT', body: byAi('review', readText(inReview(r.id, 'review.md')) ?? '', ...chosen),
     comments: findings.filter((f) => f.line > 0 && onDiff.has(`${f.path}\t${f.line}`))
-      .map((f) => ({ path: f.path, line: f.line, side: 'RIGHT', body: `**[${f.severity}]** ${f.body}` })),
+      .map((f) => ({ path: f.path, line: f.line, side: 'RIGHT', body: byAi('review', `**[${f.severity}]** ${f.body}`, ...chosen) })),
   };
   const file = inReview(r.id, 'post.json');
   const send = (stderr: 'keep' | 'show'): ReturnType<typeof run> => {
@@ -88,12 +89,13 @@ export function postChosen(r: Review, requestChanges: boolean): number {
   }
   writeJson(inReview(r.id, 'verdict.json'), choice);
   const login = ghJson<Login>(['api', 'user'])?.login;
+  const chosenBy = `chosen by ${login ? `@${login}` : 'the human'}`;
   const by = readRecord(r.id)?.reviewers?.codex.status === 'reviewed' ? 'Claude and Codex' : 'Claude';
   fs.writeFileSync(inReview(r.id, 'review.md'), reviewText(r, choice, {
     verdict: findings.some((f) => f.severity !== 'minor') ? 'Needs changes' : '',
-    lead: `${plural(findings.length, 'finding')}, chosen by ${login ? `@${login}` : 'the human'} from a review by ${by}.`,
+    lead: `${plural(findings.length, 'finding')}, ${chosenBy} from a review by ${by}.`,
   }));
-  const posted = postToGitHub(r, findings) ?? die(`could not post the review on PR #${r.pr}: it still waits, so try again`);
+  const posted = postToGitHub(r, findings, chosenBy) ?? die(`could not post the review on PR #${r.pr}: it still waits, so try again`);
   updateRecord(r.id, {
     outcome: 'reviewed', posted: true, posted_url: posted.url, inline_comments: posted.inline, finished_at: utc(),
     label: requestChanges ? askForChanges(r.specIssue, login ?? '') : null, chosen: countBySeverity(findings),
