@@ -40,7 +40,7 @@ export function printList(): void {
   const at = (state: Listed['state']): Listed[] => routines.filter((r) => r.state === state);
   say(cleanControls([
     `Routines: ${at('on').length} on${running ? `, ${running} runs now` : ''}${kept ? `, ${kept} kept in the digest (factory routines digest)` : ''}`,
-    ...lines('On', at('on'), (r) => [`${r.schedule}, next ${local(r.next!)}${r.mode === 'auto' ? ', builds without asking' : ''}`, ...lastLine(r)]),
+    ...lines('On', at('on'), (r) => [`${r.schedule}, next ${local(r.next!)}${r.mode === 'triage' ? ', runs what triage clears' : ''}`, ...lastLine(r)]),
     ...lines('Stopped until you look', at('stopped'), (r) => [r.problem, `look at it and turn it on again: factory routines on ${r.name}`]),
     ...lines('Could be on here', at('fits'), (r) => [`${r.schedule}, proposes ${r.kind}s`, ...lastLine(r)]),
     ...lines('Need something first', at('needs something'), (r) => [needsText(r.needs)]),

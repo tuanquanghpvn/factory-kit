@@ -10,12 +10,13 @@ import { digest, dropFromDigest, keepInDigest, keptPrivate } from '../../src/rou
 import { dueRoutine, suggestRoutines } from '../../src/routines/due.ts';
 import type { Earlier, Known } from '../../src/routines/earlier.ts';
 import { findRoutine, parseRoutine, templateNames, type Routine } from '../../src/routines/file.ts';
-import { proposalOf } from '../../src/routines/marker.ts';
+import { dropAutoReady, isAutoReady, isTriaged, noteAutoReady, proposalOf } from '../../src/routines/marker.ts';
 import { unmet } from '../../src/routines/needs.ts';
 import { judge, plainText, proposalBody, readReply, type Proposal } from '../../src/routines/proposals.ts';
 import { lastTime, nextTime, parseSchedule } from '../../src/routines/schedule.ts';
 import { stateOf, updateState } from '../../src/routines/state.ts';
 import { contentHash } from '../../src/lib/issues.ts';
+import { sha256 } from '../../src/lib/text.ts';
 
 const at = (text: string): number => Math.floor(new Date(text).getTime() / 1000);   // local time
 const setClock = (text: string): void => { process.env['FACTORY_ROUTINES_NOW'] = String(at(text)); };
@@ -69,6 +70,7 @@ test('a text that is no routine says why', () => {
   says(file('max_cost: 0\n'), /max_cost/);
   says(file('max_open_issues: 0\n'), /max_open_issues/);
   says(file('tools: yes\n'), /tools must be true or false/);
+  says(file('outside: yes\n'), /outside must be true or false/);
   says(file('needs: ci\n'), /needs is a list/);
   says(file('', ''), /goal is missing/);
   says(file().replace('daily 6:00', 'sometimes'), /schedule 'sometimes'/);
@@ -87,13 +89,31 @@ test('the kit has the 17 templates, and each can be read', () => {
     assert.equal(r.needs.some((x) => x.word === 'collect'), r.collect.includes('write here:'), n);
   }
 });
-test('mode auto is refused for security, for what comes from outside, and without a spec', () => {
+test('--auto is refused for security and for what outsiders write, not for maintenance', () => {
   const refused = templateNames().filter((n) => autoRefusal(findRoutine(n)!.routine!) !== null);
-  assert.deepEqual(templateNames().filter((n) => !refused.includes(n)), ['broken-tests', 'fuzz', 'main-flows']);
+  assert.deepEqual(refused, ['forgotten-work', 'production-errors', 'vulnerable-dependencies']);
   const plain = parsed(file());
   assert.equal(autoRefusal(plain), null);
+  assert.equal(autoRefusal(parsed(file().replace('kind: bug', 'kind: feature'))), null);
+  assert.match(autoRefusal(parsed(file('outside: true\n')))!, /outside: true/);
+  assert.equal(autoRefusal(parsed(file('outside: false\n'))), null);
   assert.ok(autoRefusal({ ...plain, name: 'vulnerable-dependencies' }) && autoRefusal({ ...plain, name: 'production-errors' }));
   assert.ok(autoRefusal(parsed(file('security: true\n'))) && autoRefusal(parsed(file('tools: true\n'))));
+});
+test('--auto is refused for a command that reads issues or pull requests, however it is written', () => {
+  const refusal = (collect: string): string | null => autoRefusal({ ...parsed(file()), collect });
+  for (const c of ['gh issue list', 'gh pr list', 'gh api x', 'x="$(gh  pr view 3)"', 'git log\ngh api x', 'gh \\\n  issue list', 'gh -R me/demo issue list',
+    'gh --repo me/demo --x=y pr list', '/usr/bin/gh api x', '"gh" issue list', "gh 'issue' list", 'gh search issues x', 'gh status']) assert.match(refusal(c) ?? '', /only proposes/, c);
+  for (const c of ['gh run list', "gh run list --json event --jq 'select(.event != \"pull_request\")'", 'git log --grep issue', 'echo high pr', 'gh run list | grep pr']) assert.equal(refusal(c), null, c);
+});
+test("the kit's forgotten-work is refused, and so is a copy of it under another name", () => {
+  const { text } = findRoutine('forgotten-work')!.routine!;
+  const copy = (t: string): Routine => { const r = parseRoutine('mine', 'repository', 'f', t); assert.ok(typeof r === 'object', String(r)); return r; };
+  assert.equal(copy(text).outside, true);
+  assert.notEqual(autoRefusal(copy(text)), null);
+  const older = text.replace('outside: true\n', '');   // a copy from before that key
+  assert.ok(older !== text && !copy(older).outside);
+  assert.notEqual(autoRefusal(copy(older)), null);
 });
 
 const own = (name: string, text: string): void => { write(path.join(repo, '.factory/routines', `${name}.md`), text); };
@@ -153,6 +173,28 @@ test('a changed text stops it, told once; the old text, or a new look, starts it
   own('a', file('max_cost: 2\n'));
   on('a', '2026-12-20T12:00');
   assert.equal(dueRoutine(), 'a');
+});
+test('the old mode auto is told once, and the routine still runs', () => {
+  own('sums', file());
+  setClock('2026-12-24T12:00');
+  on('sums', '2026-12-20T12:00');
+  updateState('sums', { mode: 'triage' });
+  assert.equal(dueRoutine(), 'sums');
+  assert.equal(news(), '');
+  updateState('sums', { mode: 'auto' });
+  assert.equal(dueRoutine(), 'sums');
+  assert.equal(dueRoutine(), 'sums');
+  assert.equal(news().split('\n').filter(Boolean).length, 1);
+  assert.match(news(), /factory routines on sums --auto/);
+});
+test('the old mode auto of a routine that may not use --auto is told why, and not to turn it on', () => {
+  own('sums', file().replace('collect: echo x', 'collect: gh issue list'));
+  setClock('2026-12-24T12:00');
+  on('sums', '2026-12-20T12:00');
+  updateState('sums', { mode: 'auto' });
+  assert.equal(dueRoutine(), 'sums');
+  assert.match(news(), /outsiders/);
+  assert.doesNotMatch(news(), /on sums --auto/);
 });
 test('a file of the repository that takes the place of the kit\'s stops it, and so does one that is gone', () => {
   setClock('2026-12-24T12:00');
@@ -320,6 +362,29 @@ test('the digest keeps the latest text of each finding, and says whether it is n
   assert.equal(keepInDigest(entry), true);
   assert.equal(keepInDigest({ ...entry, text: 'two' }), false);
   assert.deepEqual(digest().map((e) => e.text), ['two']);
+});
+const words = { title: 'T', body: 'B' };
+const autoFile = path.join(data, 'routines/auto.json');
+test('a trust entry of an older version is auto-ready and not triaged', () => {
+  write(autoFile, JSON.stringify({ 7: sha256('T\nB') }));
+  assert.deepEqual([isAutoReady(7, words), isTriaged(7, words)], [true, false]);
+  assert.equal(isAutoReady(7, { ...words, body: 'C' }), false);
+});
+test('what triage started is noted with its text, and can be taken back', () => {
+  write(autoFile, JSON.stringify({ 7: sha256('T\nB') }));
+  noteAutoReady(8, words);
+  noteAutoReady(9, words);
+  assert.deepEqual([isAutoReady('8', words), isTriaged('8', words), isTriaged(9, words)], [true, true, true]);
+  for (const other of [{ ...words, title: 'U' }, { ...words, body: 'C' }]) assert.ok(!isAutoReady(8, other) && !isTriaged(8, other));
+  dropAutoReady(8);
+  assert.deepEqual([isAutoReady(8, words), isTriaged(8, words), isTriaged(9, words), isAutoReady(7, words)], [false, false, true, true]);
+});
+test('an entry of any other form is no trust', () => {
+  const hash = sha256('T\nB');
+  for (const entry of [null, true, 1, [hash], {}, { hash }, { hash, triaged: 'true' }, { hash: 'x', triaged: true }, { triaged: true }]) {
+    write(autoFile, JSON.stringify({ 7: entry }));
+    assert.deepEqual([isAutoReady(7, words), isTriaged(7, words)], [false, false], JSON.stringify(entry));
+  }
 });
 test('state is kept for this machine, not in the repository', () => {
   updateState('a', { on: true });

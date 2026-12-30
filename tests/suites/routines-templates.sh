@@ -32,6 +32,12 @@ printf "const fs = require('node:fs');\nif (!fs.existsSync('$W/ran')) { fs.write
 check "red once: it fails only sometimes" 'grep -q "fails only sometimes" <<<"$OUT"'; rm test/flaky.test.js
 echo "2026-12-01  CI  Fix  https://x" > "$FAKE_GH_DIR/failed-runs"; evidence broken-tests
 check "failed runs on GitHub Actions" 'grep -q "Failed runs on GitHub Actions since 2020-01-01" <<<"$OUT"'; rm "$FAKE_GH_DIR/failed-runs"
+by_event() { # the titles that its filter leaves, of one run for each event
+  jq -n '["push", "schedule", "workflow_dispatch", "pull_request", "pull_request_target", "issue_comment", "workflow_run"]
+    | map({event: ., displayTitle: ("by " + .), createdAt: "t", workflowName: "CI", url: "u"})' |
+    jq -r "$(sed -n "s/.*--jq '\(.*\)' > .*/\1/p" "$W/collect.sh")" | sed 's/.*  by \(.*\)  u$/\1/' | tr '\n' ' '
+}
+check "...but none that an outsider can start: a fork can have a branch of that name" 'grep -q -- "--json event," "$W/collect.sh" && [ "$(by_event)" = "push schedule workflow_dispatch " ]'
 echo 'REQUIRED_FULL="types build"' >> "$ST/config.conf"; evidence broken-tests
 check "gates that cannot run: said, not evidence" '[ "$RC" -eq 4 ] && [ -z "$OUT" ] && [ -n "$ERR" ]'
 

@@ -14,12 +14,27 @@ export function proposalOf(body: string): Marked | null {
   return m && kind ? { routine: m[1]!, kind, key: m[3]! } : null;
 }
 
-// The issues that a routine in mode auto made ready by itself, as the human here allowed, each with its text:
-// {"12": SHA-256}. That choice holds for what the routine wrote, not for a later text.
+// The issues that the factory made ready by itself, as the human here allowed with --auto, each with its text:
+// {"12": {"hash": SHA-256, "triaged": true}}. A version before triage wrote only the hash: "12": SHA-256.
+// That choice holds for what the routine wrote, not for a later text.
+interface Triaged { hash: string; triaged: true }
+type Entry = string | Triaged;
 const autoFile = (): string => inData('routines', 'auto.json');
-const autoReady = (): Record<string, string> => readJson<Record<string, string>>(autoFile()) ?? {};
+const autoReady = (): Record<string, Entry | null> => readJson<Record<string, Entry | null>>(autoFile()) ?? {};
 interface Text { title: string; body?: string | null }
 const hashOf = ({ title, body }: Text): string => sha256(`${title}\n${(body ?? '').replaceAll('\r', '').trimEnd()}`);
-export const noteAutoReady = (issue: number, text: Text): void =>
-  withLock(autoFile(), () => writeJson(autoFile(), { ...autoReady(), [issue]: hashOf(text) }));
-export const isAutoReady = (issue: number | string, text: Text): boolean => autoReady()[issue] === hashOf(text);
+/** Triage cleared this issue. */
+export const noteAutoReady = (issue: number, text: Text): void => {
+  const entry: Triaged = { hash: hashOf(text), triaged: true };
+  withLock(autoFile(), () => writeJson(autoFile(), { ...autoReady(), [issue]: entry }));
+};
+/** It did not become ready after all: who approves it later is a person. */
+export const dropAutoReady = (issue: number): void =>
+  withLock(autoFile(), () => writeJson(autoFile(), Object.fromEntries(Object.entries(autoReady()).filter(([n]) => n !== String(issue)))));
+/** The factory made it ready with exactly this text, whether triage cleared it or a version before triage did it. */
+export const isAutoReady = (issue: number | string, text: Text): boolean => autoReady()[issue] === hashOf(text) || isTriaged(issue, text);
+/** Triage cleared it with exactly this text. */
+export function isTriaged(issue: number | string, text: Text): boolean {
+  const entry = autoReady()[issue];
+  return typeof entry === 'object' && entry?.triaged === true && entry.hash === hashOf(text);
+}
