@@ -1,5 +1,5 @@
 # shellcheck shell=bash disable=SC2034,SC2154
-# What the suites ai-review-labels and ai-review-tries share: a draft of the factory on its way through the AI review.
+# What the suites ai-review-labels, ai-review-findings and ai-review-tries share: a draft of the factory on its way through the AI review.
 export AI_REVIEWS=on
 # lw [SETTING...] : a world where the loop is on, and the draft #100 of issue 1.
 lw() { setup; C="$FAKE_CLAUDE_DIR"; printf '%s\n' WATCH=true "$@" >> "$ST/config.conf"; run good; next_second; }
@@ -20,3 +20,5 @@ while_it_reads() {
   FAKE_SCENARIO=review FAKE_SLEEP=60 FAKE_SLEEP_ROLE=reviewer "${B}factory-code-review" 100 --post > "$W/cr.out" 2>&1 & local pid=$!
   until_so '[ "$(calls reviewer)" -gt '"$n"' ]'; "$@"; agents_go; wait "$pid"; RC=$?; OUT="$(cat "$W/cr.out")"; rm -f "$C/go"
 }
+# pr_label WHO : ai-review on the pull request #100, by them.
+pr_label() { jq --arg a "$1" --arg t "$(date -u +%Y-%m-%dT%H:%M:%SZ)" 'map(if .number == 100 then .labels = [{name: "factory:ai-review"}] | .events = (.events // []) + [{event: "labeled", label: {name: "factory:ai-review"}, actor: {login: $a}, created_at: $t}] else . end)' "$FAKE_GH_DIR/prs.json" > "$W/p" && mv "$W/p" "$FAKE_GH_DIR/prs.json"; }

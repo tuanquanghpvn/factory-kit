@@ -50,7 +50,8 @@ import { askedOn, postedSince, readAsked, readRound, type Asked } from '../code-
 import { askClaude, type Verdict } from '../code-review/claude.ts';
 import { codexReview } from '../code-review/codex.ts';
 import { countBySeverity } from '../code-review/findings.ts';
-import { applyResult, finishReview, finishRound, giveUp, postChosen, refuse } from '../code-review/post.ts';
+import { applyResult, finishRound, giveUp, refuse } from '../code-review/finish-round.ts';
+import { finishReview, postChosen } from '../code-review/post.ts';
 import { prepare } from '../code-review/prepare.ts';
 import { createRecord, discardReview, dropHold, dropTries, inReview, loadPrepared, readRecord, reviewDir, savePrepared, saveTries, takeHold, triesOf, updateRecord, type Review, type Tries } from '../code-review/record.ts';
 import { makeWorkplace, readSubject } from '../code-review/subject.ts';

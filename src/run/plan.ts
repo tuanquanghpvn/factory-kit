@@ -232,8 +232,8 @@ function planReview(r: Run): void {
   const talk = pr && talkOn(repoName(), pr.number);
   if (talk === null) { log('could not read what people said on the pull request, so nothing was started. Run it again.'); return exit(1); }
   const since = pr && talk && openSince(talk, events, pr.createdAt);
-  // They can put the label on the pull request too: the factory copies it to the issue. Only then: it copies the other way also, and
-  // what somebody else put on the issue is on the pull request in the factory's name.
+  // They can put the label on the pull request too, and the factory copies it to the issue. Asked only when the factory put the label on
+  // the issue. A label that somebody else put there is copied to the pull request in the factory's name, and is no request.
   if (pr && !allowed(by) && writesForFactory(last)) by = askedBy(issueEvents(pr.number) ?? exit(1), LABEL.changes, events[handedOver]?.created_at).by || by;
   let byReview = false;
   if (pr && talk && since && !allowed(by)) {

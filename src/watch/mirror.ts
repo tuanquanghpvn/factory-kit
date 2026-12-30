@@ -48,10 +48,10 @@ function sync(issue: number, on: readonly string[], pr: number, shownNow: readon
   if (on.length === 1 && shownNow.join() === on[0]) return;
   const state = wins(issue, on, pr, shownNow);
   if (state === null) return;
+  // A run can have claimed it, or somebody changed it, since it was read.
+  const now = viewIssue(issue, ['state', 'labels']);
+  if (now?.state !== 'OPEN' || statesOf(now).join() !== on.join()) return;
   if (on.length > 1 || on[0] !== state) {
-    // A run can have claimed it, or somebody changed it, since it was read.
-    const now = viewIssue(issue, ['state', 'labels']);
-    if (now?.state !== 'OPEN' || statesOf(now).join() !== on.join()) return;
     if (!setLabel(issue, on.filter((l) => l !== state), state)) return;
     log(`#${issue}: -> ${state}, the label that was put on last`);
   }
