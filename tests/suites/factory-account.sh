@@ -22,7 +22,7 @@ ready me "$N"; rewritten "$N" robot; run good "$N"; check "edited after the labe
 ready robot "$N"; run good "$N"; check "...nor by its own label after that" 'not_approved "$N"'
 ready me "$N"; rewritten "$N" stranger; run good "$N"; check "edited by a stranger: refused" '[ "$RC" -eq 6 ] && [ "$(why)" = untrusted_editor ] && [ "$(built)" = 0 ]'
 rewritten "$N" robot; ready me "$N"; run good "$N"
-check "the label of a person after the last edit approves it" '[ "$RC" -eq 0 ] && [ "$(labels_of "$N")" = factory:awaiting-review ] && [ "$(jq -r ".[-1].author.login" "$FAKE_GH_DIR/prs.json")" = robot ]'
+check "the label of a person after the last edit approves it" '[ "$RC" -eq 0 ] && [ "$(labels_of "$N")" = factory:human-review ] && [ "$(jq -r ".[-1].author.login" "$FAKE_GH_DIR/prs.json")" = robot ]'
 jq '.[-1].headRefOid = .[-1].commits[0].oid' "$FAKE_GH_DIR/prs.json" > "$W/p" && mv "$W/p" "$FAKE_GH_DIR/prs.json"
 "${B}factory-code-review" 100 > "$W/cr.txt" 2>&1
 check "a code review of its pull request runs the gates, against the approved spec" 'grep -q "may run its code" "$W/cr.txt" && grep -q "Approved spec of issue #$N" "$FAKE_CLAUDE_DIR/reviewer-1.prompt"'
@@ -31,14 +31,14 @@ check "one it opened from another branch is only read" 'grep -q "read-only (@rob
 run good 1; check "an issue that a person wrote runs as before" '[ "$RC" -eq 0 ]'
 
 echo "== factory account: asking for changes"
-swap robot awaiting-review changes-requested; run good 1
+swap robot human-review changes-requested; run good 1
 check "its own label asks for no changes" '[ "$RC" -eq 6 ] && [ "$(why)" = untrusted_requester ]'
-swap robot changes-requested awaiting-review; OUT="$("${B}factory-batch" review 1 2>&1)"; RC=$?
-check "factory-batch review with its account: refused, nothing changed" '[ "$RC" -ne 0 ] && grep -q "only a person" <<<"$OUT" && [ "$(labels_of 1)" = factory:awaiting-review ]'
+swap robot changes-requested human-review; OUT="$("${B}factory-batch" review 1 2>&1)"; RC=$?
+check "factory-batch review with its account: refused, nothing changed" '[ "$RC" -ne 0 ] && grep -q "only a person" <<<"$OUT" && [ "$(labels_of 1)" = factory:human-review ]'
 
-next_second; add_review robot comment "I would rename it." COLLABORATOR; echo REVIEW_COMMENTS_FROM=everyone >> "$ST/config.conf"; swap me awaiting-review changes-requested "$N"; run good "$N"   # PR 100
+next_second; add_review robot comment "I would rename it." COLLABORATOR; echo REVIEW_COMMENTS_FROM=everyone >> "$ST/config.conf"; swap me human-review changes-requested "$N"; run good "$N"   # PR 100
 check "its own comment on the pull request is no review, whoever may comment" '[ "$RC" -eq 6 ] && grep -q "no review comments" <<<"$OUT"'
-next_second; add_review me review "Name the parameters."; next_second; swap me needs-info changes-requested "$N"; swap me awaiting-review changes-requested "$N"; run good "$N"
+next_second; add_review me review "Name the parameters."; next_second; swap me needs-info changes-requested "$N"; swap me human-review changes-requested "$N"; run good "$N"
 check "a person asks for changes with GitHub's own Request changes: a round addresses it" '[ "$RC" -eq 0 ] && grep -rq "Name the parameters" "$(last_run_dir)" && ! grep -rq "I would rename it" "$(last_run_dir)"'
 
 echo "== factory account: settings"
@@ -66,7 +66,7 @@ check "no approval is known: the agent may not answer" '[ "$RC" -ne 0 ] && grep 
 cp "$W/state.env" "$S"; echo "PARKED_REASON=budget_exceeded" >> "$S"; agent "$BUG_N" "$RETURNS" "It returns 5."
 check "handed back without a question: the agent may not go on by itself" '[ "$RC" -ne 0 ] && grep -q "a person has to look" <<<"$OUT" && [ "$(n_comments "$BUG_N")" = "$C0" ]'
 cp "$W/state.env" "$S"; next_second; export FAKE_SCENARIO=bug-fix-ask; agent "$BUG_N" "$RETURNS" "It returns 5."; waited
-check "approved before: a sourced answer goes on, and the approval stays that of the person" '[ "$(labels_of "$BUG_N")" = factory:awaiting-review ] && pr_body | grep -q "approved by @me" && ! pr_body | grep -q "approved by @robot"'
+check "approved before: a sourced answer goes on, and the approval stays that of the person" '[ "$(labels_of "$BUG_N")" = factory:human-review ] && pr_body | grep -q "approved by @me" && ! pr_body | grep -q "approved by @robot"'
 
 echo "== answers of the agent: what is refused"
 Q='spec: Add `mul(a, b)` to src/math.js.'
@@ -100,7 +100,7 @@ check "nor without its source" 'refused_ok 1 no_answer'
 next_second; say_on 1 "$MARKED" robot; ready robot 1; run ask-test 1
 check "a line in it allows no test to change, and the log says so" '[ "$RC" -eq 6 ] && jq -e "(.rounds[0].categories | index(\"existing_test_changed\")) and .tests_may_change == null" "$(last_run_dir)/run.json" >/dev/null && grep -q "only a person can allow it" <<<"$OUT"'
 export FAKE_GH_ACTOR=me; robot; sourced; run ask 1; agent 1 "$Q" "Half up."; waited
-check "sourced: posted with its marker and quote, and the issue ends as a pull request" '[ "$(labels_of 1)" = factory:awaiting-review ] && grep -q "not by a person" "$FAKE_GH_DIR/comments/1.md" && grep -Fqx "> ${Q#spec: }" "$FAKE_GH_DIR/comments/1.md"'
+check "sourced: posted with its marker and quote, and the issue ends as a pull request" '[ "$(labels_of 1)" = factory:human-review ] && grep -q "not by a person" "$FAKE_GH_DIR/comments/1.md" && grep -Fqx "> ${Q#spec: }" "$FAKE_GH_DIR/comments/1.md"'
 check "the pull request lists it apart, with its source" 'pr_body | grep -q "^## Answered by the agent, not by a person" && pr_body | grep -Fqx "${Q#spec: }" && ! pr_body | grep -q "^## Answered during the run" && ! pr_body | grep -q "factory-agent-answers"'
 V="$FAKE_CLAUDE_DIR/verifier-1.prompt"
 check "the agent and the verifier are told that it is no decision" 'grep -q "The agent in the conversation answered, not a person" "$(last_run_dir)/guidance.md" && grep -q "it wins over nothing" "$V" && ! grep -q "The human answered questions" "$V" && jq -e ".resumed.by_agent == 1" "$(last_run_dir)/run.json" >/dev/null'
@@ -116,7 +116,7 @@ check "a document counts as people merged it, not as it lies here" '[ "$RC" -ne 
 git checkout -q docs/PRODUCT.md; agent 1 "docs/DESIGN.md: Money is rounded half up" "Half up."
 check "one that is not there is no source" '[ "$RC" -ne 0 ] && grep -q "not a file on origin/main" <<<"$OUT"'
 agent 1 "docs/PRODUCT.md: Money is rounded half up" "Half up."; waited
-check "one on the base branch is" '[ "$(labels_of 1)" = factory:awaiting-review ]'
+check "one on the base branch is" '[ "$(labels_of 1)" = factory:human-review ]'
 export FAKE_GH_ACTOR=me; robot; sourced; make_bug; ready me "$BUG_N"; run bug-blocked "$BUG_N"; export FAKE_SCENARIO=bug-resume
 agent "$BUG_N" "bug: with values coming from a form" "They come from a form."; waited; G="$(last_run_dir)/guidance.md"
 check "the investigator gets it, apart from what people wrote" '[ "$(labels_of "$BUG_N")" = factory:fix-review ] && grep -q "^# Answers of the agent" "$G" && grep -q "^> They come from a form" "$G" && grep -q "No guidance was written on the issue" "$G"'

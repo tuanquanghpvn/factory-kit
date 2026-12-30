@@ -3,7 +3,7 @@ import { die, exit } from './io.ts';
 import { run, type RunOptions } from './proc.ts';
 import { parseJson } from './files.ts';
 import { branchOf, kindOfBranch } from './kinds.ts';
-import { kit } from './kit.ts';
+import { kit, labelNow } from './kit.ts';
 
 export interface Named { name: string }
 export interface Login { login: string }
@@ -116,19 +116,27 @@ export const issueEvents = (issue: number | string): IssueEvent[] | null => page
 /** When a label that WHICH accepts last came on, '' when none did; null when GitHub cannot be asked. REPO: owner/name. */
 export function labeledAt(repo: string, issue: number, which: (label: string) => boolean): string | null {
   const events = pages<IssueEvent>([`repos/${repo}/issues/${issue}/events`]);
-  return events && (events.findLast((e) => e.event === 'labeled' && which(e.label?.name ?? ''))?.created_at ?? '');
+  return events && (events.findLast((e) => e.event === 'labeled' && which(nameIn(e)) && !isMove(events, e))?.created_at ?? '');
 }
-export const isLabeled = (e: IssueEvent, label: string): boolean => e.event === 'labeled' && e.label?.name === label;
+const nameIn = (e: IssueEvent): string => labelNow(e.label?.name ?? '');
+export const isLabeled = (e: IssueEvent, label: string): boolean => e.event === 'labeled' && nameIn(e) === label;
+/** The new name came on while the old one was there: renameLabels did that, and nobody asked for anything by it. */
+function isMove(events: readonly IssueEvent[], e: IssueEvent): boolean {
+  const before = events.slice(0, events.indexOf(e)).findLast((x) => ['labeled', 'unlabeled'].includes(x.event) && nameIn(x) === nameIn(e));
+  return before?.event === 'labeled' && before.label?.name !== e.label?.name;
+}
+/** The events that put a label on, without its move to a new name. */
+export const cameOn = (events: readonly IssueEvent[], label: string): IssueEvent[] => events.filter((e) => isLabeled(e, label) && !isMove(events, e));
 /** The latest time a label was added, and by whom; null when it never was. The command ends when GitHub
  *  cannot be asked: that is not the same as nobody. */
 export function lastLabeled(issue: number | string, label: string): { by: string; at: string } | null {
-  const e = (issueEvents(issue) ?? exit(1)).findLast((x) => isLabeled(x, label));
+  const e = cameOn(issueEvents(issue) ?? exit(1), label).at(-1);
   return e ? { by: e.actor?.login ?? '', at: e.created_at } : null;
 }
 
 /** When a label came on and went off, the first one first; null when GitHub cannot be asked. */
 export const labelEvents = (issue: number | string, label: string): IssueEvent[] | null =>
-  pages<IssueEvent>([`repos/{owner}/{repo}/issues/${issue}/events`], quiet)?.filter((e) => ['labeled', 'unlabeled'].includes(e.event) && e.label?.name === label) ?? null;
+  pages<IssueEvent>([`repos/{owner}/{repo}/issues/${issue}/events`], quiet)?.filter((e) => ['labeled', 'unlabeled'].includes(e.event) && nameIn(e) === label) ?? null;
 /** The id of the latest event that added a label, null when there was none, undefined when GitHub
  *  could not be asked. */
 export function lastLabelEvent(issue: number | string, label: string): number | null | undefined {

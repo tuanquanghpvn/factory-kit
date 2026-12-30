@@ -13,7 +13,7 @@
 //
 // If the branch has an open pull request (for example after a review run was
 // handed back), only the local worktree and lock are removed: the branch and the
-// PR stay, and the issue goes back to factory:awaiting-review (or --to info).
+// PR stay, and the issue goes back to factory:human-review (or --to info).
 //
 // --claim removes nothing: the saved work on origin, as it was when it was saved, is free again
 // for any machine. What the machine that had claimed it did since is not in it.

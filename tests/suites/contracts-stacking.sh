@@ -166,11 +166,11 @@ check "restack: nothing to do while the base has not moved" 'grep -qx "nothing t
 next_second
 jq --argjson n "$P2" --arg t "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '(.[] | select(.number == $n) | .comments) += [{author: {login: "me"}, authorAssociation: "OWNER", body: "Name the loop variable.", createdAt: $t}]' \
   "$FAKE_GH_DIR/prs.json" > "$W/p" && mv "$W/p" "$FAKE_GH_DIR/prs.json"
-next_second; gh issue edit "$T2" --remove-label factory:awaiting-review --add-label factory:changes-requested >/dev/null
+next_second; gh issue edit "$T2" --remove-label factory:human-review --add-label factory:changes-requested >/dev/null
 OLD2="$(git ls-remote origin "refs/heads/factory/feat-$T2" | cut -f1)"
 for f in "${FAKE_CLAUDE_DIR:?}"/*.count; do [ -f "$f" ] && mv "$f" "$f.old"; done
 run pow "$T2"
-check "a review round on a stacked PR builds on its base branch, pushes fast-forward" '[ "$RC" -eq 0 ] && grep -q "factory/feat-$T1" "$(last_run_dir)/run.log" && NEW2="$(git ls-remote origin "refs/heads/factory/feat-$T2" | cut -f1)" && [ "$NEW2" != "$OLD2" ] && git fetch -q origin && git merge-base --is-ancestor "$OLD2" "$NEW2" && [ "$(labels_of "$T2")" = "factory:awaiting-review" ]'
+check "a review round on a stacked PR builds on its base branch, pushes fast-forward" '[ "$RC" -eq 0 ] && grep -q "factory/feat-$T1" "$(last_run_dir)/run.log" && NEW2="$(git ls-remote origin "refs/heads/factory/feat-$T2" | cut -f1)" && [ "$NEW2" != "$OLD2" ] && git fetch -q origin && git merge-base --is-ancestor "$OLD2" "$NEW2" && [ "$(labels_of "$T2")" = "factory:human-review" ]'
 
 push_to "factory/feat-$T1" docs/review-notes.md "reviewed"
 OLD2="$(git ls-remote origin "refs/heads/factory/feat-$T2" | cut -f1)"

@@ -76,9 +76,10 @@ import { takeRepo } from '../lib/at-repo.ts';
 import { config, loadConfig } from '../lib/config.ts';
 import { isFile, names, readJson, readText } from '../lib/files.ts';
 import { gh, hasLabel, me, prOfBranch, resolveIssueNumber, setLabel, viewIssue } from '../lib/github.ts';
-import { die, numberOf, out, say, usage } from '../lib/io.ts';
+import { die, exit, numberOf, out, say, usage } from '../lib/io.ts';
 import { branchOf, KINDS } from '../lib/kinds.ts';
 import { ensureDataDirs, enterRepo, fcmd, inData, kit, LABEL, requireSetup } from '../lib/kit.ts';
+import { renameLabels } from '../lib/labels.ts';
 import { questions, questionsText, questionWatch, type Question } from '../lib/parked.ts';
 import { leaveClaudeSession, requireCommands, sleep } from '../lib/proc.ts';
 import { linesOf } from '../lib/text.ts';
@@ -101,8 +102,11 @@ export default async function batch(all: string[]): Promise<void> {
     for (const d of ['batch', 'active']) fs.mkdirSync(inData(d), { recursive: true });
   }
 
-  // What GitHub did not take from a run that ended here: it can be the issue in question.
-  if (!kit.remote && ['start', 'add', ...REMOTE].includes(command)) settleOwed();
+  if (['start', 'add', ...REMOTE].includes(command)) {
+    if (!renameLabels()) exit(1);
+    // What GitHub did not take from a run that ended here: it can be the issue in question.
+    if (!kit.remote) settleOwed();
+  }
 
   switch (command) {
     case 'start': return startOrDie(parseStart(args));

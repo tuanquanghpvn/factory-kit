@@ -71,7 +71,7 @@ check "factory loop stop --now during a check: no batch starts" 'untouched && [ 
 at_loop '"auth status"*'
 check "and one that is just starting is stopped" 'ended && [ "$(labels_of 1)" != factory:in-progress ] && [ -e "$ST/batch/$(cat "$ST/batch/current")/stop-now" ]'
 setup; echo WATCH=true >> "$ST/config.conf"; gh issue edit 1 --remove-label factory:ready-to-implement
-add_pr 7 me false "x" factory:review-requested; at_call '"pr list"*|"issue list"*' "\"${B}factory-stop\" --now"; "${B}factory-watch" tick >/dev/null 2>&1; sleep 2
+add_pr 7 me false "x" factory:ai-review; at_call '"pr list"*|"issue list"*' "\"${B}factory-stop\" --now"; "${B}factory-watch" tick >/dev/null 2>&1; sleep 2
 check "a code review neither" '[ -e "$W/asked" ] && [ ! -e "$ST/reviews/watch-pr7.log" ] && [ ! -e "$ST/reviews/active/7/pid" ]'
 unset FACTORY_BATCH_POLL
 finish

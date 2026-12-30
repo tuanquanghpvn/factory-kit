@@ -5,7 +5,7 @@
 # shellcheck source=../lib.sh
 . "$(dirname "$0")/../lib.sh"
 rj() { jq -r "$1" "$(last_run_dir)/run.json"; }
-AR=factory:awaiting-review
+AR=factory:human-review
 
 echo "== steward: off by default"
 setup; run good; H="$(head_of factory/feat-1)"; ci "$H" test failure 7; on_main x

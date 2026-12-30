@@ -37,8 +37,8 @@ check "no loop runs: where the worker was started" '[ "$(cat "$W/rex.block")" = 
 
 echo "== REX_TABS: a Rex that fails changes nothing; off by default"
 setup; fake_rex 4; echo REX_TABS=true >> "$ST/config.conf"; batch
-check "the issue gets its pull request" '[ -s "$W/rex.args" ] && [ "$(labels_of 1)" = "factory:awaiting-review" ]'
+check "the issue gets its pull request" '[ -s "$W/rex.args" ] && [ "$(labels_of 1)" = "factory:human-review" ]'
 setup; fake_rex 0; batch
-check "off: Rex is not called" '[ ! -e "$W/rex.args" ] && [ "$(labels_of 1)" = "factory:awaiting-review" ]'
+check "off: Rex is not called" '[ ! -e "$W/rex.args" ] && [ "$(labels_of 1)" = "factory:human-review" ]'
 
 finish

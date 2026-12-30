@@ -28,10 +28,10 @@ WORDS='Làm tròn "half up"; not `$(touch '"$W"'/pwned)` or {{TITLE}} $HOME'
 : > "$FAKE_GH_DIR/calls.log"; printf '%s' "$WORDS" | "${B}factory-batch" answer 1 --file - > "$W/ans.txt" 2>&1
 "${B}factory-batch" wait --timeout 60 >/dev/null 2>&1
 BODY="$(jq -r --argjson c "$C0" '.[0].comments[$c].body' "$FAKE_GH_DIR/issues.json")"
-check "no batch: it starts one, and the issue ends as a PR" '[ "$(labels_of 1)" = "factory:awaiting-review" ] && grep -q "batch .* started" "$W/ans.txt"'
+check "no batch: it starts one, and the issue ends as a PR" '[ "$(labels_of 1)" = "factory:human-review" ] && grep -q "batch .* started" "$W/ans.txt"'
 check "question quoted, words exact, for the issue and the agent" 'grep -q "^> .*half up (recommended)" <<<"$BODY" && [ "$(tail -n 1 <<<"$BODY")" = "$WORDS" ] && grep -Fq "$WORDS" "$(last_run_dir)/guidance.md" && [ ! -e "$W/pwned" ]'
 check "comment before label" '[ "$(grep -n "gh issue comment 1" "$FAKE_GH_DIR/calls.log" | head -n 1 | cut -d: -f1)" -lt "$(grep -n "gh issue edit 1 .*add-label factory:ready" "$FAKE_GH_DIR/calls.log" | head -n 1 | cut -d: -f1)" ]'
-ans 1 "again"; check "not handed back any more: refused" '[ "$RC" -ne 0 ] && [ "$(labels_of 1)" = "factory:awaiting-review" ]'
+ans 1 "again"; check "not handed back any more: refused" '[ "$RC" -ne 0 ] && [ "$(labels_of 1)" = "factory:human-review" ]'
 ans 100 "again"; check "the number of its pull request means the issue" '[ "$RC" -ne 0 ] && grep -q "#1 is not waiting" <<<"$OUT"'
 setup; N2="$(new_feature two)"; N3="$(new_feature three)"; run ask 1
 FAKE_SLEEP=60 "${B}factory-batch" start "$N2" "$N3" >/dev/null 2>&1; until_running 1; ans 1 "Half up."
@@ -64,7 +64,7 @@ setup; run ask; export FAKE_CLAUDE_BROKEN=1; ans 1 "Half up."; unset FAKE_CLAUDE
 check "Claude Code does not start: the answer stays on the issue, said so" '[ "$RC" -ne 0 ] && grep -q "Half up\." "$FAKE_GH_DIR/comments/1.md" && [ "$(labels_of 1)" = "factory:ready-to-implement" ] && grep -q "answer is on the issue" <<<"$OUT"'
 setup; run ask-test; ans 1 --test-change "test/add.test.js: add now rounds"; "${B}factory-batch" wait --timeout 60 >/dev/null 2>&1
 check "--test-change alone is an answer" 'jq -r ".[0].comments[1].body" "$FAKE_GH_DIR/issues.json" | grep -Fxq -- "- \`test/add.test.js\`: add now rounds"'
-check "and the test may change" '[ "$(labels_of 1)" = "factory:awaiting-review" ] && jq -e ".tests_may_change == [{path: \"test/add.test.js\", reason: \"add now rounds\"}]" "$(last_run_dir)/run.json" >/dev/null'
+check "and the test may change" '[ "$(labels_of 1)" = "factory:human-review" ] && jq -e ".tests_may_change == [{path: \"test/add.test.js\", reason: \"add now rounds\"}]" "$(last_run_dir)/run.json" >/dev/null'
 # Read back as the runner does: a question of several paragraphs with an HTML comment in it, a
 # text that starts with a line like the question's, and a file named from another folder.
 setup; run ask; jq '.[0].comments[0].body |= sub("- half down"; "\n<!-- a note -->\n\n- half down")' "$FAKE_GH_DIR/issues.json" > "$W/i" && mv "$W/i" "$FAKE_GH_DIR/issues.json"
@@ -80,7 +80,7 @@ check "its answer reaches the investigator" '[ "$(labels_of 2)" = "factory:fix-r
 approve 2; run usage-limit 2; C0="$(n_comments 2)"; ans 2 "ok" --test-change "test/add-strings.test.js: x"
 check "a locked regression test: refused" '[ "$RC" -ne 0 ] && grep -q locked <<<"$OUT" && [ "$(n_comments 2)" = "$C0" ] && [ "$(labels_of 2)" = "factory:needs-info" ]'
 export FAKE_SCENARIO=bug-good; ans 2 "Go on."; "${B}factory-batch" wait --timeout 60 >/dev/null 2>&1
-check "a fix stopped by the usage limit, without a question, is answered too" '[ "$(labels_of 2)" = "factory:awaiting-review" ] && grep -q "Go on\." "$(last_run_dir)/guidance.md"'
+check "a fix stopped by the usage limit, without a question, is answered too" '[ "$(labels_of 2)" = "factory:human-review" ] && grep -q "Go on\." "$(last_run_dir)/guidance.md"'
 unset FACTORY_BATCH_POLL
 
 finish

@@ -40,7 +40,7 @@
 // /factory:loop monitor in any session only listens (wait --news).
 //
 // Each check: code reviews requested with the
-// factory:review-requested label, open PRs that conflict or fail a check (steward, when it is on),
+// factory:ai-review label, open PRs that conflict or fail a check (steward, when it is on),
 // stacked PRs moved onto what they build on (restack), then
 // a batch: review changes first, then saved work that is ready again, then new ready issues
 // whose dependencies allow it. When nothing of that waits, a routine that is on and due

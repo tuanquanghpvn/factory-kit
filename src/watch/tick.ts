@@ -5,6 +5,7 @@ import { config } from '../lib/config.ts';
 import { onEnd, parseJson, readText, remove, tempDir, utc, writeJson } from '../lib/files.ts';
 import { exit, say } from '../lib/io.ts';
 import { enterRepo, inData, inKit, kit, requireSetup } from '../lib/kit.ts';
+import { renameLabels } from '../lib/labels.ts';
 import { activeIn, claimFolder, hubRepos, overBudget, pauseWatch, reviewLockHeld, spentLastDay, usageLimitReset, type HubRepo } from '../lib/loop.ts';
 import { notify, notifyFor } from '../lib/news.ts';
 import { decisionsWaiting } from '../lib/parked.ts';
@@ -129,7 +130,8 @@ export async function checkRepo(): Promise<void> {
   enterRepo();
   requireSetup();
   const c: Required<Omit<RepoCheck, 'at'>> = { key: kit.key, state: 'not watched', started: [], slots_left: Number(process.env['WATCH_SLOTS'] || 0), due: null };
-  if (config.WATCH) {
+  if (config.WATCH && !renameLabels()) c.state = 'GitHub did not take the new names of the labels; the next check tries again';
+  else if (config.WATCH) {
     settleOwed();
     handBackKilled();
     await startReviews(c);

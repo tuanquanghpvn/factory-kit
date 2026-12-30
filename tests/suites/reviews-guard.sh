@@ -155,9 +155,9 @@ check "a PR that is not open is refused (exit 6)" '[ "$REVIEW_RC" -eq 6 ]'
 FAKE_SCENARIO=usage-limit review 201 --post
 check "a usage limit: exit 7, nothing posted, the watch pauses" '[ "$REVIEW_RC" -eq 7 ] && [ ! -e "$FAKE_GH_DIR/prs/review-201-2.json" ] && [ -f "$FACTORY_HUB_DIR/watch/paused-until" ]'
 rm -f "$FACTORY_HUB_DIR/watch/paused-until"
-add_pr 203 me false "" factory:review-requested
-add_pr 204 stranger false "" factory:review-requested
-check "--pending: PRs labeled factory:review-requested by an allowed author only" '[ "$("${B}factory-code-review" --pending | tr "\n" " ")" = "203 " ]'
+add_pr 203 me false "" factory:ai-review
+add_pr 204 stranger false "" factory:ai-review
+check "--pending: PRs labeled factory:ai-review by an allowed author only" '[ "$("${B}factory-code-review" --pending | tr "\n" " ")" = "203 " ]'
 review 203 --post
 check "the label is removed once the review is posted" 'jq -e "map(select(.number == 203))[0].labels == []" "$FAKE_GH_DIR/prs.json" >/dev/null'
 FACTORY_KIT_DIR="$KIT_SRC" "$FACTORY_HUB_DIR/bin/factory" > "$W/cmds.txt" 2>&1

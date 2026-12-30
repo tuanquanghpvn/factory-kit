@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { inKit, kit, kitVersion, repoKeyOfUrl } from '../../src/lib/kit.ts';
+import { cameOn, isLabeled, type IssueEvent } from '../../src/lib/github.ts';
+import { inKit, kit, kitVersion, LABEL, repoKeyOfUrl } from '../../src/lib/kit.ts';
 import { render } from '../../src/lib/text.ts';
 
 test('ssh, scp, https and local remotes give owner__repo', () => {
@@ -33,4 +34,21 @@ test('a part that does not exist, or shares its line, is an error', () => {
 test('a part without a last newline does not run into the next line', () => {
   write(part, 'Ours, no newline');
   assert.equal(render(prompt('{{> hard-rules}} \nnext\n'), { A: 1 }), 'Ours, no newline\nnext\n');
+});
+
+const event = (what: string, name: string, by: string): IssueEvent => ({ event: what, label: { name }, actor: { login: by }, created_at: '' });
+test('an event with the old name of a label counts as the new one', () => {
+  assert.ok(isLabeled(event('labeled', 'factory:awaiting-review', 'me'), LABEL.review));
+  assert.ok(isLabeled(event('labeled', 'factory:review-requested', 'me'), LABEL.aiReview));
+  assert.ok(isLabeled(event('labeled', 'factory:human-review', 'me'), LABEL.review));
+  assert.ok(!isLabeled(event('labeled', 'factory:awaiting-review', 'me'), LABEL.aiReview));
+  assert.ok(!isLabeled(event('unlabeled', 'factory:awaiting-review', 'me'), LABEL.review));
+});
+test('the move to the new name does not put a label on: who asked stays who asked', () => {
+  const [old, now] = ['factory:review-requested', 'factory:ai-review'];
+  const who = (...events: IssueEvent[]): string[] => cameOn(events, LABEL.aiReview).map((e) => e.actor!.login);
+  const moved = [event('labeled', old, 'stranger'), event('labeled', now, 'me'), event('unlabeled', old, 'me')];
+  assert.deepEqual(who(...moved), ['stranger']);
+  assert.deepEqual(who(...moved, event('unlabeled', now, 'me'), event('labeled', now, 'me')), ['stranger', 'me'], 'put on again later');
+  assert.deepEqual(who(event('labeled', old, 'stranger'), event('unlabeled', now, 'me'), event('labeled', now, 'me')), ['stranger', 'me'], 'renamed on GitHub, then put on again');
 });

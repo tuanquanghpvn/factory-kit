@@ -37,8 +37,8 @@ function postToGitHub(r: Review, findings: readonly Finding[]): { url: string; i
   }
   fs.writeFileSync(inReview(r.id, 'posted.json'), sent.stdout);
   const pr = readJson<{ labels: Named[] }>(inReview(r.id, 'pr.json'));
-  if (pr && hasLabel(pr, LABEL.codeReview) && gh(['pr', 'edit', r.pr, '--remove-label', LABEL.codeReview], { stderr: 'drop' }) === null) {
-    log(`  (could not remove ${LABEL.codeReview})`);
+  if (pr && hasLabel(pr, LABEL.aiReview) && gh(['pr', 'edit', r.pr, '--remove-label', LABEL.aiReview], { stderr: 'drop' }) === null) {
+    log(`  (could not remove ${LABEL.aiReview})`);
   }
   return { url: parseJson<{ html_url?: string }>(sent.stdout)?.html_url || r.url, inline: post.comments.length };
 }

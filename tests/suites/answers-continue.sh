@@ -11,7 +11,7 @@ IB="$(. "$ST/parked/1/state.env"; echo "$SAVED_IMPL_BASE")"; H1="$(git rev-parse
 say_on 1 "Round half up."; say_on 1 "Round down." stranger; ready_again 1
 run ask
 P="$FAKE_CLAUDE_DIR/implementer-2.prompt"; G="$(last_run_dir)/guidance.md"
-check "same branch and worktree, saved session, PR opened, state gone" '[ "$RC" -eq 0 ] && [ "$(labels_of 1)" = "factory:awaiting-review" ] && git merge-base --is-ancestor "$H1" factory/feat-1 && grep -q -- "--resume sess-fake" "$FAKE_CLAUDE_DIR/implementer-2.args" && [ ! -e "$ST/parked/1" ]'
+check "same branch and worktree, saved session, PR opened, state gone" '[ "$RC" -eq 0 ] && [ "$(labels_of 1)" = "factory:human-review" ] && git merge-base --is-ancestor "$H1" factory/feat-1 && grep -q -- "--resume sess-fake" "$FAKE_CLAUDE_DIR/implementer-2.args" && [ ! -e "$ST/parked/1" ]'
 check "the news: it goes on where it stopped" 'jq -s -e ".[-2] | .state == \"again\" and .what == \"going on where it stopped\"" "$ST/news.jsonl" >/dev/null'
 check "claimed once, measured from the first base" '[ "$(git log --format=%s origin/main..factory/feat-1 | grep -c "^factory: claim")" = 1 ] && jq -r ".[0].body" "$FAKE_GH_DIR/prs.json" | grep -q "impl_base=$IB " && grep -q "PROVE_TEST: status=PROVEN" "$FAKE_GH_DIR/prs/body.md" && [ ! -e "$(last_run_dir)/baseline.log" ]'
 check "the prompt stands on its own: inputs, rules, commits, question and answer" 'grep -q "2026-12-12-mul-design.md" "$P" && grep -q "protected paths" "$P" && grep -q "$(git log -1 --format=%s "$H1")" "$P" && grep -q "guidance.md" "$P" && grep -q "half up (recommended)" "$G" && grep -q "Round half up\." "$G" && ! grep -q "Round down" "$G"'

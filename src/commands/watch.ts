@@ -4,7 +4,7 @@
 //   factory watch tick [KEY]       one check, of every repository where the loop is on, or of KEY
 //
 // Each check, for every repository on this machine where the loop is on: code reviews requested
-// with the factory:review-requested label (by someone in ALLOWED_AUTHORS), then the issues the
+// with the factory:ai-review label (by someone in ALLOWED_AUTHORS), then the issues the
 // factory would run anyway (review changes first, then saved work that is ready again, then
 // new ready issues), through a batch. When nothing waits: a routine that is due (factory routines).
 // It starts nothing new while the decisions waiting for you reach MAX_REVIEW, and nothing while

@@ -53,6 +53,6 @@ two STEWARD=true; run ask-dirty; S1="$(tip feat-1)"; say_on 1 "Round half up."; 
 at B; run good; next_second; rm -f "$FAKE_CLAUDE_DIR"/*.count; H1="$(head_of factory/feat-1)"; on_main theirs; BASE="$M"; steward; run good
 check "a round on B merges the base into what A began" '[ -n "$S1" ] && [ "$RC" -eq 0 ] && [ "$(jq -r .steward.kind "$(last_run_dir)/run.json")" = conflict ] && [ "$(head_of factory/feat-1)" != "$H1" ] && git -C "$ORIGIN" merge-base --is-ancestor "$BASE" factory/feat-1 && [ -z "$(tip feat-1)" ]'
 at A; run good
-check "A still sees its work in the pull request, and forgets its copy" '[ ! -e "$ST/parked/1" ] && [ ! -e "$WTD/feat-1" ] && [ "$(labels_of 1)" = "factory:awaiting-review" ]'
+check "A still sees its work in the pull request, and forgets its copy" '[ ! -e "$ST/parked/1" ] && [ ! -e "$WTD/feat-1" ] && [ "$(labels_of 1)" = "factory:human-review" ]'
 
 finish

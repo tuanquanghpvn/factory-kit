@@ -24,7 +24,7 @@ check "no saved state here: no open questions, and GitHub is not asked" 'OUT="$(
 git push -q origin main:refs/heads/factory/feat-1
 check "ready, branch on origin, no state here: not runnable" 'OUT="$(runnable)" && [ -z "$OUT" ]'
 N2="$(new_feature two)"; run good
-check "a run without a number skips it and takes the next one" '[ "$RC" -eq 0 ] && [ "$(labels_of "$N2")" = "factory:awaiting-review" ] && [ "$(labels_of 1)" = "factory:ready-to-implement" ]'
+check "a run without a number skips it and takes the next one" '[ "$RC" -eq 0 ] && [ "$(labels_of "$N2")" = "factory:human-review" ] && [ "$(labels_of 1)" = "factory:ready-to-implement" ]'
 git remote set-url origin "$W/nowhere"
 check "origin cannot be read: nothing is left out" '[ "$(runnable)" = 1 ]'
 setup; N2="$(new_feature two)"; make_bug; run bug-good "$BUG_N"; approve "$BUG_N"; run ask "$N2"; ready_again "$N2"
@@ -43,12 +43,12 @@ check "an open question counts: no new work at MAX_REVIEW" '[ "$(batch_status | 
 "${B}factory-stats" > "$W/stats.txt" 2>&1
 check "the dashboard counts it, and proposes no new run" 'grep -q "Waiting for you .* 1 / 1 .*questions: #1" "$W/stats.txt" && ! grep -q "ready to run" "$W/stats.txt"'
 run ask "$N2"; check "the runner counts it too" '[ "$RC" -eq 3 ]'
-say_on 1 "Half up."; ready_again 1; gh issue edit "$N2" --remove-label factory:ready-to-implement --add-label factory:awaiting-review; N3="$(new_feature three)"
+say_on 1 "Half up."; ready_again 1; gh issue edit "$N2" --remove-label factory:ready-to-implement --add-label factory:human-review; N3="$(new_feature three)"
 run ask --dry-run 1; check "at the limit, the answered issue may be named" '[ "$RC" -eq 0 ]'
 "${B}factory-batch" start "$N3" >/dev/null 2>&1; "${B}factory-batch" wait --timeout 60 >/dev/null 2>&1
 check "a new issue is held by the limit, and stays in the queue" '[ "$(finished)" = "[]" ] && [ "$(batch_status | jq -c .batch.queued)" = "[$N3]" ]'
 run ask
-check "at the limit, a run without a number takes the answered issue" '[ "$RC" -eq 0 ] && [ "$(labels_of 1)" = "factory:awaiting-review" ] && [ "$(labels_of "$N3")" = "factory:ready-to-implement" ]'
+check "at the limit, a run without a number takes the answered issue" '[ "$RC" -eq 0 ] && [ "$(labels_of 1)" = "factory:human-review" ] && [ "$(labels_of "$N3")" = "factory:ready-to-implement" ]'
 setup; N2="$(new_feature two)"; run ask 1; ready_again 1
 "${B}factory-batch" start --all >/dev/null 2>&1; "${B}factory-batch" wait --timeout 60 >/dev/null 2>&1
 check "a refused resume is tried once, not at every check" '[ "$(finished)" = "[[1,\"refused\"],[$N2,\"pr_opened\"]]" ]'
@@ -74,7 +74,7 @@ wait $ADDS
 check "its holder was killed: the queue is free, and changes at the same time lose nothing" '[ "$(batch_status | jq -c ".batch.queued | sort")" = "[$(echo $NS | tr " " ",")]" ]'
 "${B}factory-batch" stop --now >/dev/null 2>&1; "${B}factory-batch" wait --timeout 60 >/dev/null 2>&1
 setup; run good; N2="$(new_feature two)"; N3="$(new_feature three)"; N4="$(new_feature four)"; run blocked "$N2"; say_on "$N2" "Half up."; ready_again "$N2"
-next_second; add_review me comment "Rename add."; request_changes; gh issue edit "$N4" --remove-label factory:ready-to-implement --add-label factory:awaiting-review
+next_second; add_review me comment "Rename add."; request_changes; gh issue edit "$N4" --remove-label factory:ready-to-implement --add-label factory:human-review
 echo MAX_REVIEW=1 >> "$ST/config.conf"; export FAKE_SCENARIO=good
 "${B}factory-batch" start "$N3" "$N2" 1 >/dev/null 2>&1; "${B}factory-batch" wait --timeout 120 >/dev/null 2>&1
 check "at the limit, saved work and review changes behind a new issue still run, then the batch stops" '[ "$(finished)" = "[[$N2,\"pr_opened\"],[1,\"pr_updated\"]]" ] && [ "$(batch_status | jq -c .batch.queued)" = "[$N3]" ] && batch_status | jq -r .batch.halted | grep -q "decisions waiting"'

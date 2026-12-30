@@ -61,7 +61,7 @@ check "run.json: every Claude call with cost and turns" '[ "$(jq ".claude.calls 
 check "claude ran with stream-json --verbose" 'grep -q -- "--output-format stream-json --verbose" "$FAKE_CLAUDE_DIR/implementer-1.args"'
 check "full transcripts kept, compressed" 'ls "$(dirname "$RJ")"/*.stream.jsonl.gz >/dev/null && ! ls "$(dirname "$RJ")"/*.stream.jsonl >/dev/null 2>&1 && gzip -dc "$(dirname "$RJ")/implementer-1.stream.jsonl.gz" | grep -q "\"tool_use\""'
 check "one line in history/runs.jsonl" '[ "$(wc -l < "$H/runs.jsonl" | tr -d " ")" = 1 ] && [ "$(jq -r .run_id "$H/runs.jsonl")" = "$(jq -r .run_id "$RJ")" ]'
-gh issue edit 1 --remove-label factory:awaiting-review --add-label factory:ready-to-implement >/dev/null
+gh issue edit 1 --remove-label factory:human-review --add-label factory:ready-to-implement >/dev/null
 git push -q origin --delete factory/feat-1 >/dev/null 2>&1; git branch -q -D factory/feat-1 2>/dev/null
 jq 'map(.state = "CLOSED")' "$FAKE_GH_DIR/prs.json" > "$W/p" && mv "$W/p" "$FAKE_GH_DIR/prs.json"   # as GitHub does when the branch goes
 rm -f "$FAKE_CLAUDE_DIR"/*.count

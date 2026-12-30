@@ -19,7 +19,7 @@ echo "== still open: a draft pull request lists it"
 rv; echo 'REVIEWER_ROUNDS=1' >> "$ST/config.conf"; one result 1
 f critical true null "" | jq -c '.[0] += {title: "loses <b>data</b>.", body: "as in #12,\nask @me"}' | result 2; go good
 check "what the reviewers found last: severity, place, what goes wrong and who found it" 'accepted && opens_with_it && is_open "F2 [critical] \`src/a.js:2\` (codex) loses &lt;b>data&lt;/b>: as in #$(printf "\342\200\213")12, ask @$(printf "\342\200\213")me" && ! is_open "F1 [important] \`src/a.js:2\` (codex) t: b"'
-check "its number, no label factory:verified, and it is the human's turn" '[ "$(rjq .open_findings)" = 1 ] && ! verified && [ "$(labels_of 1)" = factory:awaiting-review ]'
+check "its number, no label factory:verified, and it is the human's turn" '[ "$(rjq .open_findings)" = 1 ] && ! verified && [ "$(labels_of 1)" = factory:human-review ]'
 check "the section Reviewers does not call it answered" 'section "Reviewers" | grep -q "^- .codex.: 2 passes, 1 finding fixed, 1 left open\." && section "Reviewers" | grep -q "^- F2 .*\. Left open$"'
 check "the verifier did accept it, and that stands there" 'pr_body | grep -qx "FACTORY_VERIFY: verdict=accepted (fresh session, round 2)" && [ "$(rjq .rounds_to_accept)" = 1 ]'
 

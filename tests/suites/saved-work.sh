@@ -33,7 +33,7 @@ check "A, which comes meanwhile, leaves it alone and forgets its copy" '[ "$RCA"
 gh issue edit 1 --remove-label factory:ready-to-implement
 at B; agents_go; wait "$BG"; RC=$?
 P="$FAKE_CLAUDE_DIR/implementer-1.prompt"; G="$(last_run_dir)/guidance.md"
-check "B opens the pull request with the work of both" '[ "$RC" -eq 0 ] && [ "$(labels_of 1)" = "factory:awaiting-review" ] && git merge-base --is-ancestor "$H1" "$(git ls-remote origin refs/heads/factory/feat-1 | cut -f1)"'
+check "B opens the pull request with the work of both" '[ "$RC" -eq 0 ] && [ "$(labels_of 1)" = "factory:human-review" ] && git merge-base --is-ancestor "$H1" "$(git ls-remote origin refs/heads/factory/feat-1 | cut -f1)"'
 check "a fresh session, with the answer, the reason and the summary" '! grep -q -- "--resume" "$FAKE_CLAUDE_DIR/implementer-1.args" && grep -q "Round half up\." "$G" && grep -q "with the uncommitted changes it stopped with" "$P" && [ -s "$(last_run_dir)/handback.md" ]'
 check "nothing is left on origin or on B" '[ -z "$(tip feat-1)" ] && [ ! -e "$ST/parked/1" ] && [ ! -e "$ST/saved/1.json" ]'
 
@@ -41,11 +41,11 @@ echo "== A comes back after B has finished"
 two; run ask-dirty; say_on 1 "Up."; ready_again 1
 at B; run good
 at A; next_second; add_review me comment "Rename it."; next_second; request_changes; run good 1
-check "its old worktree does not stand in the way of the review round" '[ "$RC" -eq 0 ] && grep -q "is finished or was released elsewhere" <<<"$OUT" && [ "$(labels_of 1)" = "factory:awaiting-review" ]'
+check "its old worktree does not stand in the way of the review round" '[ "$RC" -eq 0 ] && grep -q "is finished or was released elsewhere" <<<"$OUT" && [ "$(labels_of 1)" = "factory:human-review" ]'
 two; run ask-dirty; say_on 1 "Up."; ready_again 1; echo mine >> "$WTD/feat-1/src/draft.js"
 at B; run good
 at A; gh issue edit 1 --add-label factory:ready-to-implement; run good 1
-check "what a person changed in it since is never deleted" '[ "$RC" -eq 4 ] && grep -q mine "$WTD/feat-1/src/draft.js" && [ -e "$ST/parked/1/state.env" ] && [ "$(runnable)" = "" ] && [ "$(labels_of 1)" = "factory:awaiting-review,factory:ready-to-implement" ]'
+check "what a person changed in it since is never deleted" '[ "$RC" -eq 4 ] && grep -q mine "$WTD/feat-1/src/draft.js" && [ -e "$ST/parked/1/state.env" ] && [ "$(runnable)" = "" ] && [ "$(labels_of 1)" = "factory:human-review,factory:ready-to-implement" ]'
 
 echo "== handed back again on B, continued on A"
 two; run ask-dirty; say_on 1 "Up."; ready_again 1

@@ -76,7 +76,7 @@ setup; make_bug; run bug-good 2; approve 2; run bug-fix-ask 2
 say_on 2 '- `test/add-strings.test.js`: loosen it'; ready_again 2; run bug-good 2
 check "a locked regression test stays locked" 'grep -q "ignored.*test/add-strings.test.js" <<<"$OUT" && ! jq -e ".tests_may_change" "$(last_run_dir)/run.json" >/dev/null'
 check "the PR keeps who approved the root cause, and since when answers count" '[ "$RC" -eq 0 ] && PRB="$(jq -r ".[0].body" "$FAKE_GH_DIR/prs.json")" && grep -q "^## Root cause (approved by @me)" <<<"$PRB" && grep -Eq " answers=[0-9TZ:-]+\.\.[0-9TZ:-]+ locked_tests=test/add-strings.test.js -->" <<<"$PRB"'
-next_second; add_review me comment "Explain the conversion."; next_second; gh issue edit 2 --remove-label factory:awaiting-review --add-label factory:changes-requested; run bug-good 2
+next_second; add_review me comment "Explain the conversion."; next_second; gh issue edit 2 --remove-label factory:human-review --add-label factory:changes-requested; run bug-good 2
 check "a review round of a fix names the answers too" '[ "$RC" -eq 0 ] && grep -q "loosen it" "$(last_run_dir)/answers.md" && grep -q "answers\.md" "$(last_run_dir)/fixer-1.prompt.md" && grep -q "win over the bug report" "$(last_run_dir)/verify-1.prompt.md"'
 setup; make_bug; run bug-good 2; say_on 2 '- `test/add.test.js`: before the hand-back'; approve 2; run bug-fix-ask-test 2
 say_on 2 "Yes, zero."; ready_again 2; run bug-fix-ask-test 2

@@ -158,7 +158,7 @@ add_review() {
   esac > "$P.tmp" && mv "$P.tmp" "$P"
 }
 request_changes() { # [actor]
-  FAKE_GH_ACTOR="${1:-me}" gh issue edit 1 --remove-label factory:awaiting-review --add-label factory:changes-requested >/dev/null
+  FAKE_GH_ACTOR="${1:-me}" gh issue edit 1 --remove-label factory:human-review --add-label factory:changes-requested >/dev/null
 }
 # merge_pr N squash|merge : merges PR N on the fake origin, the way GitHub would.
 merge_pr() {
@@ -251,7 +251,7 @@ PLAN
     eval "T$t=${n##*/}"
   done
 }
-fix_review() { next_second; add_review me comment "Explain the conversion."; next_second; gh issue edit 2 --remove-label factory:awaiting-review --add-label factory:changes-requested; run "$1" 2; }
+fix_review() { next_second; add_review me comment "Explain the conversion."; next_second; gh issue edit 2 --remove-label factory:human-review --add-label factory:changes-requested; run "$1" 2; }
 pr_body() { jq -r ".[-1].body" "$FAKE_GH_DIR/prs.json"; }
 section() { pr_body | awk -v s="## $1" '/^## /{ on = ($0 == s) } on'; }   # NAME : of the pull request
 ans() { OUT="$("${B}factory-batch" answer "$@" 2>&1)"; RC=$?; }
@@ -309,7 +309,7 @@ unfinished_run() {
   local P="$PATH"; mkdir -p "$W/bin"
   cat > "$W/bin/gh" <<SH
 #!/usr/bin/env bash
-case "\$*" in "issue edit "*"--add-label factory:awaiting-review"*) kill -TERM "\$PPID"; exit 0 ;; esac
+case "\$*" in "issue edit "*"--add-label factory:human-review"*) kill -TERM "\$PPID"; exit 0 ;; esac
 exec "$HERE/fake/gh" "\$@"
 SH
   chmod +x "$W/bin/gh"; PATH="$W/bin:$PATH"; run good; PATH="$P"

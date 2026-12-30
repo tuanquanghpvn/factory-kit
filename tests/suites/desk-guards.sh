@@ -48,15 +48,15 @@ check "handed back again, and its question is not there yet: refused" 'no "not o
 check "nor is the old question shown" 'factory-status --json --repo me/gamma 2>/dev/null | jq -e --argjson n "$ASKED" ".decisions[] | select(.issue == \$n) | .kind == \"question\" and .question == \"\"" >/dev/null'
 in_issue "$ASKED" '.comments += [(.comments | map(select(.body | contains("factory-park"))) | last | .createdAt = $t)]'
 b answer "$ASKED" "Half up." --repo me/gamma; check "once it is there, the answer goes" 'said "your answer is on the issue"'
-swap me awaiting-review in-progress 1; b review 100 "Shorter." --repo me/gamma
-check "a review while a run works on it: refused, nothing posted" 'no "awaiting-review" && [ "$(labels_of 1)" = factory:in-progress ] && ! grep -qs "Shorter." "$FAKE_GH_DIR/prs/comments-100.md"'
-swap me in-progress awaiting-review 1
-for t in "#101" "101 102" "#101, #102"; do b review 100 "$t" --repo me/gamma; check "'$t' is no review" 'no "numbers" && [ "$(labels_of 1)" = factory:awaiting-review ]'; done
+swap me human-review in-progress 1; b review 100 "Shorter." --repo me/gamma
+check "a review while a run works on it: refused, nothing posted" 'no "human-review" && [ "$(labels_of 1)" = factory:in-progress ] && ! grep -qs "Shorter." "$FAKE_GH_DIR/prs/comments-100.md"'
+swap me in-progress human-review 1
+for t in "#101" "101 102" "#101, #102"; do b review 100 "$t" --repo me/gamma; check "'$t' is no review" 'no "numbers" && [ "$(labels_of 1)" = factory:human-review ]'; done
 
 echo "== listening: nothing goes by in silence"
-at alpha; swap me ready-to-implement awaiting-review 1
+at alpha; swap me ready-to-implement human-review 1
 C="$(wait_all --now | jq -r .cursor)"; C="$(wait_all --now --after "$C" | jq -r .cursor)"
-swap me awaiting-review changes-requested 1; next_second; swap me changes-requested awaiting-review 1
+swap me human-review changes-requested 1; next_second; swap me changes-requested human-review 1
 N="$(wait_all --now --after "$C")"; check "a pull request that comes back is told again" '[ "$(jq -c "[.decisions[].issue]" <<<"$N")" = "[1]" ]'
 C="$(jq -r .cursor <<<"$N")"; check "and once" '[ "$(wait_all --now --after "$C" | jq ".decisions | length")" = 0 ]'
 "${B}factory-loop" start >/dev/null 2>&1

@@ -47,21 +47,21 @@ printf '{"at":"2026-01-01T00:00:00Z","kind":"news","title":"T","message":"M","li
 check "a piece of news ends the wait" '[ "$(jq -c "[.news[] | .repo + .title]" "$W/heard.json")" = "[\"me/betaT\"]" ]'
 C="$(jq -r .cursor "$W/heard.json")"; echo WATCH_INTERVAL=1 >> "$HERE_HUB/config.conf"
 at alpha; (wait_all --after "$C" --timeout 60 > "$W/heard.json") & WAITS=$!
-sleep 1; gh issue edit 2 --remove-label factory:ready-to-implement --add-label factory:awaiting-review; wait "$WAITS"
+sleep 1; gh issue edit 2 --remove-label factory:ready-to-implement --add-label factory:human-review; wait "$WAITS"
 check "so does a decision that only GitHub shows" '[ "$(jq -c "[.decisions[] | [.repo, .issue]]" "$W/heard.json")" = "[[\"me/alpha\",2]]" ]'
-gh issue edit 2 --remove-label factory:awaiting-review --add-label factory:ready-to-implement
+gh issue edit 2 --remove-label factory:human-review --add-label factory:ready-to-implement
 wait_all --now --after nope >/dev/null; RC=$?; check "a cursor that nobody gave is refused" '[ "$RC" -ne 0 ]'
 
 echo "== --repo: the checkout that is set up here"
 at alpha; A0="$(comments_of 1)"
 b answer 1 "Half up." --repo me/beta; B_RC=$RC; B_OUT="$OUT"; at beta; "${B}factory-batch" wait --timeout 60 >/dev/null 2>&1
-check "an answer from another folder: on the right issue, and its work continues" '[ "$B_RC" -eq 0 ] && grep -q "Half up." "$FAKE_GH_DIR/comments/1.md" && [ "$(labels_of 1)" = factory:awaiting-review ]'
+check "an answer from another folder: on the right issue, and its work continues" '[ "$B_RC" -eq 0 ] && grep -q "Half up." "$FAKE_GH_DIR/comments/1.md" && [ "$(labels_of 1)" = factory:human-review ]'
 at alpha; check "and nothing on the issue of the same number here" '[ "$(comments_of 1)" = "$A0" ]'
 printf 'Name it product.\n' > "$W/words.md"; cd "$W" || exit 1
 FAKE_SCENARIO=good b review 100 --file words.md --repo me/beta; at beta; "${B}factory-batch" wait --timeout 60 >/dev/null 2>&1
 check "a review with words: they are on the pull request, and the factory addresses them" '[ "$RC" -eq 0 ] && grep -q "Name it product." "$FAKE_GH_DIR/prs/comments-100.md" && grep -rq "Name it product." "$(last_run_dir)"'
 b review 100 101 "text"; check "a text goes with one pull request" 'no "one pull request"'
-b review 1 "Use key AKIAABCDEFGHIJKLMNOP"; check "a key in it: refused, nothing posted" 'no "key or token" && ! grep -q AKIA "$FAKE_GH_DIR/prs/comments-100.md" && [ "$(labels_of 1)" = factory:awaiting-review ]'
+b review 1 "Use key AKIAABCDEFGHIJKLMNOP"; check "a key in it: refused, nothing posted" 'no "key or token" && ! grep -q AKIA "$FAKE_GH_DIR/prs/comments-100.md" && [ "$(labels_of 1)" = factory:human-review ]'
 at alpha; "${B}factory-loop" start --repo me/beta >/dev/null 2>&1
 check "the loop of the other one, not of this" 'grep -q "^WATCH=true" "$HERE_HUB/repos/me__beta/config.conf" && ! grep -q "^WATCH=true" "$ST/config.conf"'
 check "on without a runner: held, and said" 'desk | jq -e ".repos[] | select(.repo == \"me/beta\") | .loop.on and (.held | map(.why) | any(contains(\"nothing makes its checks\")))" >/dev/null'
@@ -90,7 +90,7 @@ check "the answer goes under the question of the factory, not of a stranger" 'sa
 check "nothing of it is in the hub of this machine" '[ ! -e "$HERE_HUB/repos/me__gamma" ]'
 b answer 1 "Again." --repo me/gamma; check "answered once" 'no "not waiting for an answer"'
 FACTORY_HUB_DIR="$THERE_HUB"; at gamma; run resumed 1
-check "the other machine continues with it" '[ "$RC" -eq 0 ] && [ "$(labels_of 1)" = factory:awaiting-review ] && grep -q "Half up." "$(last_run_dir)/guidance.md"'
+check "the other machine continues with it" '[ "$RC" -eq 0 ] && [ "$(labels_of 1)" = factory:human-review ] && grep -q "Half up." "$(last_run_dir)/guidance.md"'
 FACTORY_HUB_DIR="$HERE_HUB"; at alpha; b review 100 "Shorter." --repo me/gamma
 check "changes asked for through GitHub alone" 'said "me/gamma addresses the review" && grep -q "Shorter." "$WORLD_gamma/gh/prs/comments-100.md"'
 export FAKE_GH_DIR="$WORLD_gamma/gh"; check "with the label, which nothing here takes" '[ "$(labels_of 1)" = factory:changes-requested ] && [ ! -e "$HERE_HUB/repos/me__gamma" ]'
@@ -104,7 +104,7 @@ b approve "$BUG_N" --repo me/gamma --seen 000000000000; check "another code: ref
 b approve "$BUG_N" --repo me/gamma --seen "$CODE" "Keep the signature."
 check "with its code: approved, the guidance first on the issue" 'said "root cause approved" && [ "$(labels_of "$BUG_N")" = factory:ready-to-implement ] && [ "$(last_of "$BUG_N" | tail -n 1)" = "Keep the signature." ]'
 FACTORY_HUB_DIR="$THERE_HUB"; at gamma; run bug-good "$BUG_N"
-check "the fix takes it as a person's approval, and gets the guidance" '[ "$RC" -eq 0 ] && [ "$(labels_of "$BUG_N")" = factory:awaiting-review ] && grep -rq "Keep the signature." "$FAKE_CLAUDE_DIR"/fixer-1.prompt "$(last_run_dir)"'
+check "the fix takes it as a person's approval, and gets the guidance" '[ "$RC" -eq 0 ] && [ "$(labels_of "$BUG_N")" = factory:human-review ] && grep -rq "Keep the signature." "$FAKE_CLAUDE_DIR"/fixer-1.prompt "$(last_run_dir)"'
 b approve "$BUG_N"; check "it never approves a pull request" 'no "review and merge it on GitHub"'
 b approve 1; check "nor what needs no approval" 'no "without another approval"'
 
@@ -159,6 +159,6 @@ check "until it is ready again" '[ "$(of_delta | jq -r ".[1]")" = "" ]'
 sed -i.bak '/^STEWARD_ROUNDS=0/d' "$ST/config.conf"; ci "$(head_of factory/feat-1)" ext failure; steward; on_main x; rm -f "$FAKE_CLAUDE_DIR"/*.count; run conflict-ask 1
 check "a round that was handed back: what it says, and the way on" 'of_delta | grep -q "question.*steward could not finish its round.*factory release 1 --repo me/delta" && ! of_delta | grep -q "To go on"'
 "${B}factory-release" 1 --yes >/dev/null 2>&1
-check "which gives it back to the review" '[ "$(labels_of 1)" = factory:awaiting-review ]'
+check "which gives it back to the review" '[ "$(labels_of 1)" = factory:human-review ]'
 sed -i.bak '/^STEWARD=true/d' "$ST/config.conf"
 finish

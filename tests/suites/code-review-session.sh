@@ -11,7 +11,7 @@ pj() { jq -r "$1" <<<"$PJSON" 2>/dev/null; }
 
 echo "== code review in the session: prepare, lock, discard"
 setup
-add_pr 300 me false "Closes #1" factory:review-requested
+add_pr 300 me false "Closes #1" factory:ai-review
 say_on 1 "Please keep add() as it is."
 prep 300 --prepare
 check "prepare, trusted PR: worktree, gates, spec, no Claude call" '[ "$PREP_RC" -eq 0 ] && [ "$(pj .mode)" = ran-gates ] && [ -e "$(pj .files)/.git" ] && grep -q "^FACTORY_GATES:" <<<"$(pj .gates_line)" && [ "$(pj .spec_issue)" = 1 ] && [ -f "$(pj ".spec_files[0]")" ] && [ -s "$(pj .diff)" ] && [ ! -e "$FAKE_CLAUDE_DIR/reviewer.count" ]'
@@ -43,7 +43,7 @@ check "prepare, someone outside ALLOWED_AUTHORS: a copy that is no repository, n
 add_pr 302 me true ""
 prep 302 --prepare
 check "prepare, a fork: Codex would get the diff only" '[ "$(pj .mode)" = read-only ] && [ "$(pj .codex_scope)" = diff ]'
-add_pr 303 me false "Closes #1"; gh issue edit 1 --add-label factory:awaiting-review >/dev/null
+add_pr 303 me false "Closes #1"; gh issue edit 1 --add-label factory:human-review >/dev/null
 prep 303 --prepare
 check "prepare: the factory issue waits for review, so its label may be offered" '[ "$(pj .can_request_changes)" = true ]'
 # described N BRANCH : its description lists what is still open, as the factory writes it.
@@ -113,7 +113,7 @@ JSON
 }
 has_label() { jq -e --argjson n "$1" --arg l "$2" 'map(select(.number == $n))[0].labels | map(.name) | index($l) != null' "$FAKE_GH_DIR/issues.json" >/dev/null; }
 echo 'CODE_REVIEW_CODEX=true' >> "$ST/config.conf"
-add_pr 320 me false "Closes #1" factory:review-requested; gh issue edit 1 --add-label factory:awaiting-review >/dev/null
+add_pr 320 me false "Closes #1" factory:ai-review; gh issue edit 1 --add-label factory:human-review >/dev/null
 prep 320 --prepare; ID="$(pj .review_id)"; cx "$ID"; PJ="$FAKE_GH_DIR/prs/review-320-1.json"
 post "$ID"
 check "no chosen findings written: nothing posted (exit 1)" '[ "$POST_RC" -eq 1 ] && grep -q "chosen.json" <<<"$POST_OUT" && [ ! -e "$PJ" ]'
@@ -128,14 +128,14 @@ check "...each finding with who found it, the worst first; only the two reviewer
 check "inline comments only on lines of the diff" 'jq -e ".comments | length == 1 and .[0].path == \"src/math.js\" and .[0].line == 2 and .[0].side == \"RIGHT\"" "$PJ" >/dev/null'
 check "secrets are scrubbed from everything posted" '! grep -q "ghp_abcdef" "$PJ" && grep -q "REDACTED TOKEN" "$PJ"'
 check "the news: posted, for you to read" 'jq -s -e "last | .state == \"turn\" and .issue == 320 and (.what | startswith(\"code review posted (3 findings\"))" "$ST/news.jsonl" >/dev/null'
-check "without --changes-requested the issue's label stays" 'has_label 1 factory:awaiting-review && ! has_label 1 factory:changes-requested'
+check "without --changes-requested the issue's label stays" 'has_label 1 factory:human-review && ! has_label 1 factory:changes-requested'
 check "the review label leaves the PR; worktree and lock are gone; the record says what was posted" 'jq -e "map(select(.number == 320))[0].labels == []" "$FAKE_GH_DIR/prs.json" >/dev/null && [ ! -d "$WTD/review-pr-320" ] && [ ! -e "$ST/reviews/active/320" ] && jq -e ".outcome == \"reviewed\" and .posted == true and .inline_comments == 1 and .chosen == {important: 1, minor: 2} and .label == null and (.posted_url | length > 0)" "$ST/reviews/$ID/review.json" >/dev/null'
 post "$ID"
 check "a review is posted once" '[ "$POST_RC" -eq 1 ] && [ ! -e "$FAKE_GH_DIR/prs/review-320-2.json" ]'
 add_pr 321 me false "Closes #1"; prep 321 --prepare; ID="$(pj .review_id)"
 echo '{"summary": "", "findings": [{"severity": "minor", "path": "src/math.js", "line": 2, "body": "name it multiply", "found_by": ["claude"]}]}' | chosen "$ID"
 post "$ID" --changes-requested; BODY="$(jq -r .body "$FAKE_GH_DIR/prs/review-321-1.json" 2>/dev/null)"
-check "--changes-requested: the factory issue goes from awaiting-review to changes-requested" '[ "$POST_RC" -eq 0 ] && has_label 1 factory:changes-requested && ! has_label 1 factory:awaiting-review && jq -e ".label == \"changes-requested\"" "$ST/reviews/$ID/review.json" >/dev/null'
+check "--changes-requested: the factory issue goes from human-review to changes-requested" '[ "$POST_RC" -eq 0 ] && has_label 1 factory:changes-requested && ! has_label 1 factory:human-review && jq -e ".label == \"changes-requested\"" "$ST/reviews/$ID/review.json" >/dev/null'
 check "minor findings only, Codex did not review: no verdict, Claude alone" '! grep -q "Needs changes" <<<"$BODY" && grep -q "1 finding, chosen by @me from a review by Claude\\." <<<"$BODY" && ! grep -q Codex <<<"$BODY"'
 add_pr 322 me false ""; prep 322 --prepare; ID="$(pj .review_id)"
 echo '{"summary": "", "findings": [{"severity": "minor", "path": "src/math.js", "line": 2, "body": "name it multiply", "found_by": ["claude"]}]}' | chosen "$ID"
@@ -159,7 +159,7 @@ echo "== code review in the session: what a review found in this change"
 setup; C="$FAKE_CLAUDE_DIR"
 echo 'CODE_REVIEW_CODEX=true' >> "$ST/config.conf"
 one() { echo '{"summary": "", "findings": [{"severity": "minor", "path": "src/math.js", "line": 2, "body": "name it multiply", "found_by": ["claude"]}]}'; }
-add_pr 330 me false "Closes #1"; gh issue edit 1 --add-label factory:awaiting-review >/dev/null
+add_pr 330 me false "Closes #1"; gh issue edit 1 --add-label factory:human-review >/dev/null
 prep 330 --prepare; ID="$(pj .review_id)"; one | chosen "$ID"
 # The skill allows "factory-code-review * --prepare", "--codex *" and "--discard *" ahead of time:
 # none of them may carry a post.
@@ -168,10 +168,10 @@ prep 330 --prepare; ID="$(pj .review_id)"; one | chosen "$ID"
 "${B}factory-code-review" --discard x --post-review "$ID" >/dev/null 2>&1; R3=$?
 "${B}factory-code-review" 330 --prepare --changes-requested >/dev/null 2>&1; R4=$?
 "${B}factory-code-review" 330 --prepare --post >/dev/null 2>&1; R5=$?
-check "one mode at a time: a post cannot ride on a command that is allowed ahead of time" '[ "$R1$R2$R3$R4$R5" = 11111 ] && [ ! -e "$FAKE_GH_DIR/prs/review-330-1.json" ] && has_label 1 factory:awaiting-review && [ -e "$ST/reviews/active/330/prepared" ]'
+check "one mode at a time: a post cannot ride on a command that is allowed ahead of time" '[ "$R1$R2$R3$R4$R5" = 11111 ] && [ ! -e "$FAKE_GH_DIR/prs/review-330-1.json" ] && has_label 1 factory:human-review && [ -e "$ST/reviews/active/330/prepared" ]'
 jq 'map(if .number == 330 then .state = "MERGED" else . end)' "$FAKE_GH_DIR/prs.json" > "$W/p" && mv "$W/p" "$FAKE_GH_DIR/prs.json"
 post "$ID" --changes-requested
-check "the PR was merged or closed meanwhile: nothing posted, no label moved (exit 6)" '[ "$POST_RC" -eq 6 ] && grep -q "not open" <<<"$POST_OUT" && [ ! -e "$FAKE_GH_DIR/prs/review-330-1.json" ] && has_label 1 factory:awaiting-review && [ ! -e "$ST/reviews/active/330" ]'
+check "the PR was merged or closed meanwhile: nothing posted, no label moved (exit 6)" '[ "$POST_RC" -eq 6 ] && grep -q "not open" <<<"$POST_OUT" && [ ! -e "$FAKE_GH_DIR/prs/review-330-1.json" ] && has_label 1 factory:human-review && [ ! -e "$ST/reviews/active/330" ]'
 add_pr 331 me false ""; prep 331 --prepare; A="$(pj .review_id)"; N0="$(cat "$C/codex.count" 2>/dev/null || echo 0)"
 FAKE_CODEX=slow "${B}factory-code-review" --codex "$A" > "$W/cxA.out" 2>&1 & CXPID=$!
 for _ in $(seq 100); do [ -e "$C/codex-$((N0 + 1)).cwd" ] && break; sleep 0.1; done

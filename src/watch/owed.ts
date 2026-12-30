@@ -10,7 +10,7 @@ import { readJson, readText, tempDir, writeJson } from '../lib/files.ts';
 import { commentOn, gh, repoName, viewIssue } from '../lib/github.ts';
 import { log } from '../lib/io.ts';
 import { branchOf, KINDS } from '../lib/kinds.ts';
-import { fcmd, kit, LABEL, PARK_MARK } from '../lib/kit.ts';
+import { fcmd, kit, LABEL, labelNow, PARK_MARK } from '../lib/kit.ts';
 import { notify } from '../lib/news.ts';
 import { stoppedAbout, stoppedWhat, stoppedYou } from '../lib/news-text.ts';
 import { dropEditedComments, issueAnswers } from '../lib/parked.ts';
@@ -22,7 +22,9 @@ import { reviewingNow, talkOn, withdrawnMark } from '../steward/people.ts';
 import { lookAfter, records, still, type Left } from './records.ts';
 
 type Owing = Left & { owed: Owed };
-const owing = (): Owing[] => records().flatMap((l) => (l.a.owed && !stillRuns(l.a.pid, l.a.who) ? [{ ...l, owed: l.a.owed }] : []));
+const owing = (): Owing[] => records().flatMap((l) => (l.a.owed && !stillRuns(l.a.pid, l.a.who) ? [{ ...l, owed: named(l.a.owed) }] : []));
+/** An older version can have written it, with the names of then. */
+const named = (o: Owed): Owed => ({ ...o, remove: o.remove.map(labelNow), add: o.add && labelNow(o.add) });
 const runOf = ({ a }: Left): RunJson | null => readJson<RunJson>(path.join(a.run_dir ?? '', 'run.json'));
 
 /** What GitHub still has to take, for the status. label: the one to come, null when only another goes or a comment is missing. */

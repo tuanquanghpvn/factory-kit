@@ -1,7 +1,7 @@
 // What people do on a pull request: whether one of them is reviewing it now, or has asked for changes.
 import { allowed, isFactoryAccount, writesForFactory } from '../lib/accounts.ts';
 import { utc } from '../lib/files.ts';
-import { pages, type IssueEvent, isLabeled } from '../lib/github.ts';
+import { cameOn, pages, type IssueEvent } from '../lib/github.ts';
 import { LABEL } from '../lib/kit.ts';
 
 interface User { login: string; type?: string }
@@ -48,7 +48,7 @@ const latest = (times: readonly string[]): string => [...times].sort().at(-1) ??
  *  to the human for a review in another way (OPENED: the pull request, when it never did). */
 export function openSince(talk: Talk, events: readonly IssueEvent[], opened: string): string {
   const marks = dealt(talk);
-  const handedOver = events.filter((e) => isLabeled(e, LABEL.review));
+  const handedOver = cameOn(events, LABEL.review);
   // The label that a round puts on at its end says nothing about what came while it worked.
   const closing = new Set(marks.filter((m) => m.named).map((m) => handedOver.find((e) => e.created_at >= m.at)));
   return latest([handedOver.findLast((e) => !closing.has(e))?.created_at || opened, ...marks.map((m) => m.gathered)]);

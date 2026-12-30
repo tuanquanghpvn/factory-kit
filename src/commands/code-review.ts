@@ -2,7 +2,7 @@
 //
 //   factory-code-review N            review PR N and print the review (nothing is posted)
 //   factory-code-review N --post     review PR N and post it on the PR
-//   factory-code-review --pending    PRs labeled factory:review-requested by someone in
+//   factory-code-review --pending    PRs labeled factory:ai-review by someone in
 //                                    ALLOWED_AUTHORS, one number per line (for the watch)
 //
 // For /factory:code-review, where a Claude session reviews with the human and they choose
@@ -14,7 +14,7 @@
 //   factory-code-review --post-review ID [--changes-requested]
 //                                              post the findings in the review's chosen.json;
 //                                              with the flag, the factory issue it closes goes
-//                                              from factory:awaiting-review to changes-requested
+//                                              from factory:human-review to changes-requested
 //   factory-code-review --discard ID           end it without posting
 //
 // A fresh Claude session reviews the PR the way the factory's verifier reviews its own
@@ -29,7 +29,7 @@
 //
 // Posting: one review of type COMMENT, with an inline comment per finding where the line
 // is part of the diff. The factory never approves, requests changes or merges. Text is
-// scrubbed for secrets. The factory:review-requested label is removed afterwards.
+// scrubbed for secrets. The factory:ai-review label is removed afterwards.
 //
 // Exit codes: 0 reviewed, 1 error, 6 cannot review (PR not open, already in review, new
 //             commits since it was prepared), 7 Claude usage limit reached (the label stays;
@@ -102,9 +102,9 @@ function parse(args: string[]): Options | null {
 }
 
 function listPending(): number {
-  const list = ghMust(['pr', 'list', '--state', 'open', '--label', LABEL.codeReview, '--limit', '100', '--json', 'number']);
+  const list = ghMust(['pr', 'list', '--state', 'open', '--label', LABEL.aiReview, '--limit', '100', '--json', 'number']);
   for (const { number } of parseJson<{ number: number }[]>(list) ?? []) {
-    const by = lastLabeled(number, LABEL.codeReview)?.by;
+    const by = lastLabeled(number, LABEL.aiReview)?.by;
     if (by && allowed(by)) say(String(number));
   }
   return 0;

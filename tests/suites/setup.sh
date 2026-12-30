@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# weight: 35
-# covers: src/commands/init.ts src/lib/kit.ts src/lib/config.ts src/lib/io.ts src/lib/files.ts src/lib/main.ts src/boot.cjs src/package.json defaults.conf bin/factory bin/factory-init tests/release/** docs/** skills/** .claude-plugin/** .github/** README.md CHANGELOG.md CONTRIBUTING.md SECURITY.md
+# weight: 90
+# covers: src/commands/init.ts src/lib/labels.ts src/lib/kit.ts src/lib/config.ts src/lib/io.ts src/lib/files.ts src/lib/main.ts src/boot.cjs src/package.json defaults.conf bin/factory bin/factory-init tests/release/** docs/** skills/** .claude-plugin/** .github/** README.md CHANGELOG.md CONTRIBUTING.md SECURITY.md
 # shellcheck disable=SC2034,SC2154
 # shellcheck source=../lib.sh
 . "$(dirname "$0")/../lib.sh"
@@ -51,6 +51,46 @@ git init -q --bare "$W/other.git"; git clone -q "$W/other.git" "$W/fresh" 2>/dev
 FR="$(cd "$W/fresh" && "${B}factory-status" --check 2>&1)"; FR_RC=$?
 check "not set up yet: says to run /factory:init" '[ "$FR_RC" = 3 ] && grep -q "/factory:init" <<<"$FR"'
 check "the runner refuses a repository that is not set up" '! (cd "$W/fresh" && "${B}factory-run" --dry-run 1 >/dev/null 2>&1)'
+
+echo "== labels with the names of an older version"
+# named LABEL... : the repository has these and the labels that never had another name. ticked : a check of the loop -> STATE.
+named() { printf 'factory:%s\n' ready-to-implement in-progress needs-info changes-requested feature bug "$@" > "$FAKE_GH_DIR/label-names"; }
+names_now() { sed 's/^factory://' "$FAKE_GH_DIR/label-names" | grep -E 'review' | sort | paste -sd " " -; }
+ticked() { "${B}factory-watch" tick >/dev/null 2>&1; STATE="$(jq -r '.repos[0].state' "$FACTORY_HUB_DIR/watch/last-tick.json")"; }
+older() { setup; echo WATCH=true >> "$ST/config.conf"; named "$@"; gh issue edit 1 --remove-label factory:ready-to-implement --add-label factory:awaiting-review; }
+pr_labels() { jq -r --argjson n "$1" 'map(select(.number == $n))[0].labels | map(.name) | join(",")' "$FAKE_GH_DIR/prs.json"; }
+closed_pr() { add_pr 205 me false "" factory:review-requested; jq 'map(.state = "CLOSED")' "$FAKE_GH_DIR/prs.json" > "$W/p" && mv "$W/p" "$FAKE_GH_DIR/prs.json"; }
+
+older awaiting-review review-requested; add_pr 205 me false ""; run good --dry-run
+check "a dry run renames nothing" '[ "$(names_now)" = "awaiting-review review-requested" ] && [ ! -e "$ST/labels-named" ]'
+ticked
+check "a check of the loop renames both, and what has one keeps it" '[ "$(names_now)" = "ai-review human-review" ] && [ "$(labels_of 1)" = factory:human-review ]'
+check "no review starts because of it" '[ "$STATE" = idle ] && [ -z "$(ls "$ST/reviews" | grep watch-pr)" ]'
+: > "$FAKE_GH_DIR/calls.log"; ticked
+check "the next check does not ask again" '[ "$STATE" = idle ] && ! grep -q "^gh label" "$FAKE_GH_DIR/calls.log"'
+
+older awaiting-review review-requested human-review ai-review; closed_pr; ticked
+check "old and new both exist: the issue and the closed pull request get the new one" '[ "$(labels_of 1)" = factory:human-review ] && [ "$(pr_labels 205)" = factory:ai-review ]'
+check "and the old labels are gone" '[ "$(names_now)" = "ai-review human-review" ] && [ "$(grep -c "^gh label delete" "$FAKE_GH_DIR/calls.log")" = 2 ]'
+
+older awaiting-review review-requested; N2="$(new_feature "Second")"; echo "^label edit factory:review-requested" > "$FAKE_GH_DIR/refuse"; echo 1 > "$FAKE_GH_DIR/refuse-times"; ticked
+check "GitHub refuses one name: nothing starts, and the check says why" '[ "$(names_now)" = "human-review review-requested" ] && grep -q "new names of the labels" <<<"$STATE" && [ "$(labels_of "$N2")" = factory:ready-to-implement ] && [ ! -e "$ST/labels-named" ]'
+gh issue edit "$N2" --remove-label factory:ready-to-implement; ticked
+check "the next check finishes it" '[ "$(names_now)" = "ai-review human-review" ] && [ "$STATE" = idle ] && [ -e "$ST/labels-named" ]'
+older awaiting-review review-requested human-review ai-review; echo "^issue edit 1 --remove-label" > "$FAKE_GH_DIR/refuse"; echo 1 > "$FAKE_GH_DIR/refuse-times"; ticked
+check "GitHub refuses in the middle of a move: the old label stays" 'grep -q "awaiting-review" <<<"$(names_now)" && [ "$(labels_of 1)" = factory:awaiting-review,factory:human-review ]'
+ticked; check "and the next check moves the rest" '[ "$(names_now)" = "ai-review human-review" ] && [ "$(labels_of 1)" = factory:human-review ]'
+
+older awaiting-review review-requested; gh issue edit 1 --remove-label factory:awaiting-review --add-label factory:ready-to-implement; echo "^label" > "$FAKE_GH_DIR/refuse"; run good
+check "a run that cannot rename says so in one line, and claims nothing" '[ "$RC" -eq 1 ] && [ "$(grep -c "new names" <<<"$OUT")" = 1 ] && [ "$(labels_of 1)" = factory:ready-to-implement ]'
+b start --all; check "nor does a batch start" 'no "new names" && [ ! -e "$ST/batch/current" ]'
+rm "$FAKE_GH_DIR/refuse"; run good
+check "a run renames them before it reads the queue" '[ "$RC" -eq 0 ] && [ "$(names_now)" = "ai-review human-review" ] && [ "$(labels_of 1)" = factory:human-review ]'
+older awaiting-review review-requested; b add 1
+check "so does a batch command" '[ "$(names_now)" = "ai-review human-review" ]'
+
+setup; echo WATCH=true >> "$ST/config.conf"; named; : > "$FAKE_GH_DIR/calls.log"; ticked
+check "a repository with neither name: nothing is changed" '[ -z "$(names_now)" ] && ! grep -qE "^gh label (edit|create|delete)" "$FAKE_GH_DIR/calls.log"'
 
 echo "== the terminal command finds the installed plugin"
 setup
@@ -144,7 +184,7 @@ setup
 printf 'SPEC_IN_PR=false\nREMOTE_CLAIM=false\n' >> $ST/config.conf
 run good
 git fetch -q origin
-check "draft PR opened" '[ "$RC" -eq 0 ] && [ "$(labels_of 1)" = "factory:awaiting-review" ]'
+check "draft PR opened" '[ "$RC" -eq 0 ] && [ "$(labels_of 1)" = "factory:human-review" ]'
 check "no docs commit, no claim commit" '! git log --format=%s origin/main..origin/factory/feat-1 | grep -Eq "^(factory: claim|docs\(factory\))"'
 check "agents were pointed at the ignored context folder" 'grep -q ".factory-context/spec.md" "$FAKE_CLAUDE_DIR/implementer-1.prompt"'
 check "PR body explains where the spec lives" 'grep -q "SPEC_IN_PR=false" "$FAKE_GH_DIR/prs/body.md"'

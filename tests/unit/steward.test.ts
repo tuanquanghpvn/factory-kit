@@ -122,7 +122,7 @@ test('changes requested on GitHub', () => {
 });
 
 test('a review round deals with what it has read', () => {
-  const label = (minute: number): Parameters<typeof openSince>[1][number] => ({ event: 'labeled', label: { name: 'factory:awaiting-review' }, actor: null, created_at: at(minute) });
+  const label = (minute: number): Parameters<typeof openSince>[1][number] => ({ event: 'labeled', label: { name: 'factory:human-review' }, actor: null, created_at: at(minute) });
   const says = (minute: number, body: string): Talk['comments'][number] => ({ user: user('robot'), created_at: at(minute), body });
   const round = { ...quiet, comments: [says(20, responseMark(at(10), 'abc'))] };
   assert.equal(openSince(quiet, [], at(1)), at(1), 'never handed over');
@@ -130,6 +130,8 @@ test('a review round deals with what it has read', () => {
   assert.equal(openSince(round, [label(2), label(21)], at(1)), at(10), 'its own label at the end moves nothing');
   assert.equal(openSince(round, [label(2), label(21), label(30)], at(1)), at(30), 'handed over again by a person');
   assert.equal(openSince({ ...quiet, comments: [says(20, '<!-- factory-review-response -->')] }, [label(2), label(21)], at(1)), at(21), 'an older version');
+  const old = { ...label(2), label: { name: 'factory:awaiting-review' } };
+  assert.equal(openSince(quiet, [old, label(25), { ...old, event: 'unlabeled' }], at(1)), at(2), 'the move to the new name hands nothing over');
   const bob = { ...round, comments: [...round.comments, { user: user('bob'), created_at: at(15), body: 'x' }] };
   assert.equal(reviewingNow(bob, at(19), 'abc'), 'bob', 'said before the push of the round');
   assert.equal(reviewingNow(bob, at(25), 'def'), '', 'somebody pushed since');

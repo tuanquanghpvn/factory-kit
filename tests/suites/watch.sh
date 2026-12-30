@@ -13,7 +13,7 @@ check "on: the loop is on in this repository (WATCH=true in its config)" 'grep -
 check "status: on here, and nobody runs it" 'jq -e ".here == \"me__demo\" and (.repositories | map(select(.watched and .runner == null)) | length) == 1" "$W/ws.json" >/dev/null && grep -q "^Loop: on in 1 repository" "$W/ws.txt" && grep -q "NOT RUNNING.*factory loop run" "$W/ws.txt"'
 export FAKE_SCENARIO=good
 "${B}factory-watch" tick; "${B}factory-batch" wait --timeout 60 >/dev/null 2>&1
-check "tick: a batch ran the ready issue to a draft PR" '[ "$(labels_of 1)" = "factory:awaiting-review" ] && jq -e ".repos[0].state == \"batch started\"" "$FACTORY_HUB_DIR/watch/last-tick.json" >/dev/null && grep -q "me__demo: started batch" "$FACTORY_HUB_DIR/watch/watch.log"'
+check "tick: a batch ran the ready issue to a draft PR" '[ "$(labels_of 1)" = "factory:human-review" ] && jq -e ".repos[0].state == \"batch started\"" "$FACTORY_HUB_DIR/watch/last-tick.json" >/dev/null && grep -q "me__demo: started batch" "$FACTORY_HUB_DIR/watch/watch.log"'
 "${B}factory-watch" tick
 check "tick: nothing ready -> idle, nothing started" 'jq -e ".repos[0].state == \"idle\"" "$FACTORY_HUB_DIR/watch/last-tick.json" >/dev/null'
 N2="$("${B}factory-feature" --spec docs/superpowers/specs/2026-12-12-mul-design.md --plan docs/superpowers/plans/2026-12-12-mul.md --title "Second" --done-when "x" 2>/dev/null)"; N2="${N2##*/}"
@@ -26,7 +26,7 @@ echo 'MAX_REVIEW=1' >> "$ST/config.conf"
 check "tick: decisions waiting reach MAX_REVIEW -> waits for you, starts nothing" 'jq -e ".repos[0].state | startswith(\"waiting for you\")" "$FACTORY_HUB_DIR/watch/last-tick.json" >/dev/null && [ "$(labels_of "$N2")" = "factory:ready-to-implement" ]'
 say_on "$N3" "Half up."; ready_again "$N3"
 "${B}factory-watch" tick; "${B}factory-batch" wait --timeout 60 >/dev/null 2>&1
-check "tick: at MAX_REVIEW an answered issue still runs, new work does not" 'jq -e ".repos[0].state == \"batch started\"" "$FACTORY_HUB_DIR/watch/last-tick.json" >/dev/null && [ "$(labels_of "$N3")" = "factory:awaiting-review" ] && [ "$(labels_of "$N2")" = "factory:ready-to-implement" ]'
+check "tick: at MAX_REVIEW an answered issue still runs, new work does not" 'jq -e ".repos[0].state == \"batch started\"" "$FACTORY_HUB_DIR/watch/last-tick.json" >/dev/null && [ "$(labels_of "$N3")" = "factory:human-review" ] && [ "$(labels_of "$N2")" = "factory:ready-to-implement" ]'
 sed -i.bak '/^MAX_REVIEW=/d' "$ST/config.conf"
 echo 'WATCH_MAX_ACTIVE=0' >> "$FACTORY_HUB_DIR/config.conf"
 "${B}factory-watch" tick
@@ -39,7 +39,7 @@ sed -i.bak '/^MAX_COST_PER_DAY=/d' "$FACTORY_HUB_DIR/config.conf"
 "${B}factory-loop" pause > /dev/null 2>&1; "${B}factory-watch" tick
 check "tick: paused -> nothing" 'jq -e ".skipped | startswith(\"paused\")" "$FACTORY_HUB_DIR/watch/last-tick.json" >/dev/null && [ "$(labels_of "$N2")" = "factory:ready-to-implement" ]'
 "${B}factory-loop" resume > /dev/null 2>&1
-add_pr 205 me false "" factory:review-requested
+add_pr 205 me false "" factory:ai-review
 export FAKE_SCENARIO=review
 "${B}factory-watch" tick
 for _ in $(seq 1 60); do [ -e "$FAKE_GH_DIR/prs/review-205-1.json" ] && break; sleep 0.5; done

@@ -57,7 +57,7 @@ PIDS="$(box "jq .pid /data/hub/repos/me__demo/active/1.json; cat /data/hub/repos
 docker kill "$BOX" >/dev/null; docker run --rm --volumes-from "$BOX" "$P" bash -c 'touch world/claude/go; rm -rf world/gh/.lock; ls /data/hub/repos/me__demo/active/1.json /data/hub/repos/me__demo/batch/worker.lock/pid' >/dev/null
 LEFT=$?; docker start "$BOX" >/dev/null
 check "killed in the middle of a run, and started again: the issue is handed back" '[ "$LEFT" -eq 0 ] && until_so "label 1 needs-info" && box "grep -q \"The run was killed\" world/gh/comments/1.md"'
-check "no lock of before stands in the way: the other issue becomes a pull request" 'until_so "label 2 awaiting-review"'
+check "no lock of before stands in the way: the other issue becomes a pull request" 'until_so "label 2 human-review"'
 USED=0; for p in $PIDS; do box "kill -0 $p" 2>/dev/null && USED=$((USED + 1)); done; echo "        (of its $(wc -w <<<"$PIDS" | tr -d ' ') process ids $USED are in use again)"
 check "healthy again" 'until_so "[ \"\$(state)\" = healthy ]"'
 
