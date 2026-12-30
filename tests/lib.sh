@@ -8,7 +8,11 @@ set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 KIT_SRC="$(cd "$HERE/.." && pwd)"
 PATH0="$PATH"
-PASS=0; FAIL=0; LOCKFILE=""
+PASS=0; FAIL=0; LOCKFILE=""; FINISHED=0
+# All that a suite makes is in here, and goes when it passed. One that failed keeps it, to look at.
+SUITE_TMP="$(mktemp -d)" || exit 1
+clean_up() { local i; [ "$FINISHED" -eq 1 ] || return 0; cd /; for i in 1 2 3; do rm -rf "$SUITE_TMP" 2>/dev/null && return; sleep 0.5; done; }   # what still ends in the background may write
+trap clean_up EXIT
 
 ok()   { printf '  ok    %s\n' "$1"; PASS=$((PASS + 1)); }
 bad()  { printf '  FAIL  %s\n' "$1"; FAIL=$((FAIL + 1)); }
@@ -16,7 +20,7 @@ bad()  { printf '  FAIL  %s\n' "$1"; FAIL=$((FAIL + 1)); }
 # "long text | grep -q x" would fail now and then, and with ! before it pass although x is there.
 check() { local rc; set +o pipefail; eval "$2"; rc=$?; set -o pipefail; if [ "$rc" -eq 0 ]; then ok "$1"; else bad "$1"; fi; }
 # The last command of every suite: without its line, tests/run.sh says the suite did not finish.
-finish() { printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"; [ "$FAIL" -eq 0 ]; }
+finish() { if [ "$FAIL" -eq 0 ]; then FINISHED=1; else printf '\nkept, to look at: %s\n' "$SUITE_TMP"; fi; printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"; [ "$FAIL" -eq 0 ]; }
 # next_second : waits until the clock shows another second, for what must come later than
 # something before it. GitHub's times have no fractions.
 next_second() { local s; s="$(date +%s)"; while [ "$(date +%s)" = "$s" ]; do sleep 0.05; done; }
@@ -34,7 +38,7 @@ kind_of() { jq -r --argjson n "$1" 'map(select(.number == $n))[0].labels | map(.
 # setup : fresh world in $W, cwd = repo, $B = how to call commands, $ST data, $WTD worktrees.
 # A run does not check that main is green first (that takes a fifth of it), unless BASELINE=full.
 setup() {
-  W="$(mktemp -d)"
+  W="$(mktemp -d "$SUITE_TMP/w.XXXXXX")"
   export FAKE_GH_DIR="$W/gh" FAKE_CLAUDE_DIR="$W/claude"
   export FACTORY_HUB_DIR="${HUB_OVERRIDE:-$W/hub}"   # never the real ~/.factory-hub
   export FACTORY_RETRY_MS=10   # between the tries of a label that GitHub does not take

@@ -27,7 +27,7 @@ next_second; add_review me comment "Explain the rounding."; next_second; request
 check "a review round is refused before the claim, and stays requested" '[ "$RC" -eq 5 ] && [ "$(labels_of 1)" = "factory:changes-requested" ] && [ "$(jq -r .reason_category "$(last_run_dir)/run.json")" = reviewer_config ]'
 
 echo "== reviewers: Codex"
-T="$(mktemp -d)"
+T="$(mktemp -d "$SUITE_TMP/w.XXXXXX")"
 # codex_review [NAME=VALUE...] -> RC, OUT : reviewers/codex.sh as the runner calls it.
 codex_review() {
   OUT="$(env FAKE_CLAUDE_DIR="$T" FACTORY_REVIEW_PROMPT="$T/prompt.md" FACTORY_REVIEW_SCHEMA="$T/schema.json" \
