@@ -137,7 +137,7 @@ test('--auto is refused for a command that calls gh, unless it reads only runs t
     // What JavaScript takes for the end of a line and bash does not, and what nobody sees.
     ...['\u2028', '\u2029', '\u0085', '\u00a0', '\u3000', '\u200b', '\u202e', '\ufeff', '\u0007', '\r'].flatMap((x) => [`gh run list --event push --limit 2 --json event,url --jq '.[]|.url#'${x} --event pull_request -R cli/cli`, `echo "${x}"\n${view}`, `${view}${x}`]),
     // Ways to set GH_REPO beside a call.
-    ...['.</dev/null ./f', '.>x ./f', '.$x ./f', '.& ./f', 'echo a\\\\\n. ./f', 'echo a\\\\\n.</dev/null ./f', 'echo a\\\\\\\\\n$c ./f', 'export $(cat .env)', 'export A=1 $(cat .env)', 'export "$x"', 'export A="$x" $y', 'export -n A', 'export -- $x',
+    ...['.</dev/null ./f', '.>x ./f', '.$x ./f', '.& ./f', 'echo a\\\\\n. ./f', 'echo a\\\\\n.</dev/null ./f', 'echo a\\\\\\\\\n$c ./f', 'export $(cat .env)', 'export A=1 $(cat .env)', 'export "$x"', 'export A="$x" $y', 'export -n A', 'export -- $x', 'case x in x). ./f;; esac', '{.,./f}',
       'declare -x $(cat .env)', 'typeset -x A=1', 'readonly $x', 'set -a', 'set -o allexport', 'set -ea', 's"et" -a'].flatMap((x) => [`${x}\n${view}`, `${x}\n${loop(list)}`]),
     'gh run view 3 --web', 'gh run view 3 -v', 'gh run list --event=push', 'gh run list -e push', '# Ask GitHub with gh.\ngh run list --event push', 'echo gh', 'gh() { x; }', 'alias gh=x'])
     assert.match(refusal(c) ?? '', /outsiders.*only proposes.*accepted.*gh run view.*gh run list/, c);

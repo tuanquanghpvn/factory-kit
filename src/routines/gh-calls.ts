@@ -29,7 +29,7 @@ const CHANGES = [
   /(?<![\w.-])export(?![\w./-])(?!(?:[ \t]+[A-Za-z_]\w*(?:=(?:[\w.\/:,@%+-]*|"[^"$`\\]*"|'[^']*'))?)+[ \t]*(?:[\n;|&)]|$))/,
   /(?<![\w.-])set(?![\w./-])(?![ \t]+[-+](?:[efux]+|[efux]*o[ \t]+pipefail)[ \t]*(?:[\n;|&)]|$))/,
   /(?:^|[\s;|&()])#/,      // a comment: what looks like the start of a loop may stand in it
-  /(?:^|[\s;|&(`])\.(?![\w/.[])/,   // the command "."
+  /(?:^|[\s;|&(){`])\.(?![\w/.[])/,   // the command "."
   // A command whose name the text does not say.
   /\$'|(?:^|[\n;|&!)`]|\{[ \t]|\$\(|\b(?:do|then|else|elif|if|while|until|time|coproc)[ \t])[ \t(]*(?:(?:\w+\+?=|\d*[<>&]+[ \t]*)\S*[ \t]+)*["']?[$`]/,
 ];
