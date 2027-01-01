@@ -199,10 +199,11 @@ function gitProblem([sub = '', ...args]: Words): string | null {
   return firstProblem(args, (a) => (/^--(?:ou|ext|textc)/.test(a) || /^-O/.test(a) ? `git ${sub} ${short(a)} is not allowed here` : null));
 }
 
-/** Without the pattern, where it surely is one: "/login" can be a folder too. */
+/** Without the pattern, where it surely is one: "/login" can be a folder too. An option that gives the pattern, such as -e,
+ *  makes a file of the first word, also when it comes later. */
 function grepFiles(args: Words): Words {
   const first = args.findIndex((a) => !a.startsWith('-'));
-  return args.slice(0, Math.max(first, 0)).every((a) => /^-[rnRilohHcvwEFPqsx]+$/.test(a)) ? args.filter((_, i) => i !== first) : args;
+  return args.every((a) => !a.startsWith('-') || /^-[rnRilohHcvwEFPqsx]+$/.test(a)) ? args.filter((_, i) => i !== first) : args;
 }
 const READERS = ['ls', 'cat', 'head', 'tail', 'wc', 'grep', 'jq', 'sort', 'cut'];
 const HARMLESS = ['date', 'sleep', 'pwd', 'echo', 'true'];
@@ -233,19 +234,20 @@ export const isGranted = (tool: string, granted: readonly string[]): boolean => 
   return tool === g || (all !== '' && tool.startsWith(all));
 });
 
-function inputProblem(value: unknown, limits: QaLimits, key = ''): string | null {
+/** UPLOADS: the files that it names are read, and not written. */
+function inputProblem(value: unknown, limits: QaLimits, uploads: boolean, key = ''): string | null {
   if (typeof value === 'string') {
     if (/^(?:url|uri|href)$/i.test(key)) return value === 'about:blank' ? null : addressProblem(value, limits.hosts);
     if (/script|function|code|expression/i.test(key) && value) return 'no scripts in the page: use it as a person does';
     if (/file|path|dir/i.test(key) && value !== '/') {
       const own = path.relative(real(limits.root), real(path.resolve(limits.root, value)));
       if (!isInside(value, limits.root)) return `${short(value)} is outside your folder`;
-      if (own && !isPlain(own, limits, /filename|output|save/i.test(key) && own.includes('/'))) return `${short(value)} is not for you: save below ${limits.context}/`;
+      if (own && !isPlain(own, limits, !uploads && own.includes('/'))) return `${short(value)} is not for you: save below ${limits.context}/`;
     }
     return firstProblem(urlsIn(value), (u) => addressProblem(u, limits.hosts));
   }
   if (typeof value !== 'object' || value === null) return null;
-  return firstProblem(Object.entries(value), ([k, v]) => inputProblem(v, limits, Array.isArray(value) ? key : k));
+  return firstProblem(Object.entries(value), ([k, v]) => inputProblem(v, limits, uploads, Array.isArray(value) ? key : k));
 }
 
 /** Why this tool call is not for QA; null when it is. */
@@ -259,5 +261,5 @@ export function qaProblem(tool: string, input: unknown, limits: QaLimits): strin
   if (!tool.startsWith('mcp__')) return null;
   if (!isGranted(tool, limits.granted)) return `${tool} was not granted (QA_TOOLS)`;
   if (/evaluate|run_code|javascript|script|execute/i.test(tool.split('__').slice(2).join('__'))) return 'no scripts in the page: use it as a person does';
-  return inputProblem(input, limits);
+  return inputProblem(input, limits, /upload/i.test(tool));
 }

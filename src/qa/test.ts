@@ -155,7 +155,7 @@ async function testOne(s: Session, p: Place, input: Input, planned: PlannedPr): 
       ...all, seen: all.seen.map((x) => cleanSeen(x, clean)), again: all.again.map((a) => ({ ...a, seen: a.seen.map((x) => cleanSeen(x, clean)) })), note: clean(all.note),
       left_out: all.left_out.map((l) => ({ text: clean(l.text), why: clean(l.why) })), costly: { planned: what(all.costly.planned), done: what(all.costly.done) },
     });
-    log(`#${input.number}: ${all.outcome}${all.note && ` (${all.note})`}`);
+    log(`#${input.number}: ${all.outcome}${all.note && ` (${clean(all.note)})`}`);
     return 0;
   };
   if (planned.skip !== undefined) return result({ outcome: 'skipped', note: oneLine(planned.skip) });
