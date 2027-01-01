@@ -78,6 +78,11 @@ for machine settings such as `WORKTREE_ROOT`, in `~/.factory-hub/config.conf`.
 | `TESTER_MODEL` / `TESTER_EFFORT` | empty | For the tester; empty: as `VERIFY_MODEL` and `VERIFY_EFFORT` |
 | `TESTER_TIMEOUT` | 1800 | Seconds the tester's session may take; then it is stopped, and what it was to try counts as not checked |
 | `TESTER_TOOLS` | empty | What the tester may use besides reading files: Claude Code permission rules, separated by spaces, such as `"Bash(curl:*) mcp__playwright"`. Never edits or web search. Only in the hub, like every row about the tester but the two commands |
+| `QA_HOSTS` | empty | The hosts that [QA on DEV](running.md#qa-on-dev-factoryqa) may reach, separated by spaces: `dev.example.com`, `dev.example.com:8443`, `*.dev.example.com`. Never one of production. Only in the hub, like every `QA_` row |
+| `QA_TOOLS` | empty | What QA may use besides reading files, written as `TESTER_TOOLS`. Never edits or web search |
+| `QA_CHECK_CMD` | empty | A command that gives 0 when DEV can be used. It runs before each pull request, and after a failure; otherwise QA stops, and nothing counts as failed |
+| `QA_AWS_PROFILE` | empty | A profile that can only read, for logs and tables. Empty: no `aws` |
+| `QA_MODEL` / `QA_EFFORT` / `QA_TIMEOUT` | empty / empty / 1800 | For the sessions of QA; empty: as `VERIFY_MODEL` and `VERIFY_EFFORT`. Seconds for one pull request |
 | `BEFORE_PICTURES` | `false` | `true`: when the tester took pictures of what people see now, a second short session takes the same ones in the app of the base commit ([pictures](#pictures)). One more start of the app, and one more call. Only in the hub |
 | `PR_PICTURES` | `false` | `true`: the pull request shows the tester's pictures, as long as GitHub says that the repository is private. Never in a public or internal one. Only in the hub |
 | `CLAUDE_PREFLIGHT` / `CLAUDE_PREFLIGHT_MODEL` | `true` / `haiku` | A tiny `claude -p` call before claiming, so a sign-in or limit problem never leaves an issue stuck |

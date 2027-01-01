@@ -4,6 +4,17 @@ All notable changes, newest first. Versions follow [semver](https://semver.org/)
 version is `version` in `.claude-plugin/plugin.json`, and each release is tagged
 `factory--v<version>`.
 
+## Unreleased
+
+### Added
+
+- **[QA on DEV](docs/running.md#qa-on-dev-factoryqa), `/factory:qa`:** after you merged and deployed to DEV, it tests your merged pull requests there that
+  nobody tested yet, in a browser and through the API, and then the main flows. You approve the plan first and choose what is posted. Each pull
+  request gets a comment and one of the labels `factory:qa-passed`, `factory:qa-failed`, `factory:qa-manual` and `factory:qa-skipped`; a failure
+  becomes a bug issue, with a suggested revert where that is better. The report says what is ready for production. It never deploys, merges or reverts.
+- It sets itself up with you the first time: a skill `verify-dev` in the repository, a test account that you make, and the settings `QA_HOSTS`,
+  `QA_TOOLS`, `QA_CHECK_CMD`, `QA_AWS_PROFILE`, `QA_MODEL`, `QA_EFFORT` and `QA_TIMEOUT`, only in the hub. [Its limits](docs/security.md#qa-on-dev).
+
 ## 11.0.0 - 2026-12-30
 
 ### Breaking

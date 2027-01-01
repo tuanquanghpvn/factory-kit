@@ -31,7 +31,13 @@ export const LABEL = {
   proposed: 'factory:proposed',           // a routine made this issue; it waits for your approval
   tooHard: 'factory:too-hard',            // given up as too hard; another model may do it (lib/too-hard.ts)
   aiReview: 'factory:ai-review',          // on any PR: the factory reviews it (/factory:code-review)
+  qaPassed: 'factory:qa-passed',          // on a merged PR, from here on: what /factory:qa saw on DEV
+  qaFailed: 'factory:qa-failed',
+  qaManual: 'factory:qa-manual',
+  qaSkipped: 'factory:qa-skipped',
 } as const;
+/** What QA says of a merged pull request: at most one of them. */
+export const QA_LABELS: readonly string[] = [LABEL.qaPassed, LABEL.qaFailed, LABEL.qaManual, LABEL.qaSkipped];
 /** Whose turn it is on an open pull request, or on its issue: one of them at a time. */
 export const REVIEW_STATES: readonly string[] = [LABEL.aiReview, LABEL.review, LABEL.changes];
 /** The labels that older versions named otherwise: the new name to the old one (renameLabels in lib/labels.ts). */

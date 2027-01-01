@@ -23,7 +23,8 @@ role="${FACTORY_ROLE:?}"
 cat > "$D/prompt.$$"
 # The session that checks a routine's finding (prompts/triage.md) has the role of a routine, and is counted by itself.
 first=""; IFS= read -r first < "$D/prompt.$$" || true
-case "$role:$first" in "routine:You check one finding about this repository"*) role=triage ;; esac
+case "$role:$first" in "routine:You check one finding about this repository"*) role=triage ;;
+  "qa:You go through the main flows"*) role=qaflows ;; esac
 n=$(( $(cat "$D/$role.count" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$D/$role.count"
 mv "$D/prompt.$$" "$D/$role-$n.prompt"
 printf '%s\n' "$*" > "$D/$role-$n.args"
@@ -33,7 +34,7 @@ prev=""; for a in "$@"; do
   if [ "$prev" = --mcp-config ]; then cp "$a" "$D/$role-$n.mcp"; ls -l "$a" | cut -c1-10 > "$D/$role-$n.mcp-mode"; fi
   prev="$a"
 done
-env | grep -E '^(AWS_PROFILE|FACTORY_ROLE|FACTORY_LOCKED_FILES|FACTORY_DENIED_COMMANDS|FACTORY_GRANTED_MCP|FACTORY_APP_PORT|FACTORY_SCREENSHOTS|PORT|GH_TOKEN|GITHUB_TOKEN|CLAUDE_CODE_DISABLE_UNCHECKED_ACTIONS_ERROR|CLAUDECODE|CLAUDE_CODE_ENTRYPOINT)=' > "$D/$role-$n.env" || true
+env | grep -E '^(AWS_PROFILE|FACTORY_ROLE|FACTORY_LOCKED_FILES|FACTORY_DENIED_COMMANDS|FACTORY_GRANTED_MCP|FACTORY_APP_PORT|FACTORY_SCREENSHOTS|PORT|GH_TOKEN|GITHUB_TOKEN|CLAUDE_CODE_DISABLE_UNCHECKED_ACTIONS_ERROR|CLAUDECODE|CLAUDE_CODE_ENTRYPOINT|QA_[A-Z]*|FACTORY_QA_[A-Z_]*)=' > "$D/$role-$n.env" || true
 # guard-calls: tool calls, one JSON a line. Each goes through the hooks of the session's settings whose
 # matcher fits, with its environment, as the real CLI does it: "TOOL CODE" for each, 0 without a hook.
 MODE=default; SETTINGS=""; prev=""
@@ -82,7 +83,7 @@ fi
 DENIED='[]'; [ -n "${FAKE_DENY:-}" ] && DENIED="$(jq -n -c --arg t "$FAKE_DENY" '[{tool_name: $t, tool_use_id: "t9", tool_input: {}}]')"
 # Like the real CLI: the cost of a resumed session is all it has cost so far, not this call's.
 CALLS=1
-case "$role" in verifier|reviewer|reader|tester|routine|triage) ;; *)
+case "$role" in verifier|reviewer|reader|tester|routine|triage|qa|qaflows) ;; *)
   case " $* " in *" --resume "*) CALLS=$(( $(cat "$D/session.calls" 2>/dev/null || echo 0) + 1 )) ;; esac
   echo "$CALLS" > "$D/session.calls" ;;
 esac
@@ -168,6 +169,23 @@ if [ "$role" = tester ]; then
   else result="$(sed -n '/^## The criteria$/,/^## How to test$/p' "$D/tester-$n.prompt" | grep -oE '^[0-9]+\. ' | tr -d '. ' \
     | jq -s -c '{criteria: map({number: ., result: "pass", saw: "I did it and saw it."})}')"; fi
   reply_json "I tried it."$'\n\n```json\n'"$result"$'\n```' sess-tester
+  exit 0
+fi
+
+# QA on DEV (prompts/qa-pr.md, as qa, and prompts/qa-flows.md, as qaflows): ROLE-do is shell that it runs first. The
+# result is ROLE-result-N, else ROLE-result, else a pass for each criterion; ROLE-raw-N is the whole reply. ROLE-limit-N: it
+# reaches the usage limit, ROLE-error-N: its call fails.
+if [ "$role" = qa ] || [ "$role" = qaflows ]; then
+  ls "$CTX" > "$D/$role-$n.context"
+  # shellcheck source=/dev/null
+  [ ! -e "$D/$role-do" ] || . "$D/$role-do"
+  [ ! -e "$D/$role-limit-$n" ] || usage_limit sess-qa
+  if [ -e "$D/$role-error-$n" ]; then emit '{"type":"result","subtype":"success","is_error":true,"result":"Overloaded","session_id":"s","num_turns":1}'; exit 1; fi
+  if [ -e "$D/$role-raw-$n" ]; then reply_json "$(cat "$D/$role-raw-$n")" sess-qa; exit 0; fi
+  if [ -e "$D/$role-result-$n" ]; then result="$(cat "$D/$role-result-$n")"; elif [ -e "$D/$role-result" ]; then result="$(cat "$D/$role-result")"
+  else result="$(sed -nE '/^## The (criteria|flows)$/,/^## How to test$/p' "$D/$role-$n.prompt" | grep -oE '^[0-9]+\. ' | tr -d '. ' \
+    | jq -s -c '{criteria: map({number: ., result: "pass", saw: "I did it and saw it."}), costly: []}')"; fi
+  reply_json "I tried it."$'\n\n```json\n'"$result"$'\n```' sess-qa
   exit 0
 fi
 

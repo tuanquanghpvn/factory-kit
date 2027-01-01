@@ -103,14 +103,14 @@ export function reviewLockHeld(dir: string): boolean {
   return /^[0-9]+$/.test(at) && now() - Number(at) < config.CODE_REVIEW_HOLD;
 }
 
-/** US dollars of Claude calls by runs, code reviews and routines that started in the last 24 hours, in every
+/** US dollars of Claude calls by runs, code reviews, routines and QA that started in the last 24 hours, in every
  *  repository on this machine. */
 export function spentLastDay(): number {
   const since = Date.now() - 86_400_000;
   const all = path.join(kit.hub, 'repos');
   let sum = 0;
   for (const key of names(all)) {
-    for (const [folder, file] of [['runs', 'run.json'], ['reviews', 'review.json'], ['routines/runs', 'run.json']] as const) {
+    for (const [folder, file] of [['runs', 'run.json'], ['reviews', 'review.json'], ['routines/runs', 'run.json'], ['qa', 'session.json']] as const) {
       for (const id of names(path.join(all, key, folder))) {
         const r = readJson<{ started_at?: string; claude?: { cost_usd?: number } }>(path.join(all, key, folder, id, file));
         if (r && Date.parse(r.started_at ?? '1970-01-01T00:00:00Z') >= since) sum += r.claude?.cost_usd ?? 0;

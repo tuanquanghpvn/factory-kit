@@ -31,6 +31,7 @@ The repository is the plugin, and its own marketplace.
 | `src/code-review/`, `src/restack/`, `src/history/` | The parts of those commands. In `src/code-review/`, `ai.ts` has the markers, rounds and result of the AI review, and `finish-round.ts` posts it and moves the label |
 | `src/watch/mirror.ts`, `src/lib/verified.ts` | The state label of an issue on its pull request, and the reverse; the label `factory:verified`, which only this file changes |
 | `src/steward/` | What the steward finds on an open pull request (`factory steward`). Its round is a review round: `src/run/steward.ts`, and `src/run/merge.ts` for the base merged in |
+| `src/qa/` | QA on DEV after the merge (`factory qa`): `select.ts` and `inputs.ts` find the pull requests, `plan.ts` checks the plan, `test.ts` starts the sessions, `result.ts` decides what came of it, `post.ts` writes to GitHub. What its agent may reach is in `src/lib/qa-guard.ts` |
 | `src/routines/`, `routines/` | How a routine is read, run and turned into issues; the templates, one Markdown file each. A template's `collect` works in any repository, or says with `needs` what is missing |
 | `src/lib/` | Shared by all, one file per subject; line 1 of each says which |
 | `src/boot.cjs`, `src/limited.cjs` | Checks the Node version and starts a command; runs a program with a time limit |
@@ -126,7 +127,7 @@ on Linux as well as on a Mac when you change how processes, signals or locks wor
   them. Docs, prompts, skills and messages are in English.
 - **The guarantees do not get weaker:** never merge, only `ALLOWED_AUTHORS`, read-only
   tools, nothing written into the served repository except what the human asks
-  `/factory:init` to write, no force push except `factory restack`'s leased push to an open
+  `/factory:init` and `/factory:qa setup` to write, no force push except `factory restack`'s leased push to an open
   stacked PR's own branch (the factory's own `refs/factory/` are no branches: they are pushed
   without force and deleted with a lease), and the shared `.factory/config.conf` never widens trust. A
   change that touches them says so in the pull request.

@@ -1,0 +1,24 @@
+{
+  "permissions": {
+    "allow": [
+      "Read", "Glob", "Grep", "LS", "TodoWrite",
+      "Bash(git show:*)", "Bash(git log:*)", "Bash(git ls-files:*)", "Bash(ls:*)", "Bash(cat:*)", "Bash(head:*)", "Bash(tail:*)",
+      "Bash(wc:*)", "Bash(grep:*)", "Bash(jq:*)", "Bash(sort:*)", "Bash(uniq:*)", "Bash(cut:*)", "Bash(date:*)", "Bash(sleep:*)", "Bash(pwd)", "Bash(printenv QA_*)"
+    ],
+    "deny": [
+      "Edit", "Write", "MultiEdit", "NotebookEdit",
+      "Bash(git push:*)", "Bash(gh:*)", "Bash(git commit:*)", "Bash(git reset:*)",
+      "Bash(git checkout:*)", "Bash(git switch:*)", "Bash(git merge:*)", "Bash(git rebase:*)",
+      "Bash(git stash:*)", "Bash(git worktree:*)", "Bash(sudo:*)",
+      "WebFetch", "WebSearch", "Skill", "Task", "Agent"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Read|Grep|Glob|LS|Edit|Write|MultiEdit|NotebookEdit|mcp__.*",
+        "hooks": [ { "type": "command", "command": "bash \"{{HOOK}}\"" } ]
+      }
+    ]
+  }
+}

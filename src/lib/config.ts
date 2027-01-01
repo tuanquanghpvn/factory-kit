@@ -30,6 +30,7 @@ const defaults = {
   BASE_CHECK: true,
   APP_START_CMD: '', APP_READY_CMD: '', APP_READY_TIMEOUT: 120,
   TESTER: 'auto', TESTER_MODEL: '', TESTER_EFFORT: '', TESTER_TIMEOUT: 1800, TESTER_TOOLS: '',   // checked by testerProblem
+  QA_HOSTS: '', QA_TOOLS: '', QA_AWS_PROFILE: '', QA_CHECK_CMD: '', QA_MODEL: '', QA_EFFORT: '', QA_TIMEOUT: 1800,   // checked by setupProblems
   BEFORE_PICTURES: false, PR_PICTURES: false,
   USE_CAFFEINATE: true, NOTIFY: true, REX_TABS: false,
   RUN_RETENTION_DAYS: 90,
@@ -104,7 +105,7 @@ export function loadConfig(): Config {
   if (!values) die(`could not read the settings: ${configFiles.join(', ')}`);
   keys.forEach((k, i) => setValue(k, values[i] ?? ''));
 
-  for (const k of ['IMPLEMENT_EFFORT', 'VERIFY_EFFORT', 'TESTER_EFFORT'] as const) {
+  for (const k of ['IMPLEMENT_EFFORT', 'VERIFY_EFFORT', 'TESTER_EFFORT', 'QA_EFFORT'] as const) {
     if (!['', 'low', 'medium', 'high', 'xhigh', 'max'].includes(config[k])) {
       warn(`${k} must be low, medium, high, xhigh or max, not '${config[k]}': using Claude Code's default`);
       config[k] = '';
@@ -153,7 +154,7 @@ function setValue(key: Key, text: string): void {
   const fallback = defaults[key];
   if (typeof fallback === 'boolean') store[key] = text === 'true';
   else if (typeof fallback === 'number') {
-    const seconds = ['CHECK_TIMEOUT', 'APP_READY_TIMEOUT', 'TESTER_TIMEOUT', 'ROUTINE_TIMEOUT'].includes(key);
+    const seconds = ['CHECK_TIMEOUT', 'APP_READY_TIMEOUT', 'TESTER_TIMEOUT', 'QA_TIMEOUT', 'ROUTINE_TIMEOUT'].includes(key);
     const least = seconds ? 1 : 0;
     if (/^(0|[1-9][0-9]*)$/.test(text) && Number(text) >= least) store[key] = Number(text);
     else {

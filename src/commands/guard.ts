@@ -1,6 +1,6 @@
 // guard.sh - PreToolUse guard for unattended factory runs: reads the tool call as JSON on standard
 // input. Exit 2 blocks it and shows the reason to the agent. Roles: implementer (feature),
-// investigator and fixer (bug), verifier, reviewer, tester and routine (read-only), reader (code review of a PR whose
+// investigator and fixer (bug), verifier, reviewer, tester and routine (read-only), qa (DEV only, src/lib/qa-guard.ts), reader (code review of a PR whose
 // code must not run: reads files, runs nothing).
 //
 // This is defense in depth: the runner re-checks the finished diff deterministically, and GitHub
@@ -9,13 +9,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parseJson } from '../lib/files.ts';
 import { runsDenied } from '../lib/denied.ts';
+import { qaProblem } from '../lib/qa-guard.ts';
 import { err, exit, say } from '../lib/io.ts';
 import { sameName } from '../lib/same-name.ts';
 
 interface ToolCall { tool_name?: string; cwd?: unknown; tool_input?: { command?: unknown; file_path?: unknown; notebook_path?: unknown } }
 
 const role = process.env['FACTORY_ROLE'] || 'implementer';
-const readOnly = ['verifier', 'reviewer', 'tester', 'routine'].includes(role);
+const readOnly = ['verifier', 'reviewer', 'tester', 'routine', 'qa'].includes(role);
 
 function block(why: string): never {
   err(`BLOCKED by factory guard (${role}): ${why}\n`);
@@ -51,7 +52,7 @@ function checkCommand(command: string): void {
   if (denied) block(`'${denied}' is denied, also when it is run by its path, by another program or in a shell`);
   if (starts(command, 'rm\\s') && command.includes('..')) block("rm with '..' in the command");
   if (readOnly && starts(command, 'git\\s+(add|commit|reset|checkout|restore|stash|clean|rm|mv|apply|am|cherry-pick|revert|tag)')) {
-    block(`the ${role === 'tester' ? 'tester' : 'verifier'} reads and runs; it never changes the branch`);
+    block(`the ${role === 'tester' || role === 'qa' ? 'tester' : 'verifier'} reads and runs; it never changes the branch`);
   }
   if (role === 'routine' && /\bgit\b/.test(command) && reachesOut(command)) block('a routine only reads this repository');
 }
@@ -100,7 +101,7 @@ function inWorktree(file: string, worktree: string): string {
 }
 
 async function checkEdit(target: string): Promise<void> {
-  if (readOnly) block(`the ${role === 'tester' ? 'tester' : 'verifier'} does not edit files`);
+  if (readOnly) block(`the ${role === 'tester' || role === 'qa' ? 'tester' : 'verifier'} does not edit files`);
   if (!target) return;
   const worktree = needed('FACTORY_WORKTREE');
   const base = needed('FACTORY_BASE_SHA');
@@ -141,6 +142,15 @@ export default async function guard(): Promise<void> {
   for await (const part of process.stdin.setEncoding('utf8')) text += part;
   const call = parseJson<ToolCall>(text) ?? block('the tool call could not be read');
   const input = call.tool_input;
+  if (role === 'qa') {
+    const problem = qaProblem(call.tool_name ?? '', input, {
+      hosts: listed('FACTORY_QA_HOSTS'), granted: listed('FACTORY_GRANTED_MCP'), commands: listed('FACTORY_QA_COMMANDS'), profile: process.env['FACTORY_QA_AWS_PROFILE'] ?? '',
+      root: process.env['FACTORY_WORKTREE'] || block('FACTORY_WORKTREE is not set'),
+      context: process.env['FACTORY_CONTEXT_DIR'] || '.factory-context',
+    });
+    if (problem) block(problem);
+    if (call.tool_name !== 'Bash' && !/^(?:Edit|Write|MultiEdit|NotebookEdit)$/.test(call.tool_name ?? '')) return;
+  }
   // Only in auto mode the hook is asked about these. Elsewhere, what is not granted is not allowed.
   if (call.tool_name?.startsWith('mcp__') && !listed('FACTORY_GRANTED_MCP').includes(call.tool_name)) block(`${call.tool_name} was not granted (factory tools add-mcp)`);
   switch (call.tool_name) {

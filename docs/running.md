@@ -22,6 +22,7 @@ session: keep working, or close it. `/factory:status` shows what runs and what n
 - [Dependent tasks and stacked pull requests](#dependent-tasks-and-stacked-pull-requests)
 - [Code review: `/factory:code-review`](#code-review-factorycode-review)
 - [The AI review](#the-ai-review)
+- [QA on DEV: `/factory:qa`](#qa-on-dev-factoryqa)
 - [Budgets and Claude usage limits](#budgets-and-claude-usage-limits)
 - [Notifications](#notifications)
 - [Stopping](#stopping)
@@ -51,6 +52,9 @@ on, the machine that builds picks them up by itself.
 | `factory:proposed` | A [routine](#routines-looking-for-work) proposes this and waits for you. A bug: put `factory:ready-to-implement` on. A feature: `/factory:new N`. Or close it, and it is not proposed again. It stays on beside the state label: with `factory:ready-to-implement` next to it from the start, [triage](#without-asking---auto) cleared it | the runner |
 | `factory:too-hard` | The factory gave this up once ([what was too hard](#what-was-too-hard)). It stays on beside the state label and changes nothing | the runner |
 | `factory:verified` (on the PR) | The checks are green, the verifier accepted the final commit, and [nothing is open](#what-is-still-open-in-a-pull-request). Removed as soon as that is no longer so | the runner |
+
+A **merged** pull request can have one of four more, from [QA on DEV](#qa-on-dev-factoryqa): `factory:qa-passed`, `factory:qa-failed`,
+`factory:qa-manual` (a person has to test a part of it) or `factory:qa-skipped`.
 
 **The pull request shows the same label** as its issue: `factory:ai-review`, `factory:human-review`, `factory:changes-requested`,
 `factory:in-progress` or `factory:needs-info`. You can change one of the first three on either of them, and the next check of the loop
@@ -936,6 +940,56 @@ PR's code [may run](#code-review-factorycode-review), it uses Claude Code's `cod
 | `🤖 **AI note**` | All else |
 
 Words of yours that a command posts for you, such as `factory batch review 57 "..."` or an answer, have none.
+
+## QA on DEV: `/factory:qa`
+
+You merged, and you deployed the base branch to DEV. `/factory:qa` tests there what nobody tested yet, before it goes to
+production. **That you run it says that DEV has the latest code:** the factory neither deploys nor looks which commit is there.
+
+```text
+merged, without a result ──> a plan that you approve ──> one fresh session for each ──> the main flows ──> results ──> you choose what is posted
+```
+
+| You type | It takes |
+|---|---|
+| `/factory:qa` | Your merged pull requests (and those of `FACTORY_ACCOUNT`) without a result, since the latest release, else since the newest tag |
+| `/factory:qa --all` | Everyone's |
+| `/factory:qa 1701 1705` | Exactly these, also old ones and ones with a result |
+| `/factory:qa --since 2026-12-01` | From another day, which it remembers |
+| `/factory:qa setup` | The setup again |
+| "1701 is ok" | You tested by hand what it could not: `factory:qa-manual` becomes `factory:qa-passed` |
+
+1. **The setup, the first time.** It drafts with you the skill `.claude/skills/verify-dev/SKILL.md` (addresses, sign-in, test data, main
+   flows, what never to do), which you commit, and the [`QA_` settings](configuration.md#settings) of this machine. You make a test account for it and write
+   it into `qa.env` in the data folder yourself, as `QA_NAME=value` lines. [What limits it](security.md#qa-on-dev).
+2. **The plan.** The approved criteria of the factory issue, word for word; without one, criteria that Claude derives and marks so. For
+   each: in the browser, through the API, or by you. Also which data it makes, and what costs money, with a limit. You approve it once.
+3. **The test.** A fresh Claude session for each pull request, one after the other, then one for the main flows. A failure is tried
+   again from the start before it counts.
+4. **The results.** The script decides them, from what was seen of each criterion:
+
+   | Result | When |
+   |---|---|
+   | failed | A criterion failed |
+   | not tested | Nothing of it is on DEV, or the session gave no valid answer. No label: the next QA takes it again |
+   | manual | The rest works, and a part only a person can test |
+   | passed | Every criterion was seen to work |
+   | skipped | Nothing of it can be seen on DEV, as you approved |
+
+5. **You choose** what is posted: a comment with what was seen and a label on each pull request, and a bug issue for each failure, which
+   then goes [the way of any bug](#approving-the-cause-of-a-bug). When a revert looks better than a fix, the issue says why, whether
+   it is clean, and what was built on it since. QA never reverts.
+
+**The report** says first whether the release is ready, ready without some pull requests, ready after your own tests, or not ready: a main flow
+is broken, something was not tested, or later pull requests changed the same files as one that failed. It counts what is still open from
+earlier QA too, and only mentions the untested ones of others.
+
+**A fix closes the circle.** When the factory's pull request for such a bug issue is merged, the next QA also tries again what did not pass
+in the first pull request, and gives both their result. After any other fix, run `/factory:qa 1701` again.
+
+It can be stopped. The same command goes on with what has no result, also after a usage limit (exit 7) or when DEV was away (exit 8).
+What costs money is never done a second time without you. The folder `qa/<session>/` in the data folder has the plan, the log, the
+results, pictures and `report.md`. In a terminal: `factory qa --help`.
 
 ## Budgets and Claude usage limits
 
