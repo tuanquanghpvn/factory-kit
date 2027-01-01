@@ -1,7 +1,7 @@
 // A QA session: a folder in the data folder, qa/<id>/, that only this user can read. One at a time in a repository.
 import fs from 'node:fs';
 import path from 'node:path';
-import { onEnd, readJson, readText, remove, utc, writeAtomic, writeJson } from '../lib/files.ts';
+import { names, onEnd, readJson, readText, remove, utc, writeAtomic, writeJson } from '../lib/files.ts';
 import { die, exit, log } from '../lib/io.ts';
 import { inData } from '../lib/kit.ts';
 import { claimFolder } from '../lib/loop.ts';
@@ -55,6 +55,11 @@ export const results = (s: Session): Tested[] => s.inputs.flatMap((i) => resultO
 export const saveResult = (s: Session, t: Tested): void => writeJson(inSession(s, 'results', String(t.number), 'result.json'), t);
 export const flowsOf = (s: Session): Flows | null => readJson<Flows>(inSession(s, 'results', 'flows.json'));
 export const saveFlows = (s: Session, f: Flows): void => writeJson(inSession(s, 'results', 'flows.json'), f);
+
+/** What a session of Claude wrote and nothing was taken out of yet: one that was killed can have left it. */
+export function removeRaw(s: Session): void {
+  for (const n of names(inSession(s, 'results'))) for (const f of names(inSession(s, 'results', n))) if (f.endsWith('.jsonl')) remove(inSession(s, 'results', n, f));
+}
 
 /** For a step that changes something: no other one runs meanwhile. The command ends with 6 when one does. */
 export function holdQa(): void {

@@ -1,7 +1,16 @@
-// What the agent of QA may reach: the hosts of DEV, and AWS only to read. Used by the guard, which sees each tool call
-// before it runs. A page can still lead the browser elsewhere, and AWS is really kept by the policy of its profile.
+// What the agent of QA may do: read in its worktree, and reach the hosts of DEV and AWS only to read. Used by the guard,
+// which sees each tool call before it runs. All that is not known here is refused. A page can still lead the browser
+// elsewhere, and AWS is really kept by the policy of its profile.
+import fs from 'node:fs';
+import path from 'node:path';
 
-export interface QaLimits { hosts: readonly string[]; granted: readonly string[]; profile: string }
+export interface QaLimits {
+  hosts: readonly string[];
+  granted: readonly string[];    // rules for tools of MCP servers
+  commands: readonly string[];   // first words of the commands that the human granted
+  profile: string;
+  root: string;                  // the worktree
+}
 
 const NAME = '[a-z0-9](?:[a-z0-9-]*[a-z0-9])?';
 /** dev.example.com, dev.example.com:8443, localhost:3000 or *.dev.example.com (not *.com). */
@@ -14,19 +23,42 @@ function allowedHost(authority: string, hosts: readonly string[]): boolean {
     return (wantPort === '' || wantPort === port) && (want.startsWith('*.') ? name.endsWith(want.slice(1)) : name === want);
   });
 }
-/** What is wrong with an address, or null. Its host must be readable as it stands: no variable, no user before an @. */
+const short = (text: string): string => JSON.stringify(text.slice(0, 80));
+/** What is wrong with an address, or null. Its host must be readable as it stands: no user before an @. */
 function addressProblem(url: string, hosts: readonly string[]): string | null {
   const [, scheme = '', authority = ''] = /^([a-z][a-z0-9+.-]*):\/\/([^/?#]*)/i.exec(url) ?? [];
-  if (!/^(?:https?|wss?)$/i.test(scheme)) return `${url.slice(0, 80)} is no web address`;
-  if (!/^[a-z0-9.-]+(?::[0-9]+)?$/i.test(authority)) return `the host of ${url.slice(0, 80)} cannot be read: write it out, without variables or a user name`;
+  if (!scheme) return `write the whole address, with https://, not ${short(url)}`;
+  if (!/^(?:https?|wss?)$/i.test(scheme)) return `${short(url)} is no web address`;
+  if (!/^[a-z0-9.-]+(?::[0-9]+)?$/i.test(authority)) return `the host of ${short(url)} cannot be read: write it out, without a user name`;
   return allowedHost(authority, hosts) ? null : `${authority} is not in QA_HOSTS`;
 }
 const urlsIn = (text: string): string[] => text.match(/[a-z][a-z0-9+.-]*:\/\/[^\s"'<>`]*/gi) ?? [];
+const firstProblem = <T>(items: readonly T[], of: (item: T) => string | null): string | null => {
+  for (const i of items) { const problem = of(i); if (problem) return problem; }
+  return null;
+};
+
+// ---- files ---------------------------------------------------------------------------------
+/** Where a path leads, with its links followed as far as it exists. */
+function real(file: string): string {
+  try { return fs.realpathSync(file); } catch {
+    const up = path.dirname(file);
+    return up === file ? file : path.join(real(up), path.basename(file));
+  }
+}
+const isInside = (file: string, root: string): boolean => `${real(path.resolve(root, file))}/`.startsWith(`${real(root)}/`);
+/** A file that is there, outside the worktree. Something else, such as the pattern "/login", is no file. */
+const isOutside = (text: string, root: string): boolean => text !== '/dev/null' && !text.includes('\0') && text.length < 4096
+  && fs.existsSync(path.resolve(root, text)) && !isInside(text, root);
+/** A plain name below the current folder. None with a dot first: .git and .claude are not for the agent. */
+const isPlain = (file: string): boolean => /^(?:\.\/)?(?:\.factory-context\/)?\w[\w.-]*(?:\/\w[\w.-]*)*$/.test(file);
 
 // ---- a shell command ---------------------------------------------------------------------
 type Words = string[];
-/** The simple commands of a line, in words without their quotes; null for what this cannot read with certainty. */
+/** The simple commands of a line, in words without their quotes; null for all in which the shell would change a word
+ *  or write a file: variables, patterns, braces, subshells, redirections but those to /dev/null. */
 export function simpleCommands(line: string): Words[] | null {
+  if (/[\x00-\x08\x0b-\x1f\x7f]/.test(line)) return null;
   const all: Words[] = [[]];
   let word: string | null = null;
   const end = (): void => { if (word !== null) all.at(-1)!.push(word); word = null; };
@@ -40,19 +72,26 @@ export function simpleCommands(line: string): Words[] | null {
     } else if (c === '"') {
       word ??= '';
       for (i++; line[i] !== '"'; i++) {
-        if (i >= line.length || line[i] === '`' || (line[i] === '$' && line[i + 1] === '(')) return null;
-        if (line[i] === '\\' && /["\\$`\n]/.test(line[i + 1] ?? '')) i++;
+        if (i >= line.length || line[i] === '`' || line[i] === '$') return null;
+        if (line[i] === '\\') {
+          if (line[i + 1] === '\n') return null;
+          if (/["\\$`]/.test(line[i + 1] ?? '')) i++;
+        }
         word += line[i];
       }
     } else if (c === '\\') {
-      if (line[++i] !== '\n') word = (word ?? '') + (line[i] ?? '');
-    } else if (c === '`' || (c === '$' && /['"(]/.test(line[i + 1] ?? '')) || (/[<>]/.test(c) && line[i + 1] === '(') || (c === '<' && line[i + 1] === '<')) return null;
-    else if (/[;|&\n()]/.test(c)) {
-      // 2>&1 and &> are no end of a command.
-      if (c === '&' && (/[<>]$/.test(word ?? '') || line[i + 1] === '>')) { word = (word ?? '') + c; continue; }
+      if (i + 1 >= line.length) return null;
+      if (line[++i] !== '\n') word = (word ?? '') + line[i];
+    } else if (c === '>' || c === '<' || (c === '&' && line[i + 1] === '>')) {
+      const to = /^(?:>&[12]|&?>{1,2} ?\/dev\/null)(?=[\s;|&]|$)/.exec(line.slice(i))?.[0];
+      if (!to || (word !== null && !/^[12]$/.test(word))) return null;
+      word = null;
+      i += to.length - 1;
+    } else if (/[;|&\n]/.test(c)) {
       end();
       if (all.at(-1)!.length) all.push([]);
-    } else if (/\s/.test(c)) end();
+    } else if (c === ' ' || c === '\t') end();
+    else if (/[$`{}()*?[\]~!]/.test(c)) return null;
     else if (c === '#' && word === null) { while (i + 1 < line.length && line[i + 1] !== '\n') i++; }
     else word = (word ?? '') + c;
   }
@@ -60,137 +99,145 @@ export function simpleCommands(line: string): Words[] | null {
   return all.filter((w) => w.length);
 }
 
-/** A file below the current folder, or nowhere. */
-const nearby = (file: string): boolean => file === '/dev/null' || file === '-' || (!/^[/~$]/.test(file) && !/(^|\/)\.\.(\/|$)/.test(file));
+/** The values that an argument can hold: itself, what follows a =, what follows a short option. */
+const valuesOf = (arg: string): string[] => [arg, ...(arg.includes('=') ? [arg.slice(arg.indexOf('=') + 1)] : []), ...(/^-[^-]./.test(arg) ? [arg.slice(2)] : []), ...(arg.startsWith('-') && arg.includes('/') ? [arg.slice(arg.indexOf('/'))] : [])];
+const readsOutside = (args: Words, root: string): string | null =>
+  firstProblem(args.flatMap(valuesOf), (v) => (isOutside(v, root) ? `${short(v)} is outside your folder` : null));
 
-// The options of curl that take a value: what follows them is no address.
-const SHORT = 'AbcCdDeEFhHKmoPQrtTuUwxXyYz';
-const LONG = new Set(['user-agent', 'cookie', 'cookie-jar', 'data', 'data-raw', 'data-binary', 'data-urlencode', 'data-ascii', 'json', 'dump-header', 'referer', 'form',
-  'form-string', 'header', 'max-time', 'connect-timeout', 'output', 'output-dir', 'retry', 'retry-delay', 'retry-max-time', 'user', 'write-out', 'request', 'range', 'upload-file', 'url-query', 'oauth2-bearer']);
-const FLAGS = new Set(['silent', 'show-error', 'fail', 'fail-with-body', 'include', 'head', 'get', 'verbose', 'compressed', 'no-progress-meter', 'no-buffer', 'globoff', 'http1.1', 'http2', 'retry-all-errors', 'create-dirs', 'remote-name']);
-const WRITES = new Set(['o', 'output', 'output-dir', 'c', 'cookie-jar', 'D', 'dump-header']);
-const SENDS = new Set(['d', 'data', 'data-binary', 'data-ascii', 'data-urlencode', 'json', 'F', 'form', 'T', 'upload-file', 'b', 'cookie', 'H', 'header']);
+// The options of curl that are allowed: without a value, and with one.
+const FLAGS = new Set(['silent', 'show-error', 'fail', 'fail-with-body', 'include', 'head', 'get', 'verbose', 'compressed', 'no-progress-meter', 'no-buffer', 'globoff', 'insecure', 'http1.1', 'http2', 'retry-all-errors']);
+const LETTERS = 'sSfiIGvkNg';
+const VALUES: Readonly<Record<string, string>> = {
+  A: 'user-agent', b: 'cookie', c: 'cookie-jar', d: 'data', D: 'dump-header', F: 'form', H: 'header', m: 'max-time', o: 'output', T: 'upload-file', u: 'user', w: 'write-out', X: 'request',
+};
+const LONG = new Set([...Object.values(VALUES), 'data-raw', 'data-ascii', 'data-binary', 'data-urlencode', 'json', 'url-query', 'form-string', 'referer', 'connect-timeout', 'retry', 'retry-delay', 'retry-max-time', 'oauth2-bearer']);
 
+/** What a value of an option does beside being a value: it can name a file to read or to write. */
+function curlValueProblem(option: string, value: string): string | null {
+  const read = (file: string): string | null => (file === '-' || isPlain(file) ? null : `curl sends only files below your folder, by their plain name, not ${short(file)}`);
+  switch (option) {
+    case 'output': case 'dump-header': case 'cookie-jar':
+      return value === '/dev/null' || value === '-' || isPlain(value) ? null : `curl writes only below your folder, to a plain name, not to ${short(value)}`;
+    case 'write-out': return value.startsWith('@') || value.includes('%output') ? 'curl -w only with a text, without a file' : null;
+    case 'upload-file': return read(value);
+    case 'cookie': return value.includes('=') ? null : read(value);
+    case 'data': case 'data-ascii': case 'data-binary': case 'json': case 'header': return value.startsWith('@') ? read(value.slice(1)) : null;
+    case 'data-urlencode': case 'url-query': { const at = /^[^=@]*@([^]*)$/.exec(value)?.[1]; return at === undefined ? null : read(at); }
+    case 'form': {
+      const [, mark = '', rest = ''] = /^[^=]*=([@<]?)([^]*)$/.exec(value) ?? [];
+      if (/;\s*(?:headers|encoder)/i.test(rest)) return 'curl -F without headers';
+      return mark ? /^[^;]*(?:;(?:type|filename)=[\w./+-]+)*$/.test(rest) ? read(rest.split(';')[0]!) : 'curl -F: only the plain name of a file, with ;type= or ;filename=' : null;
+    }
+    default: return null;
+  }
+}
 function curlProblem(args: Words, hosts: readonly string[]): string | null {
   const addresses: string[] = [];
-  const check = (option: string, value: string | undefined): string | null => {
-    if (value === undefined) return `curl: ${option} has no value`;
-    if (WRITES.has(option) && !nearby(value)) return `curl writes only below the current folder, not to ${value}`;
-    if (!SENDS.has(option)) return null;
-    const file = /^(?:T|upload-file)$/.test(option) ? value : /^(?:b|cookie)$/.test(option) ? (value.includes('=') ? '' : value) : /^(?:[^=@]*=)?[@<](.*)$/s.exec(value)?.[1] ?? '';
-    return file && !nearby(file) ? `curl sends only files below the current folder, not ${file}` : null;
-  };
+  const value = (option: string, given: string | undefined): string | null => (given === undefined ? `curl: ${option} has no value` : curlValueProblem(option, given));
   for (let i = 0; i < args.length; i++) {
     const a = args[i]!;
     let problem: string | null = null;
-    if (/^[0-9]*(?:&>|[<>])/.test(a)) { if (/[<>]$/.test(a)) i++; }   // where its output goes: redirects() looks at it
-    else if (a.startsWith('--')) {
-      const [name = '', value] = [a.slice(2).split('=')[0], a.includes('=') ? a.slice(a.indexOf('=') + 1) : undefined];
-      if (name === 'url') addresses.push(value ?? args[++i] ?? '');
-      else if (LONG.has(name)) problem = check(name, value ?? args[++i]);
-      else if (!FLAGS.has(name)) problem = `curl ${a.split('=')[0]} is not allowed here`;
+    if (a.startsWith('--')) {
+      const name = a.slice(2);
+      if (name === 'url') addresses.push(args[++i] ?? '');
+      else if (LONG.has(name)) problem = value(name, args[++i]);
+      else if (!FLAGS.has(name)) problem = name.startsWith('location') ? FOLLOWS : `curl ${short(a)} is not allowed here${a.includes('=') ? ': write a value as the next word' : ''}`;
     } else if (/^-./.test(a)) {
       for (let k = 1; k < a.length && !problem; k++) {
         const letter = a[k]!;
-        if (/[KLxEPQtUC:]/.test(letter)) problem = letter === 'L' ? 'curl -L follows a redirect to any host: read its Location and ask for that address' : `curl -${letter} is not allowed here`;
-        else if (SHORT.includes(letter) && letter !== 'h') { problem = check(letter, a.slice(k + 1) || args[++i]); break; }
+        const name = VALUES[letter];
+        if (name) { problem = value(name, a.slice(k + 1) || args[++i]); break; }
+        if (!LETTERS.includes(letter)) problem = letter === 'L' ? FOLLOWS : `curl -${letter} is not allowed here`;
       }
     } else addresses.push(a);
     if (problem) return problem;
   }
-  if (!addresses.length) return 'curl without an address that can be read';
-  for (const url of addresses) {
-    if (!/^https?:\/\//i.test(url)) return `write the whole address, with https://, not ${url.slice(0, 80)}`;
-    const problem = addressProblem(url, hosts);
-    if (problem) return problem;
-  }
-  return null;
+  return addresses.length ? firstProblem(addresses, (url) => (/^(?![a-z][a-z0-9+.-]*:\/\/)|^https?:/i.test(url) ? addressProblem(url, hosts) : `${short(url)} is no web address`)) : 'curl without an address';
 }
+const FOLLOWS = 'curl -L follows a redirect to any host: read its Location and ask for that address';
 
-/** They reach the network in ways that are not read here. */
-const NETWORK = new Set(['wget', 'nc', 'ncat', 'netcat', 'socat', 'telnet', 'ftp', 'sftp', 'ssh', 'scp', 'rsync', 'httpie', 'http', 'https', 'xh', 'openssl', 'cdk', 'sam', 'serverless', 'terraform', 'vercel', 'kubectl']);
-const SHELLS = new Set(['bash', 'sh', 'zsh', 'dash', 'fish', 'eval', 'source', '.', 'exec', 'xargs', 'command', 'builtin', 'nohup', 'time', 'timeout', 'sudo']);
-const READS = /^(?:get|describe|list|batch-get|head|filter|lookup|search|query|scan|tail|start-query|ls|test-metric-filter)(?:-|$)/;
-/** Services that hand out secrets or other rights. */
-const CLOSED = new Set(['secretsmanager', 'ssm', 'kms', 'iam', 'sso', 'sso-oidc', 'configure', 'cognito-identity', 'cognito-idp']);
-
+/** What only reads, and hands out no secrets, rights or settings of a function. */
+const AWS: Readonly<Record<string, RegExp>> = {
+  sts: /^get-caller-identity$/,
+  logs: /^(?:tail|filter-log-events|get-log-events|get-query-results|start-query|describe-log-groups|describe-log-streams)$/,
+  dynamodb: /^(?:get-item|batch-get-item|query|scan|describe-table|list-tables)$/,
+  s3: /^ls$/,
+  s3api: /^(?:head-object|list-objects|list-objects-v2)$/,
+  sqs: /^(?:get-queue-attributes|get-queue-url|list-queues)$/,
+  stepfunctions: /^(?:list-state-machines|list-executions|describe-execution|get-execution-history)$/,
+  cloudwatch: /^(?:get-metric-data|get-metric-statistics|list-metrics|describe-alarms)$/,
+  cloudformation: /^(?:describe-stack-events|describe-stack-resources|list-stacks)$/,
+  events: /^(?:list-rules|describe-rule)$/,
+};
+const AWS_GLOBAL = ['--profile', '--region', '--output', '--endpoint-url', '--ca-bundle', '--no-verify-ssl', '--no-sign-request', '--debug', '--color', '--cli-input-json', '--cli-input-yaml'];
 function awsProblem(args: Words, profile: string): string | null {
   if (!profile) return 'aws needs QA_AWS_PROFILE, a profile that can only read';
-  const words: string[] = [];
   const profiles: string[] = [];
+  const words: string[] = [];
   for (let i = 0; i < args.length; i++) {
-    const a = args[i]!;
-    if (a === '--profile') profiles.push(args[++i] ?? '');
-    else if (a.startsWith('--profile=')) profiles.push(a.slice(10));
-    // Claude Code and aws both take an option cut short.
-    else if (/^--(?:pro|end|ca-|no-v)/.test(a)) return `aws ${a.split('=')[0]} is not allowed here`;
-    else if (words.length < 2) { if (a.startsWith('--')) { if (!a.includes('=') && !/^--(?:debug|no-|only-)/.test(a)) i++; } else words.push(a); }
+    const [name = '', given] = args[i]!.startsWith('--') ? [args[i]!.split('=')[0]!, args[i]!.includes('=') ? args[i]!.slice(args[i]!.indexOf('=') + 1) : undefined] : [];
+    if (['--profile', '--region', '--output'].includes(name)) { const v = given ?? args[++i] ?? ''; if (name === '--profile') profiles.push(v); }
+    // aws takes an option that is cut short as the whole one.
+    else if (name && AWS_GLOBAL.some((g) => g.startsWith(name))) return `aws ${name} is not allowed here`;
+    else if (name && words.length < 2) return 'aws: the service and the operation come first, then their options';
+    else words.push(args[i]!);
   }
   const [service = '', operation = ''] = words;
+  if (!Object.hasOwn(AWS, service) || !AWS[service]!.test(operation)) return `aws ${service} ${operation} is not one of the calls that only read: ${Object.keys(AWS).join(', ')}`;
   if (!profiles.length || profiles.some((p) => p !== profile)) return `aws needs --profile ${profile}`;
-  if (service === 'sts') return operation === 'get-caller-identity' ? null : 'aws sts only for get-caller-identity';
-  if (CLOSED.has(service)) return `aws ${service} is closed: it gives out secrets or rights`;
-  // They write a file, or show the variables of a function with its secrets.
-  if (/^(?:get-object|get-function|get-function-configuration|list-functions|get-session-token|get-login-password|get-authorization-token)$/.test(operation)) return `aws ${service} ${operation} is not allowed here`;
-  return READS.test(operation) ? null : `aws ${service} ${operation} does not only read`;
+  return firstProblem(words.flatMap(urlsIn), (u) => (service === 's3' && /^s3:\/\//.test(u) || service === 'sqs' && /^https:\/\/sqs\.[a-z0-9-]+\.amazonaws\.com\//.test(u) ? null : `aws does not get ${short(u)}`));
+}
+function gitProblem([sub = '', ...args]: Words): string | null {
+  if (!['show', 'log', 'ls-files'].includes(sub)) return 'git only for show, log and ls-files';
+  return firstProblem(args, (a) => (/^--(?:ou|ext|textc)/.test(a) || /^-O/.test(a) ? `git ${sub} ${short(a)} is not allowed here` : null));
 }
 
-/** Output may go to a file below the current folder only. */
-function redirects(words: Words): string | null {
-  for (const [i, w] of words.entries()) {
-    const to = /^(?:[0-9]*|&)>{1,2}\|?(.*)$/s.exec(w);
-    const file = to && (to[1] || words[i + 1] || '');
-    if (file && !/^&[0-9-]$/.test(file) && !nearby(file)) return `output goes only below the current folder, not to ${file}`;
-  }
-  return null;
-}
-
-function commandProblem(line: string, { hosts, profile }: QaLimits): string | null {
+const READERS = ['ls', 'cat', 'head', 'tail', 'wc', 'grep', 'jq'];
+const HARMLESS = ['date', 'sleep', 'pwd', 'echo', 'true'];
+function commandProblem(line: string, limits: QaLimits): string | null {
   const commands = simpleCommands(line);
-  if (!commands) return 'write plain commands, without $(...), backticks or here-documents';
-  // s3:// names a bucket for aws; curl refuses it below.
-  for (const url of urlsIn(line)) { const problem = /^s3:/i.test(url) ? null : addressProblem(url, hosts); if (problem) return problem; }
-  for (const words of commands) {
-    const [first = '', ...args] = words;
-    const name = first.split('/').at(-1)!;
-    const problem = /^[A-Za-z_]\w*=/.test(first) ? 'no variables before a command'
-      : /[$]/.test(first) ? 'the command must be written out'
-      : name === 'curl' ? curlProblem(args, hosts)
-      : name === 'aws' ? awsProblem(args, profile)
-      : name === 'printenv' ? (args.length && args.every((a) => /^QA_[A-Z0-9_]+$/.test(a)) ? null : 'printenv only for the test accounts: printenv QA_NAME')
-      : ['env', 'set', 'export', 'declare', 'typeset'].includes(name) ? `${name} shows or changes the environment`
-      : NETWORK.has(name) ? `${name} is not allowed here: use curl or the browser`
-      : SHELLS.has(name) ? `${name} runs another command: write that one by itself` : null;
-    const said = problem ?? redirects(words);
-    if (said) return said;
-  }
-  return null;
+  if (!commands) return 'write plain commands, each text with special signs in single quotes: no variables, $(...), patterns, braces, subshells or files to write to';
+  return firstProblem(commands, ([name = '', ...args]) => {
+    if (name === 'curl') return curlProblem(args, limits.hosts);
+    if (name === 'aws') return awsProblem(args, limits.profile);
+    if (name === 'git') return gitProblem(args) ?? readsOutside(args, limits.root);
+    if (name === 'printenv') return args.length && args.every((a) => /^QA_[A-Z0-9_]+$/.test(a)) ? null : 'printenv only for the test accounts: printenv QA_NAME';
+    if (name === 'jq' && args.some((a) => /\$ENV\b|(?:^|[^.\w"$])(?:env|import|include)\b/.test(a))) return 'jq without env, import and include';
+    if (READERS.includes(name)) return readsOutside(args, limits.root);
+    if (HARMLESS.includes(name)) return readsOutside(args, limits.root);
+    // Of what else the human granted only the addresses that stand there can be seen.
+    if (limits.commands.includes(name)) return readsOutside(args, limits.root) ?? firstProblem(args.flatMap(urlsIn), (u) => addressProblem(u, limits.hosts));
+    return `${short(name)} is not a command for QA`;
+  });
 }
 
-// ---- a tool of an MCP server ---------------------------------------------------------------
+// ---- other tools ---------------------------------------------------------------------------
 /** mcp__NAME and mcp__NAME__* stand for all tools of that server. */
 export const isGranted = (tool: string, granted: readonly string[]): boolean => granted.some((g) => {
   const all = /^mcp__.+__\*$/.test(g) ? g.slice(0, -1) : /^mcp__.+__/.test(g) ? '' : `${g}__`;
   return tool === g || (all !== '' && tool.startsWith(all));
 });
 
-function inputProblem(value: unknown, hosts: readonly string[], key = ''): string | null {
+function inputProblem(value: unknown, limits: QaLimits, key = ''): string | null {
   if (typeof value === 'string') {
-    for (const url of urlsIn(value)) { const problem = addressProblem(url, hosts); if (problem) return problem; }
-    if (/^(?:url|uri|href)$/i.test(key) && value !== 'about:blank' && !/^(?:https?|wss?):\/\//i.test(value)) return `write the whole address, with https://, not ${value.slice(0, 80)}`;
-    return null;
+    if (/^(?:url|uri|href)$/i.test(key)) return value === 'about:blank' ? null : addressProblem(value, limits.hosts);
+    if (/file|path|dir/i.test(key) && !isInside(value, limits.root)) return `${short(value)} is outside your folder`;
+    return isOutside(value, limits.root) ? `${short(value)} is outside your folder` : firstProblem(urlsIn(value), (u) => addressProblem(u, limits.hosts));
   }
   if (typeof value !== 'object' || value === null) return null;
-  for (const [k, v] of Object.entries(value)) { const problem = inputProblem(v, hosts, Array.isArray(value) ? key : k); if (problem) return problem; }
-  return null;
+  return firstProblem(Object.entries(value), ([k, v]) => inputProblem(v, limits, Array.isArray(value) ? key : k));
 }
 
 /** Why this tool call is not for QA; null when it is. */
 export function qaProblem(tool: string, input: unknown, limits: QaLimits): string | null {
-  if (tool === 'Bash') {
-    const command = (input as { command?: unknown } | undefined)?.command;
-    return typeof command === 'string' ? commandProblem(command, limits) : 'a command that cannot be read';
+  const given = (input ?? {}) as Record<string, unknown>;
+  if (tool === 'Bash') return typeof given['command'] === 'string' ? commandProblem(given['command'], limits) : 'a command that cannot be read';
+  if (['Read', 'Grep', 'Glob', 'LS'].includes(tool)) {
+    const where = [given['file_path'], given['path'], ...(tool === 'Glob' && typeof given['pattern'] === 'string' ? given['pattern'].split(/[{},]/) : [])].filter((p) => typeof p === 'string');
+    return firstProblem(where, (p) => (p.startsWith('~') || p.split('/').includes('..') || !isInside(p.split('*')[0]!, limits.root) ? `${short(p)} is outside your folder` : null));
   }
   if (!tool.startsWith('mcp__')) return null;
-  return isGranted(tool, limits.granted) ? inputProblem(input, limits.hosts) : `${tool} was not granted (QA_TOOLS)`;
+  if (!isGranted(tool, limits.granted)) return `${tool} was not granted (QA_TOOLS)`;
+  if (/evaluate|run_code|javascript|script|execute/i.test(tool.split('__').slice(2).join('__'))) return 'no scripts in the page: use it as a person does';
+  return inputProblem(input, limits);
 }

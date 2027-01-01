@@ -94,9 +94,10 @@ function saveDiff(id: string, from: string, to: string): { diffStats: string; si
 
 type Spec = Pick<Subject, 'specFiles' | 'specFrom' | 'specDoubt'>;
 const NO_SPEC: Spec = { specFiles: [], specFrom: '', specDoubt: '' };
-/** A factory issue whose content the human approved, or triage checked, and that nobody changed since; else null. */
-export function approvedIssue(issue: string) {
-  const i = viewIssue(issue, ['number', 'title', 'body', 'author']);
+/** A factory issue whose content the human approved, or triage checked, and that nobody changed since; else null. UNREAD: when GitHub
+ *  does not show it. */
+export function approvedIssue(issue: string, unread: () => null = () => null) {
+  const i = viewIssue(issue, ['number', 'title', 'body', 'author']) ?? unread();
   const body = i?.body ?? '';
   const author = i?.author?.login ?? '';
   if (!i || !hasBlock('handoff', body) || (isFactoryAccount(author) || proposalOf(body) ? distrusted(issue, i) !== null : !allowed(author))) return null;

@@ -225,7 +225,8 @@ next to it. A run that ends at once with `tester_config` has a wrong `TESTER` or
 |---|---|
 | `DEV cannot be used: QA_CHECK_CMD ended with ...` | DEV is away, or the command is wrong: run it yourself. The same `factory qa --run` goes on afterwards |
 | `Not on DEV: ...` | Deploy the base branch, then run `/factory:qa` again |
-| A call was refused, or a tool is missing | Look at `QA_TOOLS` and `QA_HOSTS`. The sign-in page is often on another host: add it |
+| A call was refused, or a tool is missing | Look at `QA_TOOLS` and `QA_HOSTS`. The sign-in page is often on another host: add it. AWS has only [calls that read](security.md#qa-on-dev) |
+| `GitHub did not show ...` | Run it again. Nothing was left out silently |
 | It cannot sign in | Say in `.claude/skills/verify-dev/SKILL.md` how, and look whether the names in `qa.env` are those in the skill |
 | `it did not end within ...` | Raise `QA_TIMEOUT`, or give the skill a shorter way |
 | `it was stopped half way, and trying again would repeat what costs money` | Discard the session and run `/factory:qa` again when it may be done again |

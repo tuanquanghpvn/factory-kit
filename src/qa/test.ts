@@ -16,7 +16,7 @@ import { extraArgs } from '../lib/tools.ts';
 import { fetchBase } from './inputs.ts';
 import { planProblems, type Input, type Plan, type PlannedCriterion, type PlannedPr } from './plan.ts';
 import { outcomes, readReply, unchecked, type Reply, type Seen } from './result.ts';
-import { flowsOf, inSession, resultOf, save, saveFlows, saveResult, type Session, type Tested } from './session.ts';
+import { flowsOf, inSession, removeRaw, resultOf, save, saveFlows, saveResult, type Session, type Tested } from './session.ts';
 import { DEV_SKILL, devSkill, hasProblem, mainFlows, qaHosts, qaRules, readAccounts, scrubber } from './setup.ts';
 
 const CHECK_SECONDS = 120;
@@ -59,14 +59,14 @@ function makePlace(s: Session): Place {
   }
   const context = path.join(dir, config.CONTEXT_DIR);
   makeSelfIgnoring(context);
-  // A session that was killed can have left what nothing was taken out of.
   const clean = scrubber(accounts);
-  for (const n of names(inSession(s, 'results'))) for (const f of names(inSession(s, 'results', n))) if (f.endsWith('.jsonl')) remove(inSession(s, 'results', n, f));
+  removeRaw(s);
   return { dir, context, accounts, clean, rules, costlySkill: mdSection('Costly operations', skill.text) !== '', flows: mainFlows(skill.text).slice(0, 10) };
 }
 
 /** Whether the command of the setup says so. Never the fault of a pull request. */
 async function devWorks(s: Session, p: Place): Promise<boolean> {
+  tidy(p);   // it can be a script of the repository: as it is there, not as a session left it
   const out = inSession(s, 'dev-check.log');
   const [command, args] = limitedCommand(CHECK_SECONDS, inSession(s, 'dev-check.status'), ['bash', '-c', config.QA_CHECK_CMD]);
   const code = await runLong(command, args, { cwd: p.dir, stdout: out, env: { ...p.accounts, ...NO_GITHUB } });
@@ -111,7 +111,8 @@ async function ask(s: Session, p: Place, folder: string, name: string, prompt: s
     cwd: p.dir, prompt: file('prompt.md'), stream, out, seconds: config.QA_TIMEOUT, clean: p.clean,
     env: {
       ...p.accounts, ...NO_GITHUB, FACTORY_RUN: '1', FACTORY_ROLE: 'qa', FACTORY_WORKTREE: path.resolve(p.dir), FACTORY_BASE_SHA: s.sha, FACTORY_CONTEXT_DIR: config.CONTEXT_DIR,
-      FACTORY_LOCKED_FILES: '', FACTORY_QA_HOSTS: qaHosts().join('\n'), FACTORY_GRANTED_MCP: tools.join('\n'), FACTORY_QA_AWS_PROFILE: config.QA_AWS_PROFILE, FACTORY_SCREENSHOTS: shots,
+      FACTORY_LOCKED_FILES: '', FACTORY_QA_HOSTS: qaHosts().join('\n'), FACTORY_GRANTED_MCP: tools.join('\n'),
+      FACTORY_QA_COMMANDS: p.rules.flatMap((r) => /^Bash\(([^\s:*)]+)/.exec(r)?.[1] ?? []).join('\n'), FACTORY_QA_AWS_PROFILE: config.QA_AWS_PROFILE, FACTORY_SCREENSHOTS: shots,
     },
   });
   gone();
@@ -147,7 +148,7 @@ async function testOne(s: Session, p: Place, input: Input, planned: PlannedPr): 
   const folder = inSession(s, 'results', String(input.number));
   const costly = planned.costly ?? [];
   const result = (t: Partial<Tested>): number => {
-    const all: Tested = { number: input.number, outcome: 'not_tested', seen: [], again: [], left_out: [], note: '', costly: { planned: costly, done: [] }, tested_at: utc(), ...t };
+    const all: Tested = cleanTexts({ number: input.number, outcome: 'not_tested', seen: [], again: [], left_out: [], note: '', costly: { planned: costly, done: [] }, tested_at: utc(), ...t }, p.clean);
     saveResult(s, all);
     log(`#${input.number}: ${all.outcome}${all.note && ` (${all.note})`}`);
     return 0;
@@ -184,7 +185,7 @@ async function testOne(s: Session, p: Place, input: Input, planned: PlannedPr): 
 }
 function tidy(p: Place): void {
   git(['reset', '-q', '--hard'], p.dir);
-  git(['clean', '-fdq', '-e', config.CONTEXT_DIR, '-e', DEV_SKILL], p.dir);
+  git(['clean', '-fdxq', '-e', config.CONTEXT_DIR, '-e', DEV_SKILL], p.dir);
 }
 const list = (items: readonly string[], none: string): string => (items.length ? items.map((i) => `- ${i}`).join('\n') : `- ${none}`);
 function common(p: Place): Record<string, string> {

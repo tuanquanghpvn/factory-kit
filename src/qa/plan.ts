@@ -51,7 +51,9 @@ function prProblems(p: Partial<PlannedPr>, input: Input): string[] {
   const list = criteria as (Partial<PlannedCriterion> | null)[];
   for (const [i, c] of list.entries()) {
     const at = `criterion ${i + 1}`;
-    if (!isText(c?.text)) { problems.push(`${at} has no text, or more than 2000 characters`); continue; }
+    // What was approved has the length that it has.
+    if (!isText(c?.text, c?.source === 'derived' ? 2000 : Infinity)) { problems.push(`${at} has no text, or more than 2000 characters`); continue; }
+    if (c.from !== undefined && c.source !== 'carried') problems.push(`${at}: "from" is only for one that is carried over`);
     if (!['approved', 'derived', 'carried'].includes(c.source ?? '')) problems.push(`${at}: "source" is approved, derived or carried`);
     if (!['browser', 'api', 'manual', 'none'].includes(c.how ?? '')) problems.push(`${at}: "how" is browser, api, manual or none`);
     if ((c.how === 'manual' || c.how === 'none') && !isText(c.why)) problems.push(`${at}: ${c.how} needs "why"`);
@@ -63,7 +65,7 @@ function prProblems(p: Partial<PlannedPr>, input: Input): string[] {
   for (const text of input.approved) if (!list.some((c) => c?.source === 'approved' && typeof c.text === 'string' && same(c.text, text))) problems.push(`an approved criterion is missing: ${oneLine(text).slice(0, 100)}`);
   for (const { from, criteria: open } of input.carried) for (const { text } of open) if (!has('carried', text, from)) problems.push(`a criterion of #${from} is missing: ${oneLine(text).slice(0, 100)}`);
   if (!list.some((c) => c && c.source !== 'carried' && c.how !== 'none')) problems.push('it needs a criterion of its own that is tested, or "skip" with a reason');
-  if (list.length > MAX_CRITERIA) problems.push(`at most ${MAX_CRITERIA} criteria`);
+  if (list.filter((c) => c?.source === 'derived').length > MAX_CRITERIA) problems.push(`at most ${MAX_CRITERIA} criteria of your own`);
   const costly: unknown = p.costly ?? [];
   if (!Array.isArray(costly) || (costly as (Partial<Costly> | null)[]).some((c) => !isText(c?.what, 300) || !Number.isInteger(c.max) || c.max! < 1 || c.max! > 20)) {
     problems.push('"costly" is a list of {"what": "...", "max": 1 to 20}');

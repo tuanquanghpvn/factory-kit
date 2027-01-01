@@ -15,6 +15,10 @@ test('a plan that can run', () => {
   assert.equal(problems({ number: 1, skip: 'only docs' }), '');
   assert.equal(problems({ number: 1, criteria: [{ ...own, source: 'approved', text: 'one\n two' }] }, input({ approved: ['one two'] })), '');
 });
+test('what was approved is never too long or too much', () => {
+  const approved = [...Array(40).keys()].map((i) => `${i} ${'x'.repeat(2500)}`);
+  assert.equal(problems({ number: 1, criteria: approved.map((text) => ({ text, source: 'approved', how: 'api' })) }, input({ approved })), '');
+});
 const carried = [{ from: 9, criteria: [{ text: 'old', result: 'fail' as const }] }];
 test('a fix with the criteria it brings along', () => {
   assert.equal(problems({ number: 1, criteria: [own, { text: 'old', source: 'carried', from: 9, how: 'api' }] }, input({ carried })), '');
@@ -30,6 +34,7 @@ for (const [name, p, says, i] of [
   ['a carried one is left out', { number: 1, criteria: [own, { text: 'old', source: 'carried', from: 9, how: 'none', why: 'x' }] }, 'cannot be left out', input({ carried })],
   ['all is left out', { number: 1, criteria: [{ ...own, how: 'none', why: 'x' }] }, 'needs a criterion of its own'], ['left out without why', { number: 1, criteria: [own, { ...own, how: 'none' }] }, 'none needs "why"'],
   ['manual without why', { number: 1, criteria: [{ ...own, how: 'manual' }] }, 'manual needs "why"'], ['no way to test', { number: 1, criteria: [{ ...own, how: 'guess' }] }, '"how" is'], ['empty text', { number: 1, criteria: [{ ...own, text: ' ' }] }, 'has no text'],
+  ['"from" where nothing is carried over', { number: 1, criteria: [{ ...own, from: 99 }] }, '"from" is only for'], ['own words that are too long', { number: 1, criteria: [{ ...own, text: 'x'.repeat(2001) }] }, 'more than 2000'],
   ['costly without a number', { number: 1, criteria: [own], costly: [{ what: 'x' }] }, '"costly" is a list'], ['null', null, 'not one of the pull requests'],
 ] as [string, Partial<PlannedPr> | null, string, Input?][]) test(`refused: ${name}`, () => assert.ok(problems(p, i).includes(says), problems(p, i)));
 test('no plan at all', () => { for (const p of [null, {}, { prs: 1 }, 'x']) assert.equal(planProblems(p, [input()]).length, 1); });
@@ -45,6 +50,8 @@ test('a result for each criterion; what is not valid is no pass', () => {
   assert.equal(read([{ number: 1, ...pass }, { number: 2, result: 'fail' }]), 'pass could_not_check false', 'a failure nobody can repeat');
   assert.equal(read([{ number: 1, ...pass }, { number: 1, ...fail }, { number: 2, ...pass }]), 'fail pass true');
   assert.equal(read([{ number: 1, ...pass }, { number: 2, result: 'not_on_dev', reason: 'no button' }, { number: 7, ...pass }]), 'pass not_on_dev false');
+  assert.equal(read([{ number: 1, result: 'not_on_dev', reason: 'x' }, { number: 1, ...pass }, { number: 2, ...pass }]), 'not_on_dev pass true');
+  assert.equal(read([{ number: 1, ...pass }, { number: 1, result: 'could_not_check', reason: 'x' }, { number: 2, ...pass }]), 'could_not_check pass true');
   assert.equal(read([null, 3]), 'could_not_check could_not_check false');
   assert.equal(read('x'), 'none');
   assert.equal(readReply('no json', ['a']), null);
@@ -61,7 +68,7 @@ const fix = (own1: Result, old: Result, other: Result) => {
   const of9 = { ...own, source: 'carried' as const, from: 9 };
   const r = outcomes([own, { ...of9, text: 'old' }, { ...of9, text: 'other' }], [seen('it works', own1), seen('old', old), seen('other', other)],
     [{ from: 9, criteria: [{ text: 'old', result: 'fail' }, { text: 'other', result: 'could_not_check' }] }]);
-  return [r.outcome, renewed([{ number: 1, again: r.again }])[0]?.outcome ?? null];
+  return [r.outcome, renewed([{ number: 1, outcome: r.outcome, again: r.again }])[0]?.outcome ?? null];
 };
 test('a fix, and what it makes of the one it fixes', () => {
   assert.deepEqual(fix('pass', 'pass', 'pass'), ['passed', 'passed']);
@@ -73,7 +80,8 @@ test('a fix, and what it makes of the one it fixes', () => {
 
 test('two fixes of one: a failure in either counts', () => {
   const again = (result: Result) => [{ from: 9, seen: [seen('old', result)] }];
-  assert.deepEqual(renewed([{ number: 1, again: again('pass') }, { number: 2, again: again('fail') }]).map((r) => [r.number, r.outcome, r.fixes]), [[9, 'failed', [1, 2]]]);
+  assert.deepEqual(renewed([{ number: 1, outcome: 'not_tested', again: again('pass') }]), [], 'a fix that was not tested shows nothing');
+  assert.deepEqual(renewed([{ number: 1, outcome: 'passed', again: again('pass') }, { number: 2, outcome: 'failed', again: again('fail') }]).map((r) => [r.number, r.outcome, r.fixes]), [[9, 'failed', [1, 2]]]);
 });
 
 // ---- the release -----------------------------------------------------------------------------

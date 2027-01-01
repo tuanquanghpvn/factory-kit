@@ -29,7 +29,7 @@ import { baseBranch, prepare, readSince, storeSince } from '../qa/inputs.ts';
 import { confirm, postResults } from '../qa/post.ts';
 import { writeReport } from '../qa/report.ts';
 import { tryRevert } from '../qa/revert.ts';
-import { holdQa, inSession, makeRoom, readSession, save } from '../qa/session.ts';
+import { holdQa, inSession, makeRoom, readSession, removeRaw, save } from '../qa/session.ts';
 import { accountsFile, DEV_SKILL, devSkill, hasProblem, mainFlows, qaHosts, readAccounts, setupProblems } from '../qa/setup.ts';
 import { runTests } from '../qa/test.ts';
 
@@ -60,7 +60,14 @@ export default async function qa(args: string[]): Promise<number> {
       if (s.state !== 'tested' && s.state !== 'posted') die(`session ${s.id} is ${s.state}: there is nothing to post`);
       return postResults(s);
     }
-    case '--discard': holdQa(); save({ ...readSession(o.id), state: 'discarded' }); log(`session ${o.id}: discarded`); return 0;
+    case '--discard': {
+      holdQa();
+      const s = readSession(o.id);
+      removeRaw(s);
+      save({ ...s, state: 'discarded' });
+      log(`session ${o.id}: discarded`);
+      return 0;
+    }
   }
 }
 

@@ -6,8 +6,8 @@ would who uses it every day.
 
 - How to use DEV, which test data there is, and what never to do: `{{SKILL_PATH}}`. Read it first, and follow
   it. What it calls costly you do only when a flow cannot be gone through without it, and then once
-- {{ACCOUNTS}} To type one into a sign-in form, read it with `printenv NAME`. In a `curl` command write
-  `$NAME`, so that the value is not in the command
+- {{ACCOUNTS}} Read one with `printenv NAME`, a command by itself, and type its value where it
+  is needed. In a `curl` command too: one with a variable in it (`$NAME`) is refused
 - The code of the base branch is in the current folder, only to find your way
 - New since the last release, and the first files that each changed:
 

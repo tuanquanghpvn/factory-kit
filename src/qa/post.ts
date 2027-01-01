@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import { byAi } from '../lib/ai-comment.ts';
 import { knowAccounts } from '../lib/accounts.ts';
+import { cleanTexts } from '../lib/claude.ts';
 import { readJson, tempDir } from '../lib/files.ts';
 import { gh, ghJson, type Comment, type Named } from '../lib/github.ts';
 import { die, log } from '../lib/io.ts';
@@ -36,7 +37,7 @@ function publish(n: number, marker: Marker, text: (max: number) => string): bool
   const accounts = readAccounts();
   const clean = hasProblem(accounts) ? scrubSecrets : scrubber(accounts);
   if (!markersIn(there.comments).some((m) => m.session === marker.session && m.result === marker.result)) {
-    const body = [400, 200, 80].map((max) => byAi('note', `${markerLine(marker)}\n${clean(text(max))}`, 'QA on DEV', marker.result)).find((b) => b.length < MAX_COMMENT) ?? die(`#${n}: the comment is too long`);
+    const body = [400, 200, 80].map((max) => byAi('note', `${markerLine(cleanTexts(marker, clean))}\n${clean(text(max))}`, 'QA on DEV', marker.result)).find((b) => b.length < MAX_COMMENT) ?? die(`#${n}: the comment is too long`);
     const file = path.join(tempDir('factory-qa'), 'comment.md');
     fs.writeFileSync(file, body);
     if (gh(['pr', 'comment', String(n), '--body-file', file]) === null) { log(`#${n}: GitHub did not take the comment`); return false; }
@@ -76,8 +77,9 @@ export function postResults(s: Session): number {
     ok = publish(n, { session, result: t.outcome, open: openOf(t.seen) }, comment(t, issues[String(n)] ?? [])) && ok;
   }
   // The ones that a fix was made for go with it.
-  for (const r of renewed(results(s).filter((t) => t.outcome !== 'not_tested'))) {
-    if (!r.fixes.some((f) => post.includes(f))) continue;
+  for (const r of renewed(results(s))) {
+    // One that was tested itself in this session has its own result.
+    if (!r.fixes.some((f) => post.includes(f)) || s.inputs.some((i) => i.number === r.number)) continue;
     ok = publish(r.number, { session, result: r.outcome, open: openOf(r.seen) }, (max) => [
       `**${SAYS[r.outcome as keyof typeof SAYS]}**, tested again with ${r.fixes.map((f) => `#${f}`).join(', ')}.`, '', detailLines({ seen: r.seen, left_out: [], costly: { planned: [], done: [] } }, max)].join('\n').trimEnd()) && ok;
   }

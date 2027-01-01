@@ -417,16 +417,17 @@ A picture of an app can show names, addresses, a token in a corner. No filter ca
 [`/factory:qa`](running.md#qa-on-dev-factoryqa) is the one part that uses a system which other people share. It starts only when you run it, and
 nothing happens on DEV before you approved the plan.
 
-- **It reads files and uses what you grant in `QA_TOOLS`:** no edits, commits, pushes, `gh`, deploys or web search. All its settings
-  count only in the hub.
-- **Only the hosts in `QA_HOSTS`.** The guard reads each call before it runs, commands and browser tools, and refuses another host, a host
-  that is not written out, `curl -L`, proxies, other network programs, and `$(...)`. **What it cannot see:** a link, a redirect or a script on a page
-  that leads the browser elsewhere, and what a program does that you grant besides `curl` and `aws`. Give the browser tool its own list
-  of hosts, and grant no interpreter such as `Bash(node:*)`.
-- **AWS only reads,** with `QA_AWS_PROFILE`. The guard refuses other profiles, calls that write, and services that hand out secrets. The
-  real border is the policy of that profile: make it one that can only read.
+- **It reads in its worktree and uses what you grant in `QA_TOOLS`:** no edits, commits, pushes, `gh`, deploys or web search, and no file outside
+  that folder, such as `~/.aws`. All its settings count only in the hub.
+- **Only what the guard knows runs.** It reads each call before it runs, and refuses every command that is not on its list or granted by you, and all
+  that a shell would change: variables, `$(...)`, patterns, loops, files to write to.
+- **Only the hosts in `QA_HOSTS`,** in `curl` and in the browser tools: no other host, no `curl -L`, no proxy, no upload from outside the folder, and no
+  scripts that the agent writes for a page. **What it cannot see:** a link, a redirect or a script of a page that leads the browser elsewhere, and what a program
+  does that you grant besides `curl` and `aws`. Give the browser tool its own list of hosts, and grant no interpreter such as `Bash(node:*)`.
+- **AWS only reads,** with `QA_AWS_PROFILE`: a short list of calls for logs, tables, queues and workflows. The real border is the policy of that
+  profile: make it one that can only read.
 - **The test account.** `qa.env` is yours alone (`chmod 600`, else it is refused). The model sees the values, since it types them into the
-  sign-in page: use an account that is no admin, belongs to no person, and has a password that is used nowhere else. The values and all that looks like a secret are taken
+  sign-in page and into commands, which others on this machine can see while they run: use an account that is no admin, belongs to no person, and has a password that is used nowhere else. The values and all that looks like a secret are taken
   out of the transcript, the results and the comments, and Claude Code saves no transcript of its own. A page can still show them
   in another form.
 - **Pictures stay on this machine.** They cannot be scrubbed.

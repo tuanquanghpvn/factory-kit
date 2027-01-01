@@ -8,8 +8,8 @@ only knows what was asked for, and find out for each criterion below whether it 
 - {{APPROVED}}
 - What it changed: `{{DIFF}}`. Only to find your way: which page, route or field there is
 - How to use DEV, which test data there is, and what never to do: `{{SKILL_PATH}}`. Read it first, and follow it
-- {{ACCOUNTS}} To type one into a sign-in form, read it with `printenv NAME`. In a `curl` command write
-  `$NAME`, so that the value is not in the command
+- {{ACCOUNTS}} Read one with `printenv NAME`, a command by itself, and type its value where it
+  is needed. In a `curl` command too: one with a variable in it (`$NAME`) is refused
 - The code of the base branch is in the current folder. DEV has the latest version of it: a person deployed it
 
 ## The criteria

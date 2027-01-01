@@ -74,20 +74,33 @@ const changes = (p: Merged, ...how: string[]): string | null => {
   if (c) return git(['diff', ...how, c.from, c.to], kit.repo);
   return gh(['pr', 'diff', String(p.number), ...how], { stderr: 'drop' });
 };
-export const filesOf = (p: Merged): string[] => linesOf(changes(p, '--name-only') ?? '').filter(Boolean);
+/** Null when they cannot be read. */
+const filesOf = (p: Merged): string[] | null => { const names = changes(p, '--name-only'); return names === null ? null : linesOf(names).filter(Boolean); };
 
-/** For each of NUMBERS: those of ALL that were merged later and changed the same files. */
+/** For each of NUMBERS: those of ALL that were merged later and changed the same files, or whose files cannot be read. */
 export function laterOnSameFiles(numbers: readonly number[], all: readonly Merged[], reverted: ReadonlySet<number>): Record<string, number[]> {
-  const files = new Map<number, Set<string>>();
-  const of = (p: Merged): Set<string> => { if (!files.has(p.number)) files.set(p.number, new Set(filesOf(p))); return files.get(p.number)!; };
+  const files = new Map<number, string[] | null>();
+  const of = (p: Merged): string[] | null => {
+    if (!files.has(p.number)) { files.set(p.number, filesOf(p)); if (!files.get(p.number)) log(`#${p.number}: its files cannot be read, so it counts as one that changed the same files`); }
+    return files.get(p.number)!;
+  };
+  const meet = (p: Merged, q: Merged): boolean => { const [a, b] = [of(p), of(q)]; return !a || !b || a.some((f) => b.includes(f)); };
   return Object.fromEntries(all.filter((p) => numbers.includes(p.number)).map((p) => [p.number,
-    all.filter((q) => q.number !== p.number && q.mergedAt >= p.mergedAt && !reverted.has(q.number) && [...of(q)].some((f) => of(p).has(f))).map((q) => q.number)]));
+    all.filter((q) => q.number !== p.number && q.mergedAt >= p.mergedAt && !reverted.has(q.number) && meet(p, q)).map((q) => q.number)]));
+}
+/** For a commit: the one of the base branch itself that brought it there. That is the merge commit of its pull request,
+ *  or the commit itself. */
+function broughtBy(base: string): (sha: string) => string {
+  const commits = (...how: string[]): string[] => linesOf(git(['rev-list', ...how], kit.repo) ?? '');
+  const own = new Set(commits('--first-parent', `refs/remotes/origin/${base}`));
+  return (sha) => (own.has(sha) ? sha : commits('--ancestry-path', `${sha}..refs/remotes/origin/${base}`).findLast((c) => own.has(c)) ?? sha);
 }
 /** All that was merged since then, and the numbers of those that were reverted. */
 export function mergedAndReverted(base: string, since: string): { all: Merged[]; reverted: Set<number> } {
   const all = mergedSince(base, since);
+  const of = broughtBy(base);
   const commits = (git(['log', '--grep=This reverts commit', '--format=%H%n%B%x00', `refs/remotes/origin/${base}`], kit.repo) ?? '')
-    .split('\0').map((t) => t.trim()).filter(Boolean).map((t): Commit => ({ sha: t.slice(0, 40), message: t.slice(41) }));
+    .split('\0').map((t) => t.trim()).filter(Boolean).map((t): Commit => ({ sha: t.slice(0, 40), message: t.slice(41), in: of(t.slice(0, 40)) }));
   return { all, reverted: revertedPrs(all, commits) };
 }
 
@@ -96,7 +109,7 @@ interface Asked { kind: Input['kind']; approved: string[]; text: string; finds: 
 /** What a person approved in its factory issue. Nothing when somebody changed it since. */
 function asked(issue: number | null): Asked {
   const nothing: Asked = { kind: null, approved: [], text: '', finds: [] };
-  const found = issue === null ? null : approvedIssue(String(issue));
+  const found = issue === null ? null : approvedIssue(String(issue), () => die(`GitHub did not show issue #${issue}, which says what was approved: try again`));
   if (!found || found.kind !== 'feature' && found.kind !== 'bug') return nothing;
   const { body, kind } = found;
   const text = block(kind === 'bug' ? 'bug' : 'spec', body);
@@ -111,8 +124,9 @@ function asked(issue: number | null): Asked {
 /** The criteria of #FROM that did not pass, while QA has it open. */
 function carriedFrom(from: number): Carried[] {
   const p = ghJson<{ labels: Named[]; comments: Comment[] }>(['pr', 'view', String(from), '--json', 'labels,comments']);
-  const outcome = outcomeWithLabel(p?.labels.map((l) => l.name) ?? []);
-  const last = outcome === 'failed' || outcome === 'manual' ? markersIn(p!.comments).at(-1) : undefined;
+  if (!p) return die(`GitHub did not show #${from}, which one of the pull requests fixes: try again`);
+  const outcome = outcomeWithLabel(p.labels.map((l) => l.name));
+  const last = outcome === 'failed' || outcome === 'manual' ? markersIn(p.comments).at(-1) : undefined;
   return last?.open.length ? [{ from, criteria: last.open }] : [];
 }
 
@@ -127,7 +141,7 @@ function collect(s: Session, p: Merged): Input {
   if (text) put('approved.md', text);
   return {
     number: p.number, title: p.title, url: p.url, author: p.author?.login ?? '', mergedAt: p.mergedAt, sha: p.mergeCommit?.oid ?? '',
-    issue, kind, approved, approvedText: text && path.join(folder, 'approved.md'), carried: finds.filter((n) => n !== p.number).flatMap(carriedFrom), files: filesOf(p), folder,
+    issue, kind, approved, approvedText: text && path.join(folder, 'approved.md'), carried: finds.filter((n) => n !== p.number).flatMap(carriedFrom), files: filesOf(p) ?? [], folder,
   };
 }
 

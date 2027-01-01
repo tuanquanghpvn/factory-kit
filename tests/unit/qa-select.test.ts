@@ -32,6 +32,21 @@ test('#1 is not #12, and a pull request that only mentions another reverts nothi
   assert.deepEqual(undone([pr(1), pr(3, { title: 'Revert "y"', body: 'Reverts me/demo#12' })]), []);
   assert.deepEqual(undone([pr(1), pr(3, { body: 'After #1' })]), []);
 });
+test('words that are no revert', () => {
+  assert.deepEqual(undone([pr(1), pr(3, { title: 'Revert to the saved draft', body: 'Follows #1' })]), []);
+  assert.deepEqual(undone([pr(1), pr(2), pr(3, { title: 'Revert "Change 2"', body: 'Reverts me/demo#2\n\nIt broke #1' })]), [2]);
+  assert.deepEqual(undone([pr(1), pr(12), pr(13, { title: 'Revert "Change 12"', body: 'Reverts https://github.com/me/demo/pull/12' })]), [12]);
+});
+test('a revert that was brought back with git\'s own words', () => {
+  assert.deepEqual(undone([pr(1), pr(2, { title: 'Revert "Change 1"' }), pr(3, { title: 'Reapply "Change 1"', body: 'Reverts me/demo#2' })]), [2]);
+  assert.deepEqual(undone([pr(1), pr(2, { title: 'Revert "Change 1"' }), pr(3, { title: 'Reapply "Change 1"' })]), [2]);
+});
+test('merge commits: the commit inside a revert that was reverted itself is undone too', () => {
+  const prs = [pr(1), pr(2, { title: 'Undo it' }), pr(3, { title: 'Bring it back' })];
+  const inside = { sha: sha(20), message: `This reverts commit ${sha(1)}.`, in: sha(2) };
+  assert.deepEqual([...revertedPrs(prs, [inside])], [1]);
+  assert.deepEqual([...revertedPrs(prs, [inside, { sha: sha(30), message: `This reverts commit ${sha(2)}.`, in: sha(3) }])], [2]);
+});
 test('a revert that was reverted: the first one is there again', () => {
   const back = [pr(1), pr(2, { title: 'Revert "Change 1"', body: 'Reverts me/demo#1' }), pr(3, { title: 'Revert "Revert "Change 1""', body: 'Reverts me/demo#2' })];
   assert.deepEqual(undone(back), [2]);

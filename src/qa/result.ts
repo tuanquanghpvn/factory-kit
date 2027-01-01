@@ -3,7 +3,7 @@
 import { parseJson } from '../lib/files.ts';
 import { LABEL } from '../lib/kit.ts';
 import { cleanText } from '../lib/reviewers.ts';
-import { inertLine, lastJsonBlock } from '../lib/text.ts';
+import { lastJsonBlock } from '../lib/text.ts';
 import type { Carried, PlannedCriterion, Result } from './plan.ts';
 
 export interface Seen {
@@ -39,9 +39,10 @@ export function readReply(reply: string, criteria: readonly string[]): Reply | n
   });
   const seen = criteria.map((c, i) => {
     const own = entries.filter((e) => e.number === i + 1);
-    // Of several results for one criterion the failure counts, and no pass next to one that is not valid.
-    return own.find((e) => e.seen?.result === 'fail')?.seen
-      ?? (own.some((e) => !e.seen) ? unchecked(c, 'what the agent said about it was not valid') : own.at(-1)?.seen ?? unchecked(c, 'the agent said nothing about it'));
+    // Of several results for one criterion the worst counts, and no pass next to one that is not valid.
+    const worst = (r: Result): Seen | null | undefined => own.find((e) => e.seen?.result === r)?.seen;
+    return worst('fail') ?? (own.some((e) => !e.seen) ? unchecked(c, 'what the agent said about it was not valid')
+      : worst('not_on_dev') ?? worst('could_not_check') ?? worst('pass') ?? unchecked(c, 'the agent said nothing about it'));
   });
   const all = criteria.every((_, i) => entries.some((e) => e.number === i + 1));
   const costly = (Array.isArray(block.costly) ? block.costly as (Record<string, unknown> | null)[] : [])
@@ -60,7 +61,7 @@ export const outcomeWithLabel = (labels: readonly string[]): Outcome | null =>
 /** The first row that fits counts. */
 export function outcomeOf(seen: readonly Pick<Seen, 'result'>[]): Outcome {
   const has = (r: Result): boolean => seen.some((s) => s.result === r);
-  return has('fail') ? 'failed' : has('not_on_dev') || !seen.length ? 'not_tested' : has('could_not_check') ? 'manual' : 'passed';
+  return has('fail') ? 'failed' : has('not_on_dev') || !seen.length ? 'not_tested' : has('could_not_check') ? 'manual' : seen.every((s) => s.result === 'pass') ? 'passed' : 'not_tested';
 }
 
 /** What a fix showed about a pull request that it fixes. */
@@ -76,7 +77,8 @@ export function outcomes(criteria: readonly PlannedCriterion[], seen: readonly S
 }
 /** What all fixes of a session together make of the pull requests they fix; one of which nothing new is known is not
  *  in it: it keeps its result. */
-export function renewed(tested: readonly { number: number; again: readonly Again[] }[]): { number: number; outcome: Outcome; seen: Seen[]; fixes: number[] }[] {
+export function renewed(all: readonly { number: number; outcome: Outcome; again: readonly Again[] }[]): { number: number; outcome: Outcome; seen: Seen[]; fixes: number[] }[] {
+  const tested = all.filter((t) => t.outcome !== 'not_tested');
   const numbers = [...new Set(tested.flatMap((t) => t.again.map((a) => a.from)))];
   return numbers.map((number) => {
     const of = tested.flatMap((t) => t.again.filter((a) => a.from === number).map((a) => ({ fix: t.number, seen: a.seen })));
@@ -100,14 +102,14 @@ export function conclude(all: readonly Standing[], flows: readonly Pick<Seen, 't
   const broken = (flows ?? []).filter((f) => f.result === 'fail');
   const unseen = (flows ?? []).filter((f) => f.result === 'could_not_check' || f.result === 'not_on_dev');
   const stops = [
-    ...(flows ? broken.map((f) => `a main flow is broken: ${inertLine(f.text, 300)}`) : ['the main flows were not tested']),
+    ...(flows ? broken.map((f) => `a main flow is broken: ${f.text}`) : ['the main flows were not tested']),
     ...(untested.length ? [`not tested: ${list(untested)}`] : []),
     ...needed.map((s) => `#${s.number} failed and cannot simply be left out: ${list(s.later)} changed the same files later`),
   ];
   const conclusion = stops.length ? 'not_ready' : without.length ? 'ready_without' : manual.length || unseen.length ? 'ready_after_tests' : 'ready';
   return {
     conclusion, without, manual,
-    why: [...stops, ...(without.length ? [`failed: ${list(without)}`] : []), ...(manual.length ? [`a person has to test: ${list(manual)}`] : []), ...unseen.map((f) => `a person has to look at a main flow: ${inertLine(f.text, 300)}`)],
+    why: [...stops, ...(without.length ? [`failed: ${list(without)}`] : []), ...(manual.length ? [`a person has to test: ${list(manual)}`] : []), ...unseen.map((f) => `a person has to look at a main flow: ${f.text}`)],
   };
 }
 export const conclusionLine = ({ conclusion, without }: Release): string => ({

@@ -16,7 +16,7 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Bash|Edit|Write|MultiEdit|NotebookEdit|mcp__.*",
+        "matcher": "Bash|Read|Grep|Glob|LS|Edit|Write|MultiEdit|NotebookEdit|mcp__.*",
         "hooks": [ { "type": "command", "command": "bash \"{{HOOK}}\"" } ]
       }
     ]

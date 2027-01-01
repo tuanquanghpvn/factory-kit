@@ -21,6 +21,8 @@ export interface Session {
 export function cleanTexts<T>(value: T, clean: (text: string) => string): T {
   if (typeof value === 'string') return clean(value) as T;
   if (Array.isArray(value)) return value.map((v: unknown) => cleanTexts(v, clean)) as T;
+  // A number that CLEAN takes out as a whole, such as a PIN.
+  if (typeof value === 'number') { const said = clean(String(value)); return (/^\[\w+\]$/.test(said) ? said : value) as T; }
   if (typeof value !== 'object' || value === null) return value;
   return Object.fromEntries(Object.entries(value).map(([k, v]) => [clean(k), cleanTexts(v as unknown, clean)])) as T;
 }

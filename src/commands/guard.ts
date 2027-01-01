@@ -143,9 +143,12 @@ export default async function guard(): Promise<void> {
   const call = parseJson<ToolCall>(text) ?? block('the tool call could not be read');
   const input = call.tool_input;
   if (role === 'qa') {
-    const problem = qaProblem(call.tool_name ?? '', input, { hosts: listed('FACTORY_QA_HOSTS'), granted: listed('FACTORY_GRANTED_MCP'), profile: process.env['FACTORY_QA_AWS_PROFILE'] ?? '' });
+    const problem = qaProblem(call.tool_name ?? '', input, {
+      hosts: listed('FACTORY_QA_HOSTS'), granted: listed('FACTORY_GRANTED_MCP'), commands: listed('FACTORY_QA_COMMANDS'), profile: process.env['FACTORY_QA_AWS_PROFILE'] ?? '',
+      root: process.env['FACTORY_WORKTREE'] || block('FACTORY_WORKTREE is not set'),
+    });
     if (problem) block(problem);
-    if (call.tool_name?.startsWith('mcp__')) return;
+    if (call.tool_name !== 'Bash' && !/^(?:Edit|Write|MultiEdit|NotebookEdit)$/.test(call.tool_name ?? '')) return;
   }
   // Only in auto mode the hook is asked about these. Elsewhere, what is not granted is not allowed.
   if (call.tool_name?.startsWith('mcp__') && !listed('FACTORY_GRANTED_MCP').includes(call.tool_name)) block(`${call.tool_name} was not granted (factory tools add-mcp)`);
