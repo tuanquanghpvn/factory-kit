@@ -34,6 +34,8 @@ test('a secret is taken out in each form it can have', () => {
 test('also as a form sends it, as JSON in JSON, and as a number', () => {
   const clean = scrubber({ QA_A: 'Passw0rd!x(1)', QA_B: 'a"b\\c', QA_PIN: '48151623' });
   assert.equal(clean(new URLSearchParams({ p: 'Passw0rd!x(1)' }).toString()), 'p=[QA_A]');
+  assert.equal(scrubber({ QA_A: 'p@ss/w+rd' })('p%40ss%2fw%2brd'), '[QA_A]');
+  assert.equal(scrubber({ QA_A: "it's-me" })("-d 'it'\\''s-me'"), "-d '[QA_A]'");
   assert.ok(!clean(JSON.stringify(JSON.stringify({ p: 'a"b\\c' }))).includes('a\\\\\\"b'));
   assert.deepEqual(cleanTexts({ pin: 48151623, cost: 0.0481516234, n: 7 }, clean), { pin: '[QA_PIN]', cost: 0.0481516234, n: 7 });
 });

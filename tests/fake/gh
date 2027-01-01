@@ -276,7 +276,8 @@ case "$1 ${2:-}" in
     n="$(printf '%s' "$3" | sed -E 's|.*/pull/([0-9]+)$|\1|')"
     h="$(jq -r --argjson n "$n" 'map(select(.number == $n))[0].headRefName // ""' "$P")"
     sha="$(git ls-remote origin "refs/heads/${h:-none}" 2>/dev/null | cut -f1 || true)"
-    jq -e --argjson n "$n" --arg sha "$sha" 'map(select(.number == $n))[0] // error("no such pr") | .headRefOid //= $sha' "$P" ;;
+    jq -e --argjson n "$n" 'any(.[]; .number == $n)' "$P" >/dev/null || { echo "GraphQL: Could not resolve to a PullRequest with the number of $n. (repository.pullRequest)" >&2; exit 1; }
+    jq -e --argjson n "$n" --arg sha "$sha" 'map(select(.number == $n))[0] | .headRefOid //= $sha' "$P" ;;
   "pr diff")   # of one whose commits are on its branch
     h="$(jq -r --argjson n "$3" 'map(select(.number == $n))[0].headRefName' "$S/prs.json")"; shift 3
     git -C "$ORIGIN" diff "$@" "main...$h" ;;

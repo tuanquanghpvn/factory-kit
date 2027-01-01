@@ -1,7 +1,7 @@
 // Tests the plan on DEV: a fresh Claude session for each pull request, one after the other, then one for the main flows.
 import fs from 'node:fs';
 import path from 'node:path';
-import { cleanTexts, session as claude } from '../lib/claude.ts';
+import { session as claude } from '../lib/claude.ts';
 import { config } from '../lib/config.ts';
 import { names, onEnd, parseJson, readJson, readText, remove, utc, writeJson } from '../lib/files.ts';
 import { die, log } from '../lib/io.ts';
@@ -15,7 +15,7 @@ import { mdSection } from '../lib/issues.ts';
 import { extraArgs } from '../lib/tools.ts';
 import { fetchBase } from './inputs.ts';
 import { planProblems, type Input, type Plan, type PlannedCriterion, type PlannedPr } from './plan.ts';
-import { outcomes, readReply, unchecked, type Reply, type Seen } from './result.ts';
+import { cleanSeen, outcomes, readReply, unchecked, type Reply, type Seen } from './result.ts';
 import { flowsOf, inSession, removeRaw, resultOf, save, saveFlows, saveResult, type Session, type Tested } from './session.ts';
 import { DEV_SKILL, devSkill, hasProblem, mainFlows, qaHosts, qaRules, readAccounts, scrubber } from './setup.ts';
 
@@ -122,7 +122,7 @@ async function ask(s: Session, p: Place, folder: string, name: string, prompt: s
   save(s);
   if (result && !result.is_error && result.result) {
     const reply = readReply(result.result, criteria);
-    return reply?.valid ? { reply: cleanTexts(reply, p.clean) } : { failed: 'what the agent replied is not valid', once: false };
+    return reply?.valid ? { reply } : { failed: 'what the agent replied is not valid', once: false };
   }
   const limit = usageLimitReset(out, `${out}.err`);
   if (limit !== null) return { limit, turns };
@@ -148,8 +148,13 @@ async function testOne(s: Session, p: Place, input: Input, planned: PlannedPr): 
   const folder = inSession(s, 'results', String(input.number));
   const costly = planned.costly ?? [];
   const result = (t: Partial<Tested>): number => {
-    const all: Tested = cleanTexts({ number: input.number, outcome: 'not_tested', seen: [], again: [], left_out: [], note: '', costly: { planned: costly, done: [] }, tested_at: utc(), ...t }, p.clean);
-    saveResult(s, all);
+    const all: Tested = { number: input.number, outcome: 'not_tested', seen: [], again: [], left_out: [], note: '', costly: { planned: costly, done: [] }, tested_at: utc(), ...t };
+    const { clean } = p;
+    const what = <T extends { what: string }>(c: readonly T[]): T[] => c.map((x) => ({ ...x, what: clean(x.what) }));
+    saveResult(s, {
+      ...all, seen: all.seen.map((x) => cleanSeen(x, clean)), again: all.again.map((a) => ({ ...a, seen: a.seen.map((x) => cleanSeen(x, clean)) })), note: clean(all.note),
+      left_out: all.left_out.map((l) => ({ text: clean(l.text), why: clean(l.why) })), costly: { planned: what(all.costly.planned), done: what(all.costly.done) },
+    });
     log(`#${input.number}: ${all.outcome}${all.note && ` (${all.note})`}`);
     return 0;
   };
@@ -191,7 +196,7 @@ const list = (items: readonly string[], none: string): string => (items.length ?
 function common(p: Place): Record<string, string> {
   const secrets = Object.keys(p.accounts);
   return {
-    SKILL_PATH: `${DEV_SKILL}/SKILL.md`, SCREENSHOTS: `${config.CONTEXT_DIR}/screenshots`, HOSTS: qaHosts().map((h) => `\`${h}\``).join(', '),
+    SKILL_PATH: `${DEV_SKILL}/SKILL.md`, FILES: config.CONTEXT_DIR, SCREENSHOTS: `${config.CONTEXT_DIR}/screenshots`, HOSTS: qaHosts().map((h) => `\`${h}\``).join(', '),
     ACCOUNTS: secrets.length ? `The test accounts are in the variables ${secrets.map((n) => `\`${n}\``).join(', ')}.` : 'There is no test account.',
     TOOLS: p.rules.map((r) => `\`${r}\``).join(', '),
     AWS: config.QA_AWS_PROFILE ? `\`aws\` only reads, and only with \`--profile ${config.QA_AWS_PROFILE}\` in the command.` : 'No `aws`.',
@@ -235,6 +240,6 @@ async function testFlows(s: Session, p: Place): Promise<number> {
   if ('failed' in answer) { log(`the main flows: ${answer.failed}`); saveFlows(s, { seen: null, note: answer.failed }); return 0; }
   if (answer.reply.seen.some((x) => x.result === 'fail') && !await devWorks(s, p)) return 8;
   const known = s.inputs.map((i) => i.number);
-  saveFlows(s, { seen: answer.reply.seen.map((x) => ({ ...x, suspects: x.suspects.filter((n) => known.includes(n)) })), note: '' });
+  saveFlows(s, { seen: answer.reply.seen.map((x) => ({ ...cleanSeen(x, p.clean), suspects: x.suspects.filter((n) => known.includes(n)) })), note: '' });
   return 0;
 }

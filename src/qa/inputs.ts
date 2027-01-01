@@ -6,7 +6,7 @@ import { signedIn } from '../lib/accounts.ts';
 import { config } from '../lib/config.ts';
 import { parseContract } from '../lib/contracts.ts';
 import { now, readText, remove, utc, writeAtomic } from '../lib/files.ts';
-import { gh, ghJson, issueOfPr, type Comment, type Named } from '../lib/github.ts';
+import { gh, ghJson, isGone, issueOfPr, type Comment, type Named } from '../lib/github.ts';
 import { die, log } from '../lib/io.ts';
 import { block, hasBlock, mdSection } from '../lib/issues.ts';
 import { defaultBaseBranch, inData, kit } from '../lib/kit.ts';
@@ -106,10 +106,16 @@ export function mergedAndReverted(base: string, since: string): { all: Merged[];
 
 // ---- what was asked for ------------------------------------------------------------------------
 interface Asked { kind: Input['kind']; approved: string[]; text: string; finds: number[] }
+/** Without what stands in N something would be left out silently. One that does not exist says nothing. */
+function noAnswer(kind: 'issue' | 'pr', n: number, what: string): null {
+  if (!isGone(kind, n)) die(`GitHub did not show #${n}, ${what}: try again`);
+  log(`#${n}, ${what}, does not exist`);
+  return null;
+}
 /** What a person approved in its factory issue. Nothing when somebody changed it since. */
 function asked(issue: number | null): Asked {
   const nothing: Asked = { kind: null, approved: [], text: '', finds: [] };
-  const found = issue === null ? null : approvedIssue(String(issue), () => die(`GitHub did not show issue #${issue}, which says what was approved: try again`));
+  const found = issue === null ? null : approvedIssue(String(issue), () => noAnswer('issue', issue, 'which says what was approved'));
   if (!found || found.kind !== 'feature' && found.kind !== 'bug') return nothing;
   const { body, kind } = found;
   const text = block(kind === 'bug' ? 'bug' : 'spec', body);
@@ -124,7 +130,7 @@ function asked(issue: number | null): Asked {
 /** The criteria of #FROM that did not pass, while QA has it open. */
 function carriedFrom(from: number): Carried[] {
   const p = ghJson<{ labels: Named[]; comments: Comment[] }>(['pr', 'view', String(from), '--json', 'labels,comments']);
-  if (!p) return die(`GitHub did not show #${from}, which one of the pull requests fixes: try again`);
+  if (!p) { noAnswer('pr', from, 'which one of the pull requests fixes'); return []; }
   const outcome = outcomeWithLabel(p.labels.map((l) => l.name));
   const last = outcome === 'failed' || outcome === 'manual' ? markersIn(p.comments).at(-1) : undefined;
   return last?.open.length ? [{ from, criteria: last.open }] : [];

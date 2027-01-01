@@ -2,7 +2,6 @@
 import fs from 'node:fs';
 import { byAi } from '../lib/ai-comment.ts';
 import { knowAccounts } from '../lib/accounts.ts';
-import { cleanTexts } from '../lib/claude.ts';
 import { readJson, tempDir } from '../lib/files.ts';
 import { gh, ghJson, type Comment, type Named } from '../lib/github.ts';
 import { die, log } from '../lib/io.ts';
@@ -37,7 +36,7 @@ function publish(n: number, marker: Marker, text: (max: number) => string): bool
   const accounts = readAccounts();
   const clean = hasProblem(accounts) ? scrubSecrets : scrubber(accounts);
   if (!markersIn(there.comments).some((m) => m.session === marker.session && m.result === marker.result)) {
-    const body = [400, 200, 80].map((max) => byAi('note', `${markerLine(cleanTexts(marker, clean))}\n${clean(text(max))}`, 'QA on DEV', marker.result)).find((b) => b.length < MAX_COMMENT) ?? die(`#${n}: the comment is too long`);
+    const body = [400, 200, 80].map((max) => byAi('note', `${markerLine({ ...marker, open: marker.open.map((o) => ({ ...o, text: clean(o.text) })) })}\n${clean(text(max))}`, 'QA on DEV', marker.result)).find((b) => b.length < MAX_COMMENT) ?? die(`#${n}: the comment is too long`);
     const file = path.join(tempDir('factory-qa'), 'comment.md');
     fs.writeFileSync(file, body);
     if (gh(['pr', 'comment', String(n), '--body-file', file]) === null) { log(`#${n}: GitHub did not take the comment`); return false; }

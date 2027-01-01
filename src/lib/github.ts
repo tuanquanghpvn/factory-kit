@@ -24,6 +24,11 @@ export function gh(args: readonly string[], options: RunOptions = {}): string | 
   const r = run('gh', args, options);
   return r.code === 0 ? r.stdout : null;
 }
+/** Whether GitHub says that there is no such issue or pull request; false also when it does not answer. */
+export function isGone(kind: 'issue' | 'pr', n: number): boolean {
+  const r = run('gh', [kind, 'view', String(n), '--json', 'number'], { stderr: 'keep' });
+  return r.code !== 0 && /could not resolve to an? (?:issue|pull ?request)/i.test(r.stderr);
+}
 /** As gh, for a call that must work: the command ends when it does not. */
 export function ghMust(args: readonly string[], options: RunOptions = {}): string {
   return gh(args, options) ?? exit(1);

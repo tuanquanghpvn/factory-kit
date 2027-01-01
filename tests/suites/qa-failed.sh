@@ -7,9 +7,9 @@
 # shellcheck source=lib/qa.sh
 . "$(dirname "$0")/lib/qa.sh"
 
-# bug_of_1722 : the bug issue for it, its number in BUG_N.
+# bug_of_1722 [N] : the bug issue for it, or for N, its number in BUG_N.
 bug_of_1722() {
-  printf '%s\n' '# Adding gives 23' 'Found by QA in #1722' '## Expected behavior' '2 and 3 give 5.' '## Actual behavior' '23.' '## Steps to reproduce' 'Add 2 and 3 on DEV.' > "$ST/docs/bugs/qa.md"
+  printf '%s\n' '# Adding gives 23' "Found by QA in #${1:-1722}" '## Expected behavior' '2 and 3 give 5.' '## Actual behavior' '23.' '## Steps to reproduce' 'Add 2 and 3 on DEV.' > "$ST/docs/bugs/qa.md"
   BUG_N="$("${B}factory-bug" --report "$ST/docs/bugs/qa.md" --title "Adding gives 23" --done-when "a test fails before and passes after" 2>/dev/null)"; BUG_N="${BUG_N##*/}"
 }
 
@@ -53,5 +53,13 @@ qw; merged 1722 me src/b.js; prepare; plan; echo "$BROKEN" > "$C/qa-result"; qa 
 jq 'map(.comments |= map(.author.login = "stranger"))' "$FAKE_GH_DIR/prs.json" > "$W/p" && mv "$W/p" "$FAKE_GH_DIR/prs.json"
 bug_of_1722; merged 1725 me src/b.js "Fixes it." "${BRANCH}$BUG_N"
 prepare; check "a comment of somebody else brings nothing along" '[ "$(took)" = 1725 ] && [ "$(jq -c ".pull_requests[0].carried" <<<"$OUT")" = "[]" ]'
+
+bug_of_1722 9999; merged 1726 me src/c.js "Fixes it." "${BRANCH}$BUG_N"; prepare 1726
+check "a number that is not there stops nothing, and is said" '[ "$RC" -eq 0 ] && [ "$(took)" = 1726 ] && grep -q "#9999, which one of the pull requests fixes, does not exist" <<<"$ERR"'
+
+echo "== an account with the words of a result"
+qw; (umask 077; printf 'QA_USER=test\nQA_PASSWORD=pass\nQA_PIN=2027\n' > "$ST/qa.env"); merged 1721 me src/a.js; merged 1722 me src/b.js; prepare; plan
+echo "$GONE" > "$C/qa-result-1"; qa --run "$ID"
+check "changes no result" '[ "$(result 1721)" = not_tested ] && head -n 1 <<<"$OUT" | grep -q "Not ready" && grep -q -- "- not tested: .*#1721" <<<"$OUT"'
 
 finish

@@ -37,6 +37,10 @@ test('words that are no revert', () => {
   assert.deepEqual(undone([pr(1), pr(2), pr(3, { title: 'Revert "Change 2"', body: 'Reverts me/demo#2\n\nIt broke #1' })]), [2]);
   assert.deepEqual(undone([pr(1), pr(12), pr(13, { title: 'Revert "Change 12"', body: 'Reverts https://github.com/me/demo/pull/12' })]), [12]);
 });
+test('several in one, and one of another repository', () => {
+  assert.deepEqual(undone([pr(1), pr(5), pr(6, { title: 'Revert two', body: 'Reverts me/demo#1\nReverts #5' })]), [1, 5]);
+  assert.deepEqual(undone([pr(1), pr(3, { title: 'Revert a library', body: 'Reverts other/lib#1' })]), []);
+});
 test('a revert that was brought back with git\'s own words', () => {
   assert.deepEqual(undone([pr(1), pr(2, { title: 'Revert "Change 1"' }), pr(3, { title: 'Reapply "Change 1"', body: 'Reverts me/demo#2' })]), [2]);
   assert.deepEqual(undone([pr(1), pr(2, { title: 'Revert "Change 1"' }), pr(3, { title: 'Reapply "Change 1"' })]), [2]);

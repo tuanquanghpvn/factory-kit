@@ -3,7 +3,7 @@
     "allow": [
       "Read", "Glob", "Grep", "LS", "TodoWrite",
       "Bash(git show:*)", "Bash(git log:*)", "Bash(git ls-files:*)", "Bash(ls:*)", "Bash(cat:*)", "Bash(head:*)", "Bash(tail:*)",
-      "Bash(wc:*)", "Bash(grep:*)", "Bash(jq:*)", "Bash(date:*)", "Bash(sleep:*)", "Bash(pwd)", "Bash(printenv QA_*)"
+      "Bash(wc:*)", "Bash(grep:*)", "Bash(jq:*)", "Bash(sort:*)", "Bash(uniq:*)", "Bash(cut:*)", "Bash(date:*)", "Bash(sleep:*)", "Bash(pwd)", "Bash(printenv QA_*)"
     ],
     "deny": [
       "Edit", "Write", "MultiEdit", "NotebookEdit",

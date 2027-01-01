@@ -101,6 +101,7 @@ test('whether a release is ready', () => {
   assert.equal(says([at(1, 'passed')], null), 'not_ready', 'the flows were not tested');
   assert.equal(says([at(1, 'passed')], [{ text: 'pay', result: 'fail' }]), 'not_ready');
 });
+test('a result that nobody knows is no pass', () => assert.equal(says([at(1, 'not_[QA_USER]ed' as Outcome)]), 'not_ready'));
 test('every open point is named', () => {
   const r = conclude([at(1, 'failed', 3), at(2, 'manual'), at(4, 'not_tested')], [{ text: 'pay', result: 'fail' }]);
   assert.deepEqual([r.without, r.manual, r.why.length], [[1], [2], 5]);

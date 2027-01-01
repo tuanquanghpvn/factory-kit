@@ -10,6 +10,7 @@ export interface QaLimits {
   commands: readonly string[];   // first words of the commands that the human granted
   profile: string;
   root: string;                  // the worktree
+  context: string;               // the folder in it where the agent may write
 }
 
 const NAME = '[a-z0-9](?:[a-z0-9-]*[a-z0-9])?';
@@ -50,8 +51,13 @@ const isInside = (file: string, root: string): boolean => `${real(path.resolve(r
 /** A file that is there, outside the worktree. Something else, such as the pattern "/login", is no file. */
 const isOutside = (text: string, root: string): boolean => text !== '/dev/null' && !text.includes('\0') && text.length < 4096
   && fs.existsSync(path.resolve(root, text)) && !isInside(text, root);
-/** A plain name below the current folder. None with a dot first: .git and .claude are not for the agent. */
-const isPlain = (file: string): boolean => /^(?:\.\/)?(?:\.factory-context\/)?\w[\w.-]*(?:\/\w[\w.-]*)*$/.test(file);
+/** A plain name below its folder, and below it with links followed too. None with a dot first: .git and .claude are not
+ *  for the agent. TO WRITE: only in the folder for that, so that it replaces nothing that somebody runs or reads. */
+function isPlain(file: string, { root, context }: QaLimits, toWrite: boolean): boolean {
+  const own = file.replace(/^\.\//, '');
+  const below = own.startsWith(`${context}/`);
+  return /^\w[\w.-]*(?:\/\w[\w.-]*)*$/.test(below ? own.slice(context.length + 1) : own) && (below || !toWrite) && isInside(own, root);
+}
 
 // ---- a shell command ---------------------------------------------------------------------
 type Words = string[];
@@ -99,8 +105,8 @@ export function simpleCommands(line: string): Words[] | null {
   return all.filter((w) => w.length);
 }
 
-/** The values that an argument can hold: itself, what follows a =, what follows a short option. */
-const valuesOf = (arg: string): string[] => [arg, ...(arg.includes('=') ? [arg.slice(arg.indexOf('=') + 1)] : []), ...(/^-[^-]./.test(arg) ? [arg.slice(2)] : []), ...(arg.startsWith('-') && arg.includes('/') ? [arg.slice(arg.indexOf('/'))] : [])];
+/** The values that an argument can hold: itself, what follows a =, what follows one or several short options. */
+const valuesOf = (arg: string): string[] => [arg, ...(arg.includes('=') ? [arg.slice(arg.indexOf('=') + 1)] : []), ...(/^-[^-]./.test(arg) ? [...arg.slice(2)].map((_, i) => arg.slice(2 + i)) : [])];
 const readsOutside = (args: Words, root: string): string | null =>
   firstProblem(args.flatMap(valuesOf), (v) => (isOutside(v, root) ? `${short(v)} is outside your folder` : null));
 
@@ -113,11 +119,11 @@ const VALUES: Readonly<Record<string, string>> = {
 const LONG = new Set([...Object.values(VALUES), 'data-raw', 'data-ascii', 'data-binary', 'data-urlencode', 'json', 'url-query', 'form-string', 'referer', 'connect-timeout', 'retry', 'retry-delay', 'retry-max-time', 'oauth2-bearer']);
 
 /** What a value of an option does beside being a value: it can name a file to read or to write. */
-function curlValueProblem(option: string, value: string): string | null {
-  const read = (file: string): string | null => (file === '-' || isPlain(file) ? null : `curl sends only files below your folder, by their plain name, not ${short(file)}`);
+function curlValueProblem(option: string, value: string, limits: QaLimits): string | null {
+  const read = (file: string): string | null => (file === '-' || isPlain(file, limits, false) ? null : `curl sends only files below your folder, by their plain name, not ${short(file)}`);
   switch (option) {
     case 'output': case 'dump-header': case 'cookie-jar':
-      return value === '/dev/null' || value === '-' || isPlain(value) ? null : `curl writes only below your folder, to a plain name, not to ${short(value)}`;
+      return value === '/dev/null' || value === '-' || isPlain(value, limits, true) ? null : `curl writes only to a plain name below ${limits.context}/, not to ${short(value)}`;
     case 'write-out': return value.startsWith('@') || value.includes('%output') ? 'curl -w only with a text, without a file' : null;
     case 'upload-file': return read(value);
     case 'cookie': return value.includes('=') ? null : read(value);
@@ -131,9 +137,9 @@ function curlValueProblem(option: string, value: string): string | null {
     default: return null;
   }
 }
-function curlProblem(args: Words, hosts: readonly string[]): string | null {
+function curlProblem(args: Words, limits: QaLimits): string | null {
   const addresses: string[] = [];
-  const value = (option: string, given: string | undefined): string | null => (given === undefined ? `curl: ${option} has no value` : curlValueProblem(option, given));
+  const value = (option: string, given: string | undefined): string | null => (given === undefined ? `curl: ${option} has no value` : curlValueProblem(option, given, limits));
   for (let i = 0; i < args.length; i++) {
     const a = args[i]!;
     let problem: string | null = null;
@@ -152,7 +158,7 @@ function curlProblem(args: Words, hosts: readonly string[]): string | null {
     } else addresses.push(a);
     if (problem) return problem;
   }
-  return addresses.length ? firstProblem(addresses, (url) => (/^(?![a-z][a-z0-9+.-]*:\/\/)|^https?:/i.test(url) ? addressProblem(url, hosts) : `${short(url)} is no web address`)) : 'curl without an address';
+  return addresses.length ? firstProblem(addresses, (url) => (/^(?![a-z][a-z0-9+.-]*:\/\/)|^https?:/i.test(url) ? addressProblem(url, limits.hosts) : `${short(url)} is no web address`)) : 'curl without an address';
 }
 const FOLLOWS = 'curl -L follows a redirect to any host: read its Location and ask for that address';
 
@@ -185,24 +191,33 @@ function awsProblem(args: Words, profile: string): string | null {
   const [service = '', operation = ''] = words;
   if (!Object.hasOwn(AWS, service) || !AWS[service]!.test(operation)) return `aws ${service} ${operation} is not one of the calls that only read: ${Object.keys(AWS).join(', ')}`;
   if (!profiles.length || profiles.some((p) => p !== profile)) return `aws needs --profile ${profile}`;
-  return firstProblem(words.flatMap(urlsIn), (u) => (service === 's3' && /^s3:\/\//.test(u) || service === 'sqs' && /^https:\/\/sqs\.[a-z0-9-]+\.amazonaws\.com\//.test(u) ? null : `aws does not get ${short(u)}`));
+  // Older versions of aws also load a value that is an address. One inside a filter is a text.
+  return firstProblem(words, (w) => (/fileb?:\/\//i.test(w) || (/(?:^|=)https?:\/\//i.test(w) && !/^(?:--queue-url=)?https:\/\/sqs\.[a-z0-9-]+\.amazonaws\.com\//.test(w)) ? `aws does not get ${short(w)}` : null));
 }
 function gitProblem([sub = '', ...args]: Words): string | null {
   if (!['show', 'log', 'ls-files'].includes(sub)) return 'git only for show, log and ls-files';
   return firstProblem(args, (a) => (/^--(?:ou|ext|textc)/.test(a) || /^-O/.test(a) ? `git ${sub} ${short(a)} is not allowed here` : null));
 }
 
-const READERS = ['ls', 'cat', 'head', 'tail', 'wc', 'grep', 'jq'];
+/** Without the pattern, where it surely is one: "/login" can be a folder too. */
+function grepFiles(args: Words): Words {
+  const first = args.findIndex((a) => !a.startsWith('-'));
+  return args.slice(0, Math.max(first, 0)).every((a) => /^-[rnRilohHcvwEFPqsx]+$/.test(a)) ? args.filter((_, i) => i !== first) : args;
+}
+const READERS = ['ls', 'cat', 'head', 'tail', 'wc', 'grep', 'jq', 'sort', 'cut'];
 const HARMLESS = ['date', 'sleep', 'pwd', 'echo', 'true'];
 function commandProblem(line: string, limits: QaLimits): string | null {
   const commands = simpleCommands(line);
   if (!commands) return 'write plain commands, each text with special signs in single quotes: no variables, $(...), patterns, braces, subshells or files to write to';
   return firstProblem(commands, ([name = '', ...args]) => {
-    if (name === 'curl') return curlProblem(args, limits.hosts);
+    if (name === 'curl') return curlProblem(args, limits);
     if (name === 'aws') return awsProblem(args, limits.profile);
     if (name === 'git') return gitProblem(args) ?? readsOutside(args, limits.root);
     if (name === 'printenv') return args.length && args.every((a) => /^QA_[A-Z0-9_]+$/.test(a)) ? null : 'printenv only for the test accounts: printenv QA_NAME';
-    if (name === 'jq' && args.some((a) => /\$ENV\b|(?:^|[^.\w"$])(?:env|import|include)\b/.test(a))) return 'jq without env, import and include';
+    if (name === 'jq' && args.some((a) => /\$ENV\b|(?:^|[^.\w"$])(?:env\b(?!\s*:)|import\b|include\b)/.test(a) || /^-[a-zA-Z]*[fL]|^--(?:fr|li)/.test(a))) return 'jq only with a filter in the command, and without env, import and include';
+    if (name === 'sort' && args.some((a) => /^-[a-zA-Z]*[oT]|^--[octf]/.test(a))) return 'sort only reads';
+    if (name === 'uniq') return args.every((a) => /^-[cdiu]+$/.test(a)) ? null : 'uniq only after a |, with -c, -d, -i or -u';
+    if (name === 'grep') return readsOutside(grepFiles(args), limits.root);
     if (READERS.includes(name)) return readsOutside(args, limits.root);
     if (HARMLESS.includes(name)) return readsOutside(args, limits.root);
     // Of what else the human granted only the addresses that stand there can be seen.
@@ -221,8 +236,13 @@ export const isGranted = (tool: string, granted: readonly string[]): boolean => 
 function inputProblem(value: unknown, limits: QaLimits, key = ''): string | null {
   if (typeof value === 'string') {
     if (/^(?:url|uri|href)$/i.test(key)) return value === 'about:blank' ? null : addressProblem(value, limits.hosts);
-    if (/file|path|dir/i.test(key) && !isInside(value, limits.root)) return `${short(value)} is outside your folder`;
-    return isOutside(value, limits.root) ? `${short(value)} is outside your folder` : firstProblem(urlsIn(value), (u) => addressProblem(u, limits.hosts));
+    if (/script|function|code|expression/i.test(key) && value) return 'no scripts in the page: use it as a person does';
+    if (/file|path|dir/i.test(key) && value !== '/') {
+      const own = path.relative(real(limits.root), real(path.resolve(limits.root, value)));
+      if (!isInside(value, limits.root)) return `${short(value)} is outside your folder`;
+      if (own && !isPlain(own, limits, /filename|output|save/i.test(key) && own.includes('/'))) return `${short(value)} is not for you: save below ${limits.context}/`;
+    }
+    return firstProblem(urlsIn(value), (u) => addressProblem(u, limits.hosts));
   }
   if (typeof value !== 'object' || value === null) return null;
   return firstProblem(Object.entries(value), ([k, v]) => inputProblem(v, limits, Array.isArray(value) ? key : k));

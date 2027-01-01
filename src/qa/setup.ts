@@ -36,8 +36,10 @@ export const hasProblem = (a: Record<string, string> | { problem: string }): a i
 const inJson = (text: string): string => JSON.stringify(text).slice(1, -1);
 /** Takes these values out of a text, in the forms in which they can turn up, and all that looks like a secret. */
 export function scrubber(accounts: Readonly<Record<string, string>>): (text: string) => string {
+  const lower = (text: string): string => text.replace(/%[0-9A-F]{2}/g, (c) => c.toLowerCase());
+  const inShell = (text: string): string => text.replaceAll("'", "'\\''");
   const forms = Object.entries(accounts).flatMap(([name, v]) =>
-    [v, encodeURIComponent(v), encodeURIComponent(v).replaceAll('%20', '+'), new URLSearchParams({ v }).toString().slice(2), inJson(v), inJson(inJson(v)), Buffer.from(v).toString('base64').replace(/=+$/, '')].map((form) => [form, name] as const));
+    [v, lower(encodeURIComponent(v)), lower(new URLSearchParams({ v }).toString().slice(2)), inShell(v), inShell(inJson(v)), encodeURIComponent(v), encodeURIComponent(v).replaceAll('%20', '+'), new URLSearchParams({ v }).toString().slice(2), inJson(v), inJson(inJson(v)), Buffer.from(v).toString('base64').replace(/=+$/, '')].map((form) => [form, name] as const));
   const longest = [...new Map(forms)].sort(([a], [b]) => b.length - a.length);   // one can be a part of another
   return (text) => scrubSecrets(longest.reduce((t, [form, name]) => t.replaceAll(form, () => `[${name}]`), text), { quiet: true });
 }

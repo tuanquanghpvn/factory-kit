@@ -17,6 +17,10 @@ export interface Reply { seen: Seen[]; valid: boolean; costly: { what: string; t
 
 const nothing = { saw: '', steps: [], expected: '', actual: '', often: '', reason: '', suspects: [] };
 export const unchecked = (text: string, reason: string): Seen => ({ ...nothing, text, result: 'could_not_check', reason });
+/** Only the texts through CLEAN: what the script itself wrote, such as the result, stays as it is. */
+export const cleanSeen = (s: Seen, clean: (text: string) => string): Seen => ({
+  ...s, text: clean(s.text), saw: clean(s.saw), steps: s.steps.map(clean), expected: clean(s.expected), actual: clean(s.actual), often: clean(s.often), reason: clean(s.reason),
+});
 const RESULTS: readonly unknown[] = ['pass', 'fail', 'could_not_check', 'not_on_dev'];
 
 /** The last JSON block of a reply, one entry for each criterion. An entry that is not valid, such as a failure nobody
@@ -97,7 +101,7 @@ const list = (numbers: readonly number[]): string => numbers.map((n) => `#${n}`)
  *  reply. The first row that fits is the conclusion, and WHY names the open points of all. */
 export function conclude(all: readonly Standing[], flows: readonly Pick<Seen, 'text' | 'result'>[] | null): Release {
   const numbers = (o: Outcome): number[] => all.filter((s) => s.outcome === o).map((s) => s.number);
-  const [without, manual, untested] = [numbers('failed'), numbers('manual'), numbers('not_tested')];
+  const [without, manual, untested] = [numbers('failed'), numbers('manual'), all.filter((s) => !['failed', 'manual', 'passed', 'skipped'].includes(s.outcome)).map((s) => s.number)];
   const needed = all.filter((s) => s.outcome === 'failed').map((s) => ({ number: s.number, later: s.later.filter((n) => !without.includes(n)) })).filter((s) => s.later.length);
   const broken = (flows ?? []).filter((f) => f.result === 'fail');
   const unseen = (flows ?? []).filter((f) => f.result === 'could_not_check' || f.result === 'not_on_dev');

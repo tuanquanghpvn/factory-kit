@@ -146,6 +146,7 @@ export default async function guard(): Promise<void> {
     const problem = qaProblem(call.tool_name ?? '', input, {
       hosts: listed('FACTORY_QA_HOSTS'), granted: listed('FACTORY_GRANTED_MCP'), commands: listed('FACTORY_QA_COMMANDS'), profile: process.env['FACTORY_QA_AWS_PROFILE'] ?? '',
       root: process.env['FACTORY_WORKTREE'] || block('FACTORY_WORKTREE is not set'),
+      context: process.env['FACTORY_CONTEXT_DIR'] || '.factory-context',
     });
     if (problem) block(problem);
     if (call.tool_name !== 'Bash' && !/^(?:Edit|Write|MultiEdit|NotebookEdit)$/.test(call.tool_name ?? '')) return;

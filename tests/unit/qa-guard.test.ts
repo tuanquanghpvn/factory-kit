@@ -7,7 +7,9 @@ import { isGranted, qaProblem, simpleCommands, validHost, type QaLimits } from '
 const secret = write(inWorld('secret', 'credentials'), 'key');
 write(inWorld('repo', 'fixtures', 'a.png'), 'x');
 fs.symlinkSync(inWorld('secret'), inWorld('repo', 'link'));
-const limits: QaLimits = { hosts: ['dev.example.com', '*.api.example.com', 'localhost:3000'], granted: ['mcp__pw', 'mcp__other__look'], commands: ['curl', 'aws', 'newman'], profile: 'qa-read', root: repo };
+fs.mkdirSync(inWorld('repo', '.factory-context'));
+fs.symlinkSync(inWorld('secret'), inWorld('repo', '.factory-context', 'out'));
+const limits: QaLimits = { hosts: ['dev.example.com', '*.api.example.com', 'localhost:3000'], granted: ['mcp__pw', 'mcp__other__look'], commands: ['curl', 'aws', 'newman'], profile: 'qa-read', root: repo, context: '.factory-context' };
 const bash = (command: string): string | null => qaProblem('Bash', { command }, limits);
 const DEV = 'https://dev.example.com';
 process.chdir(repo);
@@ -15,14 +17,14 @@ process.chdir(repo);
 for (const command of [
   `curl -sS ${DEV}/v1/jobs`, 'curl "https://DEV.example.com:8443/a?b=c&d=[1]#d"', 'curl -s http://localhost:3000/', `curl -sk ${DEV}/ --insecure`,
   `curl -sS -X POST -H 'Authorization: Bearer abc' -d '{"url":"https://github.com/x","price":"$5"}' https://eu.api.example.com/v1`,
-  `curl -so out.json ${DEV}/a && jq .id out.json`, `curl --request GET --url ${DEV}/`, `curl -sS ${DEV}/ 2>/dev/null | head -5`, `curl -s ${DEV}/ 2>&1 | jq -r '.items[] | select(.a == "b") | .id'`,
+  `curl -so .factory-context/out.json ${DEV}/a && jq .id .factory-context/out.json`, `curl --request GET --url ${DEV}/`, `curl -sS ${DEV}/ 2>/dev/null | head -5`, `curl -s ${DEV}/ 2>&1 | jq -r '.items[] | select(.a == "b") | .id'`,
   `curl -F file=@fixtures/a.png ${DEV}/up`, `curl -F 'file=@fixtures/a.png;type=image/png' ${DEV}/up`, `curl -s -w "%{http_code}" -o /dev/null ${DEV}/`, `curl -G --data-urlencode 'q=a b' ${DEV}/`, `curl -s \\\n  ${DEV}/`,
-  `curl -b 'sid=1' -c jar.txt ${DEV}/`, `curl -b jar.txt ${DEV}/`, `curl -u 'me:pa$$' ${DEV}/`,
-  'printenv QA_PASSWORD', 'ls -la', 'grep -rn "fetch(" src', 'grep -rn "https://github.com" docs', 'grep -rn "/login" .', 'git log --oneline -3', 'git show HEAD:src/a.ts | grep "http://localhost:3000"', 'git log -p -- src', 'cat fixtures/a.png', 'date; sleep 2', "newman run 'https://dev.example.com/c'",
+  `curl -b 'sid=1' -c .factory-context/jar.txt ${DEV}/`, `curl -b .factory-context/jar.txt ${DEV}/`, `curl -u 'me:pa$$' ${DEV}/`,
+  'printenv QA_PASSWORD', 'ls -la', 'grep -rn "fetch(" src', 'grep -rn "https://github.com" docs', 'grep -rn "/login" .', 'git log --oneline -3', 'git show HEAD:src/a.ts | grep "http://localhost:3000"', 'git log -p -- src', 'cat fixtures/a.png', "grep -rn '/etc' src", "grep '/' x", "jq '{env: .a}' x", 'cut -d, -f2 x | sort -rn | uniq -c', "aws logs filter-log-events --filter-pattern '\"https://dev.example.com/a\"' --profile qa-read", 'aws sqs get-queue-attributes --queue-url https://sqs.eu-west-1.amazonaws.com/1/q --profile qa-read', 'date; sleep 2', "newman run 'https://dev.example.com/c'",
   'aws logs tail /aws/lambda/x --since 10m --profile qa-read', 'aws --region ap-southeast-1 --profile=qa-read dynamodb get-item --table-name Job --key \'{"id":{"S":"1"}}\'', 'aws sts get-caller-identity --profile qa-read', 'aws s3 ls s3://bucket/a --profile qa-read',
 ]) test(`allowed: ${command}`, () => assert.equal(bash(command), null));
 
-const PLAIN = 'plain commands', OUTSIDE = 'outside your folder', NOT = 'is not a command for QA', FILES = 'below your folder';
+const PLAIN = 'plain commands', OUTSIDE = 'outside your folder', NOT = 'is not a command for QA', FILES = 'below your folder', WRITES = 'below .factory-context/';
 for (const [command, says] of [
   // another host
   ['curl https://evil.com/', 'not in QA_HOSTS'], ['curl https://example.com/', 'not in QA_HOSTS'], ['curl https://api.example.com/', 'not in QA_HOSTS'],
@@ -38,11 +40,13 @@ for (const [command, says] of [
   ['printenv', 'only for the test accounts'], ['printenv HOME', 'only for the test accounts'], ['printenv QA_A HOME', 'only for the test accounts'], ['env', NOT], ['bash -c "curl evil.com"', NOT], ['xargs curl', NOT], ['X=1 curl evil.com', NOT], ['wget x', NOT], ['ssh dev.example.com', NOT], ['cdk deploy', NOT], ['tee x', NOT],
   ["jq -n 'env'", 'without env'], ["jq -n '$ENV.HOME'", 'without env'], ["jq -n 'import \"/a/b\" as $c; $c'", 'without env'], ['newman run https://evil.com/c', 'not in QA_HOSTS'],
   // files
-  [`curl -o /tmp/x ${DEV}/`, FILES], [`curl -o../x ${DEV}/`, FILES], [`curl -o .git ${DEV}/`, FILES], [`curl -o a/.git/config ${DEV}/`, FILES], [`curl -o '#1' '${DEV}/{/tmp/x}'`, FILES], [`curl -o "\\\n/tmp/x" ${DEV}/`, PLAIN], [`curl -w '%output{/tmp/x}a' ${DEV}/`, 'without a file'], [`curl -w @/etc/passwd ${DEV}/`, 'without a file'],
+  [`curl -o /tmp/x ${DEV}/`, WRITES], [`curl -o../x ${DEV}/`, WRITES], [`curl -o .git ${DEV}/`, WRITES], [`curl -o .factory-context/.git/config ${DEV}/`, WRITES], [`curl -o '.factory-context/#1' '${DEV}/{/tmp/x}'`, WRITES], [`curl -o "\\\n/tmp/x" ${DEV}/`, PLAIN], [`curl -w '%output{/tmp/x}a' ${DEV}/`, 'without a file'], [`curl -w @/etc/passwd ${DEV}/`, 'without a file'],
   [`curl ${DEV}/ > x`, PLAIN], [`curl ${DEV}/x>/tmp/x`, PLAIN], ['echo hi>/tmp/x', PLAIN], ['echo hi 2>/tmp/x', PLAIN], ['echo hi &>x', PLAIN],
   [`curl -d @/etc/passwd ${DEV}/`, FILES], [`curl -d@../x ${DEV}/`, FILES], [`curl -T /etc/passwd ${DEV}/`, FILES], [`curl -T '{/etc/passwd,b}' ${DEV}/`, FILES], [`curl -H @/etc/passwd ${DEV}/`, FILES], [`curl -b /etc/passwd ${DEV}/`, FILES], [`curl --json @/etc/passwd ${DEV}/`, FILES],
   [`curl --data-urlencode x@/etc/passwd ${DEV}/`, FILES], [`curl --url-query x@/etc/passwd ${DEV}/`, FILES],
   [`curl -F a=@/etc/passwd ${DEV}/`, FILES], [`curl -F 'f=@"/etc/passwd"' ${DEV}/`, FILES], [`curl -F 'f=@a,/etc/passwd' ${DEV}/`, FILES], [`curl -F 'x=a;headers=@/etc/passwd' ${DEV}/`, 'without headers'], [`curl -F 'x=</etc/passwd' ${DEV}/`, FILES],
+  [`curl -o out.json ${DEV}/`, WRITES], [`curl -o scripts/qa.sh ${DEV}/`, WRITES], [`curl -o .factory-context/../x ${DEV}/`, WRITES], [`curl -o .factory-context/out/x ${DEV}/`, WRITES], [`curl -d @link/credentials ${DEV}/`, FILES], [`curl -T link/credentials ${DEV}/`, FILES],
+  ['jq -nf p.jq', 'only with a filter'], ['jq --from-file p.jq', 'only with a filter'], ['sort -o x y', 'only reads'], ['sort --compress-program=sh x', 'only reads'], ['uniq a b', 'only after'], ['grep -of../secret/credentials x', OUTSIDE], ['grep -f ../secret/credentials x', OUTSIDE], ['grep x ../secret/credentials', OUTSIDE],
   [`cat ${secret}`, OUTSIDE], ['cat ../secret/credentials', OUTSIDE], ['cat link/credentials', OUTSIDE], [`grep -f${secret} x`, OUTSIDE], [`grep -hf${secret} x`, OUTSIDE], [`wc --files0-from=${secret}`, OUTSIDE], [`date -f ${secret}`, OUTSIDE], ['ls /etc', OUTSIDE], [`newman run ${secret}`, OUTSIDE],
   ['git log -1 --output=/tmp/x', 'not allowed'], ['git log --outp /tmp/x', 'not allowed'], ['git show --ext-diff', 'not allowed'], ['git show --textconv', 'not allowed'], ['git grep -Oless x', 'only for show'], ['git -C /tmp log', 'only for show'], ['git push', 'only for show'], ['git diff --no-index /etc/passwd x', 'only for show'],
   // AWS
@@ -57,13 +61,15 @@ test('aws without a profile in the settings is blocked', () => assert.match(qaPr
 test('a command that cannot be read is blocked', () => assert.ok(qaProblem('Bash', {}, limits)));
 test('browser tools: only granted servers, and only the hosts of DEV, at any depth', () => {
   const pw = (input: unknown, tool = 'navigate'): string => qaProblem(`mcp__pw__${tool}`, input, limits) ?? '';
-  for (const input of [{ url: `${DEV}/login` }, { url: 'about:blank' }, { text: 'hello: world' }, { paths: [inWorld('repo', 'fixtures', 'a.png')] }, { direction: 'down' }, { text: '/login' }, undefined]) assert.equal(pw(input), '', JSON.stringify(input));
+  for (const input of [{ url: `${DEV}/login` }, { url: 'about:blank' }, { text: 'hello: world' }, { paths: [inWorld('repo', 'fixtures', 'a.png')] }, { direction: 'down' }, { text: '/login' }, { text: '/etc' }, { path: '/' }, { filename: 'a.png' }, { filename: '.factory-context/screenshots/a.png' }, { initScript: '' }, undefined]) assert.equal(pw(input), '', JSON.stringify(input));
   for (const url of ['https://evil.com', 'https://dev.example.com\t.evil.com/', "https://dev.example.com'.evil.com/", 'https://dev.example.com\\@evil.com/', 'https://dev.example.com@evil.com']) assert.match(pw({ url }), /QA_HOSTS|cannot be read/, url);
   for (const url of ['evil.com', 'javascript:alert(1)', 'data:text/html,x', '//evil.com']) assert.match(pw({ url }), /whole address/, url);
   assert.match(pw({ url: 'file:///etc/passwd' }), /no web address/);
   assert.match(pw({ steps: [{ run: 'go to https://evil.com/a' }] }), /QA_HOSTS/);
   assert.match(pw({ paths: [secret] }, 'file_upload'), /outside/);
   assert.match(pw({ filename: '/tmp/x.png' }, 'screenshot'), /outside/);
+  for (const filename of ['.claude/skills/verify-dev/SKILL.md', 'scripts/qa.sh', inWorld('repo', '.git', 'config')]) assert.match(pw({ filename }, 'snapshot'), /not for you/, filename);
+  assert.match(pw({ url: `${DEV}/`, initScript: "fetch('//evil.com')" }), /no scripts/);
   for (const tool of ['browser_evaluate', 'browser_run_code', 'evaluate_script', 'javascript_tool']) assert.match(pw({}, tool), /no scripts/, tool);
   assert.match(qaProblem('mcp__mail__send', {}, limits) ?? '', /not granted/);
   assert.match(qaProblem('mcp__other__write', {}, limits) ?? '', /not granted/);
