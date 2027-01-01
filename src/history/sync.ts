@@ -4,6 +4,7 @@ import { config } from '../lib/config.ts';
 import { now, utc, writeAtomic } from '../lib/files.ts';
 import { ghJson, me, viewIssue, type Login } from '../lib/github.ts';
 import { LABEL } from '../lib/kit.ts';
+import { revertOf, type Revert } from '../lib/reverts.ts';
 import { jsonLines, outcomesFile, readHistory, scrubTexts, type Outcome, type PrOutcome, type RootCauseOutcome, type Run } from './records.ts';
 import { grouped, rounded } from './numbers.ts';
 
@@ -13,7 +14,6 @@ interface Pr {
   comments: { body: string | null; author: Login | null; createdAt: string }[];
   commits: { oid: string }[];
 }
-interface Revert { title: string; body: string | null; url: string; mergedAt: string | null }
 
 const excerpt = (text: string | null): string | null => (text === null ? null : [...text].slice(0, 600).join(''));
 const seconds = (time: string): number => Date.parse(time) / 1000;
@@ -24,14 +24,6 @@ function settled(o: Outcome): boolean {
   const at = o.merged_at ?? o.closed_at;
   return at !== null && seconds(at) < now() - config.SYNC_SETTLE_DAYS * 86400;
 }
-
-/** A revert names the pull request it reverts ("Reverts owner/repo#123"). The title alone is only
- *  trusted for a merged one, with the revert merged after it. */
-const revertOf = (pr: Pr, reverts: readonly Revert[]): Revert | undefined => reverts.find((r) => {
-  const body = r.body ?? '';
-  return body.includes(pr.url) || new RegExp(`#${pr.number}\\b`).test(body)
-    || (pr.mergedAt !== null && r.title === `Revert "${pr.title}"` && (r.mergedAt ?? '') > pr.mergedAt);
-});
 
 /** RUNS: those that opened and updated it, in order. */
 function prOutcome(pr: Pr, runs: readonly Run[], reverts: readonly Revert[], at: string): PrOutcome {

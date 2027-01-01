@@ -20,6 +20,10 @@ export const LABELS: readonly [name: string, color: string, description: string]
   [LABEL.proposed, 'D4C5F9', 'Proposed by a routine; not approved. Close it to reject it for good'],
   [LABEL.tooHard, 'E99695', 'Given up as too hard; try again with another model (factory status --too-hard)'],
   [LABEL.aiReview, 'BFD4F2', 'An AI reviews the PR; nothing for you to do'],
+  [LABEL.qaPassed, '0E8A16', 'Merged, and every criterion was seen to work on DEV (/factory:qa)'],
+  [LABEL.qaFailed, 'B60205', 'Merged, and a criterion failed on DEV (/factory:qa)'],
+  [LABEL.qaManual, 'FBCA04', 'Merged; a person has to test a part of it on DEV (/factory:qa)'],
+  [LABEL.qaSkipped, 'EDEDED', 'Merged; nothing of it can be seen on DEV (/factory:qa)'],
 ];
 
 /** In the repository of the current folder; false when GitHub refused one. */

@@ -12,16 +12,16 @@ export const TESTER_SKILL = '.claude/skills/verify';
 const RULE = /^([A-Za-z_][A-Za-z0-9_.-]*(?:\*)?)(?:\(([^()]*)\))?(?:\s+|$)/;
 const NEVER = ['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'WebFetch', 'WebSearch', 'Task', 'Agent'];
 
-/** The permission rules in TESTER_TOOLS, or what is wrong with them. A rule can hold spaces in its
- *  parentheses. */
-export function testerRules(text = config.TESTER_TOOLS): string[] | { problem: string } {
+/** The permission rules in TESTER_TOOLS, or in another SETTING for a role that only looks, or what is wrong with
+ *  them. A rule can hold spaces in its parentheses. */
+export function testerRules(text = config.TESTER_TOOLS, setting = 'TESTER_TOOLS', who = 'the tester'): string[] | { problem: string } {
   const rules: string[] = [];
   for (let rest = text.trim(); rest;) {
     const m = RULE.exec(rest);
-    if (!m) return { problem: `TESTER_TOOLS: no permission rule at '${rest.slice(0, 40)}' (write rules such as Bash(curl:*) or mcp__playwright, separated by spaces)` };
+    if (!m) return { problem: `${setting}: no permission rule at '${rest.slice(0, 40)}' (write rules such as Bash(curl:*) or mcp__playwright, separated by spaces)` };
     const [all, tool = '', what] = m;
-    if (NEVER.includes(tool)) return { problem: `TESTER_TOOLS: the tester never gets ${tool}` };
-    if (tool === 'Bash' && !/^[^\s:*]/.test(what ?? '')) return { problem: 'TESTER_TOOLS: a Bash rule names the command it allows, such as Bash(curl:*)' };
+    if (NEVER.includes(tool)) return { problem: `${setting}: ${who} never gets ${tool}` };
+    if (tool === 'Bash' && !/^[^\s:*]/.test(what ?? '')) return { problem: `${setting}: a Bash rule names the command it allows, such as Bash(curl:*)` };
     rules.push(all.trim());
     rest = rest.slice(all.length);
   }

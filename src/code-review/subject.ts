@@ -94,15 +94,21 @@ function saveDiff(id: string, from: string, to: string): { diffStats: string; si
 
 type Spec = Pick<Subject, 'specFiles' | 'specFrom' | 'specDoubt'>;
 const NO_SPEC: Spec = { specFiles: [], specFrom: '', specDoubt: '' };
-/** Saves what the human approved in the issue, or triage checked, when it is a factory issue that nobody changed since. */
-function approvedSpec(id: string, issue: string): Spec {
+/** A factory issue whose content the human approved, or triage checked, and that nobody changed since; else null. */
+export function approvedIssue(issue: string) {
   const i = viewIssue(issue, ['number', 'title', 'body', 'author']);
   const body = i?.body ?? '';
   const author = i?.author?.login ?? '';
-  if (!i || !hasBlock('handoff', body) || (isFactoryAccount(author) || proposalOf(body) ? distrusted(issue, i) !== null : !allowed(author))) return NO_SPEC;
+  if (!i || !hasBlock('handoff', body) || (isFactoryAccount(author) || proposalOf(body) ? distrusted(issue, i) !== null : !allowed(author))) return null;
   const handoff = block('handoff', body);
   const kind = handoffField('kind', handoff) || 'feature';
-  if (!isKind(kind) || handoffField('content_sha256', handoff) !== contentHash(kind, body)) return NO_SPEC;
+  return isKind(kind) && handoffField('content_sha256', handoff) === contentHash(kind, body) ? { issue: i, body, handoff, kind } : null;
+}
+/** Saves what was approved in it. */
+function approvedSpec(id: string, issue: string): Spec {
+  const found = approvedIssue(issue);
+  if (!found) return NO_SPEC;
+  const { issue: i, body, handoff, kind } = found;
   const blocks = kind === 'feature' ? ['spec', 'plan'] as const : [kind];
   const specFiles = blocks.map((name) => {
     fs.writeFileSync(inReview(id, `${name}.md`), block(name, body) + '\n');

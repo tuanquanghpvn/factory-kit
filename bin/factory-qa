@@ -1,0 +1,3 @@
+#!/usr/bin/env node
+// factory-qa - tests merged pull requests on DEV, for /factory:qa.
+require('../src/boot.cjs')('qa');

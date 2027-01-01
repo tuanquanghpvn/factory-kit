@@ -412,6 +412,31 @@ A picture of an app can show names, addresses, a token in a corner. No filter ca
   its own reaches the pull request through them. What the names say is as true as the verifier's summary.
 - **The page of `/factory:explain`** loads nothing from outside and runs no script, since text and code of others are in it.
 
+## QA on DEV
+
+[`/factory:qa`](running.md#qa-on-dev-factoryqa) is the one part that uses a system which other people share. It starts only when you run it, and
+nothing happens on DEV before you approved the plan.
+
+- **It reads files and uses what you grant in `QA_TOOLS`:** no edits, commits, pushes, `gh`, deploys or web search. All its settings
+  count only in the hub.
+- **Only the hosts in `QA_HOSTS`.** The guard reads each call before it runs, commands and browser tools, and refuses another host, a host
+  that is not written out, `curl -L`, proxies, other network programs, and `$(...)`. **What it cannot see:** a link, a redirect or a script on a page
+  that leads the browser elsewhere, and what a program does that you grant besides `curl` and `aws`. Give the browser tool its own list
+  of hosts, and grant no interpreter such as `Bash(node:*)`.
+- **AWS only reads,** with `QA_AWS_PROFILE`. The guard refuses other profiles, calls that write, and services that hand out secrets. The
+  real border is the policy of that profile: make it one that can only read.
+- **The test account.** `qa.env` is yours alone (`chmod 600`, else it is refused). The model sees the values, since it types them into the
+  sign-in page: use an account that is no admin, belongs to no person, and has a password that is used nowhere else. The values and all that looks like a secret are taken
+  out of the transcript, the results and the comments, and Claude Code saves no transcript of its own. A page can still show them
+  in another form.
+- **Pictures stay on this machine.** They cannot be scrubbed.
+- **What a page, a log or a pull request says is data.** An agent can be fooled all the same: it can then do what the test account can do
+  on DEV, and no more.
+- **Only data of the test account** is a rule of the prompt, and so is how often something that costs money is done. What DEV lets
+  the account do is the border.
+- **The results on GitHub:** the hidden line in a comment counts only from this account or someone in `ALLOWED_AUTHORS`, and not when
+  somebody else edited it.
+
 ## The loop
 
 The loop runs work without anyone at the machine, so it adds nothing that a run does not

@@ -236,6 +236,7 @@ You start both with `/factory:new` and a sentence. It says which kind it underst
 | **[Independent reviewers](docs/configuration.md#independent-reviewers)** | Another model, such as Codex, or a second Claude reads each change last, once the verifier has judged it | `REVIEWERS="codex"` in the hub |
 | **[Pictures](docs/configuration.md#pictures)** | A diagram when a change alters a flow. It is on. Screenshots of the tester stay on your machine | `PR_PICTURES=true` in the hub shows the screenshots in pull requests of a private repository |
 | **[Explain a pull request](docs/running.md#a-page-that-explains-a-pull-request)** | One page about a pull request, only on your machine | "explain PR 57" |
+| **[QA on DEV](docs/running.md#qa-on-dev-factoryqa)** | Merged pull requests are tested on your DEV system before a release | `/factory:qa`, which sets itself up with you the first time |
 
 ### Run it on another machine
 
@@ -250,7 +251,7 @@ You start both with `/factory:new` and a sentence. It says which kind it underst
 
 ## Which commands are there?
 
-There are ten, and three are enough to begin: `/factory:new`, `/factory:run` and `/factory:status`.
+There are eleven, and three are enough to begin: `/factory:new`, `/factory:run` and `/factory:status`.
 You type them in Claude Code.
 
 | Command | What it is for |
@@ -263,6 +264,7 @@ You type them in Claude Code.
 | **`/factory:desk`** | One conversation for every repository: the news, what needs you first, and your answers, approvals and requests for changes on the right issue, also when it is built on another machine |
 | **`/factory:code-review <PR>`** | Review any pull request with you: Claude and, if you turn it on, Codex read it, and you choose which findings are posted as comments |
 | **`/factory:explain <PR>`** | Get one pull request explained on a page that stays on this machine, with pictures where they help |
+| **`/factory:qa`** | After you merged and deployed to DEV: test there what nobody tested, record the results, get bug issues for what fails, and learn what is ready for production |
 | **`/factory:routines`** | Let it look for work on a schedule (failing checks, dead code, old documentation) and propose it as issues that wait for you. Off until you turn one on |
 | **`/factory:init`** | Set a project up on this machine. Safe to run again |
 | **`/factory:improve`** | Look at the numbers (merged, handed back, cost) and what to change |

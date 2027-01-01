@@ -9,6 +9,7 @@
 - [The run refused to start](#the-run-refused-to-start)
 - [A run in a container does not start, or misses something](#a-run-in-a-container-does-not-start-or-misses-something)
 - [A reviewer did not review](#a-reviewer-did-not-review)
+- [QA did not test a pull request](#qa-did-not-test-a-pull-request)
 - [Creating the issue was refused](#creating-the-issue-was-refused)
 - [Not set up, or registered at another checkout](#not-set-up-or-registered-at-another-checkout)
 - [The factory commands are missing in Claude Code](#the-factory-commands-are-missing-in-claude-code)
@@ -217,6 +218,21 @@ The PR's **Tried in the running app** section says why. That never stops a run.
 
 What the app printed is in `runs/<run-id>/tester/<n>/app.log`, the whole report in `report.json`
 next to it. A run that ends at once with `tester_config` has a wrong `TESTER` or `TESTER_TOOLS`.
+
+## QA did not test a pull request
+
+| What it says | What to do |
+|---|---|
+| `DEV cannot be used: QA_CHECK_CMD ended with ...` | DEV is away, or the command is wrong: run it yourself. The same `factory qa --run` goes on afterwards |
+| `Not on DEV: ...` | Deploy the base branch, then run `/factory:qa` again |
+| A call was refused, or a tool is missing | Look at `QA_TOOLS` and `QA_HOSTS`. The sign-in page is often on another host: add it |
+| It cannot sign in | Say in `.claude/skills/verify-dev/SKILL.md` how, and look whether the names in `qa.env` are those in the skill |
+| `it did not end within ...` | Raise `QA_TIMEOUT`, or give the skill a shorter way |
+| `it was stopped half way, and trying again would repeat what costs money` | Discard the session and run `/factory:qa` again when it may be done again |
+| `has results that were not posted` | `factory qa --post ID`, or `--discard ID` |
+| A merged pull request is not taken | It has a QA label already, was merged before the starting point, or is not yours: name its number |
+
+Everything is in `qa/<session>/` in the data folder: `qa.log`, and `results/<PR>/` with what each session was told and answered.
 
 ## Creating the issue was refused
 
